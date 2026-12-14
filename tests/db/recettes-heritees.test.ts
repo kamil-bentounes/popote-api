@@ -102,6 +102,7 @@ describe('les recettes héritées de l’ancienne appli', () => {
         [
           { text: 'Mélanger la sauce sauce worcestershire, puis faites-le cuire cuire 2 minutes.', duration_min: 2 },
           { text: 'Verser l’agar agar (si si du poivre !) jusqu’au « tap tap ».', duration_min: 1 },
+          { text: 'Vous vous pouvez arroser : vous vous régalerez.', duration_min: 1 },
         ],
         [
           { text: '0 5 jus citron', qty: 0, grams: null },
@@ -139,6 +140,7 @@ describe('les recettes héritées de l’ancienne appli', () => {
       expect(steps.rows.map((r) => r.text)).toEqual([
         'Mélanger la sauce worcestershire, puis faites-le cuire 2 minutes.',
         'Verser l’agar agar (si si du poivre !) jusqu’au « tap tap ».',
+        'Vous pouvez arroser : vous vous régalerez.',
       ])
     })
   })

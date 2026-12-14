@@ -8,13 +8,13 @@
 --    entier : « 1/4 gousse d'ail », « 1 c. à café sel », « quelques pincées de poivre ».
 -- 3. Un mot doublé par erreur (« la sauce sauce worcestershire », « cuire cuire ») ne l'est plus. Ceux qui se
 --    doublent pour de vrai restent : « agar agar », « si si », « tap tap », « oui oui », et « nous nous », « vous
---    vous » (« vous vous régalerez »).
+--    vous » (« vous vous régalerez »), sauf devant « pouvez ».
 -- 4. Au catalogue commun (le titre d'un foyer reste le sien), un titre en capitales s'écrit comme une phrase ;
 --    « Boeuf », « oeuf » et « coeur » prennent leur ligature, que la recherche lit depuis 0721 ; les coquilles
 --    relevées (« Tiramitsu », « Buche », « Poelée », « Gateau », « montee », « quand l' grand-frère ») et les
 --    espaces dans les parenthèses disparaissent.
 --
--- Les six titres en double restent : ce sont des recettes différentes, de sites différents.
+-- Les six titres en double restent : ce sont des recettes différentes, chacune à sa propre adresse.
 --
 -- `private.repare_les_recettes_heritees()` fait tout cela en plus de 0660, et rend toujours 0 la seconde fois.
 --
@@ -40,6 +40,7 @@ as $$
 declare
   -- Un mot suivi de lui-même, sauf ceux qui se doublent pour de vrai.
   c_doubled constant text := '\m(?!(?:agar|si|tap|oui|nous|vous)\M)(\w{2,}) \1\M';
+  c_doubled_you constant text := '\m([Vv])ous vous pouvez\M';
   c_lost_comma constant text := '^(\d+) 5 ';
   v_changed int;
   v_total int := 0;
@@ -57,8 +58,8 @@ begin
   v_total := v_total + v_changed;
 
   update public.recipe_step
-     set text = regexp_replace(text, c_doubled, '\1', 'g')
-   where text ~ c_doubled;
+     set text = regexp_replace(regexp_replace(text, c_doubled, '\1', 'g'), c_doubled_you, '\1ous pouvez', 'g')
+   where text ~ c_doubled or text ~ c_doubled_you;
   get diagnostics v_changed = row_count;
   v_total := v_total + v_changed;
 
