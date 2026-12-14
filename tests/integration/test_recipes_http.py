@@ -7,22 +7,30 @@ n'appartient qu'à lui, ou par le filtre `mine` d'un foyer neuf.
 import json
 import secrets
 import string
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
+from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 
 from popote_api.infra.db import Base
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+
+import recalcule_les_valeurs_des_recettes
+
 pytestmark = pytest.mark.integration
 
 WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+OWNER = {"POPOTE_ADMIN_DSN": DSN_ADMIN}
 
 
 @pytest.fixture
@@ -117,12 +125,13 @@ class Kitchen:
         quantity: float | None = None,
         unit: str | None = None,
         grams: float | None = None,
+        confidence: float | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_ingredient"
-            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference)"
-            " values (%s, %s, %s, %s, %s, %s, %s)",
-            (recipe, ordinal, text, food, quantity, unit, grams),
+            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference, confidence)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, food, quantity, unit, grams, confidence),
         )
 
     def step(
@@ -401,11 +410,11 @@ EGG_NUTRIENTS = {"energie_kcal": 140, "proteines_g": 12.5, "glucides_g": 0.5, "l
 FLOUR_NUTRIENTS = {"energie_kcal": 350, "proteines_g": 10, "glucides_g": 72, "lipides_g": 1, "fibres_g": 4}
 
 
-def _quiche(kitchen: Kitchen, household: UUID) -> UUID:
+def _quiche(kitchen: Kitchen, household: UUID | None, title: str = "Quiche") -> UUID:
     flour = kitchen.food("Farine", FLOUR_NUTRIENTS)
     egg = kitchen.food("Oeuf", EGG_NUTRIENTS)
     salt = kitchen.food("Sel", subgroup="sels")
-    recipe = kitchen.recipe("Quiche", household=household, servings=4)
+    recipe = kitchen.recipe(title, household=household, servings=4)
     kitchen.ingredient(recipe, 0, "200 g de farine", food=flour, quantity=200, unit="g", grams=200)
     kitchen.ingredient(recipe, 1, "3 oeufs", food=egg, quantity=3, grams=165)
     kitchen.ingredient(recipe, 2, "du sel", food=salt)
@@ -418,6 +427,43 @@ async def _sheet(
     application: httpx.AsyncClient, member: Member, recipe: UUID, **params: Any
 ) -> httpx.Response:
     return await application.get(f"/api/v1/recipes/{recipe}", params=params, headers=member.headers)
+
+
+async def test_once_recomputed_the_tile_and_protein_say_what_the_sheet_says(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    word = _token()
+    # Des valeurs écrites par l'ancienne appli, qui comptait une recette couverte aux trois quarts.
+    weighed = _quiche(kitchen, None, title=f"Quiche {word}")
+    kitchen.nutrition(weighed, kcal=512.5, protein=12.5)
+    doubtful = kitchen.recipe(f"Caviar {word}")
+    eggplant = kitchen.food("Aubergine", {"energie_kcal": 25, "proteines_g": 1})
+    kitchen.ingredient(doubtful, 0, "2 aubergines", food=eggplant, quantity=2, grams=500, confidence=0.5)
+    kitchen.nutrition(doubtful, kcal=60, protein=40)
+    recipes = ["--recette", str(weighed), "--recette", str(doubtful)]
+    said: list[str] = []
+
+    assert recalcule_les_valeurs_des_recettes.main(recipes, OWNER, said.append) == 0
+    assert _ids(await _page(application, member, q=word, filters="protein")) == [str(doubtful)]
+    assert recalcule_les_valeurs_des_recettes.main([*recipes, "--applique"], OWNER, said.append) == 0
+    assert recalcule_les_valeurs_des_recettes.main([*recipes, "--applique"], OWNER, said.append) == 1
+
+    tiles = {
+        item["id"]: (item["kcal"], item["protein_g"])
+        for item in (await _page(application, member, q=word))["items"]
+    }
+    sheets = {}
+    for recipe in (weighed, doubtful):
+        values = (await _sheet(application, member, recipe)).json()["values"]
+        sheets[str(recipe)] = (
+            (None, None) if values is None else (values["kcal"]["value"], values["protein_g"]["value"])
+        )
+    assert tiles == sheets == {str(weighed): (233, 10.2), str(doubtful): (None, None)}
+    assert _ids(await _page(application, member, q=word, filters="protein")) == []
+    assert (
+        "2 recettes lues : 1 valeur à écrire, 1 à effacer (la fiche les dit inconnues), 0 déjà juste." in said
+    )
 
 
 async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_a_half(

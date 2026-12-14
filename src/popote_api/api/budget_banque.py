@@ -53,6 +53,8 @@ CHEMIN_DU_RETOUR: Final = "/budget/banque/retour"
 DELAI_DE_LA_BANQUE_S: Final = 12.0
 
 INDISPONIBLE: Final = (503, "banque_indisponible", "La banque n'est pas disponible pour le moment.")
+# Un réglage manque sur ce conteneur : réessayer n'y change rien, le front annonce le branchement à venir.
+NON_CONFIGUREE: Final = (503, "banque_non_configuree", "Le branchement de la banque n'est pas encore ouvert.")
 REFUS: Final[dict[str, tuple[int, str, str]]] = {
     "aucun_foyer": (
         403,
@@ -96,7 +98,7 @@ def _dispositif(request: Request, *, pour_brancher: bool) -> DispositifBancaire:
     dispositif: DispositifBancaire = request.app.state.banque_configuree
     complet = dispositif.coffre is not None and dispositif.cle_de_dedoublonnage is not None
     if not dispositif.configure or (pour_brancher and not complet):
-        raise Probleme(*INDISPONIBLE)
+        raise Probleme(*NON_CONFIGUREE)
     return dispositif
 
 
@@ -128,7 +130,8 @@ def _proposee(entree: annuaire.Entree) -> BanqueProposee:
     description=(
         "Les banques du prestataire, un groupe en une entrée (`entities_count` caisses) ; `?group=` liste "
         "ses caisses. `query` cherche sans accent ni casse. La liste est gardée 24 heures côté API. "
-        "`503 banque_indisponible` si la banque ne répond pas."
+        "`503 banque_indisponible` si la banque ne répond pas, `503 banque_non_configuree` si elle n'est pas "
+        "configurée."
     ),
     response_model=Page[BanqueProposee],
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -200,7 +203,7 @@ async def demarre_un_accord(
     dispositif = _dispositif(request, pour_brancher=True)
     origine = request.app.state.settings.public_base_url
     if origine is None:
-        raise Probleme(*INDISPONIBLE)
+        raise Probleme(*NON_CONFIGUREE)
     nom, pays = await _banque_visee(personne, corps)
     maintenant: datetime = request.app.state.horloge()
     secret = secrets.token_bytes(32)

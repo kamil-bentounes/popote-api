@@ -203,9 +203,9 @@ def rank_menus(
 ) -> list[Menu]:
     """Les dix meilleurs menus de `target` parts au plus, du meilleur au moins bon. Avec `kept`, chacun garde
     ces recettes et leurs parts, et les complète comme un menu des parts qui manquent, d'une recette au moins
-    et sans passer huit en tout ; aucun s'il ne manque rien ou si l'une d'elles ne peut plus être proposée."""
+    et sans passer huit en tout ; aucun s'il ne manque rien ou si l'une d'elles ne peut plus être au menu."""
     _check_counts(context, target)
-    recipes = _proposable(candidates, context)
+    recipes = _eligible(candidates, context)
     held = _held(kept, recipes)
     if held is None:
         return []
@@ -256,13 +256,13 @@ def change_recipe(
 ) -> Menu | None:
     """« Changer » : `menu` où `card` cède sa place, aux mêmes parts, à la recette qui la suit dans le
     classement des recettes hors du reste du menu, chacune notée avec ce reste. Une carte sortie du classement
-    la cède à la première ; rien au bout du classement, ni si le reste ne peut plus être proposé."""
+    la cède à la première ; rien au bout du classement, ni si le reste ne peut plus être au menu."""
     _check_counts(context, target)
     servings = next((line.servings for line in menu if line.recipe_id == card), None)
     if servings is None:
         msg = f"card {card} n'est pas au menu"
         raise ValueError(msg)
-    recipes = _proposable(candidates, context)
+    recipes = _eligible(candidates, context)
     held = _held([line for line in menu if line.recipe_id != card], recipes)
     if held is None:
         return None
@@ -307,7 +307,7 @@ def resize_recipe(
         for line in menu
         if line.recipe_id != card or servings > 0
     ]
-    held = _held(resized, _proposable(candidates, context))
+    held = _held(resized, _eligible(candidates, context))
     return None if held is None else _menu(held, context)
 
 
@@ -321,13 +321,14 @@ def _check_counts(context: MenuContext, target: int) -> None:
             raise ValueError(f"{name} vaut au moins 1, pas {value}")
 
 
-def _proposable(candidates: Iterable[Candidate], context: MenuContext) -> dict[UUID, _Recipe]:
-    """Les recettes qu'on peut mettre au menu, prêtes à noter : avec des parts, planifiables, sans « Plus
-    jamais ». Les filtres d'une proposition (`_offered`) ne s'appliquent pas encore."""
+def _eligible(candidates: Iterable[Candidate], context: MenuContext) -> dict[UUID, _Recipe]:
+    """Les recettes qui peuvent être au menu, prêtes à noter : avec des parts, sans « Plus jamais ». Une
+    recette non planifiable y reste si la personne l'a choisie ; seule une proposition l'écarte (`_offered`),
+    comme ses filtres, qui ne s'appliquent pas encore."""
     recipes = {}
     for candidate in candidates:
         servings = candidate.servings
-        if servings is not None and servings >= 1 and not candidate.never_again and candidate.plannable:
+        if servings is not None and servings >= 1 and not candidate.never_again:
             recipes[candidate.recipe_id] = _prepare(candidate, servings, context)
     return recipes
 
@@ -335,9 +336,9 @@ def _proposable(candidates: Iterable[Candidate], context: MenuContext) -> dict[U
 def _offered(
     recipes: dict[UUID, _Recipe], context: MenuContext, keep: Callable[[_Recipe], bool]
 ) -> list[_Recipe]:
-    """Celles que `keep` garde et qu'une proposition peut ajouter, rangées par `recipe_id` : aucun appareil ne
-    manque, aucun filtre de la personne ne les exclut, aucun allergène connu n'est à craindre, et ni viande ni
-    poisson pour un foyer végétarien."""
+    """Celles que `keep` garde et qu'une proposition peut ajouter, rangées par `recipe_id` : planifiables,
+    aucun appareil ne manque, aucun filtre de la personne ne les exclut, aucun allergène connu n'est à
+    craindre, et ni viande ni poisson pour un foyer végétarien."""
     return sorted(
         (recipe for recipe in recipes.values() if keep(recipe) and _allowed(recipe.candidate, context)),
         key=lambda recipe: recipe.candidate.recipe_id,
@@ -345,6 +346,8 @@ def _offered(
 
 
 def _allowed(candidate: Candidate, context: MenuContext) -> bool:
+    if not candidate.plannable:
+        return False
     if context.appliances is not None and not candidate.appliances <= context.appliances:
         return False
     if context.tastes.vegetarian and candidate.flesh:

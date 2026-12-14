@@ -21,6 +21,7 @@ from uuid import UUID
 from fastapi import Request
 from pydantic import Field
 
+from popote_api.api.budget_banque import NON_CONFIGUREE
 from popote_api.api.internes import nouveau_routeur
 from popote_api.errors import Probleme
 from popote_api.limites import DELAI_SECONDES
@@ -43,7 +44,7 @@ class FermeturesAVerifier(Entree):
 def _lecteur(request: Request) -> Lecteur:
     dispositif = request.app.state.banque_configuree
     if not dispositif.configure or dispositif.coffre is None or dispositif.cle_de_dedoublonnage is None:
-        raise Probleme(503, "banque_indisponible", "La banque n'est pas disponible pour le moment.")
+        raise Probleme(*NON_CONFIGUREE)
     return Lecteur(
         dispositif.banque, dispositif.coffre, dispositif.cle_de_dedoublonnage, request.app.state.horloge
     )
