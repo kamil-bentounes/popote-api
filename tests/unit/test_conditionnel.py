@@ -25,6 +25,7 @@ from popote_api.conditionnel import (
     exige_if_match,
     exige_une_version,
     repond_ou_304,
+    reponse_non_modifiee,
 )
 
 ETAG = '"v3"'
@@ -186,6 +187,7 @@ class Etat:
 
     etag: str = ETAG
     ecritures: list[str] = field(default_factory=list)
+    corps_produits: int = 0
 
 
 @pytest.fixture
@@ -211,6 +213,13 @@ async def client(etat: Etat) -> AsyncIterator[httpx.AsyncClient]:
             cache_control="private, max-age=60",
             en_tetes={"Vary": "Accept-Language", "Content-Location": "/referentiel/3"},
         )
+
+    @app.get("/image")
+    async def image(request: Request) -> Response:
+        if (r304 := reponse_non_modifiee(request, etat.etag, cache_control="private, no-cache")) is not None:
+            return r304
+        etat.corps_produits += 1
+        return Response(b"octets", headers={"ETag": etat.etag, "Cache-Control": "private, no-cache"})
 
     @app.api_route("/ecriture", methods=["PUT", "PATCH", "DELETE", "POST"])
     async def ecriture(request: Request) -> dict[str, bool]:
@@ -462,6 +471,28 @@ async def test_une_ecriture_porteuse_de_if_none_match_etoile_est_refusee_en_412(
 ) -> None:
     r = await client.post("/ecriture", headers={"If-Match": "*", "If-None-Match": "*"})
     verifie_probleme(r, 412, "precondition_echouee")
+
+
+# --- reponse_non_modifiee : le corps n'est produit que s'il faut le rendre ------------------------------
+
+
+async def test_sans_condition_le_corps_est_produit(client: httpx.AsyncClient, etat: Etat) -> None:
+    r = await client.get("/image")
+    assert (r.status_code, r.content, etat.corps_produits) == (200, b"octets", 1)
+
+
+async def test_if_none_match_correspondant_rend_304_sans_produire_le_corps(
+    client: httpx.AsyncClient, etat: Etat
+) -> None:
+    r = await client.get("/image", headers={"If-None-Match": f'"autre", W/{ETAG}'})
+    assert (r.status_code, r.content, etat.corps_produits) == (304, b"", 0)
+    assert (r.headers["etag"], r.headers["cache-control"]) == (ETAG, "private, no-cache")
+
+
+async def test_if_match_perime_rend_412_sans_produire_le_corps(client: httpx.AsyncClient, etat: Etat) -> None:
+    r = await client.get("/image", headers={"If-Match": '"v2"'})
+    verifie_probleme(r, 412, "precondition_echouee")
+    assert etat.corps_produits == 0
 
 
 # --- Mésusage : une erreur de code, jamais une réponse de l'API ------------------------------------------

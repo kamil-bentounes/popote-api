@@ -20,7 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from popote_api.ia.adaptateurs.base import ToolCall
-from popote_api.ia.charge import Provenance, TurnAliases
+from popote_api.ia.charge import READ_IN_APP, SENT, DataCategory, Provenance, TurnAliases
 from popote_api.ia.outils.ecrans import CATALOGUE_PATH, Viewer, load_catalogue
 from popote_api.ia.outils.lecture import Day, fit
 from popote_api.ia.outils.outil import Limits, Outcome, ToolContext
@@ -283,7 +283,8 @@ def a_day(*, not_noted: bool | None) -> dict[str, Any]:
 
 
 async def test_la_journee_de_l_autre_part_sous_son_origine(registry: Registry) -> None:
-    """Sa journée telle que l'écran du foyer la montre ; son jour « pas noté » reste à lui (nul en base)."""
+    """Sa journée telle que l'écran du foyer la montre ; son jour « pas noté » reste à lui (nul en base).
+    « Ce que je sais de toi » le dit."""
     base = ReadingBase(a_day(not_noted=None))
 
     outcome = await read_as_sam(registry, "lire_ma_journee", {"qui": "l_autre"}, base)
@@ -295,6 +296,8 @@ async def test_la_journee_de_l_autre_part_sous_son_origine(registry: Registry) -
         '"dish":{"name":"Lentilles","energy":500,"protein":30},'
         '"extras":[{"name":"Yaourt","energy":333,"protein":33,"planned":false}],"extras_total":1}]}</donnee>'
     )
+    assert DataCategory.OTHER_MEMBER_DAY in READ_IN_APP
+    assert DataCategory.OTHER_MEMBER_DAY in SENT
 
 
 async def test_la_semaine_de_l_autre_part_sous_son_origine(registry: Registry) -> None:

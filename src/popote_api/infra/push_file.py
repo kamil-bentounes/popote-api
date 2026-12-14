@@ -78,6 +78,28 @@ class FilePush:
             for ligne in lignes
         ]
 
+    async def prend_la_demonstration_budget(self, personne: UUID, demonstration: UUID) -> list[LigneDue]:
+        """Celles du Budget, déjà prises, pour chaque appareil en service ; rien si la clé a déjà servi."""
+        async with self._base.connexion() as curseur:
+            await curseur.execute(
+                "select * from public.prend_la_demonstration_budget(%s, %s)", (personne, demonstration)
+            )
+            lignes = await curseur.fetchall()
+        return [
+            LigneDue(
+                id=ligne["id"],
+                kind=ligne["kind"],
+                subscription_id=ligne["subscription_id"],
+                essai=1,
+                reglages={},
+                ttl_restant_s=ligne["ttl_restant_s"],
+                endpoint=ligne["endpoint"],
+                p256dh=ligne["p256dh"],
+                auth=ligne["auth"],
+            )
+            for ligne in lignes
+        ]
+
     async def classe(
         self,
         ligne: LigneDue,

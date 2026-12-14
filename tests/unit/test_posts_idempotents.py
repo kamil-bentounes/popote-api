@@ -42,6 +42,11 @@ LISTE_BLANCHE: dict[str, str] = {
     " tiendrait la transaction de la session pendant l'appel à la banque",
     "/api/v1/recipe-readings": "lire une recette : l'`id` du brouillon tiré par le client rejoue sa lecture ;"
     " garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
+    "/api/v1/recipe-inventions": "inventer une recette : l'`id` du brouillon tiré par le client rejoue"
+    " l'invention ; garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
+    "/api/v1/recipe-drafts/{id}/adjustments": "ajuster une recette inventée : l'`id` de l'ajustement, tiré"
+    " par le client, rejoue sa version ; garder la réponse tiendrait la transaction pendant l'appel"
+    " au modèle",
     "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
     " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
     "/api/v1/receipt-readings": "lecture d'un ticket : la même photo de la même personne rend le même"
@@ -61,6 +66,7 @@ PUT_SANS_CLE: dict[str, str] = {
     "PUT /api/v1/budget/share": "règle de partage : publiée sans clé",
     "PUT /api/v1/budget/bank-connections/{id}/accounts": "comptes d'un accès : publiés sans clé",
     "PUT /api/v1/me/push-settings/{world}": "interrupteur push : le front l'envoie sans clé, sans `If-Match`",
+    "PUT /api/v1/recipes/{id}/photo": "photo du plat : rejouer la garde de nouveau, sous un nom neuf",
 }
 PREFIXE = "/api/v1/"
 

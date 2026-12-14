@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from popote_api.ia.charge import READ_IN_APP, SENT, DataCategory
 from popote_api.ia.contexte import household_context
 from popote_api.ia.graphes.etat import HouseholdContext
 
@@ -33,6 +34,15 @@ def test_sans_allergie_le_contexte_ne_porte_aucune_donnee_de_sante() -> None:
 
     assert not context.carries_health_data
     assert "allergies" not in context.content
+
+
+def test_ce_que_popote_a_retenu_part_au_modele_et_la_page_le_dit() -> None:
+    fact = {"category": "n_aime_pas", "food": "Champignon", "value": None, "scope": "mine"}
+    context = household_context({**read([]), "facts": [fact], "facts_total": 1})
+
+    assert '"fact":"N\'aime pas : Champignon","scope":"moi"' in context.content
+    assert DataCategory.FACTS in READ_IN_APP
+    assert DataCategory.FACTS in SENT
 
 
 def test_les_allergies_du_foyer_se_lisent_en_francais_et_passent_le_tour_en_sante() -> None:

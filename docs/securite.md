@@ -593,13 +593,40 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
 ### 6.2 Images des recettes
 
 - `recipe.image_url` contient aujourd'hui des URL publiques du seau ou des sites d'origine, et le déclencheur
-  `tg_recipe_photo` n'accepte que ce format. Une migration compatible ajoute `image_path` (chemin d'objet),
-  rempli à côté d'`image_url` ; le déclencheur accepte les deux. La nouvelle appli ne lit que `image_path`,
-  mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url` n'est retirée
-  qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
-- L'API sert les images par un relais `GET /api/v1/images/{id}` : photos du seau privé, et images des sites
-  d'origine copiées une fois dans le seau, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF
-  ouvert). Cache côté navigateur par `ETag`, pas de cache disque dans le conteneur.
+  `tg_recipe_photo` n'accepte que ce format. La migration 0269 ajoute `image_path` (chemin d'objet,
+  `<foyer>/<fichier>` ou `catalogue/<fichier>`, sans sous-dossier ni `..`), gardé par `tg_recipe_image_path` :
+  hors rôle de service, seulement sur une recette de son foyer et dans son dossier. La nouvelle appli ne lit
+  que `image_path`, mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url`
+  n'est retirée qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
+- **La photo d'un plat reste dans le seau public `photos-des-plats`** (0121), sous un nom tiré au hasard
+  (`<foyer>/<recette>-<16 hex>.jpg`) : l'ancienne appli la charge par son adresse publique tant qu'elle tourne.
+  Elle passe au seau privé quand `image_url` est retirée. `PUT /api/v1/recipes/{id}/photo` la décode et la
+  ré-encode en JPEG sans métadonnées (`infra/photos.py`, comme § 6.1), la pose sous un nom neuf, l'écrit sur
+  la recette sous verrou de la ligne, puis retire l'ancienne ; si l'écriture échoue, la neuve est retirée.
+- **L'image d'un site** est copiée une fois dans le seau privé `images-des-sites` (0269, 2 Mio, JPEG, PNG,
+  WEBP), sous `catalogue/<recette>-<16 hex>.<ext>`, au premier accès du relais à une recette **du catalogue**
+  qui n'a que `image_url` (R13b). Elle n'est lue que chez un hôte de la liste blanche `POPOTE_HOTES_DES_IMAGES`
+  (vide par défaut : aucune image de site ne se lit), **à chaque saut** de redirection, par le client épinglé
+  de § 6.3 (adresses publiques, `robots.txt`, 10 s, 2 Mio) : le relais n'est pas un SSRF ouvert. Le corps
+  doit commencer par la signature du type annoncé (JPEG, PNG ou WEBP), sinon rien n'est gardé. La copie est
+  écrite par le rôle de service (seul admis sous `catalogue/`), et seulement si la recette montre encore cette
+  adresse sans copie : de deux premiers accès ensemble, l'un écrit, l'autre retire la sienne. Une adresse
+  refusée n'est pas relue pendant une heure (mémoire du processus, 1 000 adresses au plus). Aucune donnée de
+  la personne ne part au site : la requête ne porte que l'adresse du catalogue.
+- **La photo de plat posée par l'ancienne appli** (`image_url` publique de `photos-des-plats`, `image_path`
+  nulle) se sert depuis son chemin, sans copie ni écriture, si ce chemin est dans le dossier du foyer de la
+  recette ; une recette du foyer qui ne montre qu'une image de site n'a pas d'image (seul le catalogue est
+  copié).
+- L'API sert les deux par un relais `GET /api/v1/images/{id}` (`id` : la recette), lu sous la RLS de la
+  personne : une recette d'un autre foyer n'a pas d'image pour elle. Réponse sans exécution possible
+  (`Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, type pris dans une liste fermée),
+  cache du navigateur par `ETag` (le nom de l'objet : un `304` ne lit pas le stockage), aucun cache disque
+  dans le conteneur. Le client du stockage (`infra/storage.py`) envoie la clé secrète dans `apikey` seul,
+  sans suivre de redirection ni de mandataire du poste, avec des délais finis et une réponse bornée ;
+  injoignable, il rend `503 stockage_indisponible`.
+- **Restes connus** : une recette ou un foyer supprimés laissent leurs objets dans le seau, comme les photos
+  que l'ancienne appli a posées (nommées par `image_url` seule) quand une nouvelle les remplace. La liste
+  blanche se relève sur la prod (requête en lecture seule de `exploitation.md`, « Les hôtes des images »).
 
 ### 6.3 Lecture du lien d'une recette
 
@@ -2097,6 +2124,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Ce qui sort.** La route est signée (`404` sinon, § 3.10 des normes) et hors contrat ; sa réponse ne contient que des nombres. Ni l'adresse, ni les clés de l'abonné, ni la clé VAPID n'entrent dans un journal (`repr=False` sur la ligne, la passe ne journalise que le nom d'un type d'erreur).
 - **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
 - **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.
+- **Le faux déclencheur de l'essai** (Budget cœur C14, migration 0525, `api/internes_demonstration.py`). `POST /internal/push/budget-demonstration` n'est montée que hors production (`POPOTE_ENV` est obligatoire, sans valeur par défaut ; `test_internes.py` le vérifie pour chaque environnement), signée comme les autres. Elle envoie les neuf textes du Budget, qui ne portent aucun montant, avec un prénom de démonstration : rien d'une donnée de la personne ne part, et la réponse ne contient que des nombres. Seuls les appareils en service de la personne nommée reçoivent ; une clé de démonstration rejouée ne prend rien ; 15 s au plus, sous le délai de la route. La fonction `prend_la_demonstration_budget` existe aussi en production, à `popote_api` seul et sans appelant : elle n'ouvre rien que `met_en_file_une_notification` n'ouvre déjà. Une ligne restée non classée (processus tué, délai dépassé) est reprise par la passe, qui relit sa condition et l'écarte ; si cette condition était devenue vraie sur l'essai entre-temps, la notification partirait comme la vraie, avec ses vrais paramètres : accepté.
 
 ### 4.39 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
 
