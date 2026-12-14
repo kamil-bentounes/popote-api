@@ -584,7 +584,7 @@ async def test_les_ecrans_ouverts_a_la_personne_avec_leurs_parametres(world: Wor
 
 
 async def test_les_ecrans_d_une_personne_sans_foyer(world: World) -> None:
-    assert set(await screens(world.orpheline)) == {"/compte", "/compte/supprimer"}
+    assert set(await screens(world.orpheline)) == {"/compte", "/compte/supprimer", "/reglages/aide/bug"}
 
 
 async def test_la_recherche_d_ecrans_filtre_par_nom(world: World) -> None:
