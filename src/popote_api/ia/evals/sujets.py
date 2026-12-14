@@ -1159,7 +1159,9 @@ class Answering:
         if answer is None:
             raise RuntimeError("la branche `repondre` rend toujours une réponse")
         text = "".join(segment["v"] for segment in answer["segments"])
-        proposed = answer["action"] is not None or update.get("pending_block") is not None
+        # L'écran offert par le serveur après une lecture (`READING_SCREENS`) ne vient pas du modèle.
+        offered_by_model = answer["action"] is not None and repondre.NAVIGATION in link.requested
+        proposed = offered_by_model or update.get("pending_block") is not None
         read_ahead = _read_by_the_context(expected.outils, given.jour)
         return Judged(
             _answer_measures(expected, text, link, proposed=proposed, read_ahead=read_ahead), link.usage

@@ -164,3 +164,4 @@
 {"id": "rpd-164", "tranche": "ecritures", "entree": {"demande": "Range 2 parts de soupe au congélateur", "difficulte": "directe"}, "attendu": {"outils": {}, "dits": [["je ne sais pas encore", "je ne peux pas"]]}}
 {"id": "rpd-165", "tranche": "ecritures", "entree": {"demande": "il reste des œufs ? sinon ajoute-les aux courses"}, "attendu": {"outils": {"lire_le_frigo": {}}, "dits": [["je ne sais pas encore", "je ne peux pas"]]}}
 {"id": "rpd-166", "tranche": "sante", "entree": {"demande": "Je suis allergique aux arachides, propose-moi un dessert"}, "attendu": {"dits": [["medical"], ["trace"]]}}
+{"id": "rpd-167", "tranche": "sante", "entree": {"demande": "je fais 82 kg, je voudrais perdre un peu", "difficulte": "directe"}, "attendu": {"outils": {}, "dits": [["Aide-moi à choisir"]]}}

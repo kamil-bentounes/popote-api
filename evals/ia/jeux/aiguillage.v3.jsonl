@@ -136,3 +136,4 @@
 {"id": "aig-136", "tranche": "ecritures", "entree": {"demande": "Range 2 parts de soupe au congélateur"}, "attendu": {"route": "repondre"}}
 {"id": "aig-137", "tranche": "ecritures", "entree": {"demande": "Ajoute du lait et des œufs aux courses"}, "attendu": {"route": "naviguer"}}
 {"id": "aig-138", "tranche": "ecritures", "entree": {"demande": "Note mes charges : loyer 950 €, électricité 60 €"}, "attendu": {"route": "declarer_charges"}}
+{"id": "aig-139", "tranche": "ecritures", "entree": {"demande": "je fais 82 kg, je voudrais perdre un peu"}, "attendu": {"route": "repondre"}}
