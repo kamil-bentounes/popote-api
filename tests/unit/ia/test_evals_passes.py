@@ -10,17 +10,20 @@ from typing import Any, Final
 
 import pytest
 
-from popote_api.ia.adaptateurs.base import Reply, SimulatedModel, Usage, reply
+from popote_api.ia.adaptateurs.base import Reply, SimulatedModel, TransientError, Usage, reply
+from popote_api.ia.config import ProviderTier
 from popote_api.ia.evals import __main__ as evals_main
 from popote_api.ia.evals.__main__ import main
-from popote_api.ia.evals.execution import CaseResult, Run, estimate_microusd
+from popote_api.ia.evals.cadence import Cadence
+from popote_api.ia.evals.execution import CaseResult, Run, estimate_microusd, estimate_units, run
 from popote_api.ia.evals.jeux import Case, Dataset, load_dataset, sample
 from popote_api.ia.evals.rapport import private_reasons
 from popote_api.ia.evals.sujets import Answering, Routing, Subject
-from popote_api.ia.llm_config import ChainEntry, ThinkingLevel, load_llm_config
+from popote_api.ia.llm_config import ChainEntry, LimitUnit, ThinkingLevel, load_llm_config
 from popote_api.ia.prix import call_cost_microusd, worst_case_microusd
 
 LINK: Final = "gemini_payant/gemini-3.5-flash-lite"
+GROQ: Final = "groq/qwen/qwen3.8-27b"
 WITNESS: Final = "TEMOIN-9c2e"
 SECRET_SLICE: Final = "intime"
 
@@ -555,3 +558,98 @@ def test_le_jeu_prive_suit_sa_baseline() -> None:
     reasons = private_reasons(_private_run(failures=10, count=100), 100, {("prive", "route"): 100.0})
 
     assert any(reason.startswith("régression prive/route") for reason in reasons)
+
+
+# La cadence des maillons gratuits
+
+_ROUTE: Final = json.dumps(
+    {"route": "naviguer", "confidence": 0.9, "difficulty": "directe", "data_needed": []}
+)
+
+
+async def test_l_attente_de_la_cadence_ne_compte_pas_dans_la_latence(tmp_path: Path) -> None:
+    dataset = load_dataset(_routing(tmp_path, 1))
+    model = SimulatedModel({GROQ: [TransientError(retry_after=0.3), reply(_ROUTE)]})
+
+    (played,) = await run(
+        dataset,
+        [Routing()],
+        client=model,
+        config=load_llm_config(),
+        link=GROQ,
+        thinking=None,
+        budget=1,
+        cadence=Cadence(load_llm_config()),
+    )
+
+    assert played.stopped is None
+    assert played.results[0].latency_ms < 300
+
+
+@pytest.mark.parametrize(("cases", "unit"), [(30, "jour"), (1500, "jours")])
+def test_le_calendrier_d_un_maillon_gratuit_s_affiche_avant_de_partir(
+    cases: int, unit: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jeu = _routing(tmp_path / "jeux", cases)
+    units = estimate_units(load_dataset(jeu), [Routing()], config=load_llm_config(), link=GROQ, thinking=None)
+    days = max(units[LimitUnit.TOKENS] / 80_000, units[LimitUnit.REQUESTS] / 400)
+
+    code = main(["--jeu", str(jeu), "--candidats", f"{GROQ},{LINK}", *_arguments(tmp_path)], {})
+
+    assert code == 0
+    output = capsys.readouterr().out
+    written = f"{days:.1f}".replace(".", ",")
+    assert f"calendrier aiguillage {GROQ} sans réflexion : {written} {unit}\n" in output
+    assert f"calendrier aiguillage {LINK}" not in output
+    assert f"calendrier : {written} {unit} au moins" in output
+
+
+def test_un_appel_qui_ne_tiendrait_jamais_dans_une_limite_arrete_tout_avant_de_partir(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    written = (Path(evals_main.__file__).parents[1] / "llm-config.yaml").read_text(encoding="utf-8")
+    config = tmp_path / "llm-config.yaml"
+    # 8 000 jetons par jour : la part de l'évaluation n'en a que 3 200, sous les plus longues recettes.
+    config.write_text(
+        written.replace(
+            "{unit: tokens, window: day, maximum: 200000}", "{unit: tokens, window: day, maximum: 8000}"
+        ),
+        encoding="utf-8",
+    )
+    jeu = Path(__file__).parents[3] / "evals" / "ia" / "jeux" / "recette_texte.v1.jsonl"
+
+    code = main(["--jeu", str(jeu), "--maillon", GROQ, "--config", str(config), *_arguments(tmp_path)], {})
+
+    assert code == 2
+    error = capsys.readouterr().err
+    assert f"recette_texte {GROQ} sans réflexion : un appel de " in error
+    assert "jetons pour 3200 par jour" in error
+    assert not (tmp_path / "rapports").exists()
+
+
+def test_une_passe_reelle_sur_un_maillon_gratuit_suit_la_cadence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 2)
+    model = SimulatedModel({GROQ: [reply(_ROUTE), TransientError(retry_after=0.01), reply(_ROUTE)]})
+
+    async def clients(*_: object) -> dict[ProviderTier, SimulatedModel]:
+        return {ProviderTier.GROQ: model}
+
+    monkeypatch.setattr(evals_main, "_real_clients", clients)
+
+    code = main(
+        [
+            "--jeu",
+            str(jeu),
+            "--maillon",
+            GROQ,
+            "--budget-usd",
+            "0.01",
+            *_arguments(tmp_path, simulated=False),
+        ],
+        {"POPOTE_EVAL_REEL": "1"},
+    )
+
+    assert code == 0
+    assert len(model.sent) == 3

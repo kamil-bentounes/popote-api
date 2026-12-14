@@ -66,6 +66,15 @@ class QuestionDuReste(Sortie):
     )
     proposer: PersonneNommee | None = Field(description="L'auteur de la proposition ouverte.")
     proposal_id: UUID | None = Field(description="La proposition ouverte, que l'autre accepte ou refuse.")
+    proposed_choice: ChoixDuReste | None = Field(
+        description="La réponse que la proposition ouverte demande d'accepter ; nulle hors de `proposed`."
+    )
+    proposed_always: bool | None = Field(
+        description=(
+            "« Toujours pareil » : acceptée, la réponse proposée devient aussi la règle du foyer ; nul hors "
+            "de `proposed`."
+        )
+    )
     choice: ChoixDuReste | None = Field(description="La réponse acceptée, une fois décidé.")
     by_rule: bool = Field(description="Décidé seul, par la règle du foyer, sans proposition.")
     effective_month: Mois | None = Field(description="« Le déduire » décidé : le virement qui baisse.")
