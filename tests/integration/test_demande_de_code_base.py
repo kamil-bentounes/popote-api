@@ -753,7 +753,7 @@ def test_les_portees_de_la_base_sont_celles_que_les_fonctions_emploient(
     assert employees <= autorisees
     assert PORTEES_DE_S5 <= employees <= autorisees
     assert autorisees == {
-        "account", "ip", "reset", "invitation_ip", "invitation_link", *PORTEES_DE_S5,
+        "account", "ip", "invitation_ip", "invitation_link", *PORTEES_DE_S5,
         "couple", "compte_entier", "cle_ip", "cle_defi_ip", "code_reauth",
         "renouvellement_ip", "renouvellement_lien",
     }  # fmt: skip

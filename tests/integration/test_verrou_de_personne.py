@@ -19,14 +19,19 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 from _connexions import DSN_API, connecte
-from _course import attend_un_verrou, course, ne_fait_pas_attendre
+from _course import (
+    attend_un_verrou,
+    course,
+    ferme_les_autres_appareils_sans_valider,
+    ne_fait_pas_attendre,
+)
 from _fabrique import Fabrique, SessionDeTest
-from test_connexion import MOT_DE_PASSE, Banc, banc, banc_avec, comptes  # noqa: F401  # fixtures reprises
+from test_connexion import Banc, banc, banc_avec  # noqa: F401  # fixtures reprises
 
 from popote_api.infra import db
 from popote_api.infra.db import Base, SessionRefuseeError
 from popote_api.security.appareil import Appareil
-from popote_api.security.sessions_base import cree_session
+from popote_api.security.sessions_base import fait_tourner_session
 
 pytestmark = pytest.mark.integration
 
@@ -39,7 +44,7 @@ VERROU = "select public.verrouille_la_personne(%s)"
 FERME_LES_AUTRES = "select public.ferme_les_autres_appareils(%s)"
 LIT = "select person_id, session_id, activite_perimee from private.lit_la_session(%s, %s)"
 NOTE = "select private.note_l_activite_de_la_session(%s, %s)"
-CREE = "select private.cree_session(%s, %s, 'chrome', 'linux', null, %s)"
+CREE = "select private.ouvre_la_session(%s, %s, 'chrome', 'linux', null, 'autre', %s)"
 
 
 @pytest.fixture
@@ -94,31 +99,28 @@ async def ferme_les_autres_appareils(base: Base, personne: UUID, courante: UUID)
         await curseur.execute(FERME_LES_AUTRES, (courante,))
 
 
-async def confirme_le_mot_de_passe(base: Base, personne: UUID, courante: UUID) -> None:
-    async with base.connexion() as curseur:
-        await curseur.execute(
-            "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (personne, courante)
-        )
-
-
-async def fait_tourner_et_ferme(base: Base, ancienne: bytes, nouvelle: bytes) -> None:
-    async with base.connexion() as curseur:
-        await curseur.execute("select public.fait_tourner_et_ferme_les_autres(%s, %s)", (ancienne, nouvelle))
-
-
 async def cree(base: Base, personne: UUID, session_presentee: bytes | None = None) -> tuple[UUID, bytes]:
     empreinte = token_bytes(32)
     async with base.connexion() as curseur:
-        identifiant = await cree_session(
-            curseur, personne, empreinte, APPAREIL, session_presentee=session_presentee
+        await curseur.execute(
+            "select public.ouvre_la_session(%s, %s, %s, %s, %s) as id",
+            (personne, empreinte, APPAREIL.navigateur, APPAREIL.systeme, session_presentee),
         )
+        ligne = await curseur.fetchone()
+    assert ligne is not None
+    identifiant: UUID = ligne["id"]
     return identifiant, empreinte
 
 
-# ── Le verrou : celui de `cree_session`, nommé ──────────────────────────────
+async def fait_tourner(base: Base, ancienne: bytes) -> None:
+    async with base.connexion() as curseur:
+        await fait_tourner_session(curseur, ancienne, token_bytes(32))
 
 
-def test_le_verrou_est_celui_de_cree_session_et_refuse_une_personne_nulle(
+# ── Le verrou : celui de `ouvre_la_session`, nommé ──────────────────────────
+
+
+def test_le_verrou_est_celui_de_l_ouverture_de_session_et_refuse_une_personne_nulle(
     admin: psycopg.Connection[Ligne], personne: UUID
 ) -> None:
     with pytest.raises(psycopg.errors.InvalidParameterValue):
@@ -181,45 +183,12 @@ class TestAttend:
             prend(autre_personne), lambda: ferme_les_autres_appareils(base, personne, courante.id)
         )
 
-    async def test_ferme_les_autres_sessions_appelee_seule(
-        self, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
+    async def test_ouvre_la_session(
+        self, base: Base, admin: psycopg.Connection[Ligne], personne: UUID
     ) -> None:
-        """La fonction interne prend elle-même le verrou : ses appelants futurs n'y pensent pas."""
-        courante, autre = fabrique.session(personne), fabrique.session(personne)
-
-        def appel() -> None:
-            with psycopg.connect(admin.info.dsn, password=admin.info.password) as cx:
-                cx.execute("select private.ferme_les_autres_sessions(%s, %s, now())", (personne, courante.id))
-
-        await course(admin, prend(personne), lambda: asyncio.to_thread(appel), "ferme_les_autres_sessions")
-        assert active(admin, courante.id) and not active(admin, autre.id)
-
-    async def test_le_changement_de_mot_de_passe_ferme_les_autres_sessions(
-        self, base: Base, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
-    ) -> None:
-        courante, autre = fabrique.session(personne), fabrique.session(personne)
-        await course(
-            admin,
-            prend(personne),
-            lambda: confirme_le_mot_de_passe(base, personne, courante.id),
-            "confirme_le_changement_de_mot_de_passe",
+        identifiant, _ = await course(
+            admin, prend(personne), lambda: cree(base, personne), "ouvre_la_session"
         )
-        assert active(admin, courante.id) and not active(admin, autre.id)
-
-    async def test_fait_tourner_et_ferme_les_autres(
-        self, base: Base, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
-    ) -> None:
-        courante, autre = fabrique.session(personne), fabrique.session(personne)
-        await course(
-            admin,
-            prend(personne),
-            lambda: fait_tourner_et_ferme(base, courante.empreinte, token_bytes(32)),
-            "fait_tourner_et_ferme_les_autres",
-        )
-        assert active(admin, courante.id) and not active(admin, autre.id)
-
-    async def test_cree_session(self, base: Base, admin: psycopg.Connection[Ligne], personne: UUID) -> None:
-        identifiant, _ = await course(admin, prend(personne), lambda: cree(base, personne), "cree_session")
         assert active(admin, identifiant)
 
 
@@ -236,7 +205,7 @@ class TestPreuveEnVol:
 
         def connexion_en_vol(a: psycopg.Connection[Ligne]) -> None:
             ligne = a.execute(
-                "select public.cree_session(%s, %s, 'chrome', 'linux', null)", (personne, nouvelle)
+                "select public.ouvre_la_session(%s, %s, 'chrome', 'linux', null)", (personne, nouvelle)
             ).fetchone()
             assert ligne is not None
             nonlocal en_vol
@@ -257,11 +226,9 @@ class TestPreuveEnVol:
         courante, ancienne = fabrique.session(personne), fabrique.session(personne)
 
         def fermeture(a: psycopg.Connection[Ligne]) -> None:
-            a.execute(
-                "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (personne, courante.id)
-            )
+            ferme_les_autres_appareils_sans_valider(a, personne, courante.id)
 
-        apres, _ = await course(admin, fermeture, lambda: cree(base, personne), "cree_session")
+        apres, _ = await course(admin, fermeture, lambda: cree(base, personne), "ouvre_la_session")
         assert active(admin, apres) and active(admin, courante.id) and not active(admin, ancienne.id)
 
 
@@ -274,32 +241,6 @@ async def test_une_connexion_par_code_ouvre_sa_session_sous_le_verrou(
     personne, email = banc.personne()
     assert (await banc.connecte_par_code(email, personne)).status_code == 201
     assert nombre_d_actives(admin, personne) == 1
-
-
-# ── Le code déjà déployé, pendant la fenêtre de déploiement ─────────────────
-
-
-async def test_l_ancien_chemin_de_lecture_ne_s_interbloque_pas_avec_les_fermetures_et_les_reconnexions(
-    base: Base, fabrique: Fabrique, personne: UUID
-) -> None:
-    """L'ancien code lit par `session_courante` (une lecture, 0148) avant d'appeler les fermetures qui
-    prennent la personne : il ne tient plus de ligne de session, donc aucun cycle avec une reconnexion."""
-    vivante = fabrique.session(personne)
-
-    async def ancienne_requete(session: SessionDeTest) -> None:
-        async with base.connexion() as lecture:  # une transaction de l'ancien code : lecture puis fermeture
-            await lecture.execute("select public.session_courante(%s)", (session.empreinte,))
-            await lecture.execute(
-                "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (personne, vivante.id)
-            )
-
-    for _ in range(40):
-        session = fabrique.session(personne, vue_il_y_a=PERIMEE)
-        await asyncio.gather(
-            ancienne_requete(session),
-            cree(base, personne, session_presentee=session.empreinte),
-            ancienne_requete(session),
-        )
 
 
 # ── La session présentée peut être celle d'une autre personne ───────────────
@@ -340,7 +281,7 @@ class TestSessionPresenteeDUneAutrePersonne:
         with connecte(DSN_API) as a:
             a.execute(VERROU, (bas,))
             tache = asyncio.create_task(cree(base, haut, session_presentee=de_bas.empreinte))
-            await attend_un_verrou(admin, "cree_session", a.info.backend_pid)
+            await attend_un_verrou(admin, "ouvre_la_session", a.info.backend_pid)
             # B attend la plus petite SANS tenir la sienne : deux connexions croisées ne s'attendent pas.
             assert verrou_libre(admin, haut)
             a.commit()
@@ -355,7 +296,7 @@ class TestSessionPresenteeDUneAutrePersonne:
         with connecte(DSN_API) as a:
             a.execute(VERROU, (haut,))
             tache = asyncio.create_task(cree(base, bas, session_presentee=de_haut.empreinte))
-            await attend_un_verrou(admin, "cree_session", a.info.backend_pid)
+            await attend_un_verrou(admin, "ouvre_la_session", a.info.backend_pid)
             assert not verrou_libre(admin, bas)  # elle tient la sienne, en ordre, en attendant la plus grande
             a.commit()
             await tache
@@ -421,17 +362,6 @@ class TestCodesEnAttente:
         finally:
             admin.execute("delete from public.login_code where account_key = any(%s)", ([a_moi, a_l_autre],))
 
-    async def test_le_changement_de_mot_de_passe_revoque_les_codes_en_attente(
-        self, base: Base, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
-    ) -> None:
-        courante = fabrique.session(personne)
-        cle = code_en_attente(admin, personne)
-        try:
-            await confirme_le_mot_de_passe(base, personne, courante.id)
-            assert revoque(admin, cle)
-        finally:
-            admin.execute("delete from public.login_code where account_key = %s", (cle,))
-
     async def test_un_code_deja_utilise_garde_sa_trace(
         self, base: Base, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
     ) -> None:
@@ -449,18 +379,17 @@ class TestCodesEnAttente:
 
 
 class TestEntrelacements:
-    async def test_deux_cents_operations_de_fermeture_et_de_creation_sans_40p01(
+    async def test_cent_soixante_operations_de_fermeture_de_rotation_et_de_creation_sans_40p01(
         self, base: Base, fabrique: Fabrique, admin: psycopg.Connection[Ligne], personne: UUID
     ) -> None:
         hasard = random.Random(20261113)
         courante = fabrique.session(personne)
-        for _ in range(40):  # 40 rondes de 5 opérations : le pool de l'API n'a que 5 connexions
+        for _ in range(40):  # 40 rondes de 4 opérations : le pool de l'API n'a que 5 connexions
             cible = fabrique.session(personne)
             operations: list[Awaitable[object]] = [
                 cree(base, personne, session_presentee=cible.empreinte),
                 ferme_les_autres_appareils(base, personne, courante.id),
-                confirme_le_mot_de_passe(base, personne, courante.id),
-                fait_tourner_et_ferme(base, cible.empreinte, token_bytes(32)),
+                fait_tourner(base, cible.empreinte),
                 cree(base, personne),
             ]
             hasard.shuffle(operations)

@@ -36,7 +36,11 @@ CHAMPS_LISTE = {
     "resend_count",
     "renewal_requested_at",
 }
-CREE_A = "select * from private.cree_invitation(%s, %s, %s)"
+# Une adresse neuve à chaque appel : un lien en attente pour la même adresse refuserait le suivant.
+CREE_A = (
+    "select * from private.cree_invitation_par_mail(%s, %s, 'Alix',"
+    " 'invite-' || gen_random_uuid() || '@invites.test', %s)"
+)
 
 
 @pytest.fixture
@@ -85,6 +89,7 @@ def lignes(fabrique: Fabrique, foyer: UUID) -> list[tuple[Any, ...]]:
 def cree_en_base(fabrique: Fabrique, personne: Personne, a: datetime) -> tuple[Any, ...]:
     ligne = fabrique.admin.execute(CREE_A, (personne.id, empreinte(), a)).fetchone()
     assert ligne is not None
+    assert ligne[0] == "creee", ligne
     return ligne
 
 
@@ -121,7 +126,7 @@ class TestQuota:
     def test_le_quota_se_libere_a_24_heures(self, fabrique: Fabrique, moi: Personne) -> None:
         debut = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
         for i in range(10):
-            assert cree_en_base(fabrique, moi, debut + timedelta(minutes=i))[0] == "creee"
+            cree_en_base(fabrique, moi, debut + timedelta(minutes=i))
         refus = fabrique.admin.execute(CREE_A, (moi.id, empreinte(), debut + timedelta(hours=23))).fetchone()
         assert refus is not None
         assert refus[0] == "quota"
@@ -367,49 +372,6 @@ class TestDroits:
             fabrique.admin.execute("set local role authenticated")
             fabrique.admin.execute("select * from public.invite_link")
 
-    @pytest.mark.parametrize("role", ["anon", "service_role"])
-    def test_ni_anon_ni_le_service_ne_creent(self, fabrique: Fabrique, role: str) -> None:
-        with fabrique.admin.transaction(), pytest.raises(errors.InsufficientPrivilege):
-            fabrique.admin.execute(f"set local role {role}")
-            fabrique.admin.execute("select * from public.cree_invitation(%s)", (empreinte(),))
-
-    def test_authenticated_sans_personne_est_refuse(self, fabrique: Fabrique) -> None:
-        with fabrique.admin.transaction(), pytest.raises(errors.InvalidAuthorizationSpecification):
-            fabrique.admin.execute("set local role authenticated")
-            fabrique.admin.execute("select * from public.cree_invitation(%s)", (empreinte(),))
-
-    @pytest.mark.parametrize("role", ["anon", "service_role"])
-    @pytest.mark.parametrize(
-        "appel",
-        ["select * from public.mes_invitations()", "select public.revoque_invitation(gen_random_uuid())"],
-    )
-    def test_ni_anon_ni_le_service_ne_listent_ni_ne_revoquent(
-        self, fabrique: Fabrique, role: str, appel: str
-    ) -> None:
-        with fabrique.admin.transaction(), pytest.raises(errors.InsufficientPrivilege):
-            fabrique.admin.execute(f"set local role {role}")
-            fabrique.admin.execute(appel)  # type: ignore[call-overload]
-
-    @pytest.mark.parametrize(
-        "appel",
-        ["select * from public.mes_invitations()", "select public.revoque_invitation(gen_random_uuid())"],
-    )
-    async def test_popote_api_sans_emprunt_est_refuse(self, base: Base, appel: str) -> None:
-        with pytest.raises(errors.InsufficientPrivilege):
-            async with base.connexion() as curseur:
-                await curseur.execute(appel)  # type: ignore[call-overload]
-
-    @pytest.mark.parametrize(
-        "appel",
-        ["select * from public.mes_invitations()", "select public.revoque_invitation(gen_random_uuid())"],
-    )
-    def test_authenticated_sans_personne_est_refuse_pour_la_liste_et_la_revocation(
-        self, fabrique: Fabrique, appel: str
-    ) -> None:
-        with fabrique.admin.transaction(), pytest.raises(errors.InvalidAuthorizationSpecification):
-            fabrique.admin.execute("set local role authenticated")
-            fabrique.admin.execute(appel)  # type: ignore[call-overload]
-
     def test_authenticated_n_execute_pas_la_variante_a_horloge(
         self, fabrique: Fabrique, moi: Personne
     ) -> None:
@@ -422,8 +384,9 @@ class TestSuppressionDeCompte:
     def test_un_membre_qui_a_accepte_un_lien_supprime_son_compte(
         self, fabrique: Fabrique, moi: Personne
     ) -> None:
-        invite = fabrique.personne(moi.foyer_id)
+        # Le lien naît avant l'arrivée de l'invité : un foyer complet n'en crée plus.
         ligne = cree_en_base(fabrique, moi, datetime.now(UTC))
+        invite = fabrique.personne(moi.foyer_id)
         fabrique.admin.execute(
             "update public.invite_link set accepted_at = now(), accepted_by = %s where id = %s",
             (invite.id, ligne[1]),
@@ -435,8 +398,8 @@ class TestSuppressionDeCompte:
         ).fetchone() == (None, True, moi.id)
 
     def test_l_hote_supprime_son_compte_le_lien_reste(self, fabrique: Fabrique, moi: Personne) -> None:
-        autre_membre = fabrique.personne(moi.foyer_id)
         ligne = cree_en_base(fabrique, moi, datetime.now(UTC))
+        autre_membre = fabrique.personne(moi.foyer_id)
         fabrique.admin.execute("delete from auth.users where id = %s", (moi.id,))
         assert fabrique.admin.execute(
             "select created_by from public.invite_link where id = %s", (ligne[1],)

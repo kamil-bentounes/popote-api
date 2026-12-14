@@ -20,7 +20,6 @@ import httpx
 import pytest
 from _client import NOM_DU_COOKIE, client_de
 from _fabrique import Fabrique
-from test_verifie_mot_de_passe import Comptes
 
 from popote_api.config import Settings
 from popote_api.infra.db import Base
@@ -28,7 +27,6 @@ from popote_api.main import create_app
 from popote_api.security import connexion as modele_connexion
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.jeton import empreinte_du_jeton
-from popote_api.security.mots_de_passe import candidats_de_connexion
 
 pytestmark = pytest.mark.integration
 
@@ -40,13 +38,13 @@ MESSAGE = "Code incorrect ou expiré."
 
 
 class Banc:
-    def __init__(self, base: Base, fabrique: Fabrique, comptes: Comptes, **reglages: Any) -> None:
+    def __init__(self, base: Base, fabrique: Fabrique, **reglages: Any) -> None:
         self.reglages = Settings.model_validate(
             {"env": "local", "json_logs": False, "identity_pepper": POIVRE} | reglages
         )
         self.app = create_app(self.reglages)
         self.app.state.base = base
-        self.fabrique, self.comptes = fabrique, comptes
+        self.fabrique = fabrique
         self.empreintes = Empreintes.depuis(self.reglages)
         self.ip = f"203.0.113.{random.randint(1, 254)}"  # une IP de test par banc
         self.cles: list[bytes] = [self.empreintes.cle_ip_requise(self.ip)]
@@ -61,11 +59,8 @@ class Banc:
         transport = httpx.ASGITransport(app=self.app, client=(ip or self.ip, 5000))
         return httpx.AsyncClient(transport=transport, base_url="http://test")
 
-    def compte(self, mot_de_passe: str = MOT_DE_PASSE) -> tuple[UUID, str]:
-        return self.comptes.bon(mot_de_passe)
-
     def personne(self) -> tuple[UUID, str]:
-        """Une personne avec profil et foyer ; son mot de passe ne sert à rien ici."""
+        """Une personne avec profil et foyer : `(identifiant, adresse)`."""
         personne = self.fabrique.personne(self.fabrique.foyer())
         ligne = self.fabrique.admin.execute(
             "select email from auth.users where id = %s", (personne.id,)
@@ -128,16 +123,6 @@ class Banc:
         envoye = f"{(int(bon) + 1) % 10**6:06d}" if faux else bon
         return await self.poste(email, identifiant, envoye, client=client, **plus)
 
-    async def mot_de_passe_est_bon(self, email: str, mot_de_passe: str) -> bool:
-        """Le mot de passe de ce compte est-il celui-là ? (variante par adresse, en propriétaire : 0150)."""
-        for candidat in candidats_de_connexion(mot_de_passe):
-            ligne = self.fabrique.admin.execute(
-                "select public.verifie_mot_de_passe(%s, %s)", (email, candidat)
-            ).fetchone()
-            if ligne is not None and ligne[0] is not None:
-                return True
-        return False
-
     def lignes(self, requete: str, *args: object) -> list[tuple[Any, ...]]:
         return self.fabrique.admin.execute(requete, args).fetchall()  # type: ignore[arg-type]
 
@@ -151,12 +136,12 @@ class Banc:
 
 
 @pytest.fixture
-async def banc_avec(base: Base, fabrique: Fabrique, comptes: Comptes) -> AsyncIterator[Callable[..., Banc]]:
+async def banc_avec(base: Base, fabrique: Fabrique) -> AsyncIterator[Callable[..., Banc]]:
     """Fabrique de bancs : leurs compteurs et événements sont retirés à la fin, même si le test échoue."""
     bancs: list[Banc] = []
 
     def fabrique_de_banc(**reglages: Any) -> Banc:
-        bancs.append(Banc(base, fabrique, comptes, **reglages))
+        bancs.append(Banc(base, fabrique, **reglages))
         return bancs[-1]
 
     yield fabrique_de_banc
@@ -167,11 +152,6 @@ async def banc_avec(base: Base, fabrique: Fabrique, comptes: Comptes) -> AsyncIt
 @pytest.fixture
 def banc(banc_avec: Callable[..., Banc]) -> Banc:
     return banc_avec()
-
-
-@pytest.fixture
-def comptes(fabrique: Fabrique) -> Comptes:
-    return Comptes(fabrique)
 
 
 @pytest.fixture

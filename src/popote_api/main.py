@@ -40,7 +40,6 @@ from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
 from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
-from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
@@ -69,6 +68,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     llm_config = load_llm_config()
     if settings.json_logs:
         journal.configure()
+    else:
+        journal.tait_les_journaux_bavards()
     base = Base.depuis_dsn(
         _secret(settings.database_url),
         _secret(settings.database_url_internal),
@@ -185,7 +186,6 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.page_reader = read_page
-    app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
     # Sans clé de modèle, rien ne part au modèle ; avec, rien non plus tant que `budget_classement_par_modele`
