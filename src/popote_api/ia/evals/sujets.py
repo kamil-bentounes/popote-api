@@ -519,7 +519,7 @@ def _meal_measures(
     expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
-    matches = _pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [said for _, said in pairs if said is not None]
     measures = {
@@ -546,7 +546,7 @@ def _meal_measures(
     return measures
 
 
-def _pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
+def pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
     """Pour chaque fragment attendu, la première ligne rendue encore libre dont un mot le commence."""
     free = list(lines)
     found: list[L | None] = []
@@ -668,7 +668,7 @@ def _charges_measures(
     expected: _ChargesExpected, said: declarer_charges.SaidCharges, lines: list[DeclaredCharge]
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase."""
-    matches = _pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [(line, kept) for line, kept in pairs if kept is not None]
     # Une ligne que rien n'attend serait proposée au Budget : la seule erreur qui coûte à la personne.
@@ -1252,7 +1252,7 @@ def _storing_measures(expected: RecapDraft, said: RecapDraft) -> dict[str, bool]
     for kind in dict.fromkeys(item.type for item in expected.items):
         wanted = [item for item in expected.items if item.type == kind]
         given = [item for item in said.items if item.type == kind]
-        found_of_kind = _pair([_item_name(item) for item in wanted], given, _item_name)
+        found_of_kind = pair([_item_name(item) for item in wanted], given, _item_name)
         pairs += zip(wanted, found_of_kind, strict=True)
     found = [item for _, item in pairs if item is not None]
     measures = {"sans_ligne_inventee": len(found) == len(said.items)}

@@ -31,6 +31,7 @@ from popote_api.ia.assistant import build_clients, close_clients
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.evals import audio
 from popote_api.ia.evals.audio import Dictation
+from popote_api.ia.evals.dialogue import ChargesDialogue
 from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, run
 from popote_api.ia.evals.image import Labeling
 from popote_api.ia.evals.jeux import (
@@ -62,8 +63,10 @@ MICROUSD_PER_USD: Final = 1_000_000
 # L'étage 2 du protocole (plan des évaluations, § 1) : le plus fort sur 20 cas par jeu difficile.
 STAGE_TWO_CASES: Final = 20
 _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
-# Les sujets qui lisent un fichier du jeu : ils reçoivent son dossier.
-_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
+# Les sujets écrits hors de `sujets.py`, qui ne les importe pas ; ceux qui lisent un fichier du jeu reçoivent
+# son dossier.
+_MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
+    "dialogue_charges": lambda media, prompt, config: ChargesDialogue(prompt),
     "etiquette": lambda media, prompt, config: Labeling(media, prompt),
     # La configuration exige une durée maximale de toute tâche audio.
     "dictee": lambda media, prompt, config: Dictation(
@@ -196,7 +199,7 @@ def _subjects(
     name: str, media: Media, prompts: Sequence[int | None], config: LlmConfig
 ) -> tuple[Subject, ...]:
     try:
-        if (build := _MEDIA_SUBJECTS.get(name)) is not None:
+        if (build := _MODULE_SUBJECTS.get(name)) is not None:
             return tuple(build(media, prompt, config) for prompt in prompts)
         return tuple(subject_for(name, prompt) for prompt in prompts)
     except FileNotFoundError as error:

@@ -1131,8 +1131,17 @@ sous un seul plafond.
   sortie ne citent un identifiant, une tranche ou un contenu ; une erreur de lecture ne dit que le numéro de
   ligne. Il ne bloque qu'à partir de 100 cas : une passe interrompue, un cas raté en tranche bloquante (compté,
   jamais nommé) ou une régression de `prive/<mesure>` sur les baselines.
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), le dialogue et
-  le juge, ni les seuils absolus de chaque jeu
+- **Le dialogue** (`dialogue_charges`, tâche `declarer_charges`) : la branche entière joue le dialogue phrase
+  après phrase sur un brouillon en mémoire, l'état du fil gardé d'un tour à l'autre ; une passe au modèle par
+  phrase, 30 phrases au plus. Entrée `{"tours": [{"personne": …} | {"ailleurs": …} | {"valide": true}]}` :
+  `ailleurs` est servi par une autre branche (l'état reste, le bloc proposé n'attend plus), `valide` pose le
+  bloc de la phrase qui précède, et rien n'est posé autrement. Attendu `{"lectures": [{lignes, rien}],
+  "posees": [{libelle, code, theme, centimes, periode?, mois?, portee?}], "rappel"}`, une lecture par phrase
+  dite à la branche (ce que rejoue `--simule`). Mesures `aucune_charge_perdue`, `sans_charge_inventee`,
+  `oublis_rappeles` (si attendu), et les erreurs par charge retrouvée (`themes`, `montants`, `portees`). Une
+  sortie illisible ou refusée perd sa phrase, comme une panne en ligne.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), le juge, ni les
+  seuils absolus de chaque jeu
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,
