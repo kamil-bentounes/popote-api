@@ -454,3 +454,37 @@ def test_les_limites_de_connexion_par_defaut_visent_le_couple_puis_le_compte_ent
         86400,
     )
     assert reglages.connexion_blocage_compte_entier_s == 3600
+
+
+def test_les_hotes_des_images_se_lisent_en_noms_et_sans_eux_aucune_image_de_site_n_est_lue() -> None:
+    assert Settings.model_validate(
+        {"env": "local", "hotes_des_images": "assets.afcdn.com, img.cuisineaz.com"}
+    ).hotes_des_images_admis == {"assets.afcdn.com", "img.cuisineaz.com"}
+    assert Settings.model_validate({"env": "local", "hotes_des_images": ""}).hotes_des_images_admis == set()
+    assert Settings.model_validate({"env": "local"}).hotes_des_images_admis == frozenset()
+
+
+@pytest.mark.parametrize(
+    "hotes",
+    [
+        "https://assets.afcdn.com",
+        "assets.afcdn.com:443",
+        "assets.afcdn.com/images",
+        "Assets.Afcdn.com",
+        "169.254.169.254",
+        "localhost",
+        "assets.afcdn.com,",
+        "*.afcdn.com",
+    ],
+)
+def test_un_hote_d_image_est_un_nom_public_seul(hotes: str) -> None:
+    with pytest.raises(ValidationError, match="hotes_des_images"):
+        Settings.model_validate({"env": "local", "hotes_des_images": hotes})
+
+
+def test_un_blocage_du_compte_entier_au_dela_du_plafond_est_refuse_au_demarrage() -> None:
+    """La base (0523) refuse un premier blocage du compte entier plus long que le plafond qu'il double."""
+    reglages = {"env": "local", "connexion_attente_max_s": 3600}
+    assert Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3600})
+    with pytest.raises(ValidationError, match="connexion_blocage_compte_entier_s"):
+        Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3601})

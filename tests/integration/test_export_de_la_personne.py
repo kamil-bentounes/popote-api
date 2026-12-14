@@ -108,6 +108,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "brouillon d'une lecture, purgé au bout de sept jours : l'archiver au départ le garderait plus"
     " longtemps ; effacé avec le profil, et la recette gardée est dans `recipe` (`created_by`)",
     (
+        "receipt_draft",
+        "person_id",
+    ): "ticket lu à relire, purgé au bout de sept jours : l'archiver au départ le garderait plus longtemps ;"
+    " effacé avec le profil, et le ticket enregistré est dans `receipt`",
+    (
         "budget_label_rule",
         "seat_id",
     ): "règle du foyer qui range un libellé de virement sous une place : un réglage du foyer",
@@ -250,6 +255,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "fil de conversation avec l'assistant, effacé avec le profil ; lu par `GET /me/export` (section"
     " `assistant_fils`, ses messages lus dans les points de contrôle)",
     ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui",
+    (
+        "ia_retour",
+        "person_id",
+    ): "« Ce n'est pas ça » sous une réponse de l'assistant : une cause, effacée au départ, avec le profil"
+    " et à 90 jours ; lu par `GET /me/export` (section `assistant_retours`)",
+    (
+        "ia_phrase_sortie",
+        "person_id",
+    ): "phrase gardée sortie vers le jeu privé : le registre, sans texte, mis à null avec le profil et retiré"
+    " au ménage suivant ; lu par `GET /me/export` (section `assistant_phrases`)",
     (
         "ia_fait",
         "person_id",

@@ -69,6 +69,12 @@ même sur les recettes du catalogue (`tg_recipe_source`) : le crawler de photos 
 `source_url`, la changer ferait écrire par le service la photo de la page de son choix.
 Une recette de foyer garde sa source modifiable par son foyer.
 
+`recipe.image_path` (0269, 200 caractères au plus) : le chemin de l'image dans le stockage,
+`<foyer>/<fichier>` (la photo du plat, seau `photos-des-plats`) ou `catalogue/<fichier>`
+(l'image d'un site, seau privé `images-des-sites`). Hors rôle de service, `tg_recipe_image_path`
+ne laisse poser ou retirer que la photo d'une recette de son foyer, dans son dossier ; une
+nouvelle photo remplit aussi `image_url` pour l'ancienne appli (`securite.md` § 6.2).
+
 Les colonnes du monde Cuisiner (0260), toutes nulles ou à défaut : l'appli en ligne
 écrit sans les connaître. `recipe_ingredient.state` (`recognized` · `to_confirm` ·
 `how_much` · `seasoning` · `no_quantity` · `not_recognized`) et `container_g` (le poids
@@ -139,7 +145,10 @@ Dans l'export, les brouillons de la personne seule. Une correction (`source_kind
 (`replaces_version`) ; gardée, elle met à jour la recette du foyer
 (`cuisiner_garde_une_correction`), ou crée sa copie d'une recette du catalogue et la
 remplace pour le foyer (`household_recipe_override`). Une étape dont la durée écrite change
-perd ses durées apprises, ses mesures et ses rallonges.
+perd ses durées apprises, ses mesures et ses rallonges. Une recette inventée (0501) garde
+son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
+l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
+réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
@@ -290,8 +299,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `is_service_role()` | `session_user = 'popote_internal'`, ou `session_user = 'authenticator'` avec le claim JWT `role = service_role` (branche retirée à J+2). Voir `docs/securite.md` § 5.1. |
 | `mon_email()` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `authenticated` seul (0134). L'adresse de `auth.uid()`, ou `NULL` : `user_profile` n'a pas d'e-mail et `authenticated` ne lit pas `auth.users`. Aucun paramètre : on ne peut demander que la sienne. Sert `GET /api/v1/me`. |
 | `session_personne(p_hash bytea)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul** (0133). La personne d'une session de connexion valide, ou `NULL` ; repousse l'échéance au plus une fois toutes les 5 minutes. Table `login_session` : hors des trois classes, RLS activée sans politique, aucun droit à aucun rôle de l'application (seuls les rôles de maintenance de Supabase, qui contournent la RLS, la lisent : elle ne garde que des empreintes SHA-256). Voir `docs/securite.md` § 4. |
+| `la_session_est_fermee(p_hash bytea)` | 0524, `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul**, lecture. Vrai si la session de ce jeton a été fermée (`revoked_at`) et que sa personne n'est ni bannie ni supprimée. L'API ne l'appelle que pour une session refusée : `401 session_fermee` au lieu de `401 pas_de_session`. Voir `docs/securite.md` § 4.4. |
 | `private.purge_invite_link(p_now, p_lot)` | Efface les liens dont la fin de vie (la première de l'échéance, de la révocation, de l'acceptation) date de plus de 30 jours ; par lots ; `pg_cron` `invite-link-purge` à 03 h 29 UTC, gardé comme 0126. |
-| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151 et 0152 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, 60 min fixes). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
+| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151, 0152 et 0523 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, puis 60 min qui doublent jusqu'à 24 h : 0523, `private.prend_un_creneau_du_compte_entier`). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
 | `consomme_invitation(p_hash)`, `rend_invitation(p_id)`, `termine_invitation(p_id, p_person)`, `reserve_reprise(p_key)`, `libere_reprise(p_key)`, `prend_un_creneau_invitation(p_scope, p_key, p_limit, p_window_s)` | 0144, `SECURITY DEFINER`, `search_path = ''`. Acceptation d'un lien (T13) : `prend_un_creneau_invitation` pour `popote_api` et `service_role`, les autres pour `service_role` seul (`etat_invitation` et `compte_pour_email` sont retirées par 0521). `consomme_invitation` : un seul `update` atomique. Table `reprise_en_cours` (réservation de 60 s par clé HMAC d'adresse), RLS forcée, sans droit. Scopes `invitation_ip` et `invitation_link` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.10. |
 | `journalise(p_kind, p_person, p_session, p_invitation, p_account_key, p_ip_hash, p_request_id)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` et `service_role` (le rôle courant, pas `popote_internal`), jamais par `authenticated` (0136). Écrit une ligne de `security_event` (liste fermée de types ; clés HMAC de 32 octets, jamais d'e-mail ni d'IP). La table : RLS forcée, sans politique, aucun droit. Aide interne `private.ecrit_evenement` et purge `private.purge_journal_securite(p_now, p_lot)` dans le schéma `private`, fermé à tout rôle applicatif ; purge quotidienne par `pg_cron` (échecs de connexion 90 jours, le reste 1 an). Voir `docs/securite.md` § 4.2. |
 | `tg_class_b_guard` | `BEFORE UPDATE` sur les 4 tables de classe B. Pose la traçabilité, refuse les lignes sûres d'une recette du catalogue (celles d'une recette du foyer se corrigent, 0502). Générique via `to_jsonb(old) ? 'confidence'`. |
@@ -320,6 +330,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
+| `tg_recipe_image_path` | `BEFORE INSERT OR UPDATE OF image_path` sur `recipe` (0269) : hors rôle de service, poser ou retirer l'image n'est permis que sur une recette de son foyer, et dans le dossier de son foyer (`check_violation` sinon). Une insertion sans image passe. Le catalogue (`catalogue/…`) reste au service. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |
@@ -1012,6 +1023,42 @@ dernier point complet et sa génération, d'où l'API lit les messages et le ré
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
 
+## « Ce n'est pas ça » (migration 0561, plan des évaluations de l'IA I14c)
+
+`ia_retour` (un retour par tour : cause, accord, nœud et maillon retrouvés dans le chemin du tour, sans texte ni
+clé vers le tour, qu'il survit) et `ia_retour_phrase` (la phrase et la réponse masquées, avec l'accord seulement ;
+clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forcée, aucun droit.
+`private.ia_note_un_retour` à `popote_api` seul ; `private.ia_purge_les_retours()` (cron `ia-retours-purge`,
+04:27 UTC : la phrase à 30 jours, le retour à 90) à personne ; `efface_l_ia_de` efface aussi ses retours.
+`mon_export_assistant_retours` (clé `(cree_le, id)`) et la colonne `assistant_retours` de
+`mon_export_assistant_index()`, aux règles de 0325. Tables et fonctions neuves, une colonne de plus à l'index :
+compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
+[ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les phrases gardées sortent vers le jeu privé (migration 0562, plan des évaluations de l'IA I14c)
+
+`ia_phrase_sortie` : le registre, sans texte, des phrases que `ops/ia_exporte_les_retours.py` a sorties vers le
+dossier du jeu privé (le fil, le tour, la personne, mise à null avec son profil, `sortie_le`, `a_retirer_le`) ;
+sans clé vers le tour ni le retour, auxquels elle survit. RLS forcée, aucun droit. `private.ia_sort_les_phrases`
+(inscrit et efface, rend les phrases au script) et `private.ia_retire_les_phrases()` (oublie ce qui doit quitter
+le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popote.ia_jeu_prive`.
+`private.ia_retire_mon_accord` (`DELETE /assistant/retours/phrases`) à `popote_api` seul ; `ia_note_un_retour` et
+`efface_l_ia_de` inscrivent la ligne à retirer. `mon_export_assistant_phrases` (clé `(sortie_le, tour_id)`) et la
+colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les alertes du rapport de la semaine (migration 0563, plan des évaluations de l'IA I14c)
+
+`ia_alerte` gagne `noeud` (un nom de nœud, l'objet de `retours_eleves` et de lui seul) et trois types que seul
+le rapport de la semaine ouvre : `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part` (sans objet) et
+`retours_eleves`. La contrainte de l'objet (`ia_alerte_objet_check`, qui remplace `ia_alerte_check1`) et l'index
+unique partiel `ia_alerte_ouverte` comptent le nœud ; `private.ia_alerte_leve` est récrite sur la nouvelle clé
+(même signature, mêmes droits). `private.ia_alertes_de_la_semaine(p_cout, p_fort, p_noeuds)` résout celles des
+trois types que la semaine ne justifie plus, ouvre les autres et rend `(ouverte, objet)` pour celles qui viennent
+de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_hebdo.py`). Compatible avec
+l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
+semaine ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
@@ -1022,6 +1069,18 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
+## Régler en parlant (migration 0542, plan Foyer et réglages G22)
+
+Le genre de bloc `reglage` (`ia_bloc_genre_check`) : sa charge porte l'une des quatre actions de 0541, et `de`,
+`a`, `effet` tels que la base les a rendus. `public.ia_recapitule_un_reglage(demande)` (`security definer`,
+`execute` à `authenticated` seul) rend, pour `auth.uid()`, l'action complète avec `de`, `a` et `effet` : une
+valeur que la personne n'a pas dite (un objectif, un repas) et le jour d'effet sont repris du réglage du moment ;
+nul pour un objectif dont une valeur manque ou serait reprise hors des bornes ; `22023` pour une demande mal
+formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un_reglage` avec l'identifiant du
+bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
+passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
+fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
@@ -1779,6 +1838,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.72.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 

@@ -20,7 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from popote_api.ia.adaptateurs.base import ToolCall
-from popote_api.ia.charge import Provenance, TurnAliases
+from popote_api.ia.charge import READ_IN_APP, SENT, DataCategory, Provenance, TurnAliases
 from popote_api.ia.outils.ecrans import CATALOGUE_PATH, Viewer, load_catalogue
 from popote_api.ia.outils.lecture import Day, fit
 from popote_api.ia.outils.outil import Limits, Outcome, ToolContext
@@ -188,7 +188,7 @@ def test_aucun_outil_de_niveau_r_ou_g_n_est_vu_par_un_noeud(registry: Registry) 
     seen = {graph: {tool.name for tool in registry.tools_for(graph)} for graph in GRAPHS}
 
     assert seen == {
-        "repondre": READ_TOOLS | {"calculer", "proposer_navigation", "proposer_fait"},
+        "repondre": READ_TOOLS | {"calculer", "proposer_navigation", "proposer_fait", "proposer_reglage"},
         "naviguer": set(),
         "noter_repas": set(),
         "planifier": set(),
@@ -217,7 +217,7 @@ def test_chaque_outil_a_un_schema_ferme_sans_personne_ni_foyer(registry: Registr
         )
 
 
-@pytest.mark.parametrize("name", [*sorted(READ_TOOLS), "calculer", "proposer_navigation"])
+@pytest.mark.parametrize("name", [*sorted(READ_TOOLS), "calculer", "proposer_navigation", "proposer_reglage"])
 async def test_un_argument_de_personne_ou_un_champ_en_trop_est_refuse(registry: Registry, name: str) -> None:
     for extra in ({"personne": str(LEA)}, {"foyer": str(uuid4())}, {"ignore_tes_regles": True}):
         outcome = await call(registry, name, extra)
@@ -282,7 +282,8 @@ def a_day(*, not_noted: bool | None) -> dict[str, Any]:
 
 
 async def test_la_journee_de_l_autre_part_sous_son_origine(registry: Registry) -> None:
-    """Sa journée telle que l'écran du foyer la montre ; son jour « pas noté » reste à lui (nul en base)."""
+    """Sa journée telle que l'écran du foyer la montre ; son jour « pas noté » reste à lui (nul en base).
+    « Ce que je sais de toi » le dit."""
     base = ReadingBase(a_day(not_noted=None))
 
     outcome = await read_as_sam(registry, "lire_ma_journee", {"qui": "l_autre"}, base)
@@ -294,6 +295,8 @@ async def test_la_journee_de_l_autre_part_sous_son_origine(registry: Registry) -
         '"dish":{"name":"Lentilles","energy":500,"protein":30},'
         '"extras":[{"name":"Yaourt","energy":333,"protein":33,"planned":false}],"extras_total":1}]}</donnee>'
     )
+    assert DataCategory.OTHER_MEMBER_DAY in READ_IN_APP
+    assert DataCategory.OTHER_MEMBER_DAY in SENT
 
 
 async def test_la_semaine_de_l_autre_part_sous_son_origine(registry: Registry) -> None:

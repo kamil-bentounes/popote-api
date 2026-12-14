@@ -25,10 +25,11 @@ from popote_api.errors import (
     DEFI_D_AUTHENTIFICATION,
     ETAT_SESSION_VALIDEE,
     PAS_DE_SESSION,
+    SESSION_FERMEE,
     Probleme,
     reponses_erreur,
 )
-from popote_api.infra.db import Base, Curseur, SessionRefuseeError
+from popote_api.infra.db import Base, Curseur, SessionFermeeError, SessionRefuseeError
 from popote_api.security.debit import limite_par_personne
 from popote_api.security.jeton import JetonMalFormeError, empreinte_du_jeton
 
@@ -74,16 +75,14 @@ class RouteSansTransaction(APIRoute):
     """
 
 
-def _refus(raison: str) -> Probleme:
+def _refus(raison: str, code: str = "pas_de_session", detail: str = PAS_DE_SESSION) -> Probleme:
     # La raison seule, jamais le cookie : ni un jeton valide, ni un jeton qu'on vient d'inventer.
     journal.info("Session refusée : %s", raison)
-    return Probleme(
-        401, "pas_de_session", PAS_DE_SESSION, headers={"WWW-Authenticate": DEFI_D_AUTHENTIFICATION}
-    )
+    return Probleme(401, code, detail, headers={"WWW-Authenticate": DEFI_D_AUTHENTIFICATION})
 
 
 async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnectee]:
-    """Le contexte « personne » de la requête ; `401 pas_de_session` sans session valide."""
+    """Le contexte « personne » de la requête ; `401 session_fermee` ou `401 pas_de_session` sinon."""
     nom = request.app.state.settings.nom_du_cookie_de_session
     jeton = request.cookies.get(nom)
     if jeton is None:
@@ -96,6 +95,8 @@ async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnecte
     async with AsyncExitStack() as pile:
         try:
             lue, curseur = await pile.enter_async_context(base.session(empreinte))
+        except SessionFermeeError as erreur:
+            raise _refus("fermee", "session_fermee", SESSION_FERMEE) from erreur
         except SessionRefuseeError as erreur:
             raise _refus("inconnue") from erreur
         setattr(request.state, ETAT_SESSION_VALIDEE, True)

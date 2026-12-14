@@ -226,6 +226,105 @@ et coût visé en µ$, durée, issue.
 - **Les métriques sont deux vues** (`security_invoker`, lues par le propriétaire) : `ia_cout_par_noeud` (par jour
   de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
   d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
+- **Le tour** (0560) : `tour_id` porte le `turn_id` du tour qui a fait l'appel ; nul pour un appel hors tour et
+  pour les traces d'avant 0560.
+
+## Le chemin d'un tour
+
+Migration 0560, `ia/chemin.py` (`TurnPath`), `ia/trace.py` (`record_step`), `ia/sse.py`. Une ligne `ia_trace`
+par nœud fini, dans l'ordre du tour : rang (1 à 200), graphe (la branche qui l'a joué, `fil` à la racine), nœud,
+durée, chiffres sans source retirés de la réponse par ce nœud, et, sur le nœud racine qui a rendu la réponse, le
+délai du premier mot depuis le début du tour.
+
+- **Lu dans le flux du graphe** : `Memory.stream` demande aussi le mode `tasks` de LangGraph, qui dit le départ
+  et la fin de chaque nœud, branches comprises. `TurnPath` n'en garde que le nom et l'identifiant de la tâche ;
+  l'état qui les accompagne n'est jamais lu. Le nœud `appeler_modele` dit ses chiffres retirés par un événement
+  `custom` (`chiffre_retire`), que le flux ne relaie pas au client.
+- **Aucune personne, aucun contenu** : le pas n'est nommé que par son tour ; liste de colonnes fermée
+  (`tests/db/ia-trace.test.ts`), noms au motif d'un identifiant. Hors de l'export pour cette raison (voir
+  `domain/export_registry.py`). 90 jours, par la même purge que `ia_appel`.
+- **Discret** : chaque pas s'écrit par `private.ia_trace_le_pas`, dans sa propre transaction, en 2 s au plus. Une
+  écriture qui échoue ne coupe pas le tour : le type de l'erreur va au journal et le reste du chemin n'est pas
+  écrit. Le rang suit le dernier pas du tour : « Réessayer » (le même `turn_id` après une coupure) continue le
+  chemin de l'essai coupé. Un tour rejoué (la réponse gardée) ne joue aucun nœud et n'écrit rien.
+- **La vue `ia_chemin_du_tour`** (`security_invoker`, lue par le propriétaire) : chaque pas avec ses appels
+  (`ia_appel` du même tour, graphe et nœud, écrits après le pas précédent de ce nœud et avant lui). Les noms de
+  nœud des appels sont donc ceux des nœuds du graphe ; une branche jouée d'un seul nœud racine (`aider`,
+  `declarer_charges`) a ses appels sous son propre graphe, rangés au nœud racine de ce nom.
+- **Pas encore** : la reprise après la validation d'un bloc (`conclusion.py`) n'est pas tracée.
+
+## « Ce n'est pas ça »
+
+Migration 0561, `ia/suivi.py`, `POST /api/v1/assistant/retours` (`api/assistant.py`). Sous une réponse de Popote,
+la personne dit ce qui ne va pas : `mauvais_chiffre`, `mauvais_ecran`, `pas_ce_que_j_ai_dit` ou `autre`, et
+répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par défaut).
+
+- **Le retour, sans texte** (`ia_retour`) : une ligne par tour, sa cause et l'accord, et ce que la base retrouve
+  du chemin du tour : le nœud racine qui a rendu la réponse (celui qui porte le premier mot) et le dernier maillon
+  servi. Renvoyer le même tour change la cause et l'accord, la ligne et sa date restent. Il survit au fil (le
+  rapport de la semaine compte les causes par nœud) ; 90 jours, et il part au départ et avec le compte.
+- **La phrase, seulement avec l'accord** (`ia_retour_phrase`) : le message de la personne et la réponse, passés
+  d'abord au pare-feu de ce qui part vers un modèle (adresses et identifiants retirés, puis prénoms du foyer sous
+  un marqueur commun aux deux textes). Renvoyer sans accord l'efface ; renvoyer avec accord ne la réécrit pas. Le
+  message d'un tour n'est gardé que deux jours : passé ce délai, l'accord n'a plus de phrase à garder
+  (`phrase_kept: false`). En base, la phrase part avec le fil, à 30 jours, avec le retour, ou plus tôt vers le
+  jeu privé.
+- **La sortie vers le jeu privé** (0562, `ops/ia_exporte_les_retours.py`, chaque jour) : les phrases gardées
+  quittent la base pour le dossier `POPOTE_JEU_PRIVE_DIR`, hors de tout dépôt (le script refuse un dossier suivi
+  par git), un fichier `retours/<clé>.json` par phrase : cause, nœud, maillon, phrase et réponse déjà masquées,
+  jour, et une référence de la personne. La clé et la référence sont des HMAC (`POPOTE_JEU_PRIVE_CLE`) : ni le
+  tour ni la personne ne se lisent dans le dossier. Le fichier s'écrit avant que la transaction n'efface la
+  phrase : une écriture ratée laisse tout en base. La base garde le registre sans texte de ce qui est sorti
+  (`ia_phrase_sortie`) ; une phrase sortie compte comme gardée (`phrase_kept: true`) et n'est pas reprise.
+- **Le retrait** : renvoyer un tour sans accord, `DELETE /api/v1/assistant/retours/phrases` (tout l'accord d'un
+  geste) et le départ inscrivent la phrase sortie à retirer ; le ménage quotidien du dossier
+  (`ops/ia_efface_les_retours.py`) efface son fichier et les cas `retour-<clé>` qu'un jeu en a tirés, puis
+  l'oublie au registre. Il efface aussi ce que le registre ne connaît pas (une sortie annulée, un fichier
+  temporaire qu'un arrêt brutal a laissé). La sortie et le ménage passent sous un même verrou ; un retrait
+  pendant une sortie attend sa fin, puis voit sa ligne. Pointé vers une autre base, ou lancé avec une autre clé,
+  le ménage ne reconnaîtrait rien et viderait le dossier : à blanc d'abord, il dit combien il retirerait.
+- **Qui écrit** : `private.ia_note_un_retour`, à `popote_api` seul. Elle tient le foyer et la personne
+  (`ia_tient_le_membre`), puis le tour, qui doit être à la personne, de ce fil et fini : sinon
+  `404 reponse_introuvable`, sans dire lequel. La route lit le tour sous la RLS de la personne : celui de l'autre
+  membre n'y a pas de phrase. Pas de limite de débit par personne : une ligne par tour au plus, et ses tours sont
+  déjà comptés.
+- **La purge** (`private.ia_purge_les_retours()`, `pg_cron` `ia-retours-purge` à 04:27 UTC) : la phrase à 30
+  jours, le retour à 90.
+
+## Le rapport de la semaine
+
+Migration 0563, `ops/ia_rapport_hebdo.py` (compte administrateur de la base), plan des évaluations § 5.2. Chaque
+lundi, il lit la semaine finie, du lundi 6 h au lundi 6 h de Paris (les fenêtres des plafonds), et l'écrit en
+Markdown, sans personne ni contenu :
+
+- le coût par tâche (et son rapport au coût visé) et par maillon, la semaine projetée sur 30 jours face au plafond
+  global du mois (converti au taux valable à la fin de la semaine) et le nombre de foyers dont la semaine
+  projetée dépasse leur plafond ;
+- les appels en mode réduit et au repos, les échecs par tâche et par issue, les chiffres retirés faute de
+  source ;
+- le premier mot par maillon (p50 et p95, rang le plus proche) : le pas qui le porte (`ia_trace`), rangé au
+  dernier maillon servi de son nœud dans le tour ;
+- « Ce n'est pas ça » par nœud : les retours de la semaine sur les tours qui y sont passés ;
+- la part des réponses (`repondre_directe`, `repondre_outils`, un tour pour une) où le modèle fort a servi : le
+  fort est le premier modèle du réglage `qualite` pour `repondre_outils` ;
+- le réveil du conteneur (`--wake-url`, la mesure de `ops/ia_mesure_latence.py`) et les alertes ouvertes.
+
+Trois alertes en sortent, que l'API n'ouvre jamais ; le rapport les ouvre, ou les résout quand la semaine ne les
+justifie plus :
+
+| Type | Objet | Ouverte quand la semaine… |
+|---|---|---|
+| `cout_projete_hors_plafond` | — | projetée sur 30 jours dépasse le plafond global du mois, ou celui d'un foyer |
+| `fort_au_dela_de_sa_part` | — | donne au fort plus de 6,5 % des réponses (1,3 fois sa part visée de 5 %) |
+| `retours_eleves` | nœud | a plus de 5 % de « Ce n'est pas ça » sur les tours du nœud |
+
+En deçà de 10 réponses (ou de 10 tours pour un nœud), une part ne dit rien et n'ouvre rien. Sans taux de change
+valable, le plafond global n'est pas comparé (le rapport le dit). Le rapport écrit, le propriétaire désigné est
+prévenu sur ses appareils (`ai_weekly_report`, « Le rapport de la semaine de l'assistant est prêt. », reporté
+après les heures calmes) ; relancé pour la même semaine, il récrit le rapport sans prévenir deux fois.
+
+- **Pas encore** : la banque (K9) : sa mesure, `ops/ia_banque_mesure.py`, n'existe pas ; le rapport la dit non
+  mesurée.
 
 ## Les compteurs de maillon
 
@@ -374,7 +473,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
   session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
   `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
-  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  un `fait` par `ia_enregistre_le_fait`, un `reglage` par `applique_un_reglage` (0542), une `navigation` sans
+  rien. Le bloc ne passe `valide`, avec la réponse
   de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
@@ -499,7 +599,7 @@ repas avant la validation.
 
 `ia/graphes/aider.py` (I19) dit comment se servir de l'appli ; il n'écrit rien.
 
-- **Le manuel** (`prompts/aider/manuel.v1.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
+- **Le manuel** (`prompts/aider/manuel.v2.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
   `ecrans.yaml`, une section `## Titre` par écran et par geste, avec la ligne `écran: <id>` qui la porte. Il
   est rangé avec les prompts : une version fusionnée ne change pas, et son empreinte est dans `prompts.lock`.
   Le chargement échoue fermé : un écran du catalogue sans section, une section qui nomme un écran inconnu,
@@ -569,11 +669,11 @@ ne s'y pose avant la validation d'un bloc `charges`.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
-proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran, un fait ou
+un réglage proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre qu'une proposition, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -600,7 +700,7 @@ proposé.
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
-  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  `proposer_fait` et `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -633,7 +733,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), ses « Ce n'est pas ça » (0561), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -646,8 +746,8 @@ fait son temps.
 
 ## L'export
 
-La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
-autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, 0561 et 0562 deux
+autres, cadrées comme les autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
 
 - **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
   gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
@@ -658,6 +758,10 @@ autres sur la personne de la session (`private.qui_exporte()`), par pages de 500
   comme le reste du foyer hors de cet export.
 - **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
   réservations ne font que sommer ces mêmes appels.
+- **`assistant_retours`** : ses « Ce n'est pas ça » (cause, nœud, maillon, accord, et si une phrase est gardée),
+  sans la phrase : celle-ci est déjà dans le fil tant qu'il vit.
+- **`assistant_phrases`** : ses phrases sorties vers le jeu privé (`at`, et `removal_requested_at` quand leur
+  retrait attend le ménage du dossier), sans texte : la base ne lit pas le dossier.
 
 Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
 journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).
@@ -814,7 +918,7 @@ n'écrit rien.
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
-depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
+noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
 du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
 appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
 
@@ -827,6 +931,7 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
 | `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
 | `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
 | `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
+| `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part`, `retours_eleves` (nœud) | | | le rapport de la semaine (0563) | le rapport d'une semaine qui ne les justifie plus |
 
 - **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
   ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
@@ -835,7 +940,8 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
   `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
   « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
 - **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
-  notification au propriétaire (aucune identité de propriétaire n'existe encore) ; le journal en tient lieu.
+  notification au propriétaire à l'ouverture d'une alerte ; le journal en tient lieu, et le rapport de la
+  semaine, qui le prévient, liste les alertes ouvertes.
 
 ## Le cache de résultats
 
@@ -870,8 +976,9 @@ cache pour l'une d'elles lève avant toute lecture).
 
 `ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
 une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
-l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
-receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`, `api/receipts.py`) appelle
+`Router.structure(receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche
+de la liste.
 
 - **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
   quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
@@ -881,6 +988,29 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
   (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+- **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
+  brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
+  l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
+  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
+  nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
+  s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les
+  fonctions de 0352, à `popote_api` seul (`base.connexion()`) : aucun client Supabase n'y met un contenu que
+  l'API n'a pas nettoyé. Il est dans l'export de la personne (`receipt_drafts`) ; il n'est pas archivé au
+  départ.
+- **Le coût** : la même photo relue par la même personne rend son brouillon (`200`), sans modèle ni quota.
+  Une lecture neuve prend un usage du quota `ticket` du foyer pour le mois (`429 quota_cuisiner_epuise`),
+  rendu si elle échoue ou ne lit rien ; le cache de résultats rend une lecture déjà faite sans modèle. Pas de
+  limite à la minute : le quota borne la dépense.
+- **Les délais** : la route attend le modèle hors de toute transaction (`RouteSansTransaction`), sur un chemin
+  de longue lecture (75 s) ; le routeur a 45 s (`RECEIPT_DEADLINE_SECONDS`), deux essais de 20 s.
+- **Les refus** : ceux de l'étiquette, avec `422 ticket_illisible` quand le modèle décline ou ne rend aucune
+  ligne et `422 photos_trop_nombreuses` dès une seconde photo ; du JSON sur ce chemin, `415`.
+- **Limites connues** : deux lectures simultanées de la même photo prennent chacune un usage (le brouillon
+  reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
+  pour un brouillon échu en prend un.
+- **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
+  rend `503 lecture_indisponible`.
 
 ## Le réglage de modèle par tâche
 
@@ -909,6 +1039,14 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - `GET /api/v1/assistant/services` liste les fournisseurs en service dans une chaîne : leur nom affiché, où
   ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
   « Où vont mes données »).
+- `GET /api/v1/me/popote-knows` (« Ce que je sais de toi », spec Foyer § 9.3) rend ces mêmes services et trois
+  listes de codes tenues dans `ia/charge.py`, à côté du pare-feu : ce que Popote lit dans l'appli
+  (`READ_IN_APP`), ce qui peut partir au fournisseur (`SENT`, plus le texte libre, `free_text: true`) et ce
+  qui ne part jamais (`NEVER_SENT`). Les faits retenus (`facts`) y sont : le contexte du tour en porte les 10
+  plus récents, et la journée de l'autre membre (`other_member_day`, décision n° 22) aussi. Le pare-feu refuse
+  le prénom et l'adresse de `NEVER_SENT` ; le nom du foyer, aucune projection ne le porte, et le serveur ne
+  tient aucun poids.
+  Ouverte à toute session, avec ou sans foyer.
 
 ## Les outils
 
@@ -941,6 +1079,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
   qui en tient 60. Le fait l'emporte sur un
   écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+- **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
+  parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
+  (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
+  réglage (`ia_recapitule_un_reglage`, 0542) et écrit le récapitulatif par un gabarit (`ia/gabarits_reglage.py`) ;
+  le tour finit sans rappeler le modèle, sur un bloc `reglage` en attente, ou sur la phrase du serveur qui le
+  remplace (quel sujet de notifications, une couleur déjà prise, un réglage déjà en place). La prose du modèle,
+  un fait et un écran proposés dans le même tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
+  écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
+  vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les

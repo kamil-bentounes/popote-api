@@ -216,6 +216,8 @@ def _est_un_hote(hote: str) -> bool:
 
 SUJET_VAPID = re.compile(r"(mailto:[^\s@]+@[^\s@]+|https://[^\s/@]+(/[^\s]*)?)")
 HOTE_DE_TEST = re.compile(r"127\.0\.0\.1:[0-9]{2,5}")
+# Un nom DNS en minuscules, au domaine de premier niveau alphabétique : ni adresse IP, ni port, ni chemin.
+HOTE_D_IMAGE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 BASE64_URL_43 = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -251,12 +253,12 @@ class Settings(BaseSettings):
     # conteneur d'essai ne l'a pas : sans lui hors local, les clés manquent (journal sans clés, avertissement
     # au démarrage) ; en local il est tiré au hasard par processus. Posé, il fait 32 caractères au moins.
     identity_pepper: SecretStr | None = None
-    # Les limites de connexion, comptées en base (`security/limites_base.py`, migrations 0138 et
-    # 0151). Par IP : 20 essais par fenêtre de 15 min ; par COUPLE (compte, IP) : 5 essais par
-    # fenêtre ; au créneau de trop, blocage de la fenêtre qui double jusqu'à
-    # `connexion_attente_max_s` (24 h). Le COMPTE ENTIER, toutes IP confondues, ne se bloque
-    # qu'après 20 refus en 24 h, pour 60 min (S7c) : un tiers qui connaît l'adresse ne garde pas la
-    # personne dehors.
+    # Les limites de connexion, comptées en base (`security/limites_base.py`, migrations 0138,
+    # 0151 et 0523). Par IP : 20 essais par fenêtre de 15 min ; par COUPLE (compte, IP) : 5 essais
+    # par fenêtre ; au créneau de trop, blocage de la fenêtre qui double jusqu'à
+    # `connexion_attente_max_s` (24 h). Le COMPTE ENTIER, toutes IP inconnues confondues, se bloque
+    # après 20 refus en 24 h, 60 min qui doublent à chaque récidive jusqu'au même plafond : la
+    # force brute sur un code tient à ≈ 0,7 % par an ; un couple connu passe (S7c, 0152).
     connexion_essais_par_couple: int = Field(default=5, ge=1, le=1000)
     connexion_essais_par_ip: int = Field(default=20, ge=1, le=10000)
     connexion_fenetre_s: int = Field(default=900, ge=1, le=86400)
@@ -344,6 +346,10 @@ class Settings(BaseSettings):
     # Facultative pour l'instant : sans elle, l'adresse sert encore à `iss`, et chaque opération de compte
     # rend 503. Jamais sans l'adresse.
     supabase_secret_key: SecretStr | None = None
+    # Les hôtes chez qui le relais des images (`api/images.py`) copie l'image d'une recette du catalogue,
+    # séparés par des virgules (ceux de `recipe.image_url`, relevés sur le catalogue). Sans eux, l'image
+    # d'un site ne se lit pas : la recette se montre sans photo.
+    hotes_des_images: str = ""
 
     # La lecture des comptes bancaires (`infra/banque.py`). `aucun` : l'application démarre sans banque.
     # `enable_banking` exige les secrets ci-dessous (tout ou rien). `faux` : local seulement ; seul lui admet
@@ -536,6 +542,17 @@ class Settings(BaseSettings):
         if not all(HOTE_DE_TEST.fullmatch(hote.strip()) for hote in hotes.split(",")):
             raise ValueError("push_hotes_de_test : « 127.0.0.1:<port> », séparés par des virgules.")
         return hotes
+
+    @field_validator("hotes_des_images")
+    @classmethod
+    def _un_hote_d_image_est_un_nom_public(cls, hotes: str) -> str:
+        if hotes and not all(HOTE_D_IMAGE.fullmatch(hote.strip()) for hote in hotes.split(",")):
+            raise ValueError("hotes_des_images : des noms d'hôte en minuscules, séparés par des virgules.")
+        return hotes
+
+    @property
+    def hotes_des_images_admis(self) -> frozenset[str]:
+        return frozenset(hote.strip() for hote in self.hotes_des_images.split(",") if hote.strip())
 
     @property
     def push_enabled(self) -> bool:
@@ -750,9 +767,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _le_plafond_d_attente_couvre_la_fenetre(self) -> Self:
-        # La base refuse un plafond plus court que la fenêtre : échouer au démarrage plutôt qu'à la connexion.
+        # La base refuse un plafond plus court que la fenêtre, ou que le premier blocage du compte entier
+        # qu'il borne (0523) : échouer au démarrage plutôt qu'à la connexion.
         if self.connexion_attente_max_s < self.connexion_fenetre_s:
             raise ValueError("connexion_attente_max_s : au moins connexion_fenetre_s.")
+        if self.connexion_blocage_compte_entier_s > self.connexion_attente_max_s:
+            raise ValueError("connexion_blocage_compte_entier_s : au plus connexion_attente_max_s.")
         return self
 
     @property

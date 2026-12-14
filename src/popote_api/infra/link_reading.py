@@ -5,6 +5,9 @@ rendue est vérifiée : la connexion ne part que vers une adresse vérifiée, ja
 qu'au SNI, au certificat et à l'en-tête `Host`. Chaque redirection repart du début ; la durée et la taille
 sont bornées sur toute la lecture. Le `robots.txt` de chaque nom est lu par le même chemin et juge chaque
 saut.
+
+L'image d'une recette du catalogue se lit par le même chemin (`read_image`), et seulement chez les hôtes
+admis : à chaque saut, l'hôte doit en être, et le corps doit être l'image que son type annonce.
 """
 
 import asyncio
@@ -46,6 +49,7 @@ READABLE_ENCODINGS = frozenset({"identity", "gzip", "deflate"})
 GZIP_OR_ZLIB = zlib.MAX_WBITS | 32
 HEADERS = {"User-Agent": "PopoteLecture/1", "Accept-Encoding": "gzip, deflate"}
 PAGE_ACCEPT = "text/html"
+IMAGE_ACCEPT = "image/jpeg, image/png, image/webp"
 # Un serveur strict sur la négociation rendrait 406 à `text/html`, qui vaudrait « tout permis ».
 ROBOTS_ACCEPT = "*/*"
 # Les autorités de certifi, comme httpx par défaut, sans lire `SSL_CERT_FILE` ni `SSL_CERT_DIR`.
@@ -100,6 +104,20 @@ class CheckedAddress:
 class Page:
     url: str
     html: str
+
+
+@dataclass(frozen=True)
+class SiteImage:
+    content: bytes
+    media_type: str
+
+
+# Le début de chaque type admis : un corps qui n'est pas l'image annoncée n'est jamais gardé.
+IMAGE_SIGNATURES: dict[str, Callable[[bytes], bool]] = {
+    "image/jpeg": lambda content: content.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda content: content.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda content: content[:4] == b"RIFF" and content[8:12] == b"WEBP",
+}
 
 
 def check_address(url: str) -> CheckedAddress:
@@ -182,9 +200,18 @@ async def resolve_and_check(host: str, resolver: Resolver = system_resolver) -> 
 
 async def read_page(url: str, resolver: Resolver = system_resolver) -> Page:
     """La page HTML du lien et son adresse finale ; `LinkRefused` pour ce qui ne se lit pas sans risque."""
+    return await _within_limits(_Reading(resolver).page(url))
+
+
+async def read_image(url: str, hosts: frozenset[str], resolver: Resolver = system_resolver) -> SiteImage:
+    """L'image JPEG, PNG ou WEBP de l'adresse, lue chez les seuls `hosts`, redirections comprises."""
+    return await _within_limits(_Reading(resolver, hosts).image(url))
+
+
+async def _within_limits[T](reading: Awaitable[T]) -> T:
     try:
         async with asyncio.timeout(TOTAL_SECONDS):
-            return await _Reading(resolver).page(url)
+            return await reading
     except (TimeoutError, httpx.TimeoutException) as error:
         raise LinkRefused(Reason.TIMEOUT) from error
     except (httpx.TransportError, ssl.SSLError) as error:
@@ -195,8 +222,9 @@ async def read_page(url: str, resolver: Resolver = system_resolver) -> Page:
 class _Reading:
     """Une lecture : chaque nom n'y est résolu qu'une fois, et son `robots.txt` n'y est lu qu'une fois."""
 
-    def __init__(self, resolver: Resolver) -> None:
+    def __init__(self, resolver: Resolver, hosts: frozenset[str] | None = None) -> None:
         self._resolver = resolver
+        self._hosts = hosts
         self._addresses: dict[str, tuple[IPAddress, ...]] = {}
         self._robots: dict[str, RobotsRules] = {}
 
@@ -204,11 +232,17 @@ class _Reading:
         address, html = await self._follow_redirects(url, PAGE_ACCEPT, _read_html, check_robots=True)
         return Page(address.url, html)
 
+    async def image(self, url: str) -> SiteImage:
+        _, image = await self._follow_redirects(url, IMAGE_ACCEPT, _read_image, check_robots=True)
+        return image
+
     async def _follow_redirects[T](
         self, url: str, accept: str, read: Callable[[httpx.Response], Awaitable[T]], *, check_robots: bool
     ) -> tuple[CheckedAddress, T]:
         for _ in range(MAX_REDIRECTS + 1):
             address = check_address(url)
+            if self._hosts is not None and address.host not in self._hosts:
+                raise LinkRefused(Reason.ADDRESS)
             addresses = await self._resolve(address.host)
             if check_robots:
                 await self._check_robots(address)
@@ -281,10 +315,26 @@ def _redirect_target(address: CheckedAddress, response: httpx.Response) -> str:
 async def _read_html(response: httpx.Response) -> str:
     if response.status_code != httpx.codes.OK:
         raise LinkRefused(Reason.STATUS)
-    media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
-    if media_type != "text/html":
+    if _media_type(response) != "text/html":
         raise LinkRefused(Reason.CONTENT)
     return _decode(await _read_body(response, MAX_SIZE), response.charset_encoding)
+
+
+async def _read_image(response: httpx.Response) -> SiteImage:
+    if response.status_code != httpx.codes.OK:
+        raise LinkRefused(Reason.STATUS)
+    media_type = _media_type(response)
+    if (signature := IMAGE_SIGNATURES.get(media_type)) is None:
+        raise LinkRefused(Reason.CONTENT)
+    content = await _read_body(response, MAX_SIZE)
+    if not signature(content):
+        raise LinkRefused(Reason.CONTENT)
+    return SiteImage(content, media_type)
+
+
+def _media_type(response: httpx.Response) -> str:
+    content_type: str = response.headers.get("Content-Type", "")
+    return content_type.partition(";")[0].strip().lower()
 
 
 async def _read_robots(response: httpx.Response) -> RobotsRules:

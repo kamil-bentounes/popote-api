@@ -22,9 +22,11 @@ import anyio
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from popote_api.ia import fil
+from popote_api.ia import fil, trace
+from popote_api.ia.chemin import TurnPath
 from popote_api.ia.graphes.etat import Answer, TurnContext
 from popote_api.ia.memoire import Memory
+from popote_api.ia.trace import Step
 from popote_api.infra.db import Base
 
 HEARTBEAT: Final = b": battement\n\n"
@@ -32,6 +34,8 @@ HEARTBEAT: Final = b": battement\n\n"
 HEARTBEAT_SECONDS = 15.0
 # Sous le délai de 75 s de la route (`limites.Delai`) : le tour se ferme lui-même avant d'être coupé.
 TURN_SECONDS = 70.0
+# Un pas tracé attend la base au plus ce temps : le tour ne s'arrête pas sur sa trace.
+TRACE_SECONDS = 2.0
 
 # Les issues qu'un nœud du graphe peut dire au client ; toute autre devient `panne`.
 GRAPH_ERRORS: Final = frozenset({"panne"})
@@ -148,11 +152,14 @@ async def _play(run: TurnRun, outbox: _Outbox) -> None:
 async def _follow(run: TurnRun, outbox: _Outbox) -> tuple[Answer | None, str | None]:
     answer: Answer | None = None
     issue: str | None = None
+    path: TurnPath | None = TurnPath()
     stream = run.memory.stream(run.graph, run.graph_input, run.turn.generation, context=run.context)
     async for namespace, mode, data in stream:
+        if path is not None and (step := path.read(namespace, mode, data)) is not None:
+            path = path if await _trace(run, step) else None
         if mode == "custom":
             _relay_custom(data, outbox)
-        elif not namespace:
+        elif mode == "updates" and not namespace:
             for update in data.values():
                 if not isinstance(update, Mapping):
                     continue
@@ -162,6 +169,18 @@ async def _follow(run: TurnRun, outbox: _Outbox) -> tuple[Answer | None, str | N
                 if "issue" in update:
                     issue = update["issue"]
     return answer, issue
+
+
+async def _trace(run: TurnRun, step: Step) -> bool:
+    """Le pas est-il tracé ? Une trace en panne ne coupe pas le tour : le reste de son chemin ne s'écrit
+    pas."""
+    try:
+        async with asyncio.timeout(TRACE_SECONDS):
+            await trace.record_step(run.base, run.turn.turn, step)
+    except Exception as error:
+        logger.warning("Le chemin du tour n'est plus tracé : %s", type(error).__name__)
+        return False
+    return True
 
 
 def _relay_custom(data: Any, outbox: _Outbox) -> None:

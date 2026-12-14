@@ -28,7 +28,7 @@ from cryptography.x509.oid import NameOID
 
 from popote_api import journal
 from popote_api.infra import link_reading
-from popote_api.infra.link_reading import LinkRefused, Page, Reason, read_page
+from popote_api.infra.link_reading import LinkRefused, Page, Reason, SiteImage, read_image, read_page
 
 SITE = "recettes.example"
 OTHER_SITE = "autre.example"
@@ -692,3 +692,93 @@ async def test_les_journaux_ne_contiennent_ni_l_adresse_ni_le_contenu(
     written = log_output.getvalue()
     for secret in ("chemin-secret", SITE, PUBLIC_IP, "Tarte aux poireaux"):
         assert secret not in written
+
+
+JPEG = b"\xff\xd8\xff\xe0" + bytes(60)
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(60)
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(60)
+
+
+def image(body: bytes, media_type: str) -> Reply:
+    return Reply(headers=(("Content-Type", media_type),), body=body)
+
+
+async def image_refusal(site: LocalSite, url: str, hosts: frozenset[str] = frozenset({SITE})) -> Reason:
+    with pytest.raises(LinkRefused) as refused:
+        await read_image(url, hosts, site.resolver)
+    return refused.value.reason
+
+
+@pytest.mark.parametrize(
+    ("body", "media_type"), [(JPEG, "image/jpeg"), (PNG, "image/png"), (WEBP, "image/webp")]
+)
+async def test_l_image_d_un_hote_admis_est_lue_par_le_meme_chemin_que_la_page(
+    site: LocalSite, body: bytes, media_type: str
+) -> None:
+    site.replies |= {
+        "/robots.txt": robots("User-agent: *\nDisallow: /prive/"),
+        "/plat.img": image(body, media_type),
+    }
+
+    read = await read_image(f"https://{SITE}/plat.img", frozenset({SITE}), site.resolver)
+
+    assert read == SiteImage(body, media_type)
+    assert [request.path for request in site.received] == ["/robots.txt", "/plat.img"]
+    assert site.received[1].headers["accept"] == "image/jpeg, image/png, image/webp"
+    assert site.dialled == [(PUBLIC_IP, 443)] * 2
+
+
+async def test_un_hote_hors_de_la_liste_n_est_jamais_contacte(site: LocalSite) -> None:
+    site.replies["/plat.jpg"] = image(JPEG, "image/jpeg")
+
+    assert await image_refusal(site, f"https://{SITE}/plat.jpg", frozenset({OTHER_SITE})) == Reason.ADDRESS
+    assert (site.questions, site.received) == ([], [])
+
+
+async def test_une_redirection_vers_un_hote_hors_de_la_liste_est_refusee(site: LocalSite) -> None:
+    site.replies |= {"/plat.jpg": redirect(f"https://{OTHER_SITE}/plat.jpg"), "/robots.txt": robots("")}
+    site.replies[f"{OTHER_SITE}/plat.jpg"] = image(JPEG, "image/jpeg")
+
+    assert await image_refusal(site, f"https://{SITE}/plat.jpg") == Reason.ADDRESS
+    assert [(request.headers["host"], request.path) for request in site.received] == [
+        (SITE, "/robots.txt"),
+        (SITE, "/plat.jpg"),
+    ]
+
+
+async def test_l_image_interdite_par_robots_n_est_pas_lue(site: LocalSite) -> None:
+    site.replies |= {
+        "/robots.txt": robots("User-agent: *\nDisallow: /"),
+        "/plat.jpg": image(JPEG, "image/jpeg"),
+    }
+
+    assert await image_refusal(site, f"https://{SITE}/plat.jpg") == Reason.ROBOTS
+    assert pages(site) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "media_type"),
+    [
+        (b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>", "image/svg+xml"),
+        (HTML.encode(), "text/html"),
+        (b"<html><script>alert(1)</script></html>", "image/png"),
+        (PNG, "image/jpeg"),
+        (b"GIF89a" + bytes(60), "image/gif"),
+    ],
+)
+async def test_ce_qui_n_est_pas_l_image_annoncee_est_refuse(
+    site: LocalSite, body: bytes, media_type: str
+) -> None:
+    site.replies["/plat"] = image(body, media_type)
+
+    assert await image_refusal(site, f"https://{SITE}/plat") == Reason.CONTENT
+
+
+async def test_une_image_absente_est_refusee(site: LocalSite) -> None:
+    assert await image_refusal(site, f"https://{SITE}/disparue.jpg") == Reason.STATUS
+
+
+async def test_une_image_trop_lourde_est_refusee(site: LocalSite) -> None:
+    site.replies["/lourde.jpg"] = image(JPEG + bytes(link_reading.MAX_SIZE), "image/jpeg")
+
+    assert await image_refusal(site, f"https://{SITE}/lourde.jpg") == Reason.SIZE

@@ -1,5 +1,6 @@
-"""L'assistant dans l'export de la personne (plan socle 0.5 IA, I11b) : `assistant_fils`, `assistant_faits` et
-`assistant_usage` de `GET /api/v1/me/export/{section}`.
+"""L'assistant dans l'export de la personne (plan socle 0.5 IA, I11b ; évaluations, I14c) : `assistant_fils`,
+`assistant_faits`, `assistant_usage`, `assistant_retours` et `assistant_phrases` de
+`GET /api/v1/me/export/{section}`.
 
 Contre la base réelle, avec un graphe d'essai dont l'état porte des messages au format du contrat, un résumé,
 et à côté ce qu'un fournisseur aurait pu écrire : rien de cela ne doit sortir. Données inventées.
@@ -30,12 +31,14 @@ from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
 
-SECTIONS = ("assistant_fils", "assistant_faits", "assistant_usage")
+SECTIONS = ("assistant_fils", "assistant_faits", "assistant_usage", "assistant_retours", "assistant_phrases")
 DATES = {"created_at": None, "last_activity_at": None, "expires_at": None}
 THREAD_FIELDS = {"id", *DATES, "turns", "blocks", "summary", "messages"}
 TURN_FIELDS = {"state", "outcome", "text", "resumed", "created_at", "finished_at"}
 BLOCK_FIELDS = {"id", "version", "kind", "state", "day", "content", "created_at", "updated_at", "expires_at"}
 FACT_FIELDS = {"id", "category", "food", "value", "created_at", "updated_at", "review_at"}
+FEEDBACK_FIELDS = {"at", "updated_at", "cause", "node", "model", "keep_phrase", "phrase_kept"}
+WITHDRAWN = datetime(2030, 3, 6, 9, 0, tzinfo=UTC)
 
 
 class State(TypedDict, total=False):
@@ -89,6 +92,22 @@ class Household:
             " values (%s, %s, 'parent', 'repondre', %s, 'mistral/mistral-small', 'mistral/mistral-small',"
             " 'mistral', 'normal', false, 1, 1200, 0, 300, 0, 900, 700, 700, 850, 'ok')",
             (at, person.id, task),
+        )
+
+    def feedback(self, person: Personne, thread: UUID, cause: str, phrase: str | None = None) -> None:
+        """« Ce n'est pas ça » sous le dernier tour du fil ; avec une phrase, l'accord de la garder."""
+        self.fabrique.admin.execute(
+            "select private.ia_note_un_retour(%s, %s, %s, t.id, %s, %s, %s, %s)"
+            " from public.ia_tour t where t.fil_id = %s order by t.cree_le desc limit 1",
+            (person.foyer_id, person.id, thread, cause, phrase is not None, phrase, phrase, thread),
+        )
+
+    def phrase_out(self, person: Personne, at: datetime, withdrawn: datetime | None = None) -> None:
+        """Au registre du jeu privé, comme `ia_sort_les_phrases` l'inscrit : le tour importe peu ici."""
+        self.fabrique.admin.execute(
+            "insert into public.ia_phrase_sortie (fil_id, tour_id, person_id, sortie_le, a_retirer_le)"
+            " values (%s, %s, %s, %s, %s)",
+            (uuid4(), uuid4(), person.id, at, withdrawn),
         )
 
 
@@ -163,10 +182,14 @@ async def test_l_export_de_lea_porte_ses_fils_ses_faits_et_son_usage_et_rien_de_
     household.fact(lea, "aime", food=household.food("Fenouil de Léa"))
     household.fact(lea, "materiel", value="four")
     household.call(lea, "repondre", datetime(2030, 3, 4, 12, 0, tzinfo=UTC))
+    household.feedback(lea, talked, "mauvais_ecran", "la phrase gardée de Léa")
+    household.phrase_out(lea, datetime(2030, 3, 5, 3, 0, tzinfo=UTC), WITHDRAWN)
     sams = household.thread(sam)
     await play(base, memory, sam, sams, "le secret de Sam")
     household.fact(sam, "n_aime_pas", food=household.food("Navet de Sam"))
     household.call(sam, "resumer", datetime(2030, 3, 4, 12, 0, tzinfo=UTC))
+    household.feedback(sam, sams, "mauvais_chiffre")
+    household.phrase_out(sam, datetime(2030, 3, 5, 3, 0, tzinfo=UTC))
 
     sections = await export(client, household.session(lea))
 
@@ -228,6 +251,21 @@ async def test_l_export_de_lea_porte_ses_fils_ses_faits_et_son_usage_et_rien_de_
         "outcome": "ok",
     }
 
+    [feedback] = sections["assistant_retours"]
+    assert set(feedback) == FEEDBACK_FIELDS
+    assert (feedback["cause"], feedback["node"], feedback["model"], feedback["keep_phrase"]) == (
+        "mauvais_ecran",
+        None,
+        None,
+        True,
+    )
+    assert feedback["phrase_kept"] is True
+    [phrase] = sections["assistant_phrases"]
+    assert {key: datetime.fromisoformat(value) for key, value in phrase.items()} == {
+        "at": datetime(2030, 3, 5, 3, 0, tzinfo=UTC),
+        "removal_requested_at": WITHDRAWN,
+    }
+
     text = json.dumps(sections)
     internal = household.fabrique.admin.execute(
         "select f.dernier_point_complet::text, t.empreinte from public.ia_fil f"
@@ -242,6 +280,8 @@ async def test_l_export_de_lea_porte_ses_fils_ses_faits_et_son_usage_et_rien_de_
         str(lea.foyer_id),
         "secret de Sam",
         "Navet de Sam",
+        "mauvais_chiffre",
+        "la phrase gardée de Léa",
         "four",
         "resumer",
         PROVIDER_TEXT,
@@ -254,7 +294,10 @@ async def test_l_index_compte_les_sections_de_l_assistant(
     base: Base, memory: Memory, client: httpx.AsyncClient, household: Household
 ) -> None:
     lea = household.lea
-    await play(base, memory, lea, household.thread(lea), "une soupe")
+    soup = household.thread(lea)
+    await play(base, memory, lea, soup, "une soupe")
+    household.feedback(lea, soup, "autre")
+    household.phrase_out(lea, datetime(2030, 3, 5, 3, 0, tzinfo=UTC))
     household.thread(household.sam)
     household.fact(lea, "rythme", value="cuisine_le_week_end")
     for minutes in range(3):
@@ -268,6 +311,8 @@ async def test_l_index_compte_les_sections_de_l_assistant(
         "assistant_fils": 1,
         "assistant_faits": 1,
         "assistant_usage": 3,
+        "assistant_retours": 1,
+        "assistant_phrases": 1,
     }
 
 
@@ -278,12 +323,14 @@ async def test_chaque_section_se_lit_par_pages_dans_l_ordre(
     threads = [household.thread(lea) for _ in range(3)]
     for thread in threads:
         await play(base, memory, lea, thread, f"demande {thread}")
+        household.feedback(lea, thread, "pas_ce_que_j_ai_dit")
     foods = [household.food(f"Aliment {index}") for index in range(3)]
     for food in foods:
         household.fact(lea, "aime", food=food)
     calls = [datetime(2030, 3, 4, 12, minutes, tzinfo=UTC) for minutes in range(3)]
     for at in calls:
         household.call(lea, "repondre", at)
+        household.phrase_out(lea, at)
     session = household.session(lea)
 
     whole = await export(client, session)
@@ -294,13 +341,17 @@ async def test_chaque_section_se_lit_par_pages_dans_l_ordre(
     assert all(item["messages"] for item in paged["assistant_fils"])
     assert [item["food"] for item in paged["assistant_faits"]] == ["Aliment 0", "Aliment 1", "Aliment 2"]
     assert [datetime.fromisoformat(item["at"]) for item in paged["assistant_usage"]] == calls
+    assert len(paged["assistant_retours"]) == len(threads)
+    assert [datetime.fromisoformat(item["at"]) for item in paged["assistant_phrases"]] == calls
 
 
 async def test_sans_foyer_les_sections_de_l_assistant_sont_vides(
     base: Base, memory: Memory, client: httpx.AsyncClient, household: Household
 ) -> None:
     lea = household.lea
-    await play(base, memory, lea, household.thread(lea), "un gratin")
+    gratin = household.thread(lea)
+    await play(base, memory, lea, gratin, "un gratin")
+    household.feedback(lea, gratin, "autre", "un gratin")
     household.fact(lea, "aime", food=household.food("Courge"))
     household.call(lea, "repondre", datetime(2030, 3, 4, 12, 0, tzinfo=UTC))
     quitte(household.fabrique.admin, lea.id)

@@ -28,6 +28,7 @@ SANS_TRANSACTION = "attend un modèle hors de la session : dit `aucun_foyer` dan
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
 SANS_TRANSACTION = "lit le modèle hors transaction : ses fonctions SQL disent `aucun_foyer` elles-mêmes"
+DES_IMAGES = "appelle le stockage hors transaction : sa transaction courte dit `aucun_foyer`"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
 # Chaque entrée dit pourquoi elle s'en passe.
@@ -134,9 +135,15 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/stock-recaps"): SANS_TRANSACTION,
     ("POST", "/api/v1/stock-photo-recaps"): SANS_TRANSACTION,
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
+    ("GET", "/api/v1/me/popote-knows"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
     ("POST", "/api/v1/recipe-readings"): HORS_TRANSACTION,
+    ("POST", "/api/v1/recipe-inventions"): HORS_TRANSACTION,
+    ("POST", "/api/v1/recipe-drafts/{id}/adjustments"): HORS_TRANSACTION,
     ("POST", "/api/v1/assistant/etiquettes"): SANS_TRANSACTION,
+    ("POST", "/api/v1/receipt-readings"): SANS_TRANSACTION,
+    ("GET", "/api/v1/images/{id}"): DES_IMAGES,
+    ("PUT", "/api/v1/recipes/{id}/photo"): DES_IMAGES,
 }
 
 

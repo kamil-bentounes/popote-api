@@ -246,6 +246,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_draft": NotExported(
         "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
     ),
+    "public.receipt_draft": NotExported(
+        "ticket lu à relire, purgé au bout de sept jours : `export_my_data` le sert à qui l'a lu ;"
+        " le ticket enregistré sort dans `receipt`"
+    ),
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
@@ -295,6 +299,12 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_bloc": PersonalContent.ASSISTANT,
     "public.ia_fait": PersonalContent.ASSISTANT,
     "public.ia_appel": PersonalContent.ASSISTANT,
+    "public.ia_retour": PersonalContent.ASSISTANT,
+    "public.ia_retour_phrase": NotExported(
+        "phrase et réponse masquées que la personne a laissé garder pour le jeu privé, en attente de sortie :"
+        " le tour d'origine sort avec son fil, et sa section `assistant_retours` dit si une phrase est gardée"
+    ),
+    "public.ia_phrase_sortie": PersonalContent.ASSISTANT,
     "public.ia_reglage_modele": _ASSISTANT_SETTING,
     "public.ia_reglage_journal": _ASSISTANT_SETTING,
     "public.ia_quota": NotExported(
@@ -305,6 +315,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     ),
     "public.ia_voix_du_jour": NotExported(
         "réponses dites par la voix de Popote ce jour, effacées le lendemain : un nombre, sans contenu"
+    ),
+    "public.ia_trace": NotExported(
+        "chemin d'un tour, sans contenu ni personne : des noms de nœud et des durées, sous le seul"
+        " identifiant du tour"
     ),
     "public.ia_cache_resultat": NotExported(
         "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"

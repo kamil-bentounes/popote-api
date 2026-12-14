@@ -10,6 +10,7 @@ from _commun import RELAIS, appeler, reglages
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api import limites
+from popote_api.infra.photos import PHOTO_MAX_BYTES
 from popote_api.limites import (
     IMAGE_BODY_MAX_BYTES,
     PHOTO_BODY_MAX_BYTES,
@@ -279,11 +280,10 @@ NEAR_MISSES = [
 FORM = {"Content-Type": "multipart/form-data; boundary=x"}
 
 
-@pytest.mark.parametrize("path", PHOTO_PATHS)
-async def test_a_photo_path_accepts_a_multipart_form_or_json(path: str) -> None:
+async def test_the_recipe_reading_path_accepts_a_multipart_form_or_json() -> None:
     app = TypeJson(lit_tout)
-    multipart = await client(app).post(path, content=b"x", headers=FORM)
-    json_body = await client(app).post(path, content=b"{}", headers=JSON)
+    multipart = await client(app).post(PHOTO_PATHS[0], content=b"x", headers=FORM)
+    json_body = await client(app).post(PHOTO_PATHS[0], content=b"{}", headers=JSON)
     assert (multipart.status_code, json_body.status_code) == (200, 200)
 
 
@@ -358,17 +358,20 @@ async def test_the_dictation_path_keeps_one_mebibyte() -> None:
 
 
 LABELS = "/api/v1/assistant/etiquettes"
+PHOTO_ONLY = pytest.mark.parametrize("path", [LABELS, "/api/v1/receipt-readings"])
 
 
+@PHOTO_ONLY
 @pytest.mark.parametrize("type_media", ["multipart/form-data; boundary=x", "Multipart/Form-Data; boundary=x"])
-async def test_the_label_path_takes_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"x", headers={"Content-Type": type_media})
+async def test_the_photo_only_paths_take_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers={"Content-Type": type_media})
     assert r.status_code == 200
 
 
+@PHOTO_ONLY
 @pytest.mark.parametrize("type_media", ["application/json", "image/jpeg", "multipart/mixed; boundary=x"])
-async def test_the_label_path_refuses_anything_but_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"{}", headers={"Content-Type": type_media})
+async def test_the_photo_only_paths_refuse_anything_but_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"{}", headers={"Content-Type": type_media})
     assert (r.status_code, r.json()["detail"]) == (
         415,
         "Le corps doit être un formulaire de photos (multipart/form-data).",
@@ -456,6 +459,52 @@ async def test_the_image_path_keeps_one_mebibyte_for_any_other_method(methode: s
 async def test_beside_the_image_path_a_put_keeps_one_mebibyte(path: str) -> None:
     r = await client(TailleMax(lit_tout)).put(path, content=b"x" * (TAILLE_MAX_OCTETS + 1))
     assert r.status_code == 413
+
+
+RECIPE_PHOTO_PATH = "/api/v1/recipes/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/photo"
+RECIPE_PHOTO_NEAR_MISSES = [
+    "/api/v1/recipes/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/photo/",
+    "/api/v1/recipes/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/photos",
+    "/api/v1/recipes/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/x/photo",
+    "/api/v1/recipes/../photo",
+    "/api/v1/recipes/photo",
+]
+
+
+@pytest.mark.parametrize("type_media", ["image/jpeg", "image/png", "image/webp", "IMAGE/WEBP"])
+async def test_the_photo_of_a_dish_is_put_as_a_jpeg_png_or_webp(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(
+        RECIPE_PHOTO_PATH, content=b"x", headers={"Content-Type": type_media}
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "type_media", ["image/gif", "image/svg+xml", "image/jpeg; charset=utf-8", "multipart/form-data"]
+)
+async def test_the_photo_of_a_dish_refuses_any_other_type(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(
+        RECIPE_PHOTO_PATH, content=b"x", headers={"Content-Type": type_media}
+    )
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("path", RECIPE_PHOTO_NEAR_MISSES)
+async def test_a_photo_type_is_refused_beside_the_photo_of_a_dish(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(path, content=b"x", headers={"Content-Type": "image/webp"})
+    post = await client(TypeJson(lit_tout)).post(
+        RECIPE_PHOTO_PATH, content=b"x", headers={"Content-Type": "image/webp"}
+    )
+    assert (r.status_code, post.status_code) == (415, 415)
+
+
+async def test_the_photo_of_a_dish_takes_the_size_of_one_photo() -> None:
+    app = TailleMax(lit_tout)
+    exact = await client(app).put(RECIPE_PHOTO_PATH, content=b"x" * PHOTO_MAX_BYTES)
+    over = await client(app).put(RECIPE_PHOTO_PATH, content=flux(b"x" * PHOTO_MAX_BYTES, b"x"))
+    beside = await client(app).put(RECIPE_PHOTO_NEAR_MISSES[1], content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert (exact.status_code, exact.json()) == (200, {"octets": PHOTO_MAX_BYTES})
+    assert (over.status_code, beside.status_code) == (413, 413)
 
 
 # --- Délai ----------------------------------------------------------------------------------------

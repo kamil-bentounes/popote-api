@@ -424,6 +424,7 @@ class Router:
         await self.store.record(
             CallTrace(
                 person_id=request.person_id,
+                turn_id=request.turn_id,
                 graph=request.graph,
                 node=request.node,
                 task=task_name,
@@ -1018,6 +1019,7 @@ class _Routing[R]:
         await self.store.record(
             CallTrace(
                 person_id=self.request.person_id,
+                turn_id=self.request.turn_id,
                 graph=self.request.graph,
                 node=self.request.node,
                 task=self.task_name,

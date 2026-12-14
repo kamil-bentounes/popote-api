@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from io import BytesIO
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 import httpx
@@ -27,16 +27,20 @@ from _client import application_de_test, client_de, cookie
 from _commun import reglages
 from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne
+from _fixtures import PROJET_LOCAL
 from _retenu import magasin
 from _routes import routes_de_l_api
 from _suppression import en_tant_que
 from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from fake_storage import FakeStorage
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 from test_routes_de_foyer import (
+    DES_IMAGES,
     DU_BUDGET_OU_DES_INVITATIONS,
     DU_MENU_LU_PAR_LE_MODELE,
     HORS_TRANSACTION,
@@ -95,6 +99,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
+    tour: UUID  # un tour répondu de ce fil
     bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
     fait: UUID  # un fait `moi` de `moi` que l'assistant retient : le four (version 1)
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
@@ -123,6 +128,7 @@ class Monde:
     fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
+    ticket_lu: UUID  # un ticket lu par `moi`, à relire (version 1)
     photo: UUID  # une photo de plat envoyée par `moi`, que le faux stockage rend en `PHOTO`
 
 
@@ -1178,6 +1184,16 @@ def _geste_sur_l_avance(statut: int, issue: str) -> Callable[[Monde, httpx.Respo
     return verifie
 
 
+def _avances_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [(a["id"], a["can_cancel"]) for a in reponse.json()["advances"]] == [(str(monde.avance), True)]
+
+
+def _avances_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()) == (200, {"advances": []})
+    assert str(monde.avance) not in reponse.text
+
+
 def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une avance désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
@@ -1338,6 +1354,15 @@ def _correction_ouverte(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.headers["Location"] == f"/api/v1/recipe-drafts/{reponse.json()['id']}"
 
 
+def _photo_gardee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _image_de_la_recette(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.headers["content-type"], reponse.content) == ("image/png", IMAGE)
+
+
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
@@ -1373,6 +1398,21 @@ def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "identifiant_pris"
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _invention_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : une invention sous son identifiant est refusée avant
+    # d'inventer (`InventeurInterdit`). Le reste est éprouvé dans `test_recipe_inventions_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _ajustement_d_un_brouillon_lu(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : il ne s'ajuste pas en parlant, refusé avant d'inventer
+    # (`InventeurInterdit`) ; l'autre foyer ne le trouve pas. Le reste : `test_recipe_inventions_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_invention"
 
 
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
@@ -2167,6 +2207,52 @@ FORMULAIRE_D_UNE_PHOTO = (
     + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
 )
 
+# Le formulaire d'une lecture de ticket, sa photo `IMAGE`.
+FORMULAIRE_DU_TICKET = (
+    f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="photo"; filename="ticket.png"\r\n'
+    "Content-Type: image/png\r\n\r\n".encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
+TICKET_LU = {
+    "store": "Épicerie de la matrice",
+    "total_cents": 240,
+    "needs_check": False,
+    "lines": [
+        {
+            "label": "Riz",
+            "quantity": 1,
+            "unit": "kg",
+            "price_cents": 240,
+            "food_id": None,
+            "confidence": 0,
+            "line_key": None,
+            "needs_check": True,
+        }
+    ],
+}
+
+
+def _ticket_lu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.ticket_lu)
+
+
+def _ticket_corrige_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["store"]) == (str(monde.ticket_lu), "Marché")
+
+
+def _ticket_enregistre_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert UUID(reponse.json()["receipt_id"])
+
+
+def _ticket_lu_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
     # Les octets mêmes de l'image du monde : le rejeu, sans rien changer.
@@ -2244,6 +2330,12 @@ def _services_des_donnees(_: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["services"]
 
 
+def _ce_que_popote_sait(_: Monde, reponse: httpx.Response) -> None:
+    # La liste du pare-feu et les services de la configuration : les mêmes pour tous, sans rien d'un foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["sent_to_provider"]["never"]
+
+
 def _fil_cree(monde: Monde, reponse: httpx.Response) -> None:
     # Un fil neuf, à la personne qui l'a demandé : jamais celui de `moi`.
     assert reponse.status_code == 201
@@ -2298,6 +2390,22 @@ def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "fait_introuvable"
     assert str(monde.fait) not in reponse.text
+
+
+def _retour_note(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cause": "mauvais_chiffre", "keep_phrase": False, "phrase_kept": False}
+
+
+def _accord_retire(_: Monde, reponse: httpx.Response) -> None:
+    # Le geste ne vise que ses propres retours : rien de l'autre n'y passe (`tests/authz/test_ia_retours.py`).
+    assert reponse.status_code == 204
+
+
+def _reponse_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "reponse_introuvable"
+    assert str(monde.tour) not in reponse.text
 
 
 def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
@@ -3035,6 +3143,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/budget/advances"): Cas(
+        lambda _: "/api/v1/budget/advances", _avances_chez_moi, _avances_chez_un_autre_foyer
+    ),
     ("PATCH", "/api/v1/budget/advances/{avance_id}"): Cas(
         lambda monde: f"/api/v1/budget/advances/{monde.avance}",
         _avance_reglee,
@@ -3309,6 +3420,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/popote-usage"): Cas(
         lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
     ),
+    ("GET", "/api/v1/me/popote-knows"): Cas(
+        lambda _: "/api/v1/me/popote-knows", _ce_que_popote_sait, _ce_que_popote_sait
+    ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("GET", "/api/v1/assistant/faits"): Cas(
         lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
@@ -3324,6 +3438,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
         lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
     ),
+    ("POST", "/api/v1/assistant/retours"): Cas(
+        lambda _: "/api/v1/assistant/retours",
+        _retour_note,
+        _reponse_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(monde.tour), "cause": "mauvais_chiffre"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/assistant/retours/phrases"): Cas(
+        lambda _: "/api/v1/assistant/retours/phrases", _accord_retire, _accord_retire
+    ),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(
         lambda _: "/api/v1/assistant/transcriptions",
         _assistant_indisponible,
@@ -3338,6 +3462,32 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("POST", "/api/v1/assistant/etiquettes"): Cas(
         lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
+    ),
+    # Sans modèle, aucune photo ne se lit ; l'isolation des brouillons est dans les trois cas qui suivent.
+    ("POST", "/api/v1/receipt-readings"): Cas(
+        lambda _: "/api/v1/receipt-readings",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_DU_TICKET,
+    ),
+    ("GET", "/api/v1/receipt-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/receipt-drafts/{monde.ticket_lu}", _ticket_lu_chez_moi, _ticket_lu_introuvable
+    ),
+    ("PATCH", "/api/v1/receipt-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/receipt-drafts/{monde.ticket_lu}",
+        _ticket_corrige_chez_moi,
+        _ticket_lu_introuvable,
+        lambda _: {"store": "Marché"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/receipts"): Cas(
+        lambda _: "/api/v1/receipts",
+        _ticket_enregistre_chez_moi,
+        _ticket_lu_introuvable,
+        lambda monde: {"draft_id": str(monde.ticket_lu), "version": 1},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
@@ -3418,6 +3568,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("PUT", "/api/v1/recipes/{id}/photo"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/photo",
+        _photo_gardee,
+        _recette_introuvable,
+        entetes=lambda _: {"Content-Type": "image/png"},
+        octets=IMAGE,
+    ),
+    ("GET", "/api/v1/images/{id}"): Cas(
+        lambda monde: f"/api/v1/images/{monde.recette}", _image_de_la_recette, _image_introuvable
+    ),
     ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
         lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
     ),
@@ -3449,6 +3609,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _lecture_d_un_brouillon_pris,
         _lecture_d_un_brouillon_pris,
         lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
+    ),
+    ("POST", "/api/v1/recipe-inventions"): Cas(
+        lambda _: "/api/v1/recipe-inventions",
+        _invention_d_un_brouillon_pris,
+        _invention_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "scope": "free", "wish": "Une soupe"},
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/adjustments"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/adjustments",
+        _ajustement_d_un_brouillon_lu,
+        _brouillon_introuvable,
+        lambda _: {"id": str(uuid4()), "phrase": "Sans crème"},
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
@@ -3845,6 +4018,7 @@ ROUTES = routes_de_v1(create_app(reglages("local")))
 # Parmi les routes sans `PersonneDuFoyer`, celles dont la fonction SQL dit `aucun_foyer` elle-même ; les
 # autres sont les routes de compte, qui marchent sans foyer (0.4ter F11).
 DISENT_AUCUN_FOYER = {
+    DES_IMAGES,
     DU_BUDGET_OU_DES_INVITATIONS,
     DU_MENU_LU_PAR_LE_MODELE,
     HORS_TRANSACTION,
@@ -3900,6 +4074,13 @@ class AuthSansEffet:
         return None
 
 
+class InventeurInterdit:
+    """Un modèle présent, que la matrice ne doit jamais atteindre : l'autorisation refuse avant."""
+
+    async def invent(self, *_: object, **__: object) -> NoReturn:
+        raise AssertionError("l'autorisation aurait dû refuser avant d'inventer")
+
+
 def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID]:
     """Le plan du foyer de `moi`, sa place et une charge : ce que les routes du Budget désignent."""
     admin = fabrique.admin
@@ -3929,11 +4110,15 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
 
 
 def _avance_de(fabrique: Fabrique, moi: Personne, place: UUID, charge: UUID) -> UUID:
-    """Une avance de `moi` sur la charge, confirmée et à se faire rembourser : aucun virement n'en dépend."""
+    """Une avance de `moi` sur la charge, confirmée, à se faire rembourser : aucun virement n'en dépend.
+
+    Elle compte dans le mois courant de Paris, celui que lit `GET /budget/advances`.
+    """
     avance = fabrique.admin.execute(
         "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
-        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s, current_date,"
-        " date_trunc('month', current_date), 'reimburse', 'confirmed', %s, 6500) returning id",
+        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s,"
+        " (public.maintenant() at time zone 'Europe/Paris')::date, public.budget_mois_courant(), 'reimburse',"
+        " 'confirmed', %s, 6500) returning id",
         (moi.foyer_id, place, moi.id),
     ).fetchone()
     assert avance is not None
@@ -4129,6 +4314,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     ).fetchone()
     assert abonnement is not None
     fil, bloc = fabrique.fil_et_son_bloc(moi)
+    tour = fabrique.tour_fini(moi, fil, "un dîner léger")
     fait = fabrique.admin.execute(
         "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
         " modifie_le) values (%s, %s, 'moi', 'materiel', 'four', now() + interval '6 months', now(), now())"
@@ -4238,6 +4424,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    ticket_lu = fabrique.admin.execute(
+        "insert into public.receipt_draft (household_id, person_id, photo_fingerprint, content)"
+        " values (%s, %s, %s, %s) returning id",
+        (moi.foyer_id, moi.id, hashlib.sha256(uuid4().bytes).hexdigest(), Jsonb(TICKET_LU)),
+    ).fetchone()
+    assert ticket_lu is not None
     brouillon = uuid4()
     fabrique.admin.execute(
         "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
@@ -4287,6 +4479,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         version_du_plan=version,
         abonnement=abonnement[0],
         fil=fil,
+        tour=tour,
         bloc=bloc,
         fait=fait[0],
         complement=complement,
@@ -4315,6 +4508,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         fin=fin,
         ligne=ligne,
         signalement=signalement,
+        ticket_lu=ticket_lu[0],
         photo=fabrique.photo(moi.id, moi.foyer_id),
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
@@ -4352,7 +4546,22 @@ def _cas(methode: str, chemin: str) -> Cas:
 
 
 @pytest.fixture
-def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+def stockage(fabrique: Fabrique, monde: Monde) -> FakeStorage:
+    """Le stockage simulé, qui garde l'image de la recette de `moi`."""
+    chemin = f"{monde.moi.foyer_id}/{monde.recette}.png"
+    with fabrique.admin.transaction():
+        # La garde laisse écrire `image_path` à une personne du foyer, pas à l'administrateur des tests.
+        fabrique.admin.execute("set local session_replication_role = replica")
+        fabrique.admin.execute(
+            "update public.recipe set image_path = %s where id = %s", (chemin, monde.recette)
+        )
+    stockage = FakeStorage()
+    stockage.objects[f"photos-des-plats/{chemin}"] = (IMAGE, "image/png")
+    return stockage
+
+
+@pytest.fixture
+def client(base: Base, monkeypatch: pytest.MonkeyPatch, stockage: FakeStorage) -> httpx.AsyncClient:
     # Le poivre : sans lui, la réauthentification refuse de compter. L'IP ne bloque pas la matrice.
     app = application_de_test(
         base,
@@ -4366,10 +4575,12 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.storage = stockage.client(PROJET_LOCAL)
     app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
+    app.state.recipe_inventor = InventeurInterdit()
     app.state.stockage = Stockage(
         "https://projet.supabase.co",
         SecretStr("sb_secret_" + "k" * 30),

@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from popote_api import suivi
 from popote_api.infra.auth_admin import AuthIndisponible, CompteDejaExistant
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_MAX_BYTES, PhotoRefused, Refusal
+from popote_api.infra.storage import StorageUnavailable
 from popote_api.journal import CONTEXTE
 from popote_api.routes_publiques import PUBLIQUES_DE_V1
 from popote_api.security.signature import ETAT_SIGNATURE_VERIFIEE, PREFIXE_INTERNE
@@ -39,6 +40,8 @@ ETAT_SESSION_VALIDEE: Final = "session_validee"
 DEFI_D_AUTHENTIFICATION: Final = 'Cookie realm="popote"'
 # Le même texte pour tous les refus : la réponse n'apprend rien sur les jetons.
 PAS_DE_SESSION: Final = "Connecte-toi pour continuer."
+# Sauf une session fermée (`session_fermee`) : seul qui a tenu son jeton vrai l'apprend (migration 0524).
+SESSION_FERMEE: Final = "Cet appareil a été déconnecté. Connecte-toi pour continuer."
 # `403`, jamais `401` : la session est valide, c'est le geste qui exige une preuve récente (le front ne se
 # déconnecte que sur `401`). Codes stables : `preuve_incorrecte` et `reauthentification_requise`.
 PREUVE_INCORRECTE: Final = "Ce code ou cette clé n'est pas valable. Recommence, ou demande un nouveau code."
@@ -75,9 +78,15 @@ STATUTS: dict[int, tuple[str, str]] = {
 }
 # En-têtes que `reponse()` pose elle-même : l'appelant ne peut pas les remplacer.
 EN_TETES_RESERVES = {"cache-control", "content-type", "content-length", "x-request-id"}
+
+
+def _too_many_photos(max_photos: int) -> str:
+    return "Envoie une seule photo." if max_photos == 1 else f"Envoie {max_photos} photos au plus."
+
+
 PHOTO_REFUSALS: dict[Refusal, tuple[int, str, str]] = {
     Refusal.MALFORMED: (400, "requete_mal_formee", "Le formulaire des photos est mal formé ou incomplet."),
-    Refusal.TOO_MANY: (422, "photos_trop_nombreuses", f"Envoie {MAX_PHOTOS} photos au plus."),
+    Refusal.TOO_MANY: (422, "photos_trop_nombreuses", _too_many_photos(MAX_PHOTOS)),
     Refusal.TOO_LARGE: (413, "corps_trop_gros", f"Une photo dépasse {PHOTO_MAX_BYTES // (1024 * 1024)} Mio."),
     Refusal.NO_PHOTO: (422, "donnees_invalides", "Ajoute au moins une photo."),
     Refusal.INVALID_FIELD: (
@@ -385,13 +394,26 @@ def installe(app: FastAPI) -> None:
             request, 503, CODE_AUTH_INDISPONIBLE, "Le service des comptes ne répond pas pour l'instant."
         )
 
+    @app.exception_handler(StorageUnavailable)
+    async def _stockage_indisponible(request: Request, exc: StorageUnavailable) -> JSONResponse:
+        # Le texte de l'exception ne porte que le statut rendu par le stockage, jamais la clé.
+        _identifiant(request)
+        contexte = {nom: getattr(request.state, nom, None) for nom in CONTEXTE}
+        journal.warning("Stockage indisponible : %s", exc, exc_info=exc, extra=contexte)
+        return reponse(
+            request, 503, "stockage_indisponible", "Les images ne sont pas joignables pour l'instant."
+        )
+
     @app.exception_handler(CompteDejaExistant)
     async def _compte_existant(request: Request, exc: CompteDejaExistant) -> JSONResponse:
         return reponse(request, 409, CODE_COMPTE_EXISTANT, "Un compte existe déjà pour cette adresse.")
 
     @app.exception_handler(PhotoRefused)
     async def _photo_refusee(request: Request, exc: PhotoRefused) -> JSONResponse:
-        return reponse(request, *PHOTO_REFUSALS[exc.reason])
+        status, code, detail = PHOTO_REFUSALS[exc.reason]
+        if exc.reason is Refusal.TOO_MANY:
+            detail = _too_many_photos(exc.max_photos)
+        return reponse(request, status, code, detail)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:

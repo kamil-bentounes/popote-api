@@ -6,7 +6,9 @@ ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les 
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
 docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
 transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
-l'écran ou le fait qu'un message ne fait que proposer.
+l'écran ou le fait qu'un message ne fait que proposer. Un réglage proposé, ou la phrase que le serveur écrit à
+sa place (une question, une couleur prise), finit le tour dès l'outil : la réponse est un bloc `reglage` à
+valider d'un toucher, ou cette phrase, jamais la prose du modèle.
 
 Un fait proposé (I11d) devient un bloc à valider, après la garde de santé : un fait d'évitement dont la
 demande, les trois messages précédents de la personne, le résumé ou l'aliment touchent au lexique de
@@ -39,7 +41,9 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
+from popote_api.ia.chemin import WITHDRAWN
 from popote_api.ia.faits import AVOIDANCE, SCOPE_LABELS, FactContent, ProposedFact
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import (
     Answer,
     AnswerMode,
@@ -77,7 +81,7 @@ TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
-PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait"})
+PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait", "proposer_reglage"})
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
 # Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
@@ -113,8 +117,10 @@ class Completer(Protocol):
     async def complete(self, request: Request) -> RouterOutcome[Result]: ...
 
 
-class FactWriter(Protocol):
+class BlockWriter(Protocol):
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef: ...
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef: ...
 
 
 # Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
@@ -153,6 +159,9 @@ class AnswerState(TypedDict, total=False):
     correcting: bool
     destination: Destination | None
     fact: ProposedFact | None
+    # Le réglage proposé, ou la phrase écrite par le serveur : l'un ou l'autre est la réponse.
+    setting: SettingContent | None
+    reply: str | None
     # Le mode du dernier appel au modèle, sa tâche et son maillon ; `back_at` : le retour d'un maillon quand
     # la chaîne est au repos.
     mode: AnswerMode
@@ -284,7 +293,7 @@ def build_answer_branch(
     router: Completer,
     registry: Registry,
     base: Base,
-    blocks: FactWriter,
+    blocks: BlockWriter,
     read_reduced: ReducedReader,
     clock: Callable[[], float] = time.monotonic,
     time_limit: float = BRANCH_TIMEOUT,
@@ -300,7 +309,8 @@ def build_answer_branch(
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
 
-    def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
+    def served(state: AnswerState, runtime: Runtime[AnswerContext], result: Result, link: str) -> AnswerState:
+        turn = runtime.context
         message = result.as_message()
         requested = [block for block in message.blocks if isinstance(block, ToolCall)]
         guard = NumberGuard(allowed_numbers(number_sources(turn.opening, state["exchanges"])))
@@ -310,6 +320,7 @@ def build_answer_branch(
                 "Nombre sans source retiré de la réponse",
                 extra={"ia_task": state["task"], "ia_outcome": NUMBER_WITHDRAWN},
             )
+            runtime.stream_writer({"event": WITHDRAWN, "count": guard.withdrawn})
         withdrawn = state.get("withdrawn", 0) + guard.withdrawn
         light = state["task"] == TASKS["directe"]
         if light and (
@@ -326,6 +337,8 @@ def build_answer_branch(
                 "correcting": False,
                 "destination": None,
                 "fact": None,
+                "setting": None,
+                "reply": None,
             }
         if state.get("correcting"):
             # Une reprise qui demande un outil ou invente encore ne remplace rien : la réponse reste filtrée.
@@ -372,7 +385,7 @@ def build_answer_branch(
         model_calls += 1
         match outcome:
             case Served(value=result, link=link, mode=mode):
-                return served(state, turn, result, link) | {
+                return served(state, runtime, result, link) | {
                     "model_calls": model_calls,
                     "mode": mode.value,
                     "served_task": state["task"],
@@ -397,6 +410,8 @@ def build_answer_branch(
                     "withdrawn": 0,
                     "destination": None,
                     "fact": None,
+                    "setting": None,
+                    "reply": None,
                 }
             case Declined():
                 return {"model_calls": model_calls, "issue": "refus_modele"}
@@ -432,11 +447,14 @@ def build_answer_branch(
         facts = [outcome.fact for outcome in outcomes if outcome.fact is not None]
         if facts:
             update["fact"] = facts[-1]
+        for outcome in outcomes:
+            if outcome.setting is not None or outcome.reply is not None:
+                update |= {"setting": outcome.setting, "reply": outcome.reply, "issue": "ok"}
         return update
 
     async def validate_proposal(state: AnswerState, runtime: Runtime[AnswerContext]) -> AnswerState:
-        """Le message ne fait que proposer un écran ou un fait : le serveur le valide, et le tour finit sans
-        rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
+        """Le message ne fait que proposer un écran, un fait ou un réglage : le serveur le valide, et le tour
+        finit sans rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
         update = await run_tools(state, runtime)
         if "issue" not in update and ("destination" in update or "fact" in update):
             update["issue"] = "ok"
@@ -493,6 +511,16 @@ def build_answer_branch(
         issue = result["issue"]
         assert issue is not None  # noqa: S101  # chaque fin du graphe pose son issue
         said = pseudonyms.unmask(result.get("said", ""))
+        # Un réglage, ou la phrase du serveur, est toute la réponse : ni la prose du modèle, ni un fait, ni un
+        # écran.
+        setting, server_reply = result.get("setting"), result.get("reply")
+        if setting is not None:
+            block = await blocks.create_setting(turn, setting)
+            answer = await _answer(list(setting.summary), None, result, turn, read_reduced)
+            return {"answer": answer, "pending_block": block}
+        if server_reply is not None:
+            segments = [Segment(t="txt", v=pseudonyms.unmask(server_reply))]
+            return {"answer": await _answer(segments, None, result, turn, read_reduced)}
         fact = result.get("fact")
         if fact is not None and issue == "ok":
             # Un bloc en attente par fil : le fait l'emporte sur un écran proposé dans le même tour.

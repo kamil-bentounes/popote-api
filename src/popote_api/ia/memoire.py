@@ -68,13 +68,14 @@ class Memory:
         context: ContextT,
     ) -> AsyncIterator[Any]:
         """Le seul chemin qui fait tourner un graphe. `context` porte l'identité du tour, hors de l'état.
+        Les événements `tasks` disent le départ et la fin de chaque nœud : le chemin du tour (`chemin.py`).
         `durability="sync"` : chaque pas est en base avant le suivant (le défaut l'écrit pendant le pas
         suivant, un conteneur tué en perdrait un)."""
         return graph.astream(
             graph_input,
             {"configurable": {"thread_id": generation.thread_id}},
             context=context,
-            stream_mode=["custom", "updates"],
+            stream_mode=["custom", "updates", "tasks"],
             subgraphs=True,
             durability="sync",
         )

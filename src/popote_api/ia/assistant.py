@@ -16,6 +16,7 @@ from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.aider import build_help_branch
 from popote_api.ia.graphes.declarer_charges import DatabaseDrafts, build_charges_branch
+from popote_api.ia.graphes.inventer_une_recette import RecipeInventor
 from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.graphes.naviguer import build_navigate_graph
 from popote_api.ia.graphes.noter_repas import build_meal_graph, meal_branch
@@ -36,6 +37,9 @@ DICTATION_DEADLINE_SECONDS: Final = 12.0
 # Une lecture de photo attend le modèle hors de toute transaction, et ses photos déjà préparées : un essai
 # de 15 s (`lire_etiquette.timeout_seconds`) tient dessous, et l'échéance sous le délai de 25 s de la requête.
 PHOTO_DEADLINE_SECONDS: Final = 18.0
+# Un ticket est une longue lecture (`limites.LONG_READING_SECONDS`, 75 s) : deux essais de 20 s
+# (`lire_ticket.timeout_seconds`) tiennent dessous, avec la marge des écritures du quota et du brouillon.
+RECEIPT_DEADLINE_SECONDS: Final = 45.0
 
 
 @runtime_checkable
@@ -85,6 +89,10 @@ class Assistant:
         # Sous les 75 s de `POST /recipe-readings` : la page (10 s au plus) et les écritures tiennent après.
         return RecipeReader(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=55.0))
 
+    def recipe_inventor(self, base: Base) -> RecipeInventor:
+        # Deux appels sous les 75 s de `POST /recipe-inventions` : l'invention, puis une reprise au plus.
+        return RecipeInventor(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=30.0))
+
     def dictation_router(self, base: Base) -> Router:
         return Router(
             self.config, self.clients, DatabaseStore(base), deadline_seconds=DICTATION_DEADLINE_SECONDS
@@ -92,6 +100,11 @@ class Assistant:
 
     def photo_router(self, base: Base) -> Router:
         return Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=PHOTO_DEADLINE_SECONDS)
+
+    def receipt_router(self, base: Base) -> Router:
+        return Router(
+            self.config, self.clients, DatabaseStore(base), deadline_seconds=RECEIPT_DEADLINE_SECONDS
+        )
 
     def voice_router(self, base: Base) -> Router:
         """Le délai de chaque phrase est celui que la voix lui laisse (`voix.popote_voice`)."""

@@ -1,6 +1,7 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
 données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a), la limite du foyer (P9) et
-la dictée, la voix de Popote et la lecture d'une étiquette (socle 0.6, J1, J2 et J7).
+« Ce n'est pas ça » sous une réponse (évaluations, I14c), la dictée, la voix de Popote et la lecture d'une
+étiquette (socle 0.6, J1, J2 et J7).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -30,7 +31,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
-from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, voix
+from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, suivi, voix
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.faits import MAX_FACTS, FactObject
 from popote_api.ia.llm_config import LlmConfig, PresetName
@@ -50,6 +51,8 @@ from popote_api.schemas.assistant import (
     Fact,
     FactChange,
     Facts,
+    Feedback,
+    FeedbackRequest,
     LabelReading,
     ModelOption,
     ModelSettings,
@@ -214,19 +217,21 @@ async def choose_task_model(
     response_model=DataServices,
 )
 async def read_data_services(request: Request) -> DataServices:
-    return DataServices(
-        services=[
-            DataService(
-                name=service.name,
-                location=service.location,
-                kept=service.keeps,
-                may_train=service.trains,
-                human_review=service.human_review,
-                used_for=list(service.used_for),
-            )
-            for service in reglage.services(request.app.state.llm_config)
-        ]
-    )
+    return DataServices(services=data_services(request.app.state.llm_config))
+
+
+def data_services(config: LlmConfig) -> list[DataService]:
+    return [
+        DataService(
+            name=service.name,
+            location=service.location,
+            kept=service.keeps,
+            may_train=service.trains,
+            human_review=service.human_review,
+            used_for=list(service.used_for),
+        )
+        for service in reglage.services(config)
+    ]
 
 
 @router.get(
@@ -465,6 +470,85 @@ async def delete_fact(request: Request, member: PersonneDuFoyer, id: UUID) -> Re
     return Response(status_code=204)
 
 
+FEEDBACK_TURN: Final = (
+    "select t.texte, t.reponse from public.ia_tour t where t.fil_id = %s and t.id = %s and t.etat = 'fini'"
+)
+WITHDRAW_CONSENT: Final = "select private.ia_retire_mon_accord(%s, %s)"
+NOTE_FEEDBACK: Final = (
+    "select issue, phrase_gardee from private.ia_note_un_retour(%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+async def _kept_phrase(member: MembreDuFoyer, body: FeedbackRequest) -> suivi.KeptPhrase | None:
+    """Lue sous la RLS de la personne : le tour d'un autre n'a pas de phrase, et la base le refusera."""
+    names = await session_facts(member)
+    cursor = member.personne.curseur
+    await cursor.execute(FEEDBACK_TURN, (body.thread_id, body.turn_id))
+    turn = await cursor.fetchone()
+    if turn is None or turn["texte"] is None:
+        return None
+    member_names = tuple(name for name in (names["name"], names["other_name"]) if name is not None)
+    return suivi.kept_phrase(turn["texte"], turn["reponse"], member_names)
+
+
+@router.post(
+    "/retours",
+    operation_id="post_assistant_feedback",
+    summary="« Ce n'est pas ça »",
+    description=(
+        "Sous une réponse de Popote : une cause parmi quatre, et l'accord de garder la phrase pour "
+        "apprendre. Le retour se garde sans texte, 90 jours. Avec l'accord, la phrase et la réponse sont "
+        "gardées, les prénoms du foyer masqués, les adresses et les identifiants retirés : 30 jours au plus "
+        "en base, puis dans le jeu privé d'évaluation, hors de la base ; le renvoyer sans accord les efface. "
+        "Le même tour renvoyé change la cause et l'accord. Un tour de "
+        "l'autre membre, en cours ou inconnu : `404 reponse_introuvable`."
+    ),
+    response_model=Feedback,
+    responses=reponses_erreur(403, 404, 422),
+)
+async def note_feedback(request: Request, member: PersonneDuFoyer, body: FeedbackRequest) -> Feedback:
+    kept = await _kept_phrase(member, body) if body.keep_phrase else None
+    async with request.app.state.base.connexion() as cursor:
+        await cursor.execute(
+            NOTE_FEEDBACK,
+            (
+                member.foyer,
+                member.personne.id,
+                body.thread_id,
+                body.turn_id,
+                body.cause,
+                body.keep_phrase,
+                None if kept is None else kept.phrase,
+                None if kept is None else kept.answer,
+            ),
+        )
+        row = await cursor.fetchone()
+    issue = None if row is None else row["issue"]
+    if issue == "reponse_introuvable":
+        raise Probleme(404, "reponse_introuvable", "Cette réponse n'existe pas.")
+    if row is None or issue != "note":
+        raise RuntimeError(f"issue inattendue de la base : {issue}")
+    return Feedback(cause=body.cause, keep_phrase=body.keep_phrase, phrase_kept=row["phrase_gardee"])
+
+
+@router.delete(
+    "/retours/phrases",
+    operation_id="delete_assistant_kept_phrases",
+    summary="Retirer l'accord de garder ses phrases",
+    description=(
+        "D'un geste, pour toutes ses phrases gardées : l'accord passe à non sur chaque retour, les phrases "
+        "encore en base sont effacées, et celles déjà sorties vers le jeu privé d'évaluation en sont "
+        "retirées au prochain ménage, le lendemain au plus tard. Les retours restent, sans texte."
+    ),
+    status_code=204,
+    responses=reponses_erreur(403),
+)
+async def withdraw_consent(request: Request, member: PersonneDuFoyer) -> Response:
+    async with request.app.state.base.connexion() as cursor:
+        await cursor.execute(WITHDRAW_CONSENT, (member.foyer, member.personne.id))
+    return Response(status_code=204)
+
+
 DICTATION_TASK: Final = "transcrire"
 CANNOT_HEAR: Final = "Écris-moi, je ne t'entends pas pour le moment."
 _INSTANT: Final = TypeAdapter(Instant)
@@ -475,8 +559,8 @@ async def _dictation_limit(request: Request, member: PersonneDuFoyer) -> MembreD
     return member
 
 
-async def _require_popote_awake(cursor: Curseur) -> None:
-    """Le verdict de P9, avant de lire le son : Popote au repos n'écoute pas."""
+async def require_popote_awake(cursor: Curseur) -> None:
+    """Le verdict de P9, avant de lire le son ou la photo : Popote au repos n'écoute pas."""
     reading = await limite.read(cursor)
     if reading.limit.available:
         return
@@ -490,7 +574,7 @@ async def _require_popote_awake(cursor: Curseur) -> None:
     )
 
 
-async def _not_served(
+async def not_served(
     cursor: Curseur, outcome: routeur.Unavailable | routeur.Declined | routeur.Restart, code: str, detail: str
 ) -> Probleme:
     """`429 limite_assistant` quand la chaîne entière se repose et dit jusqu'à quand ; `503 code` sinon."""
@@ -549,7 +633,7 @@ async def transcribe(
     request: Request, member: Annotated[MembreDuFoyer, Depends(_dictation_limit, scope="function")]
 ) -> Transcription:
     cursor = member.personne.curseur
-    await _require_popote_awake(cursor)
+    await require_popote_awake(cursor)
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
@@ -583,7 +667,7 @@ async def transcribe(
         vocabulary,
     )
     if not isinstance(outcome, routeur.Served):
-        raise await _not_served(cursor, outcome, "dictee_indisponible", CANNOT_HEAR)
+        raise await not_served(cursor, outcome, "dictee_indisponible", CANNOT_HEAR)
     return Transcription(
         text=outcome.value.text.strip(), usage=TranscriptionUsage(audio_seconds=dictation.seconds)
     )
@@ -675,7 +759,7 @@ async def speak(
 
 CANNOT_READ: Final = "Je ne peux pas lire de photo maintenant. Écris-le, je le note."
 UNREADABLE_LABEL: Final = "Je n'arrive pas à lire cette étiquette."
-LABEL_READER: Final = (
+PHOTO_READER: Final = (
     "select p.household_id, nullif(btrim(p.display_name), '') as name,"
     " nullif(btrim(o.display_name), '') as other_name"
     " from public.user_profile p"
@@ -740,11 +824,11 @@ async def read_food_label(
 ) -> LabelReading:
     base = request.app.state.base
     async with base.personne(person.id) as cursor:
-        await cursor.execute(LABEL_READER)
+        await cursor.execute(PHOTO_READER)
         reader = await cursor.fetchone()
         if reader is None:
             raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-        await _require_popote_awake(cursor)
+        await require_popote_awake(cursor)
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
@@ -770,7 +854,7 @@ async def read_food_label(
         reading = None
     else:
         async with base.personne(person.id) as cursor:
-            raise await _not_served(cursor, outcome, "lecture_indisponible", CANNOT_READ)
+            raise await not_served(cursor, outcome, "lecture_indisponible", CANNOT_READ)
     if reading is None:
         raise Probleme(422, "etiquette_illisible", UNREADABLE_LABEL)
     return reading
