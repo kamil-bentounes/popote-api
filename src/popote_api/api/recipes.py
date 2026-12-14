@@ -323,7 +323,7 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
 
 def serving_values(
     weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], servings: int
-) -> nutrition.ServingValues | nutrition.UnknownValues:
+) -> nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh:
     """Les valeurs par part des lignes lues par `INGREDIENTS` et de leurs poids : celles de la fiche, que
     `recipe_nutrition` recopie pour la liste (`ops/recalcule_les_valeurs_des_recettes.py`)."""
     return nutrition.values_per_serving(
@@ -341,8 +341,11 @@ def _values(
     if written is None:
         return None, ValuesUnknown(reason="no_servings", count=0)
     computed = serving_values(weights, rows, written)
-    if isinstance(computed, nutrition.UnknownValues):
-        return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+    match computed:
+        case nutrition.UnknownValues():
+            return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+        case nutrition.NothingToWeigh():
+            return None, None
     return ServingValues.of(computed), None
 
 
