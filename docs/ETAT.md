@@ -36,9 +36,10 @@ les critères qui passent par l'assistant ([`preuves-0.2.md`](preuves-0.2.md), �
 
 ## Le parcours « Entrer » (popote-web)
 
-Revue « œil frais » faite (E8) : ses corrections sont dans popote-web #523. Deux points attendent une décision. Le
-premier : retenir sur l'appareil qu'il connaît une clé, pour « Content de te revoir » après réouverture. Le second :
-distinguer, par un `code` de la `401`, une session fermée ailleurs d'une session expirée.
+Revue « œil frais » faite (E8, popote-web #523), et ses deux décisions livrées : l'appareil retient qu'il connaît une
+clé (« Content de te revoir » après réouverture) ; une session fermée ailleurs rend `401 session_fermee`, et le front
+affiche « Cet appareil a été déconnecté » (#1047, popote-web #531). Reste ouvert : la réponse perdue de `DELETE /me`
+(E8 n° 11), la suppression effaçant les sessions.
 
 ## Ce qui attend Kamil
 
@@ -49,6 +50,11 @@ distinguer, par un `code` de la `401`, une session fermée ailleurs d'une sessio
    copie de la prod, la répétition de l'index de la couleur (0303).
 4. Rejouer dans Playwright, au premier domaine de 0.5, la connexion par code, par clé, l'invitation par mail et les
    appareils, sur l'essai (`ops/parcours_sans_mot_de_passe.py` en donne la version API).
+4. Les preuves outillées à lancer sur l'essai : la charge d'« Aujourd'hui » et du Budget (k6), les neuf notifications
+   du Budget sur son téléphone (`ops/demontre_les_pushs_budget.py`), le parcours sans mot de passe
+   (`ops/parcours_sans_mot_de_passe.py`) ; commandes et seuils dans [`preuves-0.2.md`](preuves-0.2.md).
+5. Trancher le plafond de refus du code de connexion sur le compte entier : 20 par jour aujourd'hui, 5 pour les ≈ 0,2 %
+   visés par 0.4bis (`docs/securite.md`, #1041).
 
 ## Après la bascule
 
