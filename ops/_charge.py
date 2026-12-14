@@ -224,19 +224,24 @@ def read_load(
     path: str,
     say: Say,
     *,
+    paths: Sequence[str] = (),
     revalidate: bool = False,
     run: Runner = subprocess.run,
 ) -> bool:
     """Chaque personne lit `path` en boucle pendant `READ_DURATION` ; vrai si p95 et statuts tiennent.
 
+    `paths` : un chemin par personne (la cuisine de sa session), que `path` nomme alors dans le bilan.
     `revalidate` : chacune renvoie l'`ETag` de sa dernière lecture dans `If-None-Match`, comme le front qui
     relit un écran ouvert ; les `304` doivent alors être majoritaires.
     """
+    if paths and len(paths) != len(people):
+        raise ValueError(f"un chemin par personne : {len(paths)} pour {len(people)}")
     result = run_k6(
         "lectures.js",
         {
             "api": target.api,
             "path": path,
+            "paths": list(paths) or [path] * len(people),
             "tokens": [person.token for person in people],
             "pause_s": READ_PAUSE_S,
             "duration": READ_DURATION,

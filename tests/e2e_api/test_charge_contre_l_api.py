@@ -7,6 +7,7 @@ test a sa propre marque : le balayage d'un test ne touche pas les foyers d'un au
 
 import asyncio
 import sys
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
@@ -19,15 +20,18 @@ from _client import application_de_test, client_de
 from _fabrique import Fabrique
 
 from popote_api.infra.db import Base
+from popote_api.infra.plan_worker import PlanWorker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import _charge
+import measure_plan
 import mesure_frigo
 import mesure_semaine
 import preuve_aujourdhui
 import preuve_budget
 import preuve_courses_sous_charge
+import preuve_cuisine
 import preuve_recettes
 import preuve_semaine_frigo
 
@@ -45,6 +49,18 @@ def banc(fabrique: Fabrique) -> Iterator[_charge.Bench]:
 async def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncClient]:
     async with client_de(application_de_test(base, monkeypatch)) as client:
         yield client
+
+
+@pytest.fixture
+async def client_qui_calcule(base: Base, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncClient]:
+    """L'application et son vrai travailleur des plans, comme l'essai les fait tourner."""
+    app = application_de_test(base, monkeypatch)
+    app.state.plan_worker = travailleur = PlanWorker(base)
+    try:
+        async with client_de(app) as client:
+            yield client
+    finally:
+        await travailleur.close()
 
 
 def cookie(personne: _charge.Person) -> dict[str, str]:
@@ -265,3 +281,122 @@ async def test_les_recettes_d_un_foyer_se_relisent_en_304_puis_s_effacent(
     foyers = foyers_de(banc, [membre])
     assert_rien_ne_reste(banc)
     assert banc.count("select count(*) from public.recipe where owner_household_id = any(%s)", (foyers,)) == 0
+
+
+async def demande_le_plan(
+    client: httpx.AsyncClient, session: UUID, personne: _charge.Person
+) -> httpx.Response:
+    """Ce que `ops/charge/plans.js` fait : le plan demandé, puis son travail relu jusqu'au bout."""
+    chemin = f"/api/v1/cooking-sessions/{session}"
+    travail = str(uuid4())
+    demande = await envoie(
+        client, _charge.Write("POST", f"{chemin}/plans", personne.token, {"job_id": travail}, key=travail)
+    )
+    fin = time.monotonic() + 60
+    while demande.status_code in {200, 202} and demande.json().get("state") in {"queued", "running"}:
+        assert time.monotonic() < fin, "le plan n'est pas calculé en 60 s"
+        await asyncio.sleep(0.2)
+        demande = await client.get(f"{chemin}/plan-jobs/{travail}", headers=cookie(personne))
+    return demande
+
+
+async def lance(client: httpx.AsyncClient, session: UUID, personne: _charge.Person) -> None:
+    calcul = await demande_le_plan(client, session, personne)
+    assert calcul.json()["state"] == "done", calcul.text
+    cle = str(uuid4())
+    depart = await envoie(
+        client,
+        _charge.Write(
+            "POST",
+            f"/api/v1/cooking-sessions/{session}/starts",
+            personne.token,
+            {"plan_version": calcul.json()["plan_version"]},
+            key=cle,
+        ),
+    )
+    assert depart.status_code == 200, depart.text
+
+
+async def fait_tout_ce_qu_il_peut(
+    client: httpx.AsyncClient, session: UUID, personne: _charge.Person
+) -> list[str]:
+    """Ce que fait un utilisateur virtuel de `ops/charge/faits.js` : « Fait » sur sa carte tant qu'il en a."""
+    chemin = preuve_cuisine.kitchen_path(session)
+    issues: list[str] = []
+    cuisine = (await client.get(chemin, headers=cookie(personne))).json()
+    while cuisine["session_state"] == "cooking":
+        if cuisine["current"] is None:
+            if not cuisine["waiting_for"]:
+                break
+            await asyncio.sleep(1)
+            cuisine = (await client.get(chemin, headers=cookie(personne))).json()
+            continue
+        cle = str(uuid4())
+        geste = {"key": cle, "kind": "done", "target_id": cuisine["current"]["step_id"]}
+        reponse = await envoie(
+            client,
+            _charge.Write(
+                "POST", f"/api/v1/cooking-sessions/{session}/gestures", personne.token, geste, key=cle
+            ),
+        )
+        if reponse.status_code == 200:
+            issues.append("fait")
+            cuisine = (await client.get(chemin, headers=cookie(personne))).json()
+            continue
+        code = reponse.json().get("code")
+        if reponse.status_code != 409 or code not in {"plan_perime", "session_etat_incompatible"}:
+            issues.append(f"{reponse.status_code} {code}")
+            break
+        issues.append("refus")
+        if code == "session_etat_incompatible":
+            break
+        cuisine = reponse.json()["kitchen"]
+    return issues
+
+
+async def test_vingt_cinq_fait_ensemble_ne_font_chaque_etape_qu_une_fois(
+    banc: _charge.Bench, client_qui_calcule: httpx.AsyncClient
+) -> None:
+    cuisine = preuve_cuisine.seed_kitchen(banc, preuve_cuisine.RACE_FIRST_NAMES)
+    personnes = [banc.open_session(membre) for membre in cuisine.members]
+    await lance(client_qui_calcule, cuisine.session, personnes[0])
+    await relue_sans_changement(
+        client_qui_calcule, personnes[1], preuve_cuisine.kitchen_path(cuisine.session)
+    )
+    assert (
+        preuve_cuisine.steps_per_cook(banc, cuisine.session)
+        == [preuve_cuisine.STEPS_PER_COOK] * preuve_cuisine.RACE_COOKS
+    )
+
+    issues = await asyncio.gather(
+        *(
+            fait_tout_ce_qu_il_peut(client_qui_calcule, cuisine.session, personnes[rang % len(personnes)])
+            for rang in range(preuve_cuisine.PRESSERS)
+        )
+    )
+
+    comptes = Counter(issue for siennes in issues for issue in siennes)
+    assert comptes["fait"] == preuve_cuisine.STEPS and set(comptes) <= {"fait", "refus"}, comptes
+    cuite = preuve_cuisine.read_cooked(banc, cuisine.session)
+    assert preuve_cuisine.done_discrepancy(comptes["fait"], cuite) is None, cuite
+    assert_rien_ne_reste(banc)
+
+
+async def test_le_plus_grand_menu_accepte_se_calcule_et_une_etape_de_plus_est_refusee(
+    banc: _charge.Bench, client_qui_calcule: httpx.AsyncClient
+) -> None:
+    plus_grand = preuve_cuisine.seed_plan_kitchen(banc)
+    trop_grand = preuve_cuisine.seed_plan_kitchen(
+        banc, recipe_steps=measure_plan.largest_accepted_recipe_steps() + 1
+    )
+
+    calcul = await demande_le_plan(
+        client_qui_calcule, plus_grand.session, banc.open_session(plus_grand.members[0])
+    )
+    refus = await demande_le_plan(
+        client_qui_calcule, trop_grand.session, banc.open_session(trop_grand.members[0])
+    )
+
+    assert calcul.json()["state"] == "done", calcul.text
+    assert (refus.status_code, refus.json()["code"]) == (422, "plan_trop_gros"), refus.text
+    assert_rien_ne_reste(banc)

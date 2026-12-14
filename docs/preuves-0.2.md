@@ -883,10 +883,26 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
   - Les migrations de la voie avant le code, et `tests/db` de l'appli d'avant après elles.
   - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
     attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
-  - k6 :
-    - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
-    - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
-    - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.
+  - k6 : `ops/preuve_cuisine.py`, sur le cadre de `ops/_charge.py` (section « La Semaine, le Frigo, la
+    liste… sous charge »). Une seule adresse tient 600 lectures et 120 écritures par minute : l'ordre des
+    étapes les sépare.
+    - 26 sessions prêtes demandent leur plan, le suivent jusqu'au bout et lancent la cuisine
+      (`ops/charge/plans.js`) : 25 foyers de deux cuisiniers, un de quatre. Le menu : quatre recettes de trois
+      gestes des mains de 5 minutes, sans appareil.
+    - 50 cuisiniers lisent chacun sa cuisine, en renvoyant l'`ETag` : p95 sous 300 ms, `304` en majorité.
+    - 25 téléphones sur les quatre cuisiniers d'une même cuisine appuient sur « Fait » sur leur carte tant
+      qu'ils en ont une (`ops/charge/faits.js`). Le plan le plus court donne trois étapes à chacun : sinon la
+      preuve s'arrête, car le débit d'une personne ne tiendrait plus. Attendu : 12 « Fait » acceptés, les
+      autres `409 plan_perime` (la carte est passée) ou `409 session_etat_incompatible` (tout est cuit). La
+      base doit garder 12 étapes faites, 12 gestes et la session à ranger.
+    - 10 sessions au plus grand menu que le plan accepte (celui de `ops/measure_plan.py` : 128 étapes de
+      recette, quatre cuisiniers, trois appareils) demandent leur plan ensemble ; deux lecteurs relisent
+      `/api/healthz` toutes les 0,5 s pendant 2 minutes. Attendu : les dix plans calculés, et un p95 sous
+      300 ms pour `/api/healthz`.
+    - Les tests : `tests/e2e_api/test_charge_contre_l_api.py` lance une cuisine par les routes et le vrai
+      travailleur. Puis 25 « Fait » ensemble, comme `faits.js` : 12 acceptés, rien d'inattendu. Le plus grand
+      menu accepté se calcule, et une étape de plus rend `422 plan_trop_gros`. Les entrées de k6 et le
+      verdict sont dans `tests/unit/test_preuves_de_charge.py`.
 
 ## « Foyer et réglages » : les critères qui passent par l'assistant (G24)
 
