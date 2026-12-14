@@ -162,10 +162,14 @@ async def _post_photos(reading: Reading, member: Member, draft: object, *photos:
     )
 
 
-def _stored_objects(fabrique: Fabrique) -> int:
-    row = fabrique.admin.execute("select count(*) from storage.objects").fetchone()
-    assert row is not None
-    return int(row[0])  # type: ignore[call-overload]
+def _objects_of(fabrique: Fabrique, owner: UUID, *marks: object) -> list[str]:
+    """Les objets du stockage à la personne ou dont le nom porte une des marques : compter tout le stockage se
+    tromperait sur les photos que les tests voisins posent en même temps."""
+    rows = fabrique.admin.execute(
+        "select bucket_id || '/' || name from storage.objects where owner_id = %s or name like any(%s)",
+        (str(owner), [f"%{mark}%" for mark in marks]),
+    ).fetchall()
+    return [row[0] for row in rows]
 
 
 class Foods:
@@ -574,7 +578,6 @@ async def test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo
     sam = _member(fabrique)
     draft = uuid4()
     reading.reader.outcome = outcome
-    stored_before = _stored_objects(fabrique)
     # Du bruit : son JPEG pèse bien plus que tout brouillon, qui ne peut donc pas en garder une copie.
     noise = BytesIO()
     Image.effect_noise((640, 480), 64).convert("RGB").save(noise, format="PNG")
@@ -584,9 +587,9 @@ async def test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo
     except RuntimeError:
         pass
 
-    assert _stored_objects(fabrique) == stored_before
     [call] = reading.reader.calls
     [photo] = call["photos"]
+    assert _objects_of(fabrique, sam.person, sam.household, sam.person, draft, photo.fingerprint) == []
     row = fabrique.admin.execute("select content from public.recipe_draft where id = %s", (draft,)).fetchone()
     assert row is not None
     assert photo.fingerprint not in json.dumps(row[0])
