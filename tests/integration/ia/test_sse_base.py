@@ -45,6 +45,7 @@ from popote_api.ia.adaptateurs.base import (
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LimitUnit, LlmConfig
+from popote_api.ia.manuel import load_manual
 from popote_api.ia.memoire import Memory
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.outils.registre import load_registry
@@ -56,6 +57,7 @@ pytestmark = pytest.mark.integration
 THREADS = "/api/v1/threads"
 CATALOGUE = load_catalogue()
 REGISTRY = load_registry(CATALOGUE)
+MANUAL = load_manual(CATALOGUE)
 LINK_TABLES = ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat")
 ADMITTED = {"report": "0" * 64, "level": "equivalent", "date": "2026-11-20"}
 REDUCED = {**ADMITTED, "level": "reduit"}
@@ -115,7 +117,7 @@ class World:
         model = SimulatedModel({link: list(steps) for link, steps in scripts.items()})
         tiers = {ProviderTier(link.split("/", 1)[0]) for link in scripts}
         self.app.state.assistant = Assistant(
-            config or self.links.config(), dict.fromkeys(tiers, model), CATALOGUE, REGISTRY
+            config or self.links.config(), dict.fromkeys(tiers, model), CATALOGUE, REGISTRY, MANUAL
         )
         return model
 
@@ -567,7 +569,9 @@ async def test_un_client_qui_coupe_le_flux_interrompt_le_tour(world: World) -> N
     links = world.links
     model = SimulatedModel({links.routing: [reply(TO_ANSWER)], links.answer: [Slow(5, reply("Jamais lu."))]})
     answering = Answering(model, asyncio.Event())
-    world.app.state.assistant = Assistant(links.config(), {ProviderTier.GROQ: answering}, CATALOGUE, REGISTRY)
+    world.app.state.assistant = Assistant(
+        links.config(), {ProviderTier.GROQ: answering}, CATALOGUE, REGISTRY, MANUAL
+    )
     thread = world.thread()
     payload = json.dumps(body("Une idée ?")).encode()
     received = False

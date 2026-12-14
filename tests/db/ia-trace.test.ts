@@ -211,6 +211,21 @@ describe('la vue', () => {
     expect(lignes[1].appels[0]).toEqual({ tache: 'repondre_directe', maillon_servi: 'groq/aiguille', mode: 'normal',
       cache: false, tentatives: 1, motif: null, duree_ms: 300, issue: 'ok' })
   })
+
+  it('range les appels d’une branche d’un seul nœud, tracés sous son graphe, au nœud racine de ce nom', async () => {
+    const tour = tourNeuf()
+    await appel(tour, 'aider', 'aider', 'groq/aide', '2027-03-10T09:15:01Z')
+    await pas(tour, { rang: 1, noeud: 'aider' }, '2027-03-10T09:15:02Z')
+    await appel(tour, 'repondre', 'appeler_modele', 'groq/reponse', '2027-03-10T09:15:03Z')
+    await pas(tour, { rang: 2, graphe: 'repondre', noeud: 'appeler_modele' }, '2027-03-10T09:15:04Z')
+    await pas(tour, { rang: 3, noeud: 'repondre' }, '2027-03-10T09:15:05Z')
+
+    expect((await chemin(tour)).map(l => [l.graphe, l.noeud, maillons(l)])).toEqual([
+      ['fil', 'aider', ['groq/aide']],
+      ['repondre', 'appeler_modele', ['groq/reponse']],
+      ['fil', 'repondre', []],
+    ])
+  })
 })
 
 describe('la purge', () => {

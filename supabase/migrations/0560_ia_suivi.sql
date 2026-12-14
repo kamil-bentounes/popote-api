@@ -108,7 +108,9 @@ grant execute on function
 
 -- ── La vue ──────────────────────────────────────────────────────────────────
 -- Un pas par ligne, ses appels en tableau dans l'ordre : ceux de son nœud, écrits après le pas précédent du même
--- nœud et avant lui. Un tour écrit par l'ancienne fonction a ses pas sans appels.
+-- nœud et avant lui. Une branche jouée d'un seul nœud racine (`aider`, `declarer_charges`) trace ses appels sous
+-- son propre graphe, où aucun pas ne s'écrit : ils vont au nœud racine qui porte ce nom. Un tour écrit par
+-- l'ancienne fonction a ses pas sans appels.
 create view public.ia_chemin_du_tour with (security_invoker = true) as
 select t.tour_id,
        t.cree_le,
@@ -124,7 +126,12 @@ select t.tour_id,
                    'tentatives', a.tentatives, 'motif', a.motif, 'duree_ms', a.duree_ms, 'issue', a.issue)
                  order by a.cree_le, a.id)
             from public.ia_appel a
-           where a.tour_id = t.tour_id and a.graphe = t.graphe and a.noeud = t.noeud and a.cree_le <= t.cree_le
+           where a.tour_id = t.tour_id
+             and ((a.graphe = t.graphe and a.noeud = t.noeud)
+                  or (t.graphe = 'fil' and t.noeud = a.graphe
+                      and not exists (select from public.ia_trace b
+                                       where b.tour_id = t.tour_id and b.graphe = a.graphe)))
+             and a.cree_le <= t.cree_le
              and a.cree_le > coalesce((select pg_catalog.max(p.cree_le) from public.ia_trace p
                                         where p.tour_id = t.tour_id and p.graphe = t.graphe and p.noeud = t.noeud
                                           and p.rang < t.rang), '-infinity')),

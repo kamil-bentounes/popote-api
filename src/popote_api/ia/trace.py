@@ -8,6 +8,7 @@ entre pas. `base.connexion()` : les fonctions sont réservées à `popote_api`.
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from popote_api.ia.adaptateurs.base import Usage
@@ -39,6 +40,10 @@ class Mode(StrEnum):
     NORMAL = "normal"
     REDUCED = "reduced"
     REST = "rest"
+
+
+# Ce qui écarte le premier maillon fermé de la réponse (`public.ia_limite()`, 0323).
+LimitCause = Literal["day", "month", "global", "balance", "removed", "off", "outage"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -2,8 +2,9 @@
 # (inventaire transverse du 13/11, § 8, T1 à T91), son niveau, et l'outil qui la sert. Chargé en échec fermé
 # (`registre.py`) : une action oubliée ou en double, ou un outil donné à une écriture, empêche l'API de démarrer.
 #
-# Niveaux : L lire ; N emmener à un écran ; R écrire, réversible ; G écrire, grave (irréversible, engage l'autre,
-# l'argent, un quota, ou envoie quelque chose dehors). Une action à deux niveaux est scindée (T61, T65).
+# Niveaux : L lire ; N proposer (un écran à ouvrir, un fait à retenir : rien ne s'écrit sans la personne) ;
+# R écrire, réversible ; G écrire, grave (irréversible, engage l'autre, l'argent, un quota, ou envoie quelque
+# chose dehors). Une action à deux niveaux est scindée (T61, T65).
 # Statut : `actif` (servie par `tool`), `reserve` (pas encore servie ; les écritures R viendront avec un aperçu à
 # valider), `ecran_seul` (G : l'assistant n'y emmène qu'à l'écran, jamais par un outil).
 #
@@ -65,6 +66,15 @@ tools:
     description: >-
       Propose d'ouvrir un écran de l'appli ; la personne choisit de l'ouvrir ou non. N'emmène nulle part
       tout seul.
+    level: N
+    graphs: [repondre]
+    rows: 1
+    tokens: 100
+  proposer_fait:
+    description: >-
+      Propose de retenir un goût, une habitude de repas, un matériel ou un rythme de cuisine que la personne
+      vient de dire ; elle le valide ou non. Jamais une allergie, une intolérance, un soin, un régime ou une
+      croyance : ils ne se retiennent pas.
     level: N
     graphs: [repondre]
     rows: 1
