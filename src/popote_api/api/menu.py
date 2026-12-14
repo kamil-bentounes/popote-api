@@ -7,7 +7,8 @@ ici ; la base garde le menu proposé sous l'empreinte qu'elle calcule, sans touc
 « Changer » et les parts relisent le menu affiché par son empreinte, et « J'en propose » les recettes
 retenues, sous la sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte et le retient
 en une écriture (`cuisiner_valide_un_menu`). Un menu proposé sur des entrées que la session a dépassées
-depuis est refusé.
+depuis est refusé. « On passe aux courses » d'un menu choisi à la main (« Je choisis ») valide, sans
+empreinte, les recettes retenues telles quelles (`cuisiner_valide_le_menu_retenu`).
 
 `minutes_two` est le temps du vrai plan du menu : la base met en file son calcul (`preview`), lancé une fois
 la transaction validée (`BackgroundTasks`), comme un plan ; le client le suit par `minutes_job_id`. Le même
@@ -40,7 +41,7 @@ from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
-from popote_api.conditionnel import etag_de_version
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.menu import (
     FreezesWell,
     Liked,
@@ -92,6 +93,7 @@ proposal_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route
 INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_du_menu(%s) as result"
 PROPOSE: Final[LiteralString] = "select public.cuisiner_propose_un_menu(%s, %s, %s) as result"
 CONFIRM: Final[LiteralString] = "select public.cuisiner_valide_un_menu(%s, %s, %s) as result"
+VALIDATE_RETAINED: Final[LiteralString] = "select public.cuisiner_valide_le_menu_retenu(%s, %s) as result"
 ESTIMATE: Final[LiteralString] = "select public.cuisiner_estime_un_menu(%s, %s) as result"
 SHOWN: Final[LiteralString] = (
     "select menu from public.cook_menu_proposal"
@@ -115,6 +117,7 @@ NO_MORE_MENU: Final = Probleme(
     409, "plus_de_menu", "Je n'ai pas d'autre menu à te proposer : choisis les recettes toi-même."
 )
 STALE_MENU: Final = Probleme(409, "menu_perime", "Ce menu n'est plus à jour : demande-m'en un autre.")
+EMPTY_MENU: Final = Probleme(409, "menu_vide", "Choisis au moins une recette avant de passer aux courses.")
 CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'est pas dans le menu affiché.")
 LAST_CARD: Final = Probleme(
     422, "derniere_carte", "Un menu garde au moins une recette : change-la plutôt que de la retirer."
@@ -327,24 +330,31 @@ def _resized(
         "Retient le menu proposé sous `menu_hash` en une écriture : les recettes hors du menu sont retirées, "
         "celles du menu retenues avec leurs parts, et le menu est validé. La même `key` rejoue la validation "
         "sans rien écrire. `409 menu_perime` pour un menu inconnu, de plus d'une heure, proposé avant un "
-        "changement de la session, ou dont une recette n'est plus proposable ; `409 "
+        "changement de la session, ou dont une recette n'est plus proposable. Sans `menu_hash` (« On passe "
+        "aux courses » de « Je choisis »), le menu retenu à la main est validé tel quel, à la cible ou sous "
+        'elle, sous `If-Match: "v<version>"` : `428` sans lui, `412` si la session a changé, `409 menu_vide` '
+        "sans recette retenue ; un menu déjà validé ne s'écrit pas une seconde fois. `409 "
         "session_etat_incompatible` (avec `state`) une fois la cuisine lancée."
     ),
     response_model=ConfirmedMenu,
+    dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         200: {"headers": {"ETag": {"description": "La version.", "schema": {"type": "string"}}}},
-        **reponses_erreur(403, 404, 409, 422),
+        **reponses_erreur(400, 403, 404, 409, 412, 422, 428),
     },
 )
 async def confirm_cooking_menu(
+    request: Request,
     response: Response,
     member: PersonneDuFoyer,
     session_id: Annotated[UUID, Path(alias="id")],
     confirmation: MenuConfirmation,
 ) -> ConfirmedMenu:
-    result = _checked(
-        await _call(member.personne.curseur, CONFIRM, confirmation.key, session_id, confirmation.menu_hash)
-    )
+    curseur = member.personne.curseur
+    if confirmation.menu_hash is None:
+        result = _checked(await _call(curseur, VALIDATE_RETAINED, session_id, exige_une_version(request)))
+    else:
+        result = _checked(await _call(curseur, CONFIRM, confirmation.key, session_id, confirmation.menu_hash))
     response.headers["ETag"] = etag_de_version(result["version"])
     return ConfirmedMenu(id=result["id"], version=result["version"], state=result["state"])
 
@@ -439,6 +449,15 @@ def _checked(result: dict[str, Any]) -> dict[str, Any]:
         )
     if status == "menu_perime":
         raise STALE_MENU
+    if status == "version_perimee":
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "La session a changé depuis que tu l'as lue : relis-la avant de réessayer.",
+            headers={"ETag": etag_de_version(result["version"])},
+        )
+    if status == "menu_vide":
+        raise EMPTY_MENU
     msg = f"Statut inattendu de la base : {status}."
     raise RuntimeError(msg)
 
