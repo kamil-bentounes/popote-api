@@ -6,6 +6,7 @@ Données inventées.
 import asyncio
 import json
 import secrets
+import string
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,11 @@ class Member:
     household: UUID
     person: UUID
     headers: dict[str, str]
+
+
+def _word() -> str:
+    """Un mot qu'aucun aliment du référentiel ne porte, que seul l'aliment du test nommera."""
+    return "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
 
 
 def _member(fabrique: Fabrique, household: UUID | None = None) -> Member:
@@ -495,6 +501,58 @@ async def test_a_food_confirmed_teaches_the_household_its_word(
     assert fabrique.admin.execute(learned, (sam.household,)).fetchall() == [(yoghurt,)]
     assert shown["ingredients"][0]["food"] == {"id": str(yoghurt), "name": "Yaourt nature"}
     assert (shown["ingredients"][0]["state"], shown["questions"]) == ("recognized", [])
+
+
+async def test_a_line_written_by_hand_is_recognized_or_asked_like_a_read_one(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    sam = _member(fabrique)
+    known, unknown = _word(), _word()
+    zucchini = foods.add(f"{known.capitalize()}, pulpe et peau, crue")
+    cheese = foods.add("Fromage râpé")
+    draft, counted, weighed, asked = uuid4(), uuid4(), uuid4(), uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    lines = [
+        {"id": str(counted), "text": f"2 {known}"},
+        # Ce que la personne dit dans les champs l'emporte sur ce que le texte écrit.
+        {"id": str(weighed), "text": f"3 {known}", "quantity": 500, "unit": "g"},
+        {"id": str(asked), "text": f"du {unknown}"},
+    ]
+
+    written = await _put(application, sam, draft, {"title": "Gratin", "servings": 4, "ingredients": lines}, 2)
+    shown = await _get(application, sam, draft)
+    answered = await _answer(
+        application, sam, draft, f"confirm_food:{asked}", {"kind": "food", "food_id": str(cheese)}
+    )
+    other = uuid4()
+    assert (await _put(application, sam, other, {})).status_code == 201
+    retyped = {"id": str(uuid4()), "text": f"100 g de {unknown}"}
+    await _put(application, sam, other, {"title": "Pâtes", "servings": 2, "ingredients": [retyped]}, 2)
+
+    assert written.status_code == 200, written.text
+    named = {"id": str(zucchini), "name": f"{known.capitalize()}, pulpe et peau, crue"}
+    assert [
+        (line["quantity"], line["unit"], line["food"], line["state"]) for line in shown["ingredients"]
+    ] == [
+        (2.0, None, named, "how_much"),
+        (500.0, "g", named, "recognized"),
+        (None, None, None, "not_recognized"),
+    ]
+    assert [question["id"] for question in shown["questions"]] == [
+        f"confirm_food:{asked}",
+        f"piece_weight:{counted}",
+    ]
+    assert shown["questions"][0] == {
+        "id": f"confirm_food:{asked}",
+        "kind": "confirm_food",
+        "ingredient_id": str(asked),
+        "choices": [],
+    }
+    assert answered.status_code == 200, answered.text
+    assert [
+        (line["quantity"], line["unit"], line["food"], line["state"])
+        for line in (await _get(application, sam, other))["ingredients"]
+    ] == [(100.0, "g", {"id": str(cheese), "name": "Fromage râpé"}, "recognized")]
 
 
 async def test_a_step_to_check_is_kept_as_it_is_once_answered(
