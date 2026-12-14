@@ -216,7 +216,11 @@ class MenuProposal(Sortie):
 
 class MenuConfirmation(Entree):
     key: UUID = Field(description="L'identifiant du geste, créé par l'écran ; le même rejoue la validation.")
-    menu_hash: str = Field(pattern="^[0-9a-f]{64}$", description="L'empreinte du menu proposé.")
+    menu_hash: str | None = Field(
+        None,
+        pattern="^[0-9a-f]{64}$",
+        description="L'empreinte du menu proposé ; absente, le menu retenu à la main est validé tel quel.",
+    )
 
 
 class ConfirmedMenu(Sortie):

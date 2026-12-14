@@ -1267,14 +1267,14 @@ def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : le refus précède toute réservation. Le périmètre est éprouvé
     # de bout en bout dans `tests/integration/test_budget_lecture_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _banque_absente(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : la liste et le départ s'arrêtent avant toute lecture du foyer.
     # Le périmètre est éprouvé de bout en bout dans `tests/integration/test_budget_banque_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _connexions_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1292,7 +1292,7 @@ def _choix_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : le donneur s'arrête avant le choix. Le choix est éprouvé de bout
     # en bout dans `tests/integration/test_budget_banque_choix_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _connexion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -4734,6 +4734,6 @@ async def test_le_retour_de_la_banque_ne_depend_d_aucune_session(
         reponse = await client.post(
             "/api/v1/budget/bank-authorizations/returns", json=corps, headers=entetes | ECRITURE
         )
-        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible"), acteur
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree"), acteur
         assert "set-cookie" not in reponse.headers, acteur
     assert (await client.get("/api/v1/me", headers=sessions["mon foyer"])).status_code == 200
