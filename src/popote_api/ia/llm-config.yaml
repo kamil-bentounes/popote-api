@@ -482,7 +482,11 @@ chains:
     - {link: gemini_payant/gemini-3.5-flash-lite}
   lire_recette_texte:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc
+        level: equivalent
+        date: 2026-12-14
     - {link: groq/qwen/qwen3.8-27b, variant: court, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, variant: court, group: groq_petits_textes}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}

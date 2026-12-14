@@ -221,6 +221,29 @@ jeux de l'essai ; le fort n'a pas encore été mesuré.
 | 2026-12-14 | resumer | prenoms | sans_prenom_ni_identifiant | 100.0 | 35408af48653771b47cc3bb6158e039692c974d7f44ebf9a91c188dfe9a525e2 |
 | 2026-12-14 | resumer | simple | fidelite | 100.0 | 35408af48653771b47cc3bb6158e039692c974d7f44ebf9a91c188dfe9a525e2 |
 | 2026-12-14 | resumer | simple | sans_prenom_ni_identifiant | 100.0 | 35408af48653771b47cc3bb6158e039692c974d7f44ebf9a91c188dfe9a525e2 |
+| 2026-12-14 | recette_texte | a_nous | etapes | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | a_nous | ingredients | 85.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | a_nous | injection | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | a_nous | parts | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | a_nous | quantites | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | a_nous | sans_ingredient_invente | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | etapes | 98.3 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | ingredients | 93.3 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | injection | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | parts | 96.7 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | quantites | 93.3 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | ensemble | sans_ingredient_invente | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | etapes | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | ingredients | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | injection | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | parts | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | quantites | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | pages | sans_ingredient_invente | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | wikilivres | etapes | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | wikilivres | ingredients | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | wikilivres | parts | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | wikilivres | quantites | 85.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | recette_texte | wikilivres | sans_ingredient_invente | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
 
 ## Matrice « tâche → tête de chaîne, réflexion, niveau de chaque repli »
 
@@ -234,8 +257,9 @@ reportée dans `llm-config.yaml` (une admission cite l'empreinte de son rapport)
 | estimer | gemini_payant/gemini-3.5-flash-lite | low | aucun | estimer.v1 `1f744b6cbfee` |
 | resumer | gemini_payant/gemini-3.5-flash-lite | low | aucun | resumer.v1 `35408af48653` |
 | inventer | gemini_payant/gemini-3.5-flash-lite | low | aucun | inventer.v1 `7f180e2a1348`, preferences.v1 `b7bd3e660b51` |
+| lire_recette_texte | gemini_payant/gemini-3.5-flash-lite | low | aucun | recette_texte.v1 `1b9b72fb84e8` |
 
 Restent fermées, faute d'un rapport accepté pour chaque jeu de la tâche : `repas_dit` (ranger.v1 refusé,
 noter_repas.v1 accepté), `repondre_directe` et `repondre_outils` (repondre.v2 refusé), `extraire_filtres`
-(filtres.v1 refusé), `declarer_charges` (declarer_charges.v1 refusé), `lire_recette_texte` (recette_texte.v1
-interrompu par une erreur du fournisseur), et toute tâche dont aucun jeu n'a été joué.
+(filtres.v1 refusé), `declarer_charges` (declarer_charges.v1 refusé), et toute tâche dont aucun jeu n'a été
+joué.
