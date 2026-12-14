@@ -209,7 +209,7 @@ class RouterStore(Protocol):
 
     async def alert(self, alert: Alert) -> None: ...
 
-    async def watch(self, task: str) -> None: ...
+    async def watch(self, task: str, link: str) -> None: ...
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None: ...
 
@@ -277,8 +277,8 @@ class DatabaseStore:
     async def alert(self, alert: Alert) -> None:
         await alertes.raise_alert(self.base, alert)
 
-    async def watch(self, task: str) -> None:
-        await alertes.watch(self.base, task)
+    async def watch(self, task: str, link: str) -> None:
+        await alertes.watch(self.base, task, link)
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
         return await cache.read(self.base, household_id, person_id, key)
@@ -1015,7 +1015,8 @@ class _Routing[R]:
         await self.store.mark(candidate.link, LinkState.REST, now + rest, error.code)
 
     async def _record(self, served: _Candidate | None, outcome: str, mode: Mode) -> None:
-        """La trace, puis, si un modèle a été appelé, la surveillance du solde et du coût de la tâche."""
+        """La trace, puis, si un modèle a été appelé, la surveillance du solde, du coût de la tâche et de la
+        dérive du maillon demandé."""
         await self.store.record(
             CallTrace(
                 person_id=self.request.person_id,
@@ -1039,7 +1040,7 @@ class _Routing[R]:
             )
         )
         if self.attempts:
-            await self.store.watch(self.task_name)
+            await self.store.watch(self.task_name, self.requested.link)
 
 
 def _nothing() -> dict[LimitUnit, int]:

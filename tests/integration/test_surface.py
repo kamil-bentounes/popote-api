@@ -660,6 +660,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # Les alertes (0316, I17g) : le routeur les lève et surveille ; le propriétaire seul recharge et remet.
     "private.ia_alerte_leve(text, text, text)": {"popote_api"},
     "private.ia_surveille(text)": {"popote_api"},
+    "private.ia_surveille(text, text)": {"popote_api"},
+    "private.ia_derive_evalue(text)": set(),
+    "private.tg_ia_alerte_previent_le_proprietaire()": set(),
     "private.ia_solde_evalue()": set(),
     "private.ia_cout_evalue(text)": set(),
     "private.ia_recharge(bigint)": set(),

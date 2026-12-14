@@ -1064,6 +1064,17 @@ de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_
 l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
 semaine ».
 
+## La dérive d'un modèle et le propriétaire prévenu (migration 0583, plan 0.5 IA I17g)
+
+`ia_alerte` gagne le type `modele_derive` (objet : le maillon, comme `maillon_retire`) ; ses deux contraintes
+(`ia_alerte_type_check`, `ia_alerte_objet_check`) sont récrites. Index `ia_appel_maillon_demande` sur
+`ia_appel (maillon_demande, cree_le desc)` pour les 100 derniers appels d'un maillon demandé.
+`private.ia_surveille(tâche, maillon)` à `popote_api` : la surveillance de 0316, plus
+`private.ia_derive_evalue(maillon)` (à personne) ; `ia_surveille(tâche)` reste jusqu'à la contraction. Le
+déclencheur `ia_alerte_previent_le_proprietaire` (`after insert`, sur les types d'erreur ou critiques) met en file
+`ai_balance_low` ou `ai_link_alert` pour `private.proprietaire`, clé `ia-alerte:<id>`. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md#les-alertes).
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à

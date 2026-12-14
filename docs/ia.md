@@ -957,31 +957,39 @@ n'écrit rien.
 
 ## Les alertes
 
-Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
-noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
-du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
-appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
+Migrations 0316 et 0583, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon,
+tache, noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et
+une ligne du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à
+chaque appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
 
 | Type | Objet | Niveau | Ouverte par | Résolue par |
 |---|---|---|---|---|
 | `acces_refuse_payant` | palier | critique | un `401`/`403` du payant | `ia_remet_le_maillon.py`, quand plus aucun maillon du palier n'est retiré pour la clé |
 | `acces_refuse_gratuit` | palier | erreur | un `401`/`403` d'un palier gratuit | idem |
 | `maillon_retire` | maillon | erreur | le modèle n'existe plus (`404`, déprécié) | `ia_remet_le_maillon.py` |
+| `modele_derive` | maillon | erreur | 3 sorties invalides ou plus sur les 20 derniers verdicts du maillon demandé | une au plus sur les 20 derniers |
 | `solde_nul` | — | critique | le solde déclaré à zéro (un `402`, ou épuisé) | `ia_recharge.py`, ou un solde qui remonte |
 | `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
 | `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
 | `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
 | `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part`, `retours_eleves` (nœud) | | | le rapport de la semaine (0563) | le rapport d'une semaine qui ne les justifie plus |
 
-- **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
-  ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
-  Un appel servi du cache ou coupé avant tout modèle ne la déclenche pas.
+- **La surveillance** (`private.ia_surveille(tâche, maillon)`) suit chaque appel qui a touché un modèle : le
+  solde ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels, la dérive qu'à 20
+  verdicts du maillon demandé (moins, ils ne disent rien). Un appel servi du cache ou coupé avant tout modèle ne
+  la déclenche pas. `ia_surveille(tâche)`, sans la dérive, reste le temps que l'appli d'avant ne l'appelle plus.
+- **La dérive** se lit sur `ia_appel` : un verdict est un appel où le maillon demandé a répondu juste (servi,
+  sans motif) ou a été écarté pour `sortie_invalide` après sa reprise. Une panne, une limite ou une escalade ne
+  disent rien de sa sortie et restent hors de la fenêtre, prise dans ses 100 derniers appels. L'écart entre l'ouverture (3 sur 20) et la résolution
+  (1 sur 20) garde l'alerte d'osciller d'un appel à l'autre. Les seuils sont un premier réglage, à revoir avec les
+  évaluations.
+- **Le propriétaire est prévenu** sur ses appareils quand s'ouvre une alerte d'erreur ou critique (un
+  déclencheur sur `ia_alerte`, quel que soit le chemin qui l'ouvre) : `ai_balance_low` pour le solde bas ou nul,
+  `ai_link_alert` pour une clé refusée, un modèle retiré ou qui dérive. Une notification par alerte ouverte,
+  attendue jusqu'à 8 h la nuit ; aucun prénom ni maillon dans le texte. Sans propriétaire désigné, rien.
 - **Personne ne lit la table** : RLS forcée, aucun droit ; `popote_api` n'exécute que `ia_alerte_leve` et
   `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
   « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
-- **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
-  notification au propriétaire à l'ouverture d'une alerte ; le journal en tient lieu, et le rapport de la
-  semaine, qui le prévient, liste les alertes ouvertes.
 
 ## Le cache de résultats
 
