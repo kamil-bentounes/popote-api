@@ -21,7 +21,6 @@ from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique, SessionDeTest
 from fastapi import APIRouter
 from test_connexion import ECRITURE, Banc
-from test_verifie_mot_de_passe import Comptes
 
 from popote_api.infra.db import Base
 from popote_api.infra.mails import BoiteDeTest, MessageCode
@@ -160,7 +159,7 @@ async def fabrique_de_banc(base: Base, fabrique: Fabrique) -> AsyncIterator[Call
 
     def cree(**reglages: Any) -> Personne:
         # Par défaut l'IP ne bloque pas : seul le compte compte.
-        banc = Banc(base, fabrique, Comptes(fabrique), **({"connexion_essais_par_ip": 10000} | reglages))
+        banc = Banc(base, fabrique, **({"connexion_essais_par_ip": 10000} | reglages))
         faites.append(Personne(banc))
         return faites[-1]
 

@@ -13,9 +13,9 @@ import asyncio
 import psycopg
 import pytest
 from _connexions import DSN_API, connecte
-from _course import attend_un_verrou
+from _course import attend_un_verrou, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique
-from test_connexion import Banc, banc, banc_avec, comptes  # noqa: F401  # fixtures reprises
+from test_connexion import Banc, banc, banc_avec  # noqa: F401  # fixtures reprises
 
 pytestmark = pytest.mark.integration
 
@@ -30,7 +30,7 @@ async def test_une_fermeture_de_toutes_les_sessions_qui_precede_fait_refuser_le_
     gardee = fabrique.session(personne)
     identifiant, bon = banc.pose_un_code(email, personne)
     with connecte(DSN_API) as a:
-        a.execute("select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (personne, gardee.id))
+        ferme_les_autres_appareils_sans_valider(a, personne, gardee.id)
         tache = asyncio.create_task(banc.poste(email, identifiant, bon))
         try:
             await attend_un_verrou(admin, "ouvre_une_session_par_code", a.info.backend_pid)
