@@ -19,6 +19,20 @@ from popote_api.errors import ValeurRefusee
 PARIS = ZoneInfo("Europe/Paris")
 # 2**53 - 1 : au-delà, un nombre JSON n'est plus exact dans le navigateur.
 CENTIMES_MAX = 2**53 - 1
+NOMS_DES_MOIS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
 
 # RFC 3339 § 5.6 `date-time`. Pas de seconde 60 (Python ne la représente pas) ; au plus 9 décimales.
 _INSTANT = re.compile(

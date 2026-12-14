@@ -29,6 +29,7 @@ from pydantic import (
 )
 
 from popote_api.ia.adaptateurs.base import Tool, ToolCall
+from popote_api.ia.outils.avance import MoneyProposal
 from popote_api.ia.outils.calcul import Calculator
 from popote_api.ia.outils.ecrans import Catalogue
 from popote_api.ia.outils.lecture import READINGS
@@ -185,6 +186,7 @@ def load_registry(catalogue: Catalogue, path: Path = REGISTRY_PATH) -> Registry:
         "proposer_navigation": NavigationProposal(catalogue),
         "proposer_fait": FactProposal(),
         "proposer_reglage": SettingProposal(),
+        "proposer_avance": MoneyProposal(),
     }
     declared, implemented = set(registry_file.tools), set(implementations)
     if declared != implemented:

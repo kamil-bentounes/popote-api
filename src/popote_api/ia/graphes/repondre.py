@@ -43,6 +43,7 @@ from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
 from popote_api.ia.chemin import WITHDRAWN
 from popote_api.ia.faits import AVOIDANCE, SCOPE_LABELS, FactContent, ProposedFact
+from popote_api.ia.gabarits_argent import ProposedMoney
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import (
     Answer,
@@ -81,7 +82,7 @@ TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
-PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait", "proposer_reglage"})
+PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait", "proposer_reglage", "proposer_avance"})
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
 # Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
@@ -122,6 +123,8 @@ class BlockWriter(Protocol):
 
     async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef: ...
 
+    async def create_money(self, turn: TurnContext, money: ProposedMoney) -> BlockRef: ...
+
 
 # Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
 
@@ -159,8 +162,10 @@ class AnswerState(TypedDict, total=False):
     correcting: bool
     destination: Destination | None
     fact: ProposedFact | None
-    # Le réglage proposé, ou la phrase écrite par le serveur : l'un ou l'autre est la réponse.
+    # Le réglage, la dépense ou l'avance proposés, ou la phrase écrite par le serveur : l'un d'eux est la
+    # réponse.
     setting: SettingContent | None
+    money: ProposedMoney | None
     reply: str | None
     # Le mode du dernier appel au modèle, sa tâche et son maillon ; `back_at` : le retour d'un maillon quand
     # la chaîne est au repos.
@@ -338,6 +343,7 @@ def build_answer_branch(
                 "destination": None,
                 "fact": None,
                 "setting": None,
+                "money": None,
                 "reply": None,
             }
         if state.get("correcting"):
@@ -411,6 +417,7 @@ def build_answer_branch(
                     "destination": None,
                     "fact": None,
                     "setting": None,
+                    "money": None,
                     "reply": None,
                 }
             case Declined():
@@ -448,13 +455,19 @@ def build_answer_branch(
         if facts:
             update["fact"] = facts[-1]
         for outcome in outcomes:
-            if outcome.setting is not None or outcome.reply is not None:
-                update |= {"setting": outcome.setting, "reply": outcome.reply, "issue": "ok"}
+            if outcome.setting is not None or outcome.money is not None or outcome.reply is not None:
+                update |= {
+                    "setting": outcome.setting,
+                    "money": outcome.money,
+                    "reply": outcome.reply,
+                    "issue": "ok",
+                }
         return update
 
     async def validate_proposal(state: AnswerState, runtime: Runtime[AnswerContext]) -> AnswerState:
-        """Le message ne fait que proposer un écran, un fait ou un réglage : le serveur le valide, et le tour
-        finit sans rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
+        """Le message ne fait que proposer un écran, un fait, un réglage, une dépense ou une avance : le
+        serveur le valide, et le tour finit sans rappeler le modèle ; refusé, le refus retourne au modèle, qui
+        l'explique."""
         update = await run_tools(state, runtime)
         if "issue" not in update and ("destination" in update or "fact" in update):
             update["issue"] = "ok"
@@ -511,12 +524,16 @@ def build_answer_branch(
         issue = result["issue"]
         assert issue is not None  # noqa: S101  # chaque fin du graphe pose son issue
         said = pseudonyms.unmask(result.get("said", ""))
-        # Un réglage, ou la phrase du serveur, est toute la réponse : ni la prose du modèle, ni un fait, ni un
-        # écran.
-        setting, server_reply = result.get("setting"), result.get("reply")
+        # Un réglage, une dépense, une avance ou la phrase du serveur est toute la réponse : ni la prose du
+        # modèle, ni un fait, ni un écran.
+        setting, money, server_reply = result.get("setting"), result.get("money"), result.get("reply")
         if setting is not None:
             block = await blocks.create_setting(turn, setting)
             answer = await _answer(list(setting.summary), None, result, turn, read_reduced)
+            return {"answer": answer, "pending_block": block}
+        if money is not None:
+            block = await blocks.create_money(turn, money)
+            answer = await _answer(list(money.content.summary), None, result, turn, read_reduced)
             return {"answer": answer, "pending_block": block}
         if server_reply is not None:
             segments = [Segment(t="txt", v=pseudonyms.unmask(server_reply))]

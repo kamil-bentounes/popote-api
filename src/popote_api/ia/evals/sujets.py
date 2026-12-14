@@ -45,6 +45,7 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_argent import ProposedMoney
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes import (
     aider,
@@ -982,6 +983,9 @@ class _NoWrite:
         return BlockRef(id=str(UUID(int=7)), version=1)
 
     async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
+        return BlockRef(id=str(UUID(int=7)), version=1)
+
+    async def create_money(self, turn: TurnContext, money: ProposedMoney) -> BlockRef:
         return BlockRef(id=str(UUID(int=7)), version=1)
 
 

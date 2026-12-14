@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, create_model
 
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit, forbidden_kinds, without_markers
+from popote_api.ia.gabarits_argent import conclude_money
 from popote_api.ia.graphes.etat import (
     MAX_MESSAGES,
     Answer,
@@ -291,8 +292,11 @@ def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
 
 def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
     """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un réglage, « C'est
-    réglé. » ; des charges ou un repas, « Tout est noté. », combien de choses, et ce qui reste de la journée
-    quand le repas est d'aujourd'hui et qu'un objectif est posé."""
+    réglé. » ; une dépense ou une avance, ce que le joint doit et d'où il se retire (`gabarits_argent.py`) ;
+    des charges ou un repas, « Tout est noté. », combien de choses, et ce qui reste de la journée quand le
+    repas est d'aujourd'hui et qu'un objectif est posé."""
+    if "avance" in effect:
+        return conclude_money(effect)
     if "fait" in effect:
         return [Segment(t="gras", v="C'est retenu.")]
     if "reglage" in effect:
@@ -498,7 +502,7 @@ def build_thread_graph(
         return {"decision": decision.action}
 
     def after_validation(state: ThreadState) -> str:
-        return RECORD_EFFECT if state["decision"] == "valider" else CONCLUDE_EFFECT
+        return CONCLUDE_EFFECT if state["decision"] == "abandonner" else RECORD_EFFECT
 
     async def record_effect(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         block = state["pending_block"]

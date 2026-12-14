@@ -2943,3 +2943,25 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   du foyer au modèle, « oui » ne valide pas, hors liste vers l'écran, double appui, `404` pour l'autre, repos,
   `reglage_change` et `couleur_prise` recomposés sans modèle) ; `tests/unit/ia/test_bloc_reglage.py` (schéma
   fermé, gabarits).
+
+### 4.74 Avancer en parlant : le serveur compte, la personne valide (spec Budget § 9, migration 0604)
+
+- **Menace** : une consigne glissée dans une donnée lue, ou un modèle qui se trompe, ferait noter une dépense ou
+  une avance que la personne n'a pas vue, pour un autre montant, sur une charge d'un autre foyer ou au nom de
+  l'autre sans son accord ; un récapitulatif trompeur annoncerait un virement faux ; un double appui noterait deux
+  fois ; une charge déjà payée par le joint serait payée une seconde fois.
+- **Parade** : `proposer_avance` n'écrit rien. Son schéma est fermé (genre, `moi` ou `l_autre`, jour, dix lignes
+  au plus, montants positifs au centime, sous 100 000 €), sans identifiant : le serveur résout le payeur et les
+  charges du foyer de la session (`ia_recapitule_une_avance`, sous `auth.uid()`), essaie l'avance par
+  `budget_note_une_avance` puis l'annule, et écrit le récapitulatif par un gabarit : les montants et le virement
+  montrés sont ceux que la base rendrait, la prose du modèle n'atteint jamais la réponse. Seule la route de
+  validation note, avec l'identifiant du bloc comme identifiant de l'avance (un double appui n'en note qu'une),
+  sous le verrou du foyer ; le Budget refuse encore à ce moment ce qu'il refuserait à l'écran (`409
+  avance_refusee`). Dite pour l'autre, l'avance attend sa confirmation et ne retire rien avant. Le bloc est celui
+  de la personne (un autre le voit `404`).
+- **Limite connue** : le modèle choisit la charge d'après la phrase ; un modèle qui se trompe propose une autre
+  charge à deux du foyer, que le récapitulatif nomme avant le toucher.
+- **Preuves** : `tests/integration/ia/test_avancer_en_parlant.py` (prose ignorée, rien avant le toucher, double
+  appui, rembourser, l'avance de l'autre, `avance_refusee`, `404` pour l'autre, `action_hors_liste`) ;
+  `tests/integration/test_budget_avances_ia.py` (récapitulatif sans écriture, refus, rejeu, autre foyer) ;
+  `tests/unit/ia/test_bloc_argent.py` (schéma fermé, gabarits).
