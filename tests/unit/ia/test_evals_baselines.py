@@ -10,11 +10,13 @@ from typing import Any, Final
 import pytest
 
 from popote_api.ia.evals.__main__ import main as evaluate
-from popote_api.ia.evals.baselines import main
+from popote_api.ia.evals.baselines import admission_errors, main
 from popote_api.ia.evals.rapport import read_baselines
+from popote_api.ia.llm_config import LlmConfig, load_llm_config
 
 LINK: Final = "gemini_payant/gemini-3.5-flash-lite"
 STRONG: Final = "gemini_payant/gemini-4-hydrogen"
+REPORTS: Final = Path(__file__).parents[3] / "evals" / "ia" / "rapports"
 HEADER: Final = "| date | jeu | tranche | mesure | taux | rapport |\n|---|---|---|---|---|---|\n"
 
 
@@ -185,17 +187,70 @@ def test_le_rapport_que_l_executeur_ecrit_s_inscrit_tel_quel(tmp_path: Path) -> 
     assert read_baselines(baselines, "aiguillage")["ensemble", "route"] == 100.0
 
 
-def test_le_fichier_du_depot_n_a_aucune_baseline_et_recoit_la_premiere(tmp_path: Path) -> None:
-    """Aucune mesure réelle n'est encore faite : le fichier du dépôt est vide, et prêt pour la première."""
+def test_le_fichier_du_depot_garde_ses_baselines_et_en_recoit_d_autres(tmp_path: Path) -> None:
     repository = Path(__file__).parents[3] / "evals" / "ia" / "baselines.md"
-    assert read_baselines(repository, "aiguillage") == {}
+    assert read_baselines(repository, "aiguillage")
     baselines = tmp_path / "baselines.md"
     baselines.write_bytes(repository.read_bytes())
-    report = _write(tmp_path / "r.json", _report())
+    report = _write(tmp_path / "r.json", _report(date="2099-01-04T09:00:00+00:00"))
 
     assert main(["ajouter", str(report), "--baselines", str(baselines)]) == 0
 
     assert read_baselines(baselines, "aiguillage")["ensemble", "route"] == 100.0
+
+
+# Ce qu'une admission cite
+
+
+def _admitting(sha256: str, link: str = LINK) -> LlmConfig:
+    """La configuration livrée sans aucune admission, sauf `link` dans la chaîne d'`aiguillage`
+    (réflexion `minimal`), qui cite le rapport `sha256`."""
+    data = load_llm_config().model_dump(mode="json", exclude_none=True)
+    for chain in data["chains"].values():
+        for entry in chain:
+            entry.pop("admission", None)
+    entry = next(entry for entry in data["chains"]["aiguillage"] if entry["link"] == link)
+    entry["admission"] = {"report": sha256, "level": "equivalent", "date": "2027-01-04"}
+    return LlmConfig.model_validate(data)
+
+
+def _cited(tmp_path: Path, **overrides: Any) -> tuple[LlmConfig, Path]:
+    report = _write(tmp_path / "rapports" / "r.json", _report(**{"reflexion": "minimal", **overrides}))
+    return _admitting(hashlib.sha256(report.read_bytes()).hexdigest()), report.parent
+
+
+def test_une_admission_cite_un_rapport_reel_accepte_du_maillon_a_sa_reflexion(tmp_path: Path) -> None:
+    assert admission_errors(*_cited(tmp_path)) == []
+
+
+def test_une_admission_dont_le_rapport_est_absent_est_relevee(tmp_path: Path) -> None:
+    config, directory = _cited(tmp_path)
+    (directory / "r.json").write_text("{}", encoding="utf-8")
+
+    assert admission_errors(config, directory) == [f"aiguillage : {LINK} cite un rapport absent"]
+    assert admission_errors(config, tmp_path / "absent") == [f"aiguillage : {LINK} cite un rapport absent"]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"mode": "simule"}, "un rapport simulé ne mesure aucun modèle"),
+        ({"etage": 3, "tranches": ["phrases"]}, "seul l'étage 1 passe le jeu entier"),
+        ({"arret": "plafond"}, "une passe interrompue"),
+        ({"verdict": {"accepte": False, "motifs": ["tranche bloquante ratée"]}}, "un rapport refusé"),
+        ({"tache": "aider"}, "le rapport mesure la tâche aider"),
+        ({"maillon": STRONG}, f"le rapport mesure {STRONG}"),
+        ({"reflexion": "low"}, "le rapport mesure la réflexion low, la chaîne appelle minimal"),
+    ],
+)
+def test_une_admission_ne_cite_qu_un_rapport_qui_la_prouve(
+    tmp_path: Path, overrides: dict[str, Any], reason: str
+) -> None:
+    assert admission_errors(*_cited(tmp_path, **overrides)) == [f"aiguillage : {LINK} : {reason}"]
+
+
+def test_chaque_admission_du_fichier_livre_cite_un_rapport_qui_la_prouve() -> None:
+    assert admission_errors(load_llm_config(), REPORTS) == []
 
 
 # La matrice

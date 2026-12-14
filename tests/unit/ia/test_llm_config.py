@@ -10,10 +10,9 @@ from _commun import reglages
 from pydantic import ValidationError
 
 from popote_api.ia import llm_config
-from popote_api.ia.llm_config import LlmConfig, load_llm_config, missing_reports
+from popote_api.ia.llm_config import LlmConfig, load_llm_config
 from popote_api.main import create_app
 
-RAPPORTS = Path(__file__).parents[3] / "evals" / "ia" / "rapports"
 RAPPORT = hashlib.sha256(b"rapport d'evaluation").hexdigest()
 ADMIS = {"report": RAPPORT, "level": "equivalent", "date": "2026-11-20"}
 REDUIT = {**ADMIS, "level": "reduit"}
@@ -186,17 +185,6 @@ def test_une_admission_sans_empreinte_de_rapport_est_refusee() -> None:
     donnees["chains"]["estimer"][0]["admission"] = {**ADMIS, "report": "rapport-du-20-novembre"}
 
     assert "String should match pattern" in refus(donnees)
-
-
-def test_une_admission_dont_le_rapport_n_existe_pas_est_relevee(tmp_path: Path) -> None:
-    configuration = LlmConfig.model_validate(valide())
-    assert missing_reports(configuration, tmp_path / "absent") == [RAPPORT]
-    (tmp_path / "autre.md").write_text("un autre rapport")
-
-    assert missing_reports(configuration, tmp_path) == [RAPPORT]
-
-    (tmp_path / "rapport.md").write_bytes(b"rapport d'evaluation")
-    assert missing_reports(configuration, tmp_path) == []
 
 
 def test_une_tete_en_apercu_sans_repli_admis_juste_apres_est_refusee() -> None:
@@ -617,10 +605,6 @@ def test_une_cle_en_double_dans_le_fichier_est_refusee(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="clé en double : config_version"):
         load_llm_config(fichier)
-
-
-def test_chaque_admission_du_fichier_livre_a_son_rapport() -> None:
-    assert missing_reports(load_llm_config(), RAPPORTS) == []
 
 
 def test_le_fichier_livre_se_charge() -> None:
