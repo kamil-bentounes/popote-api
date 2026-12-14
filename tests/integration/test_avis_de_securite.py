@@ -99,7 +99,7 @@ async def test_une_cle_ajoutee_envoie_un_avis_pour_la_personne_et_son_appareil(b
     (message,) = boite(banc.app).avis
     assert message.genre is GenreDAvis.cle_ajoutee
     assert message.destinataire == adresse_de(banc.fabrique, banc.moi.id)
-    assert_texte_de_l_avis(message, "Une clé d'accès vient d'être ajoutée")
+    assert_texte_de_l_avis(message, "Une clé d’accès vient d’être ajoutée")
 
 
 async def test_une_cle_refusee_n_envoie_aucun_avis(banc: BancDeConnexion) -> None:
@@ -356,7 +356,7 @@ async def test_une_connexion_par_code_sur_un_compte_avec_une_cle_envoie_un_avis(
     assert message.genre is GenreDAvis.connexion_par_code
     assert message.destinataire == email
     assert textes.enveloppe_de_l_avis(message).objet == "Nouvelle connexion à ton compte Popote"
-    assert_texte_de_l_avis(message, "Une connexion vient d'avoir lieu")
+    assert_texte_de_l_avis(message, "Une connexion vient d’avoir lieu")
 
 
 async def test_un_code_faux_n_envoie_aucun_avis(banc_de_code: BancDeCode) -> None:

@@ -40,17 +40,17 @@ def invitation(prenom_invite: str = "Claire", prenom_hote: str = "Marc") -> Mess
 
 def test_texte_du_code_est_exact() -> None:
     assert textes.texte_du_code(code()) == enroule(
-        "Ton code Popote est 123456. Il est valable 10 minutes. Si tu n'as rien demandé, ignore ce message."
+        "Ton code Popote est 123456. Il est valable 10 minutes. Si tu n’as rien demandé, ignore ce message."
     )
 
 
 def test_texte_de_l_invitation_est_exact() -> None:
     assert textes.texte_de_l_invitation(invitation()) == (
         "Bonjour Claire,\n\n"
-        "Marc t'invite à rejoindre son foyer sur Popote.\n\n"
+        "Marc t’invite à rejoindre son foyer sur Popote.\n\n"
         f"Pour accepter, ouvre ce lien :\n{LIEN}\n\n"
         + enroule(
-            "Ce lien est valable jusqu'au 20/11/2026 à 11 h 30. Si tu en as reçu un autre avant, "
+            "Ce lien est valable jusqu’au 20/11/2026 à 11 h 30. Si tu en as reçu un autre avant, "
             "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
         )
     )
@@ -59,7 +59,7 @@ def test_texte_de_l_invitation_est_exact() -> None:
 def test_la_date_de_l_invitation_est_celle_de_paris() -> None:
     minuit_passe = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)  # 00 h 30 le 21 à Paris
     message = MessageInvitation(ADRESSE, "Claire", "Marc", LIEN, minuit_passe)
-    assert "jusqu'au 21/11/2026 à 00 h 30" in textes.texte_de_l_invitation(message)
+    assert "jusqu’au 21/11/2026 à 00 h 30" in textes.texte_de_l_invitation(message)
 
 
 @pytest.mark.parametrize(
@@ -156,7 +156,7 @@ def test_un_prenom_non_presentable_n_entre_pas_dans_l_invitation() -> None:
     texte = textes.texte_de_l_invitation(invitation(prenom_invite="x@y.fr", prenom_hote="Marc<script>"))
     assert "<script>" not in texte and "x@y.fr" not in texte
     assert texte.startswith("Bonjour,\n\n")
-    assert "Quelqu'un t'invite à rejoindre son foyer" in texte
+    assert "Quelqu’un t’invite à rejoindre son foyer" in texte
 
 
 # --- Les messages -------------------------------------------------------------------------------------
@@ -311,9 +311,9 @@ def test_le_code_de_reauthentification_a_son_objet_et_son_texte() -> None:
     assert enveloppe.objet == textes.OBJET_DU_CODE_DE_REAUTH != textes.OBJET_DU_CODE
     assert len(enveloppe.objet) >= 10 and "123456" not in enveloppe.objet
     assert enveloppe.texte == enroule(
-        "Ton code Popote est 123456. Il confirme un geste sensible (clé d'accès, suppression du compte) "
+        "Ton code Popote est 123456. Il confirme un geste sensible (clé d’accès, suppression du compte) "
         "demandé depuis une session déjà ouverte. Il est valable 10 minutes. Ne le donne à personne. "
-        "Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
+        "Si ce n’est pas toi, ferme tes sessions dans « Mes appareils »."
     )
     assert textes.enveloppe_du_code(code()).objet == textes.OBJET_DU_CODE  # la connexion ne change pas
 
@@ -327,7 +327,7 @@ def test_le_code_d_invitation_a_son_objet_et_son_texte() -> None:
     assert enveloppe.texte == enroule(
         "Ton code Popote est 123456. Il confirme que cette adresse est bien la tienne, pour rejoindre un "
         "foyer sur Popote. Il est valable 10 minutes. Ne le donne à personne. "
-        "Si tu n'attendais pas cette invitation, ignore ce message."
+        "Si tu n’attendais pas cette invitation, ignore ce message."
     )
 
 
