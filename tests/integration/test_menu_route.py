@@ -1185,10 +1185,19 @@ async def test_popote_at_its_limit_says_when_she_is_back(
 
 
 @pytest.mark.parametrize(
-    "reason", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+    ("reason", "code"),
+    [
+        (UnavailableReason.OUTAGE, "lecture_indisponible"),
+        (UnavailableReason.CUT, "lecture_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
 )
 async def test_popote_unable_to_read_says_so(
-    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader, reason: UnavailableReason
+    application: httpx.AsyncClient,
+    kitchen: Kitchen,
+    reader: SimulatedReader,
+    reason: UnavailableReason,
+    code: str,
 ) -> None:
     member = kitchen.member()
     kitchen.recipe(member.household)
@@ -1198,7 +1207,7 @@ async def test_popote_unable_to_read_says_so(
     response = await _propose(application, member, session, phrase="Pas de soupe")
 
     assert response.status_code == 503
-    assert response.json()["code"] == "lecture_indisponible"
+    assert response.json()["code"] == code
 
 
 async def test_a_phrase_the_model_declines_changes_nothing(

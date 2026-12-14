@@ -1111,8 +1111,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   `enveloppe_du_code`, `enveloppe_de_l_invitation` et `enveloppe_de_l_avis` la fabriquent (cachet privé au module ; tests d'architecture : aucun autre appel,
   aucun autre fichier ne nomme le cachet, et un fichier `infra/mail_*.py` ne lit ni `.code`, ni `.lien`, ni un prénom, ni `MessageCode`), l'objet est vérifié contre
   les gabarits d'objet (`objet_admis`) et doit être un `str` exact. Les objets sont fixes, sauf un : celui de l'invitation, « {Hôte}
-  t'a gardé une place en cuisine », où l'hôte est le **seul** prénom admis (jamais celui de l'invité), filtré par `prenom_valide`, 30 caractères
-  au plus ; refusé, l'objet de repli « Une place t'attend en cuisine » s'applique. Jamais de code ni de lien dans un objet. `envoie_sans_remonter(envoyer,
+  t’a gardé une place en cuisine », où l'hôte est le **seul** prénom admis (jamais celui de l'invité), filtré par `prenom_valide`, 30 caractères
+  au plus ; refusé, l'objet de repli « Une place t’attend en cuisine » s'applique. Jamais de code ni de lien dans un objet. `envoie_sans_remonter(envoyer,
   message, quoi)` est l'enveloppe de la tâche d'arrière-plan : `quoi` est un `TypeDeMail` (`code`, `invitation`, `avis`, ou ces trois littéraux ; liste fermée,
   vérifiée à l'exécution, appariée au type exact du message : aucune adresse ni aucun code ne peut entrer dans le journal par là) ; elle
   journalise le type de l'erreur seul et borne l'envoi par son propre délai (20 s, sous les 25 s de la requête et au-dessus des 15 s de

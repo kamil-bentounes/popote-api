@@ -446,6 +446,7 @@ def popote_en_panne(journee: Journee) -> Iterator[None]:
         admin.execute("drop function private.popote_avant_la_panne(uuid, timestamptz)")
 
 
+@pytest.mark.serie("remplace une fonction commune à tous les foyers et en ajoute une au schéma privé")
 @pytest.mark.usefixtures("popote_en_panne")
 async def test_le_plan_ia_en_panne_l_ecran_repond_et_popote_reste_disponible(journee: Journee) -> None:
     # (9) Une panne de Popote ne fait jamais tomber l'écran.

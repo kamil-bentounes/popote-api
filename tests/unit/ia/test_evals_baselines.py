@@ -202,14 +202,14 @@ def test_le_fichier_du_depot_garde_ses_baselines_et_en_recoit_d_autres(tmp_path:
 # Ce qu'une admission cite
 
 
-def _admitting(sha256: str, link: str = LINK) -> LlmConfig:
-    """La configuration livrée sans aucune admission, sauf `link` dans la chaîne d'`aiguillage`
-    (réflexion `minimal`), qui cite le rapport `sha256`."""
+def _admitting(sha256: str, link: str = LINK, task: str = "aiguillage") -> LlmConfig:
+    """La configuration livrée sans aucune admission, sauf `link` dans la chaîne de `task` (`aiguillage` :
+    réflexion `minimal`), qui cite le rapport `sha256`."""
     data = load_llm_config().model_dump(mode="json", exclude_none=True)
     for chain in data["chains"].values():
         for entry in chain:
             entry.pop("admission", None)
-    entry = next(entry for entry in data["chains"]["aiguillage"] if entry["link"] == link)
+    entry = next(entry for entry in data["chains"][task] if entry["link"] == link)
     entry["admission"] = {"report": sha256, "level": "equivalent", "date": "2027-01-04"}
     return LlmConfig.model_validate(data)
 
@@ -247,6 +247,24 @@ def test_une_admission_ne_cite_qu_un_rapport_qui_la_prouve(
     tmp_path: Path, overrides: dict[str, Any], reason: str
 ) -> None:
     assert admission_errors(*_cited(tmp_path, **overrides)) == [f"aiguillage : {LINK} : {reason}"]
+
+
+@pytest.mark.parametrize("task", ["repondre_directe", "repondre_outils"])
+def test_le_rapport_du_jeu_repondre_prouve_les_deux_niveaux_du_graphe(tmp_path: Path, task: str) -> None:
+    report = _write(tmp_path / "r.json", _report(tache="repondre_outils"))
+
+    config = _admitting(hashlib.sha256(report.read_bytes()).hexdigest(), task=task)
+
+    assert admission_errors(config, tmp_path) == []
+
+
+def test_le_rapport_du_jeu_repondre_ne_prouve_pas_une_autre_tache(tmp_path: Path) -> None:
+    report = _write(tmp_path / "r.json", _report(tache="repondre_outils"))
+
+    config = _admitting(hashlib.sha256(report.read_bytes()).hexdigest(), task="aider")
+
+    reason = "le rapport mesure la tâche repondre_outils"
+    assert admission_errors(config, tmp_path) == [f"aider : {LINK} : {reason}"]
 
 
 def test_chaque_admission_du_fichier_livre_cite_un_rapport_qui_la_prouve() -> None:

@@ -1,0 +1,2 @@
+# Raison : un brouillon de recette dit qu'une lecture n'est pas encore possible (not_yet), distinct d'une panne
+error at revision.json, in API GET /api/v1/recipe-drafts/{id} added the new `not_yet` enum value to the `oneOf[subschema #2: FailedDraft]/reason` response property for the response status `200` [response-property-enum-value-added]. The server may now return a value the previous contract excluded, so a client written against it may not handle the response. If the value set is meant to grow, declare it with x-extensible-enum.

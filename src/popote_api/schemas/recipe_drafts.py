@@ -173,6 +173,7 @@ ReadingFailure = Literal[
     "declined",
     "quota_exhausted",
     "assistant_limited",
+    "not_yet",
     "unavailable",
 ]
 
@@ -494,7 +495,8 @@ class FailedDraft(_DraftHead):
         description="`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : "
         "la page ne se lit pas ; `not_held` : aucune invention n'a tenu ; `declined` : le modèle a refusé "
         "l'envie ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se "
-        "repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée."
+        "repose ; `not_yet` : Popote ne sait pas encore faire cette lecture (aucun modèle admis) ; "
+        "`unavailable` : l'assistant est en pause, ou la lecture a été coupée."
     )
 
 

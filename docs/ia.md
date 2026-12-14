@@ -54,26 +54,27 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
   fournisseur) sans ses taux (`neurons`) ;
 - un plafond du jour (`caps`, par foyer) au-dessus de celui du mois.
 
-Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
-dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
-chaque empreinte citée y existe. **Un maillon sans admission est écarté sans erreur** (`admitted_chain`).
-Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution. Un palier
-inactif peut nommer la ligne datée qui l'ouvre (`activated_by`, une des lignes `ia_*_le`) : le gratuit de
-Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand l'administrateur accepte ses conditions ; un palier
-actif qui en nomme une est refusé.
+Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé dans
+`evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que chaque
+empreinte citée y existe et prouve l'admission (`admission_errors` : réel, accepté, étage 1 entier, même
+tâche, même maillon, même réflexion ; le jeu `repondre` prouve ses deux niveaux). **Un maillon sans admission
+est écarté sans erreur** (`admitted_chain`). Une clé absente n'est jamais une erreur de chargement : son
+palier est « absent » à l'exécution. Un palier inactif peut nommer la ligne datée qui l'ouvre (`activated_by`,
+une des lignes `ia_*_le`) : le gratuit de Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand
+l'administrateur accepte ses conditions ; un palier actif qui en nomme une est refusé.
 
 Écarts au plan : les clés sont en anglais ; l'adaptateur et le secret ne s'écrivent pas, ils découlent du
 palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
 jetons) et les limites sont portés par le maillon, puisque le même modèle coûte 0 au palier gratuit.
 
-**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur
-maillon au moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`,
-les plafonds de 1 $ par jour et 15 $ par mois. **Aucun maillon n'est admis** : les admissions arrivent avec
-les rapports d'évaluation. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux
-jetons de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la
-minute, l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à
-l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour
-`repondre` au petit et au fort.
+**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur maillon au
+moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`, les plafonds de
+1 $ par jour et 15 $ par mois. Les maillons admis, et les rapports qui les prouvent, sont dans la matrice
+d'`evals/ia/baselines.md`. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux jetons
+de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la minute,
+l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à l'exécution ;
+un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour `repondre` au petit et
+au fort.
 
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
 (`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
@@ -383,7 +384,9 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   capacité (la vision pour une photo, les outils s'il en part), le droit sur la donnée (D2 pour une photo, D5
   pour une contrainte de santé, en plus de la classe de la tâche) et une entrée qui tient dans sa forme
   d'appel. Une variante n'envoie d'outils que si elle les requiert ; une variante privée d'une capacité de la
-  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace.
+  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace ;
+  un état de la configuration, pas une panne : les routes le disent `503 pas_encore_possible` (« Popote ne sait pas
+  encore faire ça. »), que réessayer ne change pas.
 - **Une lecture** (`private.ia_route_etat`, migration 0313) : l'état et la marge de chaque candidat (la part
   restante de sa limite la plus proche), la fin de son jour, l'heure de la base, les paliers et maillons
   coupés (`ia_paliers_coupes`) et les lignes datées posées. Un palier ou une classe que sa ligne datée n'a
@@ -634,7 +637,7 @@ ne s'y pose avant la validation d'un bloc `charges`.
   le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
   le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les
   porte et si les oublis ont été rappelés. Un conteneur mort ne perd que ces lignes en attente.
-- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v1.md`) : les charges que la phrase
+- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v3.md`) : les charges que la phrase
   dit, en vrac ou à cheval sur deux thèmes, et les thèmes où il n'y a rien. La phrase part masquée et
   délimitée, avec ce que Popote vient de demander ; un libellé qui ressemble à un ordre reste un nom.
 - **Les lignes** : un montant que la phrase ne porte pas (retenue des chiffres) est écarté et redemandé ; une
@@ -698,13 +701,15 @@ un réglage proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v6.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v11.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
+  Avant la date, une phrase du serveur dit quel marqueur est l'autre membre (« ⟦n1⟧ est l'autre membre du
+  foyer : lis ses données avec qui = l_autre. ») : un prénom masqué ne dit pas qui il est.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
   `proposer_fait`, `proposer_reglage` et `proposer_avance`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
@@ -854,7 +859,7 @@ l'assistant, rendu en `text/event-stream`.
   `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
   je ne t'entends pas pour le moment. »).
 - **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
-  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+  n'a pas admis de maillon, la route rend `503 pas_encore_possible` (« Popote ne sait pas encore faire ça. »).
 
 ## La voix de Popote
 
@@ -993,7 +998,7 @@ n'écrit rien.
 - **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
   le poids d'une portion en grammes seulement.
 - **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
-  `503 lecture_indisponible`.
+  `503 pas_encore_possible`.
 
 ## Les alertes
 
@@ -1098,7 +1103,7 @@ de la liste.
   reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
   pour un brouillon échu en prend un.
 - **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
-  rend `503 lecture_indisponible`.
+  rend `503 pas_encore_possible`.
 
 ## Les graphes des recettes : `lire_une_recette` et `inventer_une_recette`
 
@@ -1244,7 +1249,8 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   bloc et le toucher rend `409 avance_refusee`, et rien n'est noté. La réponse donne l'avance notée
   (`advance`, le modèle de `GET /budget/advances`).
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
-  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
+  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, ou les outils du graphe pour un
+  outil inconnu, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
 
@@ -1365,7 +1371,7 @@ sous un seul plafond.
   catalogue des appareils de la référence, puis ce que le serveur garde de la lecture (`understand` : un
   appareil hors du catalogue ou un temps hors des bornes est perdu). Mesures : `types_de_plat`, `aliments`
   (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. `ranger` (tâche
-  `repas_dit`, `prompts/ranger/lire.v1.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
+  `repas_dit`, `prompts/ranger/lire.v2.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
   récapitulatif ne le confronte au stock ; une ligne attendue est retrouvée parmi celles du même genre (plat,
   produit, changement) par un fragment de son nom. Mesures : `sans_ligne_inventee` toujours ; puis, si le cas
   attend des lignes, `lignes`, `lieux` et `quantites` (les parts, la quantité et l'unité, ou ce qu'il reste) ;

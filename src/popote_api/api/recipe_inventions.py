@@ -47,7 +47,7 @@ from popote_api.domain.recipes.invention import (
 )
 from popote_api.domain.recipes.reading import Failure, named_foods, read_recipe
 from popote_api.domain.tastes import Tastes
-from popote_api.errors import Probleme, reponses_erreur
+from popote_api.errors import NOT_YET_POSSIBLE, Probleme, reponses_erreur
 from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.inventer_une_recette import Brief, Correction, RecipeInventor
 from popote_api.ia.quota_cuisiner import CookKind
@@ -92,6 +92,7 @@ FAILURES: Final[Mapping[str, ReadingFailure]] = {
     TOO_LARGE.code: "too_large",
     "quota_cuisiner_epuise": "quota_exhausted",
     "limite_assistant": "assistant_limited",
+    NOT_YET_POSSIBLE: "not_yet",
 }
 
 
@@ -281,7 +282,8 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
         "parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois "
         "(`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une "
         "consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : "
-        "`422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. "
+        "`422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 pas_encore_possible` "
+        "(aucun modèle admis pour inventer), `503 assistant_indisponible`. "
         "Aucun brouillon n'est ouvert sans modèle."
     ),
     status_code=201,

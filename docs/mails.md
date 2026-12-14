@@ -1,20 +1,36 @@
 # Les e-mails
 
-## Ce qui part aujourd'hui : rien
+## Ce qui part aujourd’hui
 
-| Chemin | État |
-|---|---|
-| **Invitation** | **Aucun mail, exprès** (décision du 19/10/2026). La fonction `invite` rend le **lien** `/invite/<jeton>` — trente jours, usage unique —, que l'hôte envoie lui-même (SMS, WhatsApp, mail). L'invitée y choisit son mot de passe et son compte naît sur place (`accept-invite`). |
-| **Lien magique** (première connexion, mot de passe oublié) | Passe par le SMTP **intégré** de Supabase : **2 mails par heure**, expéditeur `noreply@mail.app.supabase.io`, classé en indésirable une fois sur deux. |
+L’API envoie elle-même ses mails, derrière l’interface `EnvoiMail` (`src/popote_api/infra/mails.py`) : Scaleway
+Transactional Email sur l’essai et la prod, Mailpit en local (réglages et preuves : `docs/exploitation.md`,
+« L’envoi réel »). Sept messages : le code de connexion (et ses variantes de réauthentification et d’invitation),
+l’invitation, l’avis de sécurité (connexion par code, clé d’accès ajoutée ou retirée), la demande de nouveau lien,
+le retrait du foyer, le départ de l’autre et le rappel d’effacement. Les rappels du quotidien, eux, partent de la
+fonction Edge `rappels`, par SMTP, hors de cette interface (`supabase/functions/_shared/rappels/`).
 
-Deux personnes s'en accommodent. Une troisième, non.
+- **Les textes** sont dans `src/popote_api/infra/mails_textes.py`, et nulle part ailleurs. Ils écrivent
+  l’apostrophe typographique (’), comme les écrans ; un test le vérifie sur l’objet, le texte et le HTML.
+- **La mise en page** est dans `src/popote_api/infra/mails_gabarit.py` : un HTML et un texte tirés d’un même
+  contenu, au style de l’appli, en clair et en sombre. Sous le bouton, le lien reste en clair, en petit, précédé de
+  « Le bouton ne marche pas ? Copie ce lien : » : un client de messagerie peut casser le bouton.
+- **Les instantanés** de chaque mail sont dans `tests/unit/snapshots/mails/`. Après un changement voulu :
+  `REGENERE_LES_INSTANTANES=1 uv run pytest tests/unit/test_mails_html.py -k instantane`, puis relire le diff.
+  Regarder aussi le rendu à 390 px de large, en clair et en sombre (un navigateur sans tête suffit : ouvrir le
+  `.html` de l’instantané avec `colorScheme` à `light` puis `dark`).
 
-## Le réglage à faire : SMTP applicatif
+## L’ancienne appli, jusqu’à la bascule
+
+L’ancienne appli (GitHub Pages) n’envoie pas de mail d’invitation, exprès (décision du 19/10/2026) : la fonction
+`invite` rend le lien `/invite/<jeton>`, que l’hôte envoie lui-même. Son lien magique passe par le SMTP intégré de
+Supabase (2 mails par heure, souvent en indésirables). Les sections suivantes ne concernent qu’elle.
+
+### Le réglage à faire : SMTP applicatif
 
 Il couvre **tout** d'un coup — lien magique, réinitialisation, confirmation — là
 où Resend ne couvrirait que l'invitation. C'est la seule raison de le préférer.
 
-### 1 · Le mot de passe d'application Gmail
+#### 1 · Le mot de passe d'application Gmail
 
 Il ne se génère pas depuis un script : il demande le compte Google.
 
@@ -29,7 +45,7 @@ Il ne se génère pas depuis un script : il demande le compte Google.
 > Ce n'est **pas** le mot de passe du compte Google, et il ne donne accès qu'à
 > l'envoi. Il se révoque depuis la même page, sans toucher au compte.
 
-### 2 · Le réglage, dans le tableau de bord
+#### 2 · Le réglage, dans le tableau de bord
 
 `supabase.com/dashboard/project/mjlxfffdirlqmmjzhorg` → **Authentication** →
 **Emails** → onglet **SMTP Settings** → *Enable Custom SMTP*.
@@ -47,7 +63,7 @@ Il ne se génère pas depuis un script : il demande le compte Google.
 Puis, juste en dessous, **Rate limits** → `Emails per hour` : le passer de **2**
 à `30`. C'est ce plafond-là qui bloque aujourd'hui, pas le SMTP.
 
-### 3 · Vérifier
+#### 3 · Vérifier
 
 Se déconnecter, « Première fois, ou mot de passe oublié ? », entrer l'adresse.
 Le mail doit arriver en moins d'une minute, expédié de l'adresse Gmail. S'il
@@ -56,7 +72,7 @@ clair (presque toujours un mot de passe recopié avec ses espaces).
 
 Gmail plafonne à **500 envois par jour**. Pour deux personnes, c'est sans objet.
 
-## ⚠️ Ne jamais lancer `supabase config push` sur ce projet
+### ⚠️ Ne jamais lancer `supabase config push` sur ce projet
 
 Le projet hébergé porte les bonnes valeurs :
 
@@ -72,7 +88,7 @@ plus personne ne pourrait se connecter.
 
 `supabase config diff` est en lecture seule et reste sans danger.
 
-## Pourquoi l'invitation n'envoie plus de mail
+### Pourquoi l'invitation de l'ancienne appli n'envoie pas de mail
 
 Elle passait par `inviteUserByEmail` : le mail portait un lien de connexion
 Supabase, mort au bout d'**une heure** (`mailer_otp_exp`), consommé par les

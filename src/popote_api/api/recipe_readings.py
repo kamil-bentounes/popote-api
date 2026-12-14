@@ -50,7 +50,14 @@ from popote_api.domain.recipes.reading import (
 )
 from popote_api.domain.recipes.step_reading import DurationRow, StepReader
 from popote_api.domain.recipes.web_page import read_web_page
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
+    NOT_YET_POSSIBLE,
+    Probleme,
+    not_yet_possible,
+    reponses_erreur,
+)
 from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.quota_cuisiner import CookKind
@@ -149,6 +156,7 @@ FAILURES: Final[Mapping[str, ReadingFailure]] = {
     LINK_REFUSED.code: "link_refused",
     "quota_cuisiner_epuise": "quota_exhausted",
     "limite_assistant": "assistant_limited",
+    NOT_YET_POSSIBLE: "not_yet",
 }
 
 
@@ -375,8 +383,15 @@ class Household:
 
 
 def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
-    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, sinon `assistant_indisponible`."""
-    return _limited(outcome.back_at, now) if outcome.reason is UnavailableReason.LIMIT else UNAVAILABLE
+    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, `pas_encore_possible` sans maillon
+    admis, sinon `assistant_indisponible`."""
+    match outcome.reason:
+        case UnavailableReason.LIMIT:
+            return _limited(outcome.back_at, now)
+        case UnavailableReason.IMPOSSIBLE:
+            return not_yet_possible()
+        case _:
+            return UNAVAILABLE
 
 
 def _limited(back_at: datetime | None, now: datetime) -> Probleme:
@@ -465,7 +480,8 @@ class _Reading:
         "ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une "
         "lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, "
         "`422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à "
-        "`back_at`, `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de "
+        "`back_at`, `503 pas_encore_possible` (aucun modèle admis pour cette lecture), "
+        "`503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de "
         "3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon "
         "n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos "
         "ne sont gardés."

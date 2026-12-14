@@ -158,8 +158,9 @@ def _refused(result: dict[str, Any]) -> Probleme | RuntimeError:
         "`422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucun ticket "
         "lisible : `422 ticket_illisible`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les "
         "modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. "
-        "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne "
-        "répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer."
+        "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle admis pour les "
+        "tickets : `503 pas_encore_possible` ; aucun ne répond : `503 lecture_indisponible`. "
+        "`403 aucun_foyer` sans foyer."
     ),
     status_code=201,
     response_model=ReceiptDraft,

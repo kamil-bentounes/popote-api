@@ -59,7 +59,7 @@ from popote_api.domain.menu import (
 )
 from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, FilterReading, combine, understand
 from popote_api.domain.menu_proposal import MenuInputs, read_inputs
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, not_yet_possible, reponses_erreur
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.menu import (
@@ -185,8 +185,9 @@ class PhraseRead:
         "`propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est"
         " nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés "
         "au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand"
-        " la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la "
-        "phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu."
+        " la limite de Popote est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait la "
+        "lire ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : "
+        "`Idempotency-Key` n'est pas lue, la même demande redonne le même menu."
     ),
     response_model=MenuProposal,
     responses={
@@ -240,6 +241,8 @@ async def _read(request: Request, base: Base, person_id: UUID, session_id: UUID,
     match reading:
         case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
             raise _limited(back_at, request.app.state.horloge())
+        case Unavailable(reason=UnavailableReason.IMPOSSIBLE):
+            raise not_yet_possible()
         case Unavailable():
             raise CANNOT_READ
         case _:

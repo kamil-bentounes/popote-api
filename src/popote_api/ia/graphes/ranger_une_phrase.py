@@ -27,7 +27,7 @@ from popote_api.schemas.recapitulatif import RecapDraft
 GRAPH: Final = "ranger_une_phrase"
 NODE: Final = "lire"
 TASK: Final = "repas_dit"
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "ranger" / "lire.v1.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "ranger" / "lire.v2.md"
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,229 @@
+/**
+ * Ce que la migration 0700 doit tenir : une ligne de recette dont l'aliment reste à confirmer (état `to_confirm`, ou
+ * confiance sous 0,80 sans état écrit) ne fait jamais nommer l'aliment deviné par la liste de courses. Elle y est une
+ * ligne à elle, sous le texte de la recette : jamais cumulée avec l'aliment deviné, jamais couverte par son placard,
+ * et rangée au frigo sous ce texte, sans aliment. Les gestes de la liste la traitent comme une ligne qu'aucun voisin
+ * ne remplace. Chaque cas joue dans une transaction annulée.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type pg from 'pg'
+import { admin, makeActor, type Actor } from './helpers/db'
+import { addRecipe, addSession, type Ingredient, type SessionState } from './helpers/courses'
+import { connexion } from './helpers/pg'
+
+type Result = { status: string; [field: string]: unknown }
+
+const BEANS = '200 g de haricots noirs'
+const HOUR = 3_600_000
+
+let sam: Actor
+let owner: pg.Client
+
+/** Appelle `sql` comme le client : rôle `authenticated`, `auth.uid()` = Sam, dans la transaction en cours. */
+async function asSam(sql: string, params: unknown[]): Promise<Result> {
+  await owner.query(`select set_config('request.jwt.claims', $1, true)`,
+    [JSON.stringify({ sub: sam.userId, role: 'authenticated' })])
+  await owner.query('set local role authenticated')
+  try {
+    const { rows } = await owner.query(`select ${sql} as result`, params)
+    return rows[0].result
+  } finally {
+    await owner.query('reset role')
+  }
+}
+
+async function list() {
+  const { rows } = await owner.query(
+    `select line_key, food_id, label, aisle, state, to_buy, at_home, recipe_ids, sessions, covered, version
+       from private.cuisiner_liste($1) order by line_key`, [sam.householdId])
+  return rows
+}
+
+const lineOf = async (key: string) => (await list()).find(line => line.line_key === key)
+
+async function ciqual(code: string) {
+  const { rows } = await owner.query(`select id from public.food where source = 'ciqual' and source_code = $1`, [code])
+  return rows[0].id as string
+}
+
+async function ingredientOf(recipe: string) {
+  const { rows } = await owner.query('select id from public.recipe_ingredient where recipe_id = $1', [recipe])
+  return rows[0].id as string
+}
+
+/**
+ * Un menu de deux recettes de 4 parts pour 4, ouvert il y a deux jours : le chili demande `doubtful` (des haricots
+ * noirs que la lecture a pris pour du lieu noir cru, voisin du surgelé), le poisson 300 g de vrai lieu noir. 100 g
+ * de lieu noir attendent au placard.
+ */
+async function menu(doubtful: Partial<Ingredient> = { confidence: 0.5 }, state: SessionState = 'shopping') {
+  const blackCod = await ciqual('26134')
+  const chili = await addRecipe(owner, sam.householdId,
+    [{ food: blackCod, qty: 200, unit: 'g', text: BEANS, ...doubtful }])
+  const fish = await addRecipe(owner, sam.householdId, [{ food: blackCod, qty: 300, unit: 'g' }])
+  const session = await addSession(owner, sam.householdId, state,
+    [{ recipe: chili, servings: 4, title: 'Chili' }, { recipe: fish, servings: 4, title: 'Poisson' }],
+    new Date(Date.now() - 48 * HOUR))
+  await owner.query(
+    `insert into public.stock_item (household_id, label, food_id, quantity, unit, location)
+     values ($1, 'Lieu noir', $2, 100, 'g', 'frigo')`, [sam.householdId, blackCod])
+  const doubtfulKey = `label:a-confirmer--${await ingredientOf(chili)}`
+  return { blackCod, chili, fish, session, doubtfulKey, foodKey: `food:${blackCod}` }
+}
+
+/** Joue `body` dans une transaction annulée à la fin. */
+const rolledBack = (body: () => Promise<void>) => async () => {
+  await owner.query('begin')
+  try {
+    await body()
+  } finally {
+    await owner.query('rollback')
+  }
+}
+
+beforeAll(async () => {
+  sam = await makeActor('sam-a-confirmer-0608')
+  owner = await connexion()
+})
+
+afterAll(async () => {
+  const { error } = await admin().auth.admin.deleteUser(sam.userId)
+  if (error) throw new Error(`le banc n’a pas rendu le compte ${sam.email} : ${error.message}`)
+  const { error: household } = await admin().from('household').delete().eq('id', sam.householdId)
+  if (household) throw new Error(`le banc n’a pas rendu le foyer : ${household.message}`)
+  await owner.end()
+})
+
+describe('une ligne de recette à confirmer, sur la liste', () => {
+  it('se lit sous le texte de la recette, sans cumul avec l’aliment deviné ni son placard', rolledBack(async () => {
+    const { chili, fish, session, doubtfulKey, foodKey } = await menu()
+    expect(await list()).toEqual([
+      expect.objectContaining({
+        line_key: foodKey, label: 'Lieu noir, cru', state: 'to_buy', to_buy: { g: 200 }, at_home: { g: 100 },
+        recipe_ids: [fish],
+      }),
+      expect.objectContaining({
+        line_key: doubtfulKey, food_id: null, label: BEANS, aisle: 'other', state: 'to_buy', to_buy: { g: 200 },
+        at_home: {}, recipe_ids: [chili], sessions: [session], covered: [],
+      }),
+    ])
+  }))
+
+  it('suit l’état écrit sur la ligne avant sa confiance', rolledBack(async () => {
+    const { doubtfulKey } = await menu({ state: 'to_confirm', confidence: null })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ label: BEANS, to_buy: { g: 200 } })
+  }))
+
+  it('redevient l’aliment une fois la ligne reconnue, même de faible confiance', rolledBack(async () => {
+    const { doubtfulKey, foodKey } = await menu({ state: 'recognized', confidence: 0.5 })
+    expect(await lineOf(doubtfulKey)).toBeUndefined()
+    expect(await lineOf(foodKey)).toMatchObject({ to_buy: { g: 400 } })
+  }))
+})
+
+describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
+  it('cochée, elle entre au frigo sous le texte de la recette, sans aliment', rolledBack(async () => {
+    const { session, doubtfulKey, foodKey } = await menu()
+    expect(await asSam('public.cuisiner_coche($1, $2, 0)', [doubtfulKey, JSON.stringify([{ amount: 200, unit: 'g' }])]))
+      .toMatchObject({ status: 'ok', version: 1 })
+    const { rows } = await owner.query(
+      'select label, food_id, quantity::float, unit from public.stock_item where shopping_line_id = $1', [doubtfulKey])
+    expect(rows).toEqual([{ label: BEANS, food_id: null, quantity: 200, unit: 'g' }])
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', covered: [session] })
+    expect(await lineOf(foodKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
+  }))
+
+  /** `doubtfulKey` prise il y a 30 h, et ce qu'elle a fait entrer au placard. */
+  async function checkedYesterday(doubtfulKey: string) {
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, label, taken, checked_by, checked_at)
+       values ($1, $2, $3, '[{"amount": 200, "unit": "g"}]', $4, $5)`,
+      [sam.householdId, doubtfulKey, BEANS, sam.userId, new Date(Date.now() - 30 * HOUR)])
+    await owner.query(
+      `insert into public.stock_item (household_id, label, quantity, unit, location, source, shopping_line_id)
+       values ($1, $2, 200, 'g', 'placard', 'courses', $3)`, [sam.householdId, BEANS, doubtfulKey])
+  }
+
+  it('cochée il y a plus de 24 h, elle reste prise tant que la session la demande', rolledBack(async () => {
+    const { doubtfulKey } = await menu()
+    await checkedYesterday(doubtfulKey)
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', label: BEANS })
+  }))
+
+  it('cochée il y a plus de 24 h, elle reste prise un jour après une session finie', rolledBack(async () => {
+    const { session, doubtfulKey } = await menu(undefined, 'stored')
+    await owner.query('update public.cook_session set ended_at = $2 where id = $1', [session, new Date(Date.now() - HOUR)])
+    await checkedYesterday(doubtfulKey)
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', label: BEANS, recipe_ids: [] })
+  }))
+
+  it('« Non, j’en ai » la dit chez toi sans couvrir l’aliment deviné', rolledBack(async () => {
+    const { session, doubtfulKey, foodKey } = await menu()
+    expect(await asSam('public.cuisiner_en_ai($1, 0)', [doubtfulKey])).toMatchObject({ status: 'ok' })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'at_home', covered: [session] })
+    expect(await lineOf(foodKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 }, covered: [] })
+  }))
+
+  it('« Je n’en ai plus » la remet à acheter', rolledBack(async () => {
+    const { doubtfulKey } = await menu()
+    await asSam('public.cuisiner_en_ai($1, 0)', [doubtfulKey])
+    expect(await asSam('public.cuisiner_sort_du_placard($1, 0)', [doubtfulKey])).toMatchObject({ status: 'ok' })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
+  }))
+
+  it('« Pas trouvé » ne propose aucun voisin et fait retirer sa seule recette', rolledBack(async () => {
+    const { chili, session, doubtfulKey } = await menu()
+    expect(await asSam(`public.cuisiner_pas_trouve($1, 'replace', 0)`, [doubtfulKey]))
+      .toMatchObject({ status: 'ok', proposal: null })
+    expect(await asSam(`public.cuisiner_pas_trouve($1, 'without', 0)`, [doubtfulKey])).toEqual({
+      status: 'remove_recipe', recipes: [{ session_id: session, recipe_id: chili, title: 'Chili' }],
+    })
+  }))
+
+  it('« D’accord » sur un remplaçant de l’aliment deviné est refusé', rolledBack(async () => {
+    const { doubtfulKey } = await menu()
+    expect(await asSam('public.cuisiner_remplace($1, $2, 0)', [doubtfulKey, await ciqual('26047')]))
+      .toEqual({ status: 'remplacant_refuse' })
+  }))
+
+  it('retirée, elle ne fait retirer que sa recette', rolledBack(async () => {
+    const { chili, session, doubtfulKey } = await menu()
+    expect(await asSam('public.cuisiner_retire_une_ligne($1, 0)', [doubtfulKey])).toEqual({
+      status: 'remove_recipe', recipes: [{ session_id: session, recipe_id: chili, title: 'Chili' }],
+    })
+  }))
+
+  it('retirée une fois sa session finie, elle part pour de bon et se coche de nouveau', rolledBack(async () => {
+    const { session, doubtfulKey } = await menu(undefined, 'stored')
+    await owner.query('update public.cook_session set ended_at = $2 where id = $1', [session, new Date(Date.now() - HOUR)])
+    await checkedYesterday(doubtfulKey)
+    expect(await asSam('public.cuisiner_retire_une_ligne($1, 1)', [doubtfulKey])).toEqual({ status: 'ok' })
+    const { rows } = await owner.query('select 1 from public.shopping_line where household_id = $1 and line_key = $2',
+      [sam.householdId, doubtfulKey])
+    expect(rows).toEqual([])
+  }))
+
+  it('« J’ai fini, je les ai » la couvre comme les autres articles', rolledBack(async () => {
+    const { session, doubtfulKey, foodKey } = await menu()
+    expect(await asSam(`public.cuisiner_finit_les_courses($1, 'have_them')`, [session]))
+      .toMatchObject({ status: 'ok', blocking: [] })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'at_home', covered: [session] })
+    expect(await lineOf(foodKey)).toMatchObject({ state: 'at_home', covered: [session] })
+  }))
+})
+
+describe('une ligne de recette à confirmer, hors de la liste', () => {
+  it('rend inconnue l’estimation d’un menu plutôt que de la tirer du prix de l’aliment deviné', rolledBack(async () => {
+    const { blackCod, chili, fish, session } = await menu()
+    await owner.query(
+      `insert into public.household_price (household_id, label, food_id, unit, avg_price_eur, last_price_eur)
+       values ($1, 'Lieu noir', $2, 'kg', 20, 20)`, [sam.householdId, blackCod])
+    const estimate = async (recipes: string[]) => {
+      const { rows } = await owner.query('select private.cuisiner_estimation_du_menu($1, $2, $3) as cents',
+        [sam.householdId, session, JSON.stringify(recipes.map(recipe => ({ recipe_id: recipe, servings: 4 })))])
+      return rows[0].cents
+    }
+    expect(await estimate([fish])).toBe(400)
+    expect(await estimate([chili, fish])).toBeNull()
+  }))
+})

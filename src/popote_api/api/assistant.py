@@ -29,7 +29,7 @@ from popote_api.conditionnel import (
     exige_une_version,
     repond_ou_304,
 )
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, not_yet_possible, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
 from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, suivi, voix
 from popote_api.ia.assistant import Assistant
@@ -577,7 +577,10 @@ async def require_popote_awake(cursor: Curseur) -> None:
 async def not_served(
     cursor: Curseur, outcome: routeur.Unavailable | routeur.Declined | routeur.Restart, code: str, detail: str
 ) -> Probleme:
-    """`429 limite_assistant` quand la chaîne entière se repose et dit jusqu'à quand ; `503 code` sinon."""
+    """`429 limite_assistant` quand la chaîne entière se repose et dit jusqu'à quand,
+    `503 pas_encore_possible` quand aucun maillon admis ne la sert ; `503 code` sinon."""
+    if isinstance(outcome, routeur.Unavailable) and outcome.reason == routeur.UnavailableReason.IMPOSSIBLE:
+        return not_yet_possible()
     if (
         isinstance(outcome, routeur.Unavailable)
         and outcome.reason == routeur.UnavailableReason.LIMIT
@@ -615,7 +618,8 @@ async def not_served(
         "Popote au repos (`GET /assistant/limite` en `rest`) : `409 popote_au_repos`, avec `back_at`. Les "
         "modèles de transcription à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. "
         "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de transcription "
-        "ne répond : `503 dictee_indisponible`. `403 aucun_foyer` sans foyer."
+        "admis : `503 pas_encore_possible` ; aucun ne répond : `503 dictee_indisponible`. `403 aucun_foyer` "
+        "sans foyer."
     ),
     response_model=Transcription,
     responses={
@@ -789,8 +793,9 @@ async def _label_limit(request: Request, person: PersonneDeLaSession) -> Personn
         "valeur lisible : `422 etiquette_illisible`. 8 lectures par minute et par personne : au-delà, "
         "`429 trop_de_requetes`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de "
         "vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en "
-        "pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne répond : "
-        "`503 lecture_indisponible`. `403 aucun_foyer` sans foyer."
+        "pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle admis pour les étiquettes : "
+        "`503 pas_encore_possible` ; aucun ne répond : `503 lecture_indisponible`. `403 aucun_foyer` sans "
+        "foyer."
     ),
     response_model=LabelReading,
     responses={

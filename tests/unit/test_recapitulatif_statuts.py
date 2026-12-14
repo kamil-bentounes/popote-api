@@ -133,15 +133,20 @@ async def test_une_limite_sans_heure_de_retour_ne_dit_pas_quand_reessayer() -> N
 
 
 @pytest.mark.parametrize(
-    "raison", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+    ("raison", "code"),
+    [
+        (UnavailableReason.OUTAGE, "lecture_indisponible"),
+        (UnavailableReason.CUT, "lecture_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
 )
-async def test_popote_en_panne_pendant_la_lecture_rend_503(raison: UnavailableReason) -> None:
+async def test_popote_qui_ne_peut_pas_lire_rend_503(raison: UnavailableReason, code: str) -> None:
     lecteur = LecteurIndisponible(Unavailable("repas_dit", raison, None))
 
     with pytest.raises(Probleme) as refus:
         await range_avec(DISPONIBLE, lecteur)
 
-    assert (refus.value.status, refus.value.code) == (503, "lecture_indisponible")
+    assert (refus.value.status, refus.value.code) == (503, code)
 
 
 async def test_le_lecteur_recoit_le_foyer_et_ses_prenoms() -> None:
@@ -253,12 +258,17 @@ async def test_une_limite_atteinte_pendant_la_lecture_d_une_photo_dit_quand_popo
 
 
 @pytest.mark.parametrize(
-    "raison", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+    ("raison", "code"),
+    [
+        (UnavailableReason.OUTAGE, "lecture_indisponible"),
+        (UnavailableReason.CUT, "lecture_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
 )
-async def test_popote_en_panne_pendant_la_lecture_d_une_photo_rend_503(raison: UnavailableReason) -> None:
+async def test_popote_qui_ne_peut_pas_lire_une_photo_rend_503(raison: UnavailableReason, code: str) -> None:
     lecteur = LecteurDePhotoIndisponible(Unavailable("lire_frigo", raison, None))
 
     with pytest.raises(Probleme) as refus:
         await photographie_avec(DISPONIBLE, lecteur)
 
-    assert (refus.value.status, refus.value.code) == (503, "lecture_indisponible")
+    assert (refus.value.status, refus.value.code) == (503, code)

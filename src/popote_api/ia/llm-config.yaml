@@ -1,6 +1,6 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.4.0
+config_version: 0.5.0
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
@@ -438,7 +438,11 @@ chains:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_payant/gemini-4-hydrogen}
   estimer:
     - {link: gemini_payant/gemini-4-hydrogen}
@@ -449,7 +453,11 @@ chains:
         date: 2026-12-14
   repondre_directe:
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_payant/gemini-4-hydrogen}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}
     - {link: groq/qwen/qwen3.8-27b, variant: sans_outil, group: groq_petits_textes}
@@ -457,7 +465,11 @@ chains:
     - {link: gemini_gratuit/gemini-3.1-flash-lite}
   repondre_outils:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}
   resumer:
@@ -479,7 +491,11 @@ chains:
     - {link: gemini_payant/gemini-4-hydrogen}
   declarer_charges:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f
+        level: equivalent
+        date: 2026-12-14
   lire_recette_texte:
     - {link: gemini_payant/gemini-4-hydrogen}
     - link: gemini_payant/gemini-3.5-flash-lite
@@ -512,7 +528,11 @@ chains:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57
+        level: equivalent
+        date: 2026-12-14
   # Libellés bancaires (D4) : Google payant seul, en lot le soir.
   classer_operations:
     - {link: gemini_payant/gemini-4-hydrogen, batch: true}

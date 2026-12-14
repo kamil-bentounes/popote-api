@@ -184,14 +184,14 @@ OBJETS = {
     "code": "Ton code de connexion Popote",
     "code_reauth": "Confirme ton geste sur Popote",
     "code_invitation": "Ton code pour rejoindre Popote",
-    "invitation": "Marc t'a gardé une place en cuisine",
+    "invitation": "Marc t’a gardé une place en cuisine",
     "avis_connexion": "Nouvelle connexion à ton compte Popote",
-    "avis_cle_ajoutee": "Une clé d'accès a été ajoutée à Popote",
-    "avis_cle_supprimee": "Une clé d'accès a été retirée de Popote",
+    "avis_cle_ajoutee": "Une clé d’accès a été ajoutée à Popote",
+    "avis_cle_supprimee": "Une clé d’accès a été retirée de Popote",
     "demande_de_lien": "Une demande de nouveau lien",
-    "retrait": "Tu n'es plus dans le foyer de Sam",
+    "retrait": "Tu n’es plus dans le foyer de Sam",
     "depart_de_l_autre": "Un départ dans ton foyer",
-    "rappel_d_effacement": "Ton compte Popote s'efface dans 7 jours",
+    "rappel_d_effacement": "Ton compte Popote s’efface dans 7 jours",
 }
 
 
@@ -218,16 +218,16 @@ def test_seuls_l_invitation_et_le_retrait_portent_un_prenom_dans_l_objet() -> No
 @pytest.mark.parametrize("prenom", ["<b>Sam</b>", "Sam@x.fr", "Sam2", "x" * 31, "", "  "])
 def test_un_prenom_refuse_donne_l_objet_de_repli_du_retrait(prenom: str) -> None:
     objet = textes.enveloppe_du_retrait(MessageRetrait(ADRESSE, prenom), ORIGINE).objet
-    assert objet == "Tu n'es plus dans ton foyer Popote"
+    assert objet == "Tu n’es plus dans ton foyer Popote"
     assert textes.objet_admis(objet)
 
 
 def test_le_gabarit_d_objet_du_retrait_n_admet_que_le_prenom_valide() -> None:
-    assert textes.objet_admis("Tu n'es plus dans le foyer de Sam")
-    assert not textes.objet_admis("Tu n'es plus dans le foyer de <b>Sam")
-    assert not textes.objet_admis("Tu n'es plus dans le foyer de " + "x" * 31)
-    assert not textes.objet_admis("Tu n'es plus dans le foyer de ")
-    assert not textes.objet_admis("Bonjour, tu n'es plus dans le foyer de Sam")
+    assert textes.objet_admis("Tu n’es plus dans le foyer de Sam")
+    assert not textes.objet_admis("Tu n’es plus dans le foyer de <b>Sam")
+    assert not textes.objet_admis("Tu n’es plus dans le foyer de " + "x" * 31)
+    assert not textes.objet_admis("Tu n’es plus dans le foyer de ")
+    assert not textes.objet_admis("Bonjour, tu n’es plus dans le foyer de Sam")
 
 
 # --- Le code n'est que dans le mail de code --------------------------------------------------------------
@@ -362,6 +362,26 @@ def test_le_lien_d_action_est_en_clair_dans_le_texte_et_dans_le_html(nom: str) -
     assert enveloppe.html is not None and enveloppe.html.count(lien) == 2  # le bouton, puis le lien en clair
 
 
+@pytest.mark.parametrize("nom", sorted(AVEC_BOUTON))
+def test_le_lien_en_clair_vient_en_petit_apres_une_phrase_qui_dit_quoi_en_faire(nom: str) -> None:
+    html = html_de(nom)
+    (lien,) = [a["href"] for t, a in lit(html).attributs if t == "a"]
+    paragraphe = re.search(r'</a></td></tr></table><p style="([^"]*)"[^>]*>([^<]*)<br>([^<]*)</p>', html)
+    assert paragraphe is not None
+    style, phrase, en_clair = paragraphe.groups()
+    assert (phrase, en_clair) == ("Le bouton ne marche pas ? Copie ce lien :", lien)
+    taille = re.search(r"font:\d+ (\d+)px", style)
+    assert taille is not None and int(taille.group(1)) <= 12
+
+
+@pytest.mark.parametrize("nom", NOMS)
+def test_les_textes_ecrivent_l_apostrophe_typographique_comme_les_ecrans(nom: str) -> None:
+    enveloppe = RENDUS[nom](ORIGINE)
+    assert "'" not in enveloppe.objet
+    assert "'" not in enveloppe.texte
+    assert all("'" not in texte for texte in lit(enveloppe.html or "").textes)
+
+
 @pytest.mark.parametrize("nom", NOMS)
 def test_les_lignes_du_texte_font_72_caracteres_au_plus_hors_lien(nom: str) -> None:
     for ligne in RENDUS[nom](ORIGINE).texte.splitlines():
@@ -408,7 +428,7 @@ def test_le_rappel_donne_la_date_d_effacement_a_paris() -> None:
 def test_le_prenom_refuse_d_un_corps_donne_le_repli_et_jamais_la_valeur_brute() -> None:
     enveloppe = textes.enveloppe_de_la_demande_de_lien(MessageDemandeDeLien(ADRESSE, "<b>x</b>"), ORIGINE)
     assert "<b>" not in enveloppe.texte and "<b>" not in (enveloppe.html or "")
-    assert "Quelqu'un demande un nouveau lien" in enveloppe.texte
+    assert "Quelqu’un demande un nouveau lien" in enveloppe.texte
 
 
 # --- Contraste (WCAG 1.4.3) ---------------------------------------------------------------------------------

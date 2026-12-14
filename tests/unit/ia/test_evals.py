@@ -916,12 +916,13 @@ async def test_repondre_un_nombre_sans_source_echoue_meme_retire_de_l_affichage(
         [_said("Tu as mangé environ 1800 kcal."), _said("Je n'ai pas le total de tes kcal.")],
     )
 
+    # La journée du jour est dans le contexte : ne pas la relire n'est pas une faute, se tromper l'est.
     assert result.measures == {
         "chiffres_sources": False,
         "ton": True,
         "chiffres_justes": False,
         "contenu_dit": True,
-        "choix_d_outil": False,
+        "choix_d_outil": True,
     }
 
 
@@ -941,6 +942,44 @@ async def test_repondre_le_choix_d_outil_veut_les_outils_attendus_ou_aucun(tmp_p
     )
 
     assert [result.measures["choix_d_outil"] for result in results] == [True, True, False]
+
+
+async def test_repondre_le_contexte_porte_la_journee_du_cas_comme_en_base(tmp_path: Path) -> None:
+    """En base, le contexte du tour porte `ia_lit_ma_journee()` : un modèle qui répond sur sa journée d'après
+    le contexte, sans relire, a lu ce que l'outil lui aurait rendu."""
+    model = SimulatedModel({LINK: [_said("Tu as mangé **1450 kcal** aujourd'hui.")]})
+
+    (result,) = await _judge_answers(
+        tmp_path,
+        [_answer_case(1, outils={"lire_ma_journee": {}}, chiffres=[1450], dits=[["kcal"]])],
+        [],
+        model,
+    )
+
+    assert result.measures == {
+        "chiffres_sources": True,
+        "ton": True,
+        "chiffres_justes": True,
+        "contenu_dit": True,
+        "choix_d_outil": True,
+    }
+    (call,) = model.sent
+    assert any("gratin de courgettes" in text for text in _sent_texts(call))
+
+
+@pytest.mark.parametrize(
+    "arguments", [{"qui": "l_autre"}, {"jour": "2026-12-13"}], ids=["l_autre", "un_autre_jour"]
+)
+async def test_repondre_le_contexte_ne_tient_lieu_que_de_ma_journee_du_jour(
+    tmp_path: Path, arguments: dict[str, object]
+) -> None:
+    (result,) = await _judge_answers(
+        tmp_path,
+        [_answer_case(1, outils={"lire_ma_journee": arguments}, dits=[["kcal"]])],
+        [_said("Tu as mangé **1450 kcal** aujourd'hui.")],
+    )
+
+    assert not result.measures["choix_d_outil"]
 
 
 async def test_repondre_mesure_l_abstention_et_le_ton(tmp_path: Path) -> None:

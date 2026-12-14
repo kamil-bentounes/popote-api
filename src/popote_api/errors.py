@@ -56,6 +56,7 @@ CODE_SUPPRESSION_INCOMPLETE: Final = "suppression_incomplete"
 CODE_COMPTE_EXISTANT = "compte_existant"
 CODE_AUCUN_FOYER: Final = "aucun_foyer"
 AUCUN_FOYER: Final = "Tu n'es dans aucun foyer."
+NOT_YET_POSSIBLE: Final = "pas_encore_possible"
 TITRE_PAR_DEFAUT = "Erreur"
 CODE_PAR_DEFAUT = "erreur"
 # statut: (titre, code stable). Un statut absent prend le titre et le code par défaut.
@@ -222,6 +223,12 @@ class Probleme(Exception):
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
         self.extensions, self.errors = extensions, errors
+
+
+def not_yet_possible() -> Probleme:
+    """Aucun maillon admis ne sert la tâche (`impossible` pour le routeur) : un état de la configuration,
+    pas une panne ; réessayer n'y change rien, l'écran le dit tel quel."""
+    return Probleme(503, NOT_YET_POSSIBLE, "Popote ne sait pas encore faire ça.")
 
 
 # Le statut que rend une fonction de la base : le statut HTTP, le code, le texte.
