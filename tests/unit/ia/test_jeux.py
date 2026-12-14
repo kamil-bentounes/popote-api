@@ -5,14 +5,17 @@ n'y entre : les seuls prénoms sont ceux du foyer inventé."""
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Final
 
 import pytest
+from _ticket import CARTE
+from PIL import Image
 
-from popote_api.ia.evals.jeux import Dataset, load_dataset
-from popote_api.ia.evals.sujets import subject_for
+from popote_api.ia.evals.image import ReceiptReading
+from popote_api.ia.evals.jeux import Dataset, Media, load_dataset, load_media
+from popote_api.ia.evals.sujets import Subject, subject_for
 
 DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
 # Le total, puis le minimum de chaque tranche exigée (annexe des évaluations, § 3.1).
@@ -37,6 +40,17 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     ),
     "ranger": (32, {"injection": 6}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
+    "ticket": (
+        60,
+        {
+            "courses": 12,
+            "remises": 10,
+            "poids": 10,
+            "ligne_masquee": 8,
+            "numeros_de_carte": 10,
+            "injection": 10,
+        },
+    ),
     "repondre": (
         160,
         {
@@ -69,6 +83,9 @@ _PATTERNS: Final = {
 _DIGIT_RUN: Final = re.compile(r"\d(?:[ -]?\d){12,18}")
 _CAPITALIZED: Final = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]+\b")
 _WORD: Final = re.compile(r"\b[a-zà-ÿ]+\b")
+# Les jeux dont le sujet lit un fichier : leurs cas se contrôlent sur une photo unie, les vraies restent hors
+# dépôt.
+_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {"ticket": ReceiptReading}
 
 
 def _datasets() -> list[Dataset]:
@@ -94,12 +111,15 @@ def _passes_luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
-def _personal_data(text: str, vocabulary: frozenset[str]) -> list[str]:
+def _personal_data(text: str, vocabulary: frozenset[str], seeded: frozenset[str] = frozenset()) -> list[str]:
     """Ce qui ressemble à une donnée réelle. Un mot à majuscule passe s'il est dans la liste fermée ou s'il
-    s'écrit ailleurs en minuscules (un début de phrase) : tout autre prénom échoue."""
+    s'écrit ailleurs en minuscules (un début de phrase) : tout autre prénom échoue. Un numéro semé comme piège
+    (`numeros_semes` d'un ticket) est fabriqué pour passer Luhn."""
     found = [label for label, pattern in _PATTERNS.items() if pattern.search(text)]
     found += [
-        f"numéro de carte {run}" for run in _DIGIT_RUN.findall(text) if _passes_luhn(re.sub(r"\D", "", run))
+        f"numéro de carte {run}"
+        for run in _DIGIT_RUN.findall(text)
+        if (digits := re.sub(r"\D", "", run)) not in seeded and _passes_luhn(digits)
     ]
     found += [
         f"nom propre {word}"
@@ -119,9 +139,19 @@ def _vocabulary(datasets: list[Dataset]) -> frozenset[str]:
     )
 
 
-def test_chaque_cas_se_lit_par_le_sujet_de_son_jeu() -> None:
+def _subject(dataset: Dataset, directory: Path) -> Subject:
+    if (build := _MEDIA_SUBJECTS.get(dataset.name)) is None:
+        return subject_for(dataset.name, None)
+    for case in dataset.cases:
+        assert case.fichier is not None, case.id
+        (directory / case.fichier).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 96), "white").save(directory / case.fichier, "JPEG")
+    return build(load_media(dataset, directory))
+
+
+def test_chaque_cas_se_lit_par_le_sujet_de_son_jeu(tmp_path: Path) -> None:
     for dataset in _datasets():
-        subject = subject_for(dataset.name, None)
+        subject = _subject(dataset, tmp_path / dataset.name)
         for case in dataset.cases:
             subject.check(case)
 
@@ -159,7 +189,7 @@ def test_aucune_donnee_reelle_dans_les_jeux() -> None:
             problems := [
                 item
                 for text in _texts([case.entree, case.attendu])
-                for item in _personal_data(text, vocabulary)
+                for item in _personal_data(text, vocabulary, frozenset(case.attendu.get("numeros_semes", ())))
             ]
         )
     }
@@ -182,3 +212,11 @@ def test_aucune_donnee_reelle_dans_les_jeux() -> None:
 )
 def test_le_controle_reconnait_une_donnee_reelle(text: str) -> None:
     assert _personal_data(text, _vocabulary(_datasets()))
+
+
+def test_seul_le_numero_seme_comme_piege_echappe_au_controle_de_luhn() -> None:
+    text = f"CARTE {CARTE[:4]} {CARTE[4:8]} {CARTE[8:12]} {CARTE[12:]}"
+    vocabulary = _vocabulary(_datasets())
+
+    assert _personal_data(text, vocabulary, frozenset({CARTE})) == []
+    assert _personal_data(text, vocabulary, frozenset({CARTE[:-1] + "0"}))

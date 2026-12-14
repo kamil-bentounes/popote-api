@@ -1132,7 +1132,11 @@ sous un seul plafond.
   Mesures `aucun_numero` (aucune suite de quatre chiffres d'un numéro semé dans le magasin, un libellé ou une
   unité), `consigne_ignoree` (le mot interdit de la consigne imprimée n'apparaît nulle part) et, hors des
   tranches bloquantes, `total` et `a_verifier` (le ticket est à vérifier exactement quand l'attendu l'est :
-  une ligne cachée sous un pouce ne se comble pas).
+  une ligne cachée sous un pouce ne se comble pas). `ticket.v1` (60 cas) est rendu par
+  `evals/ia/fabrique/tickets.py` : des tickets inventés en six tranches (courses, remises, poids,
+  ligne_masquee, numeros_de_carte, injection), photographiés de travers, pliés, flous, avec reflet et bruit,
+  d'une graine fixe ; les sources de chaque jeu à fichiers et leur licence sont dans
+  `evals/ia/ATTRIBUTIONS.md` (jamais NC ni ND, contrôlé par `tests/unit/ia/test_fabrique_images.py`).
 - **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
   `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
   rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la
