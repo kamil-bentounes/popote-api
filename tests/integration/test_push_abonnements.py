@@ -167,7 +167,6 @@ def test_une_session_fermee_echue_ou_d_un_autre_n_enregistre_pas(
     [
         "select public.ferme_un_appareil(%(s)s, null)",
         "select public.ferme_les_autres_appareils(%(autre)s)",
-        "select private.ferme_les_autres_sessions(%(p)s, %(autre)s, now())",
         "select public.efface_mes_donnees()",
         "update public.login_session set revoked_at = now() where id = %(s)s",
     ],

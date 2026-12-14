@@ -162,11 +162,6 @@ def _decode_une_cle_de_banque(secret: SecretStr, nom: str) -> bytes:
         raise ValueError(f"{nom} : du base64 est attendu.") from None
 
 
-class BreachCheck(StrEnum):
-    hibp = "hibp"  # Pwned Passwords (API « range »)
-    off = "off"  # aucune vérification : local seulement
-
-
 def _est_une_adresse_ip(hote: str) -> bool:
     try:
         ip_address(hote.strip("[]"))
@@ -261,7 +256,7 @@ class Settings(BaseSettings):
     # fenêtre ; au créneau de trop, blocage de la fenêtre qui double jusqu'à
     # `connexion_attente_max_s` (24 h). Le COMPTE ENTIER, toutes IP confondues, ne se bloque
     # qu'après 20 refus en 24 h, pour 60 min (S7c) : un tiers qui connaît l'adresse ne garde pas la
-    # personne dehors. `reinitialisation_*` : 3 demandes par heure, réglage mort retiré en S15.
+    # personne dehors.
     connexion_essais_par_couple: int = Field(default=5, ge=1, le=1000)
     connexion_essais_par_ip: int = Field(default=20, ge=1, le=10000)
     connexion_fenetre_s: int = Field(default=900, ge=1, le=86400)
@@ -300,8 +295,6 @@ class Settings(BaseSettings):
     cle_fenetre_s: int = Field(default=900, ge=1, le=86400)
     cle_attente_max_s: int = Field(default=3600, ge=1, le=86400)
     cle_defis_anonymes_max: int = Field(default=5000, ge=1, le=1000000)
-    reinitialisation_essais: int = Field(default=3, ge=1, le=100)
-    reinitialisation_fenetre_s: int = Field(default=3600, ge=1, le=86400)
     # Clés de signature des routes `/internal/*` (spec § 3.10). Facultatives pour l'instant : sans
     # `internal_secret`, toute route interne répond 404 (fermé par défaut) et le démarrage avertit.
     # `internal_secret_precedent` sert la rotation : le nouveau secret va en `internal_secret`, l'ancien ici,
@@ -311,9 +304,6 @@ class Settings(BaseSettings):
     # Sous-domaine `workers.dev` du compte Cloudflare, pour reconnaître les aperçus de fusion du front.
     # Essai seulement : la prod n'a pas d'aperçu.
     apercu_compte: str | None = None
-
-    # La liste de fuites ne se remplace qu'en local : ailleurs, désactiver la vérification est refusé.
-    breach_check: BreachCheck = BreachCheck.hibp
 
     # L'envoi des mails (`infra/mails.py`). `local` ne se pose qu'en local. `scaleway` exige la clé d'envoi
     # et le projet ; sa clé n'est lue que par `infra/mail_scaleway.py` (test d'architecture). Hors local,
@@ -848,10 +838,4 @@ class Settings(BaseSettings):
             raise ValueError(
                 "mail_provider : « scaleway » est obligatoire hors local (clé d'envoi et projet)."
             )
-        return self
-
-    @model_validator(mode="after")
-    def _la_liste_de_fuites_reste_active_hors_local(self) -> Self:
-        if self.relais_exige and self.breach_check is not BreachCheck.hibp:
-            raise ValueError("breach_check : seule la valeur « hibp » est permise hors local.")
         return self

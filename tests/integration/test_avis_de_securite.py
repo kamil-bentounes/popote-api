@@ -18,7 +18,7 @@ import pytest
 from _client import cookie
 from _fabrique import Fabrique
 from test_connexion import Banc as BancDeCode
-from test_connexion import banc_avec, comptes  # noqa: F401
+from test_connexion import banc_avec  # noqa: F401
 from test_connexion_par_cle import BancDeConnexion
 from test_enregistrement_de_cle import DEFIS, authentificateur
 from test_enregistrement_de_cle import Banc as BancDEnregistrement

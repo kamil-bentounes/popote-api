@@ -20,7 +20,6 @@ from _fabrique import Fabrique, SessionDeTest
 from pydantic import SecretStr
 from test_auth_admin_local import ENV_LOCAL
 from test_connexion import ECRITURE, Banc
-from test_verifie_mot_de_passe import Comptes
 
 from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible, CompteDejaExistant
 from popote_api.infra.db import Base
@@ -48,14 +47,14 @@ class EspionAuth(AuthAdmin):
         self.panne_neutralisation = False
         self.course_adresse: Callable[[str], None] | None = None
 
-    async def cree_compte(self, email: str, mot_de_passe: str | None = None) -> UUID:
+    async def cree_compte(self, email: str) -> UUID:
         self.creations.append(email)
         if self.panne_creation:
             raise AuthIndisponible("panne simulée")
         if self.course_adresse is not None:  # un autre acceptant passe avant : le compte existe déjà
             self.course_adresse(email)
             raise CompteDejaExistant("course simulée")
-        identifiant = await super().cree_compte(email, mot_de_passe)
+        identifiant = await super().cree_compte(email)
         if self.panne_apres_creation:  # le compte existe, la réponse s'est perdue
             raise AuthIndisponible("réponse perdue")
         return identifiant
@@ -245,7 +244,6 @@ async def cadre_de(base: Base, fabrique: Fabrique) -> AsyncIterator[Callable[...
         banc = Banc(
             base,
             fabrique,
-            Comptes(fabrique),
             **({"invitation_essais_par_ip": 10000, "mail_provider": "local"} | reglages),
         )
         cadres.append(Cadre(banc, fabrique))
