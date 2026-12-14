@@ -318,18 +318,26 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
     )
 
 
+def serving_values(
+    weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], servings: int
+) -> nutrition.ServingValues | nutrition.UnknownValues:
+    """Les valeurs par part des lignes lues par `INGREDIENTS` et de leurs poids : celles de la fiche, que
+    `recipe_nutrition` recopie pour la liste (`ops/recalcule_les_valeurs_des_recettes.py`)."""
+    return nutrition.values_per_serving(
+        [
+            (weight, None if row["nutrients"] is None else nutrition.per_100g(row["nutrients"]))
+            for weight, row in zip(weights, rows, strict=True)
+        ],
+        servings,
+    )
+
+
 def _values(
     weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], written: int | None
 ) -> tuple[ServingValues | None, ValuesUnknown | None]:
     if written is None:
         return None, ValuesUnknown(reason="no_servings", count=0)
-    computed = nutrition.values_per_serving(
-        [
-            (weight, None if row["nutrients"] is None else nutrition.per_100g(row["nutrients"]))
-            for weight, row in zip(weights, rows, strict=True)
-        ],
-        written,
-    )
+    computed = serving_values(weights, rows, written)
     if isinstance(computed, nutrition.UnknownValues):
         return None, ValuesUnknown(reason=computed.reason, count=computed.count)
     return ServingValues.of(computed), None
