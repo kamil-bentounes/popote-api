@@ -8101,9 +8101,17 @@
             "title": "For Person Id"
           },
           "grams": {
-            "exclusiveMinimum": 0.0,
-            "title": "Grams",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul pour une part achetée sans poids.",
+            "title": "Grams"
           },
           "kcal": {
             "minimum": 0.0,
