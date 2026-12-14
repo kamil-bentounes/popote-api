@@ -83,7 +83,19 @@ def test_les_hotes_de_test_sont_refuses_hors_local(env: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "hotes", ["fcm.googleapis.com:80", "10.0.0.5:80", "127.0.0.1:None", "127.0.0.1", "127.0.0.1:9911,x"]
+    "hotes",
+    [
+        "fcm.googleapis.com:80",
+        "10.0.0.5:80",
+        "127.0.0.1:None",
+        "127.0.0.1",
+        "127.0.0.1:9911,x",
+        "10.0.0.5",
+        "localhost",
+        "JMT17.google.com",
+        "https://jmt17.google.com",
+        "jmt17.google.com/fcm",
+    ],
 )
 def test_un_hote_de_test_est_un_port_de_la_machine_locale(hotes: str) -> None:
     with pytest.raises(ValidationError, match="push_hotes_de_test"):
@@ -98,6 +110,12 @@ def test_les_hotes_de_test_se_lisent_en_local() -> None:
         "127.0.0.1:9912",
     }
     assert reglages("local").push_hotes_de_test_poses == frozenset()
+
+
+def test_un_hote_de_test_peut_etre_un_service_reel_nomme_en_local() -> None:
+    assert reglages("local", push_hotes_de_test="jmt17.google.com").push_hotes_de_test_poses == {
+        "jmt17.google.com"
+    }
 
 
 @pytest.mark.parametrize(

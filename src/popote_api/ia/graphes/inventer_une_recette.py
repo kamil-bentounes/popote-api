@@ -123,7 +123,7 @@ class RecipeInventor:
             person_id=person_id,
             turn_id=uuid4(),
             system=self.prompt,
-            messages=(Message(Role.USER, (Text(_message(brief, pseudonyms)),)),),
+            messages=(Message(Role.USER, (Text(brief_message(brief, pseudonyms)),)),),
             member_names=member_names,
             carries_health_data=correction is not None and correction.why is Why.ALLERGEN,
         )
@@ -147,7 +147,9 @@ class RecipeInventor:
                 return outcome
 
 
-def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
+def brief_message(brief: Brief, pseudonyms: Pseudonyms) -> str:
+    """La demande telle qu'elle part au modèle."""
+
     def said(origin: Provenance, text: str) -> str:
         # Borné par l'entrée de la tâche, pas par `delimit` : une donnée n'est jamais tronquée en silence.
         return delimit(origin, pseudonyms.mask(redact_contacts(text)), max_chars=None)

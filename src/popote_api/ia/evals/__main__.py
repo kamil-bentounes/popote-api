@@ -31,9 +31,11 @@ from popote_api.ia.assistant import build_clients, close_clients
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.evals import audio
 from popote_api.ia.evals.audio import Dictation
+from popote_api.ia.evals.banque import Banking
 from popote_api.ia.evals.dialogue import ChargesDialogue
 from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, run
 from popote_api.ia.evals.image import Labeling, ReceiptReading
+from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import (
     MEDIA_ROOT,
     PRIVATE_DIRECTORY_VARIABLE,
@@ -67,10 +69,13 @@ _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas ; ceux qui lisent un fichier du jeu reçoivent
 # son dossier.
 _MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
+    "banque": lambda media, prompt, config: Banking(prompt),
     "dialogue_charges": lambda media, prompt, config: ChargesDialogue(prompt),
     "etiquette": lambda media, prompt, config: Labeling(media, prompt),
     "ticket": lambda media, prompt, config: ReceiptReading(media, prompt),
     "juge": lambda media, prompt, config: Grading(prompt),
+    "inventer": lambda media, prompt, config: Inventing(prompt),
+    "preferences": lambda media, prompt, config: AllergenSafety(prompt),
     # La configuration exige une durée maximale de toute tâche audio.
     "dictee": lambda media, prompt, config: Dictation(
         media, config.tasks[audio.TASK].max_audio_seconds or 0, prompt

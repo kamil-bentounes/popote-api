@@ -362,6 +362,10 @@ def cree_envoi_mail(reglages: Settings) -> EnvoiMail:
             from popote_api.infra.mail_scaleway import cree_envoi_scaleway
 
             return cree_envoi_scaleway(reglages)
+        case MailProvider.mailpit:
+            from popote_api.infra.mail_mailpit import cree_envoi_mailpit
+
+            return cree_envoi_mailpit(reglages)
         case MailProvider.aucun:
             return MailAbsent()
         case _:

@@ -11,7 +11,7 @@ de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Aucun te
 dans un journal.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -53,6 +53,7 @@ UNDERSTAND_TASK: Final = "repas_dit"
 ESTIMATE_TASK: Final = "estimer"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
 UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v1.md"
+ESTIMATE_PROMPT: Final = PROMPTS / "estimer.v1.md"
 _TENTH: Final = Decimal("0.1")
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
 
@@ -173,7 +174,12 @@ def _describe(number: int, line: RecapLine) -> str:
     return " ; ".join(parts)
 
 
-def _plausible(line: RecapLine, estimate: Estimate) -> bool:
+def estimate_data(lines: Sequence[RecapLine]) -> str:
+    """Les lignes à estimer, numérotées dès 1 : le modèle rend chaque estimation sous ce numéro."""
+    return "\n".join(_describe(number, line) for number, line in enumerate(lines, 1))
+
+
+def plausible(line: RecapLine, estimate: Estimate) -> bool:
     """Ni plus de 9 kcal ni plus d'un gramme de protéines par gramme d'aliment (l'huile pure fait 9)."""
     if line.quantity is None or line.quantity.unit != "g":
         return True
@@ -181,9 +187,9 @@ def _plausible(line: RecapLine, estimate: Estimate) -> bool:
     return estimate.kcal <= 9 * grams and estimate.protein_g <= grams
 
 
-def _estimated(line: RecapLine, estimate: Estimate | None) -> RecapLine:
+def estimated(line: RecapLine, estimate: Estimate | None) -> RecapLine:
     """Les valeurs dites restent ; sans estimation plausible, la ligne demande les calories."""
-    if estimate is None or not _plausible(line, estimate):
+    if estimate is None or not plausible(line, estimate):
         source = None if line.source == "modele" else line.source
         return line.model_copy(update={"mark": "a_preciser", "source": source, "question": VALUES_QUESTION})
     kcal = line.kcal if line.kcal is not None else estimate.kcal
@@ -206,7 +212,7 @@ def build_meal_graph(
     router: Structurer, finder: FoodFinder, blocks: BlockWriter
 ) -> CompiledStateGraph[MealState, TurnContext, MealState, MealState]:
     understand_prompt = Template(UNDERSTAND_PROMPT.read_text(encoding="utf-8"))
-    estimate_prompt = (PROMPTS / "estimer.v1.md").read_text(encoding="utf-8")
+    estimate_prompt = ESTIMATE_PROMPT.read_text(encoding="utf-8")
 
     def request(
         turn: TurnContext, node: str, task: str, system: str, data: str, pseudonyms: Pseudonyms
@@ -262,7 +268,7 @@ def build_meal_graph(
         turn = runtime.context
         lines = state["lines"]
         unknown = [index for index, line in enumerate(lines) if line.mark == "estime"]
-        data = "\n".join(_describe(number, lines[index]) for number, index in enumerate(unknown, 1))
+        data = estimate_data([lines[index] for index in unknown])
         call = request(turn, ESTIMATE, ESTIMATE_TASK, estimate_prompt, data, Pseudonyms(turn.member_names))
         outcome = await router.structure(call, Estimates)
         update: MealState = {}
@@ -270,10 +276,10 @@ def build_meal_graph(
         if isinstance(outcome, Served):
             update = _served(outcome, ESTIMATE_TASK)
             by_number = {estimate.line: estimate for estimate in outcome.value.value.estimates}
-        estimated = list(lines)
+        kept = list(lines)
         for number, index in enumerate(unknown, 1):
-            estimated[index] = _estimated(lines[index], by_number.get(number))
-        return update | {"lines": estimated}
+            kept[index] = estimated(lines[index], by_number.get(number))
+        return update | {"lines": kept}
 
     async def compose(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
         recap = compose_recap(state["target"], state["lines"])

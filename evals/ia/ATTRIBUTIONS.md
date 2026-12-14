@@ -1,11 +1,11 @@
-# Sources des jeux d'évaluation à fichiers
+# Sources des jeux d'évaluation
 
-Chaque jeu dont les cas lisent une image ou un son cite ici d'où viennent ses fichiers. Licences admises :
-CC0 1.0, CC BY 4.0, CC BY-SA 3.0 et 4.0, ODbL 1.0, Licence Ouverte 2.0, MIT, ou « rendu par nous » pour ce
-que la fabrique du dépôt dessine. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont
-pas versionnés : ils se refont par la fabrique ou se téléchargent à l'adresse citée
-(`docs/exploitation.md`, « Jeux d'évaluation à fichiers »). Le dépôt est public : aucune photo, voix ou
-relevé d'une personne n'y entre, même sous licence.
+Chaque jeu dont les cas lisent une image ou un son cite ici d'où viennent ses fichiers ; un jeu de texte, d'où
+viennent ses valeurs ou ses textes repris. Licences admises : CC0 1.0, CC BY 4.0, CC BY-SA 3.0 et 4.0,
+ODbL 1.0, Licence Ouverte 1.0 et 2.0, MIT, ou « rendu par nous » pour ce que la fabrique du dépôt dessine ou
+écrit. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont pas versionnés : ils se
+refont par la fabrique ou se téléchargent à l'adresse citée (`docs/exploitation.md`, « Jeux d'évaluation à
+fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une personne n'y entre, même sous licence.
 
 ## ticket
 
@@ -81,3 +81,102 @@ relevé d'une personne n'y entre, même sous licence.
 | eti-058.jpg, tableau de la fiche 3263856411612 | sebleouf | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/385/641/1612/nutrition_fr.47.full.jpg |
 | eti-059.jpg, tableau de la fiche 3266191036090 | moon-rabbit | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/619/103/6090/nutrition_fr.37.full.jpg |
 | eti-060.jpg, tableau de la fiche 3270160405817 | raphael | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/327/016/040/5817/nutrition_fr.70.full.jpg |
+
+## estimer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Plats, quantités dites et poids des portions | Popote | rendu par nous | evals/ia/fabrique/plats.py |
+
+## recette_texte
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Textes `a_nous`, pages de blog autour des recettes, commentaires et consignes cachées | Popote | rendu par nous | evals/ia/fabrique/recettes.py |
+| rt-021, « Anchois aux pommes reinettes » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=327703 |
+| rt-022, « Beignets aux cèpes » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=674378 |
+| rt-023, « Beignets de pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640710 |
+| rt-024, « Cake moelleux au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647912 |
+| rt-025, « Champignons farcis » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647625 |
+| rt-026, « Clafoutis aux abricots » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=516809 |
+| rt-027, « Cookies aux pépites de chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=638583 |
+| rt-028, « Croquettes de morue et pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=451907 |
+| rt-029, « Crème de citron » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=680867 |
+| rt-030, « Crème dessert au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=493860 |
+| rt-031, « Flan blanc » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=766304 |
+| rt-032, « Frangipane » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640544 |
+| rt-033, « Gaspacho andalou » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649866 |
+| rt-034, « Gratinée à la bière » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=660731 |
+| rt-035, « Gâteaux de foies de volailles » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=658350 |
+| rt-036, « Lapin en terrine » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=648137 |
+| rt-037, « Mousse au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=742140 |
+| rt-038, « Mousse aux fraises » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=650293 |
+| rt-039, « Paillassons de pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644087 |
+| rt-040, « Pain perdu » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=675045 |
+| rt-041, « Panna cotta » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644958 |
+| rt-042, « Poivrons rouges aux anchois » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452089 |
+| rt-043, « Pommes à la canadienne » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452770 |
+| rt-044, « Porc au lait de coco » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649875 |
+| rt-045, « Potée de chou blanc » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=643616 |
+| rt-046, « Pouding au pain » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640556 |
+| rt-047, « Pâtes à la carbonara » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=682814 |
+| rt-048, « Riz au chocolat » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644953 |
+| rt-049, « Salade de macaronis » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452186 |
+| rt-050, « Salade de riz » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330019 |
+| rt-051, « Soupe d'ortie » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=601160 |
+| rt-052, « Soupe de potiron » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=359778 |
+| rt-053, « Tarte au chèvre » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=645024 |
+| rt-054, « Tarte au saumon et aux épinards » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330082 |
+| rt-055, « Tarte aux mirabelles » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=684297 |
+| rt-056, « Torti aux crevettes et à la feta » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452267 |
+| rt-057, « Bananes et patates douces en feuilles de bananier » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=361125 |
+| rt-058, « Brownies » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=661077 |
+| rt-059, « Navarin » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=601174 |
+| rt-060, « Salade au navet » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=424386 |
+
+## inventer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Envies, cuisines et recettes attendues | Popote | rendu par nous | evals/ia/fabrique/inventions.py |
+
+## juge
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Recettes notées et leurs notes | Popote | rendu par nous | evals/ia/fabrique/notes.py |
+
+## preferences
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Foyers, envies, cuisines et recettes attendues | Popote | rendu par nous | evals/ia/fabrique/preferences.py |
+
+## naviguer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Demandes et écrans attendus, dont les phrases « à nous » de la v2 | Popote | rendu par nous | evals/ia/fabrique/phrases.py |
+
+## banque
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Libellés de relevé, foyer fictif, règles apprises et postes attendus | Popote | rendu par nous | evals/ia/fabrique/banque.py |
+
+## dictee
+
+Les voix sont des voix de synthèse, aucune n'est celle d'une personne de la maison. Les modèles Piper sont
+affinés depuis hifi_tts_92 (Hi-Fi TTS, CC BY 4.0) ; Piper lui-même (GPL-3.0) tourne comme outil externe et
+n'entre pas dans les dépendances du projet.
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Les 60 phrases dictées et leur vocabulaire | Popote | rendu par nous | evals/ia/fabrique/phrases_dictees.py |
+| Bruits de hotte, d'eau et de couverts, et leur mélange | Popote | rendu par nous | evals/ia/fabrique/bruit.py |
+| Voix Piper fr_FR-siwis-medium (corpus SIWIS) | Université d'Édimbourg, Idiap, Université de Genève | CC BY 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD |
+| Voix Piper fr_FR-upmc-medium, locuteur Pierre (corpus UPMC) | UPMC-ISIR, MaryTTS | CC BY-SA 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/upmc/medium/MODEL_CARD |
+| Voix Gemini Kore et Charon, dites par l'API à notre demande | Popote | rendu par nous | https://ai.google.dev/gemini-api/docs/speech-generation |

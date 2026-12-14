@@ -155,7 +155,7 @@ async def _flesh(cursor: Curseur, foods: list[UUID]) -> frozenset[UUID]:
     return frozenset(row["id"] for row in await cursor.fetchall())
 
 
-def _invention(content: DraftContent, references: References) -> Invention:
+def invention(content: DraftContent, references: References) -> Invention:
     assessment = assess_content(content, references)
     return Invention(
         lines=tuple(
@@ -241,7 +241,7 @@ class Inventing:
             flesh = await _flesh(cursor, mentioned) if vegetarian else frozenset[UUID]()
         limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens, vegetarian, flesh)
         read = dataclasses.replace(
-            _invention(content, references), named=tuple(food.food_id for food in named)
+            invention(content, references), named=tuple(food.food_id for food in named)
         )
         names = {food.food_id: food.name for food in named} | references.names
         match judge(read, self._brief.scope, limits):
