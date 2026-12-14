@@ -14,7 +14,8 @@ from _ticket import CARTE
 from PIL import Image
 
 from popote_api.ia.evals.image import ReceiptReading
-from popote_api.ia.evals.jeux import Dataset, Media, load_dataset, load_media
+from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
+from popote_api.ia.evals.recherche.mesure import search_case
 from popote_api.ia.evals.sujets import Subject, subject_for
 
 DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
@@ -39,6 +40,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         },
     ),
     "ranger": (32, {"injection": 6}),
+    "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "ticket": (
         60,
@@ -139,21 +141,24 @@ def _vocabulary(datasets: list[Dataset]) -> frozenset[str]:
     )
 
 
-def _subject(dataset: Dataset, directory: Path) -> Subject:
+def _reader(dataset: Dataset, directory: Path) -> Callable[[Case], object]:
+    # `recherche` ne passe pas par un modèle : la mesure de la recherche floue le lit (I23).
+    if dataset.name == "recherche":
+        return search_case
     if (build := _MEDIA_SUBJECTS.get(dataset.name)) is None:
-        return subject_for(dataset.name, None)
+        return subject_for(dataset.name, None).check
     for case in dataset.cases:
         assert case.fichier is not None, case.id
         (directory / case.fichier).parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", (64, 96), "white").save(directory / case.fichier, "JPEG")
-    return build(load_media(dataset, directory))
+    return build(load_media(dataset, directory)).check
 
 
 def test_chaque_cas_se_lit_par_le_sujet_de_son_jeu(tmp_path: Path) -> None:
     for dataset in _datasets():
-        subject = _subject(dataset, tmp_path / dataset.name)
+        read = _reader(dataset, tmp_path / dataset.name)
         for case in dataset.cases:
-            subject.check(case)
+            read(case)
 
 
 def test_chaque_jeu_a_ses_tranches_et_leur_effectif() -> None:

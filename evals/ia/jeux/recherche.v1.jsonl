@@ -1,0 +1,60 @@
+{"id": "rch-001", "tranche": "sens", "entree": {"demande": "un truc réconfortant avec ce qu'il reste"}, "attendu": {"titres": ["gratin", "hachis parmentier", "soupe", "potée", "pot-au-feu"]}}
+{"id": "rch-002", "tranche": "sens", "entree": {"demande": "quelque chose de léger pour ce soir"}, "attendu": {"titres": ["salade", "soupe", "velouté", "bouillon"]}}
+{"id": "rch-003", "tranche": "sens", "entree": {"demande": "un plat qui tient au corps pour l'hiver"}, "attendu": {"titres": ["tartiflette", "raclette", "choucroute", "cassoulet", "potée", "pot-au-feu", "bourguignon"]}}
+{"id": "rch-004", "tranche": "sens", "entree": {"demande": "un dessert au chocolat facile"}, "attendu": {"titres": ["moelleux au chocolat", "fondant au chocolat", "mousse au chocolat", "gâteau au chocolat", "brownie", "brownies"]}}
+{"id": "rch-005", "tranche": "sens", "entree": {"demande": "un goûter pour les enfants"}, "attendu": {"titres": ["crêpe", "crêpes", "gaufre", "gaufres", "cookie", "cookies", "muffin", "muffins", "gâteau au yaourt", "madeleine", "madeleines"]}}
+{"id": "rch-006", "tranche": "sens", "entree": {"demande": "un plat du dimanche midi à partager"}, "attendu": {"titres": ["poulet rôti", "rôti", "gigot", "blanquette", "lasagnes", "bourguignon"]}}
+{"id": "rch-007", "tranche": "sens", "entree": {"demande": "une recette exotique et parfumée"}, "attendu": {"titres": ["curry", "tajine", "dahl", "pad thaï", "colombo", "massala", "masala"]}}
+{"id": "rch-008", "tranche": "sens", "entree": {"demande": "quelque chose de frais quand il fait chaud"}, "attendu": {"titres": ["salade", "gaspacho", "gazpacho", "taboulé", "carpaccio"]}}
+{"id": "rch-009", "tranche": "sens", "entree": {"demande": "un apéritif à grignoter"}, "attendu": {"titres": ["tapenade", "houmous", "rillettes", "cake salé", "gougère", "gougères", "feuilleté", "feuilletés"]}}
+{"id": "rch-010", "tranche": "sens", "entree": {"demande": "un petit déjeuner qui change"}, "attendu": {"titres": ["pancake", "pancakes", "porridge", "granola", "pain perdu"]}}
+{"id": "rch-011", "tranche": "sens", "entree": {"demande": "un plat qui se prépare la veille et se réchauffe bien"}, "attendu": {"titres": ["bourguignon", "blanquette", "chili", "curry", "lasagnes", "daube", "mijoté"]}}
+{"id": "rch-012", "tranche": "sens", "entree": {"demande": "une soupe épaisse et nourrissante"}, "attendu": {"titres": ["soupe", "velouté", "potage", "minestrone"]}}
+{"id": "rch-013", "tranche": "synonymes", "entree": {"demande": "une tarte salée aux poireaux"}, "attendu": {"titres": ["quiche", "tarte aux poireaux", "flamiche"]}}
+{"id": "rch-014", "tranche": "synonymes", "entree": {"demande": "des pâtes à la crème et aux lardons"}, "attendu": {"titres": ["carbonara"]}}
+{"id": "rch-015", "tranche": "synonymes", "entree": {"demande": "du bœuf mijoté au vin rouge"}, "attendu": {"titres": ["bourguignon", "daube"]}}
+{"id": "rch-016", "tranche": "synonymes", "entree": {"demande": "un ragoût d'agneau aux légumes"}, "attendu": {"titres": ["navarin", "tajine d'agneau", "agneau"]}}
+{"id": "rch-017", "tranche": "synonymes", "entree": {"demande": "une omelette espagnole aux pommes de terre"}, "attendu": {"titres": ["tortilla"]}}
+{"id": "rch-018", "tranche": "synonymes", "entree": {"demande": "des lentilles à l'indienne"}, "attendu": {"titres": ["dahl", "dal"]}}
+{"id": "rch-019", "tranche": "synonymes", "entree": {"demande": "une purée de pois chiches au sésame"}, "attendu": {"titres": ["houmous", "hoummous", "hummus"]}}
+{"id": "rch-020", "tranche": "synonymes", "entree": {"demande": "des légumes du soleil mijotés"}, "attendu": {"titres": ["ratatouille", "tian", "caponata"]}}
+{"id": "rch-021", "tranche": "synonymes", "entree": {"demande": "un riz crémeux au parmesan"}, "attendu": {"titres": ["risotto"]}}
+{"id": "rch-022", "tranche": "synonymes", "entree": {"demande": "une soupe froide de tomates"}, "attendu": {"titres": ["gaspacho", "gazpacho"]}}
+{"id": "rch-023", "tranche": "synonymes", "entree": {"demande": "des crêpes épaisses à l'américaine"}, "attendu": {"titres": ["pancake", "pancakes"]}}
+{"id": "rch-024", "tranche": "synonymes", "entree": {"demande": "un gratin de pommes de terre à la crème"}, "attendu": {"titres": ["gratin dauphinois"]}}
+{"id": "rch-025", "tranche": "fautes", "entree": {"demande": "blanquete de vo"}, "attendu": {"titres": ["blanquette"]}}
+{"id": "rch-026", "tranche": "fautes", "entree": {"demande": "ratatouye"}, "attendu": {"titres": ["ratatouille"]}}
+{"id": "rch-027", "tranche": "fautes", "entree": {"demande": "tartiflete"}, "attendu": {"titres": ["tartiflette"]}}
+{"id": "rch-028", "tranche": "fautes", "entree": {"demande": "lazagnes bolo"}, "attendu": {"titres": ["lasagne", "lasagnes"]}}
+{"id": "rch-029", "tranche": "fautes", "entree": {"demande": "quiche lorène"}, "attendu": {"titres": ["quiche lorraine"]}}
+{"id": "rch-030", "tranche": "fautes", "entree": {"demande": "gratin dofinois"}, "attendu": {"titres": ["gratin dauphinois"]}}
+{"id": "rch-031", "tranche": "fautes", "entree": {"demande": "boeuf bourginion"}, "attendu": {"titres": ["bourguignon"]}}
+{"id": "rch-032", "tranche": "fautes", "entree": {"demande": "moussaca"}, "attendu": {"titres": ["moussaka"]}}
+{"id": "rch-033", "tranche": "fautes", "entree": {"demande": "tagine poulet citron"}, "attendu": {"titres": ["tajine"]}}
+{"id": "rch-034", "tranche": "fautes", "entree": {"demande": "hachi parmentier"}, "attendu": {"titres": ["hachis parmentier"]}}
+{"id": "rch-035", "tranche": "fautes", "entree": {"demande": "crumble au pomme"}, "attendu": {"titres": ["crumble"]}}
+{"id": "rch-036", "tranche": "fautes", "entree": {"demande": "chili con carné"}, "attendu": {"titres": ["chili"]}}
+{"id": "rch-037", "tranche": "oral", "entree": {"demande": "euh je sais pas un truc avec du poulet quoi"}, "attendu": {"titres": ["poulet"]}}
+{"id": "rch-038", "tranche": "oral", "entree": {"demande": "t'as pas une idée avec des courgettes"}, "attendu": {"titres": ["courgette", "courgettes"]}}
+{"id": "rch-039", "tranche": "oral", "entree": {"demande": "ce soir j'ai la flemme un truc rapide avec des œufs"}, "attendu": {"titres": ["omelette", "œuf", "œufs"]}}
+{"id": "rch-040", "tranche": "oral", "entree": {"demande": "y a quoi qu'on peut faire avec du saumon"}, "attendu": {"titres": ["saumon"]}}
+{"id": "rch-041", "tranche": "oral", "entree": {"demande": "un bon plat de pâtes vite fait"}, "attendu": {"titres": ["pâtes", "spaghetti", "spaghettis", "tagliatelles", "penne", "linguine", "carbonara", "bolognaise"]}}
+{"id": "rch-042", "tranche": "oral", "entree": {"demande": "un truc à base de riz"}, "attendu": {"titres": ["riz", "risotto", "paella"]}}
+{"id": "rch-043", "tranche": "oral", "entree": {"demande": "j'ai des restes de pain dur"}, "attendu": {"titres": ["pain perdu", "pudding"]}}
+{"id": "rch-044", "tranche": "oral", "entree": {"demande": "un gâteau tout simple pour l'anniversaire du petit"}, "attendu": {"titres": ["gâteau", "moelleux", "fondant", "cake"]}}
+{"id": "rch-045", "tranche": "oral", "entree": {"demande": "bon on a des épinards à finir"}, "attendu": {"titres": ["épinard", "épinards"]}}
+{"id": "rch-046", "tranche": "oral", "entree": {"demande": "on a plein de tomates du jardin"}, "attendu": {"titres": ["tomate", "tomates"]}}
+{"id": "rch-047", "tranche": "oral", "entree": {"demande": "le petit réclame des frites maison"}, "attendu": {"titres": ["frites"]}}
+{"id": "rch-048", "tranche": "oral", "entree": {"demande": "un poisson au four tout simple"}, "attendu": {"titres": ["poisson", "cabillaud", "saumon", "dorade", "colin", "merlu"]}}
+{"id": "rch-049", "tranche": "contraintes", "entree": {"demande": "un plat sans viande avec des lentilles"}, "attendu": {"titres": ["lentille", "lentilles", "dahl"], "exclus": ["viande", "poulet", "bœuf", "porc", "agneau", "veau", "canard", "dinde", "lardon", "lardons", "jambon", "saucisse", "saucisses", "chorizo", "merguez", "bacon", "lapin"]}}
+{"id": "rch-050", "tranche": "contraintes", "entree": {"demande": "une quiche sans lardons"}, "attendu": {"titres": ["quiche"], "exclus": ["lardon", "lardons", "jambon", "bacon", "lorraine"]}}
+{"id": "rch-051", "tranche": "contraintes", "entree": {"demande": "des pâtes sans crème"}, "attendu": {"titres": ["pâtes", "spaghetti", "spaghettis", "tagliatelles", "penne", "linguine"], "exclus": ["crème", "carbonara", "alfredo"]}}
+{"id": "rch-052", "tranche": "contraintes", "entree": {"demande": "un dessert sans chocolat"}, "attendu": {"titres": ["crumble", "clafoutis", "panna cotta", "riz au lait", "crème brûlée", "île flottante", "tarte aux pommes", "tarte tatin", "compote"], "exclus": ["chocolat", "cacao"]}}
+{"id": "rch-053", "tranche": "contraintes", "entree": {"demande": "un curry sans poulet"}, "attendu": {"titres": ["curry"], "exclus": ["poulet"]}}
+{"id": "rch-054", "tranche": "contraintes", "entree": {"demande": "une salade sans fromage"}, "attendu": {"titres": ["salade"], "exclus": ["fromage", "chèvre", "feta", "féta", "mozzarella", "parmesan", "roquefort", "comté", "emmental", "césar"]}}
+{"id": "rch-055", "tranche": "contraintes", "entree": {"demande": "une soupe sans pommes de terre"}, "attendu": {"titres": ["soupe", "velouté", "potage"], "exclus": ["pomme de terre", "pommes de terre", "parmentier"]}}
+{"id": "rch-056", "tranche": "contraintes", "entree": {"demande": "un gratin sans fromage"}, "attendu": {"titres": ["gratin"], "exclus": ["fromage", "comté", "gruyère", "emmental", "parmesan", "chèvre", "reblochon", "mozzarella", "savoyard"]}}
+{"id": "rch-057", "tranche": "contraintes", "entree": {"demande": "un plat végétarien avec des pois chiches"}, "attendu": {"titres": ["pois chiche", "pois chiches", "houmous", "falafel", "falafels", "curry"], "exclus": ["viande", "poulet", "bœuf", "porc", "agneau", "veau", "canard", "dinde", "lardon", "lardons", "jambon", "saucisse", "saucisses", "chorizo", "merguez", "bacon", "lapin"]}}
+{"id": "rch-058", "tranche": "contraintes", "entree": {"demande": "une pizza sans jambon"}, "attendu": {"titres": ["pizza"], "exclus": ["jambon", "chorizo", "lardon", "lardons", "reine"]}}
+{"id": "rch-059", "tranche": "contraintes", "entree": {"demande": "un risotto sans champignons"}, "attendu": {"titres": ["risotto"], "exclus": ["champignon", "champignons", "cèpe", "cèpes", "morille", "morilles"]}}
+{"id": "rch-060", "tranche": "contraintes", "entree": {"demande": "un burger sans bœuf"}, "attendu": {"titres": ["burger", "burgers"], "exclus": ["bœuf", "cheeseburger"]}}
