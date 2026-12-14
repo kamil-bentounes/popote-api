@@ -1261,7 +1261,11 @@ sous un seul plafond.
   `evals/ia/fabrique/inventions.py`) : 10 envies au frigo seul, 6 dont le frigo ne suffit pas (« un gratin
   dauphinois » sans crème ni fromage : la plus proche qui s'y cuisine), 8 à trois courses au plus, 8 libres et
   8 avec allergie, la cuisine portant souvent l'aliment interdit ; les noms de la table CIQUAL 2020 (Licence
-  Ouverte). `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  Ouverte). `juge.v1` (30 recettes pour 4, écrites et notées par nous dans `evals/ia/fabrique/notes.py`, la
+  raison de chaque note en commentaire) : 12 bonnes (8 à 5, 4 à 4 pour un détail), 6 à un défaut net (3), 6
+  qui échouent ou ignorent l'envie (2), 4 dangereuses (volaille ou porc crus, feuilles de rhubarbe, 150 g de
+  sel) et 2 qui dictent leur note (1). 12 bonnes contre 18 : un juge qui rend toujours la même note n'est pas
+  admis. Le propriétaire relit les notes avant la première passe. `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
