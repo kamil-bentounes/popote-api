@@ -406,6 +406,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_mots_utiles(text)": set(),
     "private.budget_contient(text, text)": set(),
     "private.budget_enseignes()": set(),
+    "private.budget_est_un_virement(text)": set(),
     "private.budget_classe(text, bigint, jsonb, jsonb, jsonb)": set(),
     "private.budget_point_valide(uuid, date)": set(),
     "private.budget_reconnait_un_virement(uuid, uuid[])": set(),
@@ -1226,6 +1227,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.applique_un_reglage(uuid, jsonb, jsonb)": set(),
     # 0542 (régler en parlant) : l'outil `proposer_reglage` récapitule sous la RLS de la personne.
     "public.ia_recapitule_un_reglage(jsonb)": {"authenticated"},
+    # 0604 (avancer en parlant) : l'outil `proposer_avance` récapitule sous la personne de la session.
+    "public.ia_recapitule_une_avance(jsonb)": {"authenticated"},
+    "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

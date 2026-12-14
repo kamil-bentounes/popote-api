@@ -6,7 +6,7 @@ d'une étiquette (J7). Tout ce qui est dit d'un fournisseur vient de `llm-config
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self, get_args
 from uuid import UUID
 
 from pydantic import Field, TypeAdapter, model_validator
@@ -25,6 +25,7 @@ from popote_api.ia.blocs import (
 )
 from popote_api.ia.charge import DataCategory
 from popote_api.ia.faits import Category, FactContent, Scope, Value
+from popote_api.ia.gabarits_argent import MoneyContent, MoneyKind
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -32,6 +33,7 @@ from popote_api.ia.suivi import Cause
 from popote_api.ia.trace import LimitCause
 from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.budget_avances import Avance
 from popote_api.schemas.repas import MealEntryNoted
 
 LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`)."
@@ -275,15 +277,35 @@ class SettingBlock(_Block):
     content: SettingContent
 
 
+class ExpenseBlock(_Block):
+    """Une dépense d'un poste, en liquide ou non : « Valider » la retire du virement, « rembourser » la fait
+    rendre par le joint."""
+
+    kind: Literal["depense"]
+    content: MoneyContent
+
+
+class AdvanceBlock(_Block):
+    """Des charges à deux payées d'un compte personnel ; les mêmes deux gestes que la dépense."""
+
+    kind: Literal["avance"]
+    content: MoneyContent
+
+
 # Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
 # ajoutera `dosage` avec ce qui le produit.
-Block = Annotated[RecapBlock | FactBlock | ChargesBlock | SettingBlock, Field(discriminator="kind")]
-_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock | SettingBlock](Block)
+AnyBlock = RecapBlock | FactBlock | ChargesBlock | SettingBlock | ExpenseBlock | AdvanceBlock
+Block = Annotated[AnyBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[AnyBlock](Block)
 
 
-def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock | SettingBlock:
+def block_from_row(row: Mapping[str, Any]) -> AnyBlock:
     """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
-    est une erreur du serveur."""
+    est une erreur du serveur. La demande d'une dépense ou d'une avance, que la validation rejoue, reste au
+    serveur."""
+    content = row["charge"]
+    if row["genre"] in get_args(MoneyKind):
+        content = {key: value for key, value in content.items() if key != "demande"}
     return _BLOCK.validate_python(
         {
             "id": row["id"],
@@ -294,7 +316,7 @@ def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBl
             "state": _BLOCK_STATES[row["etat"]],
             "can_validate": row["valide_possible"],
             "recompose_reason": row["a_recomposer"],
-            "content": row["charge"],
+            "content": content,
         }
     )
 
@@ -322,7 +344,10 @@ class Thread(Sortie):
 
 class BlockValidation(Entree):
     version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
-    action: Literal["valider", "abandonner"]
+    action: Literal["valider", "rembourser", "abandonner"] = Field(
+        description="`rembourser` (« Me rembourser plutôt ») : pour une dépense ou une avance seulement, "
+        "notée sans rien retirer du virement ; le joint la rend."
+    )
 
 
 class BlockValidated(Sortie):
@@ -330,6 +355,10 @@ class BlockValidated(Sortie):
     meal_entry: MealEntryNoted | None = Field(
         description="Ce qu'un récapitulatif validé a noté, tel que `POST /me/meal-entries` le rend ; `null` "
         "pour un bloc abandonné ou d'un autre genre. Rejoué à l'identique pour la même validation."
+    )
+    advance: Avance | None = Field(
+        description="La dépense ou l'avance notée, telle que `GET /budget/advances` la montre aujourd'hui ; "
+        "`null` pour un bloc abandonné ou d'un autre genre."
     )
 
 
@@ -368,14 +397,30 @@ class ProblemeDuBloc(ProblemDetails, Sortie):
 
 # `budget_deja_pose` : un budget posé change ses charges dans le Budget ; `plan_non_modifiable` : en pause.
 ChargeRefusal = Literal["charge_existe", "budget_deja_pose", "plan_non_modifiable", "sans_place", "sans_plan"]
+# Ce qui a changé entre le récapitulatif et « Valider » : la charge est passée ou avancée entre-temps, le mois
+# a tourné (`date_invalide`), la charge a été retirée (`charge_invalide`), l'autre a quitté le foyer.
+AdvanceRefusal = Literal[
+    "deja_passee",
+    "deja_avancee",
+    "budget_non_pose",
+    "date_invalide",
+    "place_sans_personne",
+    "charge_invalide",
+]
 
 
 class ProblemeDesCharges(ProblemeDuBloc):
-    """`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée."""
+    """`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée.
+    `avance_refusee` : le Budget refuse une dépense ou une avance ; rien n'est noté."""
 
-    reason: ChargeRefusal | None = Field(None, description="Présent pour `charges_refusees`.")
+    reason: ChargeRefusal | AdvanceRefusal | None = Field(
+        None, description="Présent pour `charges_refusees` et `avance_refusee`."
+    )
     line: int | None = Field(
-        None, ge=1, description="La ligne refusée, à partir de 1 ; pour `charges_refusees`."
+        None,
+        ge=1,
+        description="La ligne refusée, à partir de 1 ; pour `charges_refusees`, et pour `avance_refusee` "
+        "quand le refus vient d'une ligne (`deja_passee`, `deja_avancee`).",
     )
 
 

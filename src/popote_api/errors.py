@@ -23,7 +23,7 @@ from popote_api import suivi
 from popote_api.infra.auth_admin import AuthIndisponible, CompteDejaExistant
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_MAX_BYTES, PhotoRefused, Refusal
 from popote_api.infra.storage import StorageUnavailable
-from popote_api.journal import CONTEXTE
+from popote_api.journal import CONTEXTE, gabarit_de_la_route
 from popote_api.routes_publiques import PUBLIQUES_DE_V1
 from popote_api.security.signature import ETAT_SIGNATURE_VERIFIEE, PREFIXE_INTERNE
 
@@ -443,7 +443,7 @@ def installe(app: FastAPI) -> None:
         journal.exception("Erreur inattendue", exc_info=exc, extra=contexte)
         setattr(exc, DEJA_JOURNALISEE, True)
         try:
-            suivi.signale(exc, identifiant)
+            suivi.signale(exc, identifiant, gabarit_de_la_route(request.scope))
         except Exception:
             # Un récepteur en panne ne doit pas faire échouer la réponse : on le dit, et on rend la 500.
             journal.exception("Le suivi des erreurs a échoué", extra=contexte)

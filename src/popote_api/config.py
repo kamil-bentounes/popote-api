@@ -101,6 +101,9 @@ PORTS_PAR_DEFAUT = {"http": 80, "https": 443}
 WORKER_DU_FRONT = "popote-web-essai"
 # Un sous-domaine `workers.dev` est une étiquette DNS : minuscules, chiffres, tirets, 63 au plus.
 SOUS_DOMAINE_WORKERS = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+# Error tracking (D4) stores its data in the EU only through this ingestion host: a DSN of another region,
+# or any other host, would send the errors elsewhere.
+SENTRY_EU_DSN = re.compile(r"https://[0-9a-f]{32}@o[0-9]+\.ingest\.de\.sentry\.io/[0-9]+")
 
 
 @lru_cache
@@ -340,6 +343,9 @@ class Settings(BaseSettings):
 
     # Le SHA du commit, posé dans l'image au build : le déploiement s'assure que c'est bien elle qui répond.
     version: str = Field("inconnue", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    # Error tracking (`suivi.py`, D4): nothing is sent without it. Not a secret strictly speaking (a DSN only
+    # lets one send events), kept as one so that it never reaches a log.
+    sentry_dsn: SecretStr | None = None
 
     # Faux seulement dans les tests : le journal JSON remplace alors la configuration d'uvicorn.
     json_logs: bool = True
@@ -625,6 +631,18 @@ class Settings(BaseSettings):
         if adresse.scheme == "http" and not (info.data.get("env") is Env.local and hote in HOTES_LOCAUX):
             raise ValueError("supabase_url : https obligatoire (http seulement vers l'hôte local, en local).")
         return adresse
+
+    @field_validator("sentry_dsn", mode="before")
+    @classmethod
+    def _empty_dsn_is_absent(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("sentry_dsn")
+    @classmethod
+    def _dsn_of_the_eu_ingestion_only(cls, dsn: SecretStr | None) -> SecretStr | None:
+        if dsn is not None and not SENTRY_EU_DSN.fullmatch(dsn.get_secret_value()):
+            raise ValueError("sentry_dsn : le DSN d'un projet Sentry de la région UE (ingest.de.sentry.io).")
+        return dsn
 
     @field_validator("scaleway_tem_secret_key", "scaleway_tem_project_id", mode="before")
     @classmethod
