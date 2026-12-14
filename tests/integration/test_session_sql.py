@@ -116,6 +116,54 @@ def test_personne_refusee_ne_rend_personne_et_ne_repousse_rien(
     assert ligne_de(fabrique, session) == avant
 
 
+def est_fermee(cx: psycopg.Connection[Ligne], empreinte: bytes) -> object:
+    with cx.transaction():
+        ligne = cx.execute("select public.la_session_est_fermee(%s)", (empreinte,)).fetchone()
+    assert ligne is not None
+    return ligne[0]
+
+
+@pytest.mark.parametrize(
+    ("etat", "fermee"),
+    [
+        ({}, False),
+        ({"echeance_dans": -timedelta(minutes=1)}, False),
+        ({"revoquee": True}, True),
+        (
+            {"revoquee": True, "echeance_dans": -timedelta(days=1), "absolue_dans": -timedelta(seconds=1)},
+            True,
+        ),
+    ],
+    ids=["ouverte", "echue", "revoquee", "revoquee_puis_au_bout_des_90_jours"],
+)
+def test_la_session_est_fermee_seulement_si_elle_a_ete_revoquee(
+    cx_api: psycopg.Connection[Ligne], fabrique: Fabrique, etat: dict[str, object], fermee: bool
+) -> None:
+    session = fabrique.session(une_personne(fabrique), **etat)  # type: ignore[arg-type]
+    assert est_fermee(cx_api, session.empreinte) is fermee
+
+
+def test_une_empreinte_inconnue_n_est_pas_fermee(cx_api: psycopg.Connection[Ligne]) -> None:
+    assert est_fermee(cx_api, b"\x00" * 32) is False
+
+
+@pytest.mark.parametrize(
+    "bascule",
+    [
+        "update auth.users set banned_until = now() + interval '1 hour' where id = %s",
+        "update auth.users set deleted_at = now() where id = %s",
+    ],
+    ids=["bannie", "supprimee"],
+)
+def test_la_session_fermee_d_une_personne_bannie_ou_supprimee_ne_se_dit_pas(
+    cx_api: psycopg.Connection[Ligne], fabrique: Fabrique, bascule: str
+) -> None:
+    personne = une_personne(fabrique)
+    session = fabrique.session(personne, revoquee=True)
+    fabrique.admin.execute(bascule, (personne,))  # type: ignore[call-overload]  # texte constant du test
+    assert est_fermee(cx_api, session.empreinte) is False
+
+
 def test_bannissement_leve_la_session_revit(cx_api: psycopg.Connection[Ligne], fabrique: Fabrique) -> None:
     personne = une_personne(fabrique)
     session = fabrique.session(personne)

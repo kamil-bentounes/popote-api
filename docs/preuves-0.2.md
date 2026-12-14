@@ -9,10 +9,10 @@ Définies au § 10 de la [spec du socle](https://github.com/kamil-bentounes/popo
 | # | Preuve | État | Où |
 |---|---|---|---|
 | 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | en partie le 12/11/2026 : la clé secrète seule suffit (clés historiques encore actives) ; le reste attend un jeton de gestion avec « API Keys » et « Auth » en écriture ; Auth sans mot de passe prouvé le 13/11/2026 | [Preuve 1](#preuve-1--la-clé-secrète-seule-en-partie) |
-| 2 | Réveil : une requête de l'API sur `/api/readyz` garde-t-elle le projet éveillé (demande plus de 7 jours d'inactivité mesurée) | en cours depuis le 12/11/2026 (`reveil-essai.yml`, 06:47 UTC) ; verdict le 20/11 au plus tôt | — |
+| 2 | Réveil : une requête de l'API sur `/api/readyz` garde-t-elle le projet éveillé (demande plus de 7 jours d'inactivité mesurée) | faite le 14/12/2026 pour l'essai : jamais en pause en 30 jours ; la preuve forte (projet inactif) attend la prod après J+2 | [Preuve 2](#preuve-2--le-réveil) |
 | 3 | Rôles `popote_api` et `popote_internal` par Supavisor, avec `set local role` | faite le 12/11/2026 | [Preuve 3 : Supavisor](#preuve-3--supavisor) |
 | 4 | Relais Cloudflare : cookie `__Host-`, `no-store`, en-tête secret, adresse IP lue | faite le 12/11/2026 | [Preuve 4](#preuve-4--le-relais) |
-| 5 | Démarrage à froid du conteneur, mesuré | en cours (nuit du 12 au 13/11) | — |
+| 5 | Démarrage à froid du conteneur, mesuré | faite le 13/11/2026 : 5 à 7 s à froid, 0,11 s à chaud ; D1 bis : non | [Preuve 5](#preuve-5--le-démarrage-à-froid) |
 | 6 | Sauvegarde puis restauration complète dans un projet vide | faite le 12/11/2026 sur l'essai | [Preuve 6](#preuve-6--sauvegarde-et-restauration) |
 
 ## Preuve 1 : la clé secrète seule (en partie)
@@ -54,6 +54,27 @@ restant. Le plan n'écrit donc pas S13 sur une hypothèse.
 Reste : la politique de mot de passe de l'essai peut différer de celle de la prod (un seul mot de passe de 64
 caractères à quatre classes a été essayé) : la **répétition de la bascule** rejoue la même preuve sur la prod, par une
 variante relue du script, et écrit ici ce qu'elle relève. Le script actuel refuse tout autre projet que l'essai.
+
+## Preuve 2 : le réveil
+
+Lancée le 13/11/2026 (`reveil-essai.yml`, chaque jour à 06:47 UTC : `/api/readyz` à travers le relais, puis
+`/auth/v1/health` du projet avec sa clé publiable). Relevé du 14/12/2026 :
+
+- **30 runs planifiés**, du 13/11/2026 14:55 UTC au 13/12/2026 22:19 UTC, **tous verts** : l'API a lu sa table et
+  Auth a répondu chaque fois. GitHub déclenche un cron planifié avec du retard, parfois de plusieurs heures : le plus
+  long écart entre deux runs est de 31,9 h (à partir du 30/11, 19:44 UTC), très loin des 7 jours qui mettent un
+  projet gratuit en pause ;
+- **statut du projet** lu à la main avec le jeton de gestion local (amendement 10 du plan : pas de secret GitHub pour
+  cela) : `ACTIVE_HEALTHY` ; le projet n'a jamais été mis en pause depuis sa création (12/11/2026).
+
+**Verdict :** l'essai n'a jamais été mis en pause. Il ne prouve pas que `/api/readyz` **seul** suffit : l'essai
+reçoit aussi les migrations et les tests de la CI, autant d'activité que Supabase compte. La preuve forte (un projet
+que rien d'autre ne touche) se fait avec la prod après J+2, quand l'ancien `reveil.yml` est retiré, sous la
+surveillance de la sonde de disponibilité.
+
+Rejouer (lecture seule) : la liste des runs de `reveil-essai.yml` dans l'onglet Actions, puis
+`curl -s -H "Authorization: Bearer $SUPABASE_ESSAI_TOKEN" https://api.supabase.com/v1/projects/$ESSAI_REF`
+(champ `status`).
 
 ## Preuve 3 : Supavisor
 
@@ -180,6 +201,29 @@ Date : 12/11/2026 (navigateur Chromium, puis rejouée par `curl` le même soir).
 Rejouer (ces routes de preuve ont été retirées en 0.3, avec `GET /api/v1/me` : pour rejouer, repartir du commit
 de la preuve) : `curl -si -X POST https://essai.notre-popote.fr/api/_preuves/cookie -H 'X-Popote-IP: 192.0.2.1'`,
 puis `curl -s https://essai.notre-popote.fr/api/_preuves/cookie -b '__Host-popote_preuve=x'`.
+
+## Preuve 5 : le démarrage à froid
+
+Date : nuit du 12 au 13/11/2026, sur l'essai. `curl -s -o /dev/null -w "%{time_total}"` sur
+`https://essai.notre-popote.fr/api/healthz`, chaque fois après plus de 30 minutes sans appel :
+
+| Mesure | À froid | À chaud |
+|---|---|---|
+| 1 | 7,38 s | 0,11 s environ |
+| 2 | 5,25 s | |
+| 3 | 7,18 s | |
+| 4 | 5,73 s | |
+
+Une première mesure à froid (0,67 s) a été écartée : elle portait sur l'image précédente. Il reste donc quatre
+mesures valables, et non cinq comme le prévoyait le plan. Elles suffisent à la décision : la première ouverture
+après un temps de calme attend **5 à 7 s**, sur `/api/healthz` comme sur une route qui lit la base (`/api/v1/me` à froid :
+5,8 s).
+
+**Décision D1 bis (Kamil, 13/11/2026) : pas d'instance toujours allumée** (environ 6 € par mois). Le front montre une
+petite animation au réveil.
+
+Rejouer : `sleep 1860; curl -s -o /dev/null -w "%{time_total}\n" https://essai.notre-popote.fr/api/healthz`, cinq
+fois, puis cinq appels de suite pour la valeur à chaud.
 
 ## Preuve 6 : sauvegarde et restauration
 

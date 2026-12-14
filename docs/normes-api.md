@@ -211,7 +211,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     pas antérieur à la fin de la fenêtre.
   Les limites qui protègent un compte sont comptées en base, donc justes quelle que soit l'instance :
   connexion 5 essais par couple (compte, IP) et 20 par IP en 15 min avec attente croissante, 20 refus par
-  compte en 24 h pour 60 min, réinitialisation 3 par heure et par compte, invitations 10 par jour.
+  compte en 24 h puis 60 min qui doublent jusqu'à 24 h, demande de code 6 par heure et par adresse,
+  invitations 10 par jour.
 - **Modèles** : quotas par foyer et par usage, décomptés de façon atomique en base
   (`update … where appels < quota returning …`) AVANT l'appel ; plafond en euros appliqué.
 - **Tailles, types et délais** (`src/popote_api/limites.py`, middlewares ASGI qui rendent leur réponse sans
@@ -773,8 +774,11 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (`__Host-popote_session` ; en local le nom se règle par `POPOTE_SESSION_COOKIE_NAME`), en tire l'empreinte
   SHA-256 des 32 octets du jeton et appelle `session_courante` (0.4 T8 : elle refuse aussi un compte banni ou supprimé) ; elle rend la personne **et** le curseur de sa
   transaction (un seul emprunt au pool par requête, session et contexte personne dans la même transaction).
-  Un cookie absent, mal formé, inconnu, échu, révoqué, au bout des 90 jours, d'une personne bannie ou
-  supprimée rend le même `401 pas_de_session`, pour qu'on n'apprenne rien sur les jetons.
+  Un cookie absent, mal formé, inconnu, échu, au bout des 90 jours, d'une personne bannie ou supprimée rend
+  le même `401 pas_de_session`, pour qu'on n'apprenne rien sur les jetons. Une session **fermée** (révoquée :
+  déconnexion, appareil fermé ailleurs, retrait, départ) d'une personne ni bannie ni supprimée rend
+  `401 session_fermee` (0524) : seul qui a tenu le jeton l'apprend, et l'écran dit « Cet appareil a été
+  déconnecté ». Le front se déconnecte sur toute `401`. Détail : `docs/securite.md` § 4.4.
 - **`WWW-Authenticate`** : la RFC 9110 § 15.5.2 exige un défi dans tout `401`. Aucun schéma enregistré ne décrit
   un cookie de session ; nous annonçons `WWW-Authenticate: Cookie realm="popote"`, un nom de schéma à nous
   (RFC 9110 § 11.1 : un `auth-scheme` est un `token`, enregistré ou non). Jamais `Basic`, `Digest` ou

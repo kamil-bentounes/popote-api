@@ -605,7 +605,9 @@ async def test_un_client_qui_coupe_le_flux_interrompt_le_tour(world: World) -> N
         + [(b"host", b"test"), (b"content-length", str(len(payload)).encode())],
     }
 
-    async with asyncio.timeout(3):
+    # Le délai ne garde que d'un blocage : l'état du tour prouve la coupure (sans elle, la réponse lente
+    # finirait le tour). Sous la charge de la CI, attendre une connexion du pool prend parfois plus de 3 s.
+    async with asyncio.timeout(30):
         await world.app(scope, receive, send_message)
 
     assert world.turns(thread) == [("interrompu", "coupure")]
