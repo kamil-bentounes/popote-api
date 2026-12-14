@@ -206,13 +206,14 @@ async def test_the_same_remark_again_returns_its_summary_without_fixing_again(
         (Written(GRATIN.title, 6, True, (), ()), 422, "remarque_refusee"),
         (Failure.TOO_LARGE, 422, "recette_trop_grande"),
         (Unavailable("inventer", UnavailableReason.OUTAGE, None), 503, "assistant_indisponible"),
+        (Unavailable("inventer", UnavailableReason.IMPOSSIBLE, None), 503, "pas_encore_possible"),
         (
             Unavailable("inventer", UnavailableReason.LIMIT, datetime.now(UTC) + timedelta(hours=1)),
             429,
             "limite_assistant",
         ),
     ],
-    ids=["refusee", "illisible", "trop-grande", "panne", "limite"],
+    ids=["refusee", "illisible", "trop-grande", "panne", "pas-encore", "limite"],
 )
 async def test_a_remark_that_does_not_succeed_leaves_the_recipe_and_gives_the_reading_back(
     fixing: Fixing,

@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Request
 from pydantic import TypeAdapter, ValidationError
 
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, not_yet_possible, reponses_erreur
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_FIELD, PreparedPhoto, read_photo_form
@@ -101,7 +101,8 @@ class Availability:
         "Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une "
         "même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) "
         "quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa "
-        "limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase."
+        "limite est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait la lire ; "
+        "`503 lecture_indisponible` quand elle ne peut pas lire la phrase."
     ),
     response_model=StockRecap,
     responses={
@@ -142,6 +143,8 @@ async def create_stock_recap(
             return recap_of(draft, await _matches(base, person.id, names))
         case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
             raise _limited(back_at, request.app.state.horloge(), PHRASE)
+        case Unavailable(reason=UnavailableReason.IMPOSSIBLE):
+            raise not_yet_possible()
         case Unavailable() | None:
             raise _cannot_read(PHRASE)
 
@@ -162,8 +165,8 @@ async def create_stock_recap(
         "parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La "
         "même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand "
         "Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et "
-        "`Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas "
-        "lire la photo."
+        "`Retry-After`) quand sa limite est atteinte ; `503 pas_encore_possible` quand aucun modèle admis "
+        "ne sait la lire ; `503 lecture_indisponible` quand elle ne peut pas lire la photo."
     ),
     response_model=StockPhotoRecap,
     responses={
@@ -233,6 +236,8 @@ async def create_stock_photo_recap(request: Request, person: PersonneDeLaSession
             return photo_recap_of(draft, await _matches(base, person.id, names))
         case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
             raise _limited(back_at, request.app.state.horloge(), PHOTO)
+        case Unavailable(reason=UnavailableReason.IMPOSSIBLE):
+            raise not_yet_possible()
         case Unavailable() | None:
             raise _cannot_read(PHOTO)
 
