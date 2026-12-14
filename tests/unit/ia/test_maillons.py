@@ -49,6 +49,11 @@ def _row(config: LlmConfig, task: str, link: str) -> dict[str, Any]:
     return next(row for row in chain_rows(config) if (row["tache"], row["maillon"]) == (task, link))
 
 
+def _unadmitted(config: LlmConfig, task: str) -> LlmConfig:
+    chain = tuple(entry.model_copy(update={"admission": None}) for entry in config.chains[task])
+    return config.model_copy(update={"chains": {**config.chains, task: chain}})
+
+
 def _admitted(config: LlmConfig, task: str, rank: int, level: AdmissionLevel) -> LlmConfig:
     chain = list(config.chains[task])
     admission = Admission(report="0" * 64, level=level, date=date(2026, 11, 20))
@@ -89,7 +94,12 @@ def test_un_maillon_porte_les_lignes_datees_qui_l_ouvrent_et_celles_qui_lui_ouvr
 
 def test_seul_un_maillon_admis_peut_servir_et_reduit_se_dit() -> None:
     config = _admitted(
-        _admitted(load_llm_config(), "repondre_directe", 0, AdmissionLevel.EQUIVALENT),
+        _admitted(
+            _unadmitted(load_llm_config(), "repondre_directe"),
+            "repondre_directe",
+            0,
+            AdmissionLevel.EQUIVALENT,
+        ),
         "repondre_directe",
         3,
         AdmissionLevel.REDUCED,

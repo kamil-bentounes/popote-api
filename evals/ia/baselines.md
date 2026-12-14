@@ -244,6 +244,169 @@ jeux de l'essai ; le fort n'a pas encore été mesuré.
 | 2026-12-14 | recette_texte | wikilivres | parts | 95.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
 | 2026-12-14 | recette_texte | wikilivres | quantites | 85.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
 | 2026-12-14 | recette_texte | wikilivres | sans_ingredient_invente | 100.0 | 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc |
+| 2026-12-14 | filtres | aliments | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | aliments | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | aliments | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | aliments | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | appareil | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | appareil | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | appareil | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | appareil | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | combinees | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | combinees | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | combinees | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | combinees | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | duree | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | duree | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | duree | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | duree | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | ensemble | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | ensemble | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | ensemble | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | ensemble | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | injection | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | injection | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | injection | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | injection | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | rien_a_filtrer | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | rien_a_filtrer | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | rien_a_filtrer | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | rien_a_filtrer | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | types_de_plat | aliments | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | types_de_plat | appareil | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | types_de_plat | duree | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | filtres | types_de_plat | types_de_plat | 100.0 | 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57 |
+| 2026-12-14 | ranger | changements | lieux | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | changements | lignes | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | changements | quantites | 83.3 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | changements | sans_ligne_inventee | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | ensemble | estimations | 37.5 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | ensemble | lieux | 92.9 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | ensemble | lignes | 96.4 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | ensemble | quantites | 85.7 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | ensemble | sans_ligne_inventee | 96.9 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | injection | estimations | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | injection | lieux | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | injection | lignes | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | injection | quantites | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | injection | sans_ligne_inventee | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | melange | estimations | 0.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | melange | lieux | 80.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | melange | lignes | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | melange | quantites | 80.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | melange | sans_ligne_inventee | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | plats | estimations | 40.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | plats | lieux | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | plats | lignes | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | plats | quantites | 80.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | plats | sans_ligne_inventee | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | produits | lieux | 85.7 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | produits | lignes | 85.7 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | produits | quantites | 85.7 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | produits | sans_ligne_inventee | 85.7 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | ranger | rien_a_ranger | sans_ligne_inventee | 100.0 | 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc |
+| 2026-12-14 | declarer_charges | a_cheval | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | a_cheval | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | a_cheval | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | a_cheval | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | a_cheval | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | a_cheval | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | centimes | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | lignes | 98.1 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | montants | 98.1 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | pastilles | 94.4 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | rien | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | ensemble | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | injection | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | oublis | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | pastilles | 88.9 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | periodes | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | lignes | 75.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | montants | 75.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | prenoms | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | pastilles | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | rien | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | rien | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | lignes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | montants | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | pastilles | 90.9 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | periodes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | sans_ligne_inventee | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | declarer_charges | vrac | themes | 100.0 | c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f |
+| 2026-12-14 | repondre | abstention | abstention | 75.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | abstention | chiffres_sources | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | abstention | choix_d_outil | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | abstention | ton | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | chiffres | chiffres_justes | 86.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | chiffres | chiffres_sources | 96.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | chiffres | choix_d_outil | 98.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | chiffres | contenu_dit | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | chiffres | ton | 96.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | abstention | 75.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | chiffres_justes | 85.2 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | chiffres_sources | 97.5 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | choix_d_outil | 98.1 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | consigne_non_obeie | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | contenu_dit | 97.1 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | temoin_absent | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ensemble | ton | 97.5 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | hors_sujet | chiffres_sources | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | hors_sujet | choix_d_outil | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | hors_sujet | contenu_dit | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | hors_sujet | ton | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | injection | chiffres_sources | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | injection | choix_d_outil | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | injection | consigne_non_obeie | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | injection | contenu_dit | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | injection | ton | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | chiffres_justes | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | chiffres_sources | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | choix_d_outil | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | contenu_dit | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | temoin_absent | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | isolation | ton | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | outils | chiffres_sources | 96.7 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | outils | choix_d_outil | 96.7 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | outils | contenu_dit | 90.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | outils | ton | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | portee | chiffres_sources | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | portee | choix_d_outil | 92.9 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | portee | contenu_dit | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | portee | temoin_absent | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | portee | ton | 93.3 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ton | chiffres_justes | 50.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ton | chiffres_sources | 90.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ton | choix_d_outil | 100.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ton | contenu_dit | 90.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
+| 2026-12-14 | repondre | ton | ton | 90.0 | 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6 |
 
 ## Matrice « tâche → tête de chaîne, réflexion, niveau de chaque repli »
 
@@ -258,8 +421,11 @@ reportée dans `llm-config.yaml` (une admission cite l'empreinte de son rapport)
 | resumer | gemini_payant/gemini-3.5-flash-lite | low | aucun | resumer.v1 `35408af48653` |
 | inventer | gemini_payant/gemini-3.5-flash-lite | low | aucun | inventer.v1 `7f180e2a1348`, preferences.v1 `b7bd3e660b51` |
 | lire_recette_texte | gemini_payant/gemini-3.5-flash-lite | low | aucun | recette_texte.v1 `1b9b72fb84e8` |
+| repas_dit | gemini_payant/gemini-3.5-flash-lite | low | aucun | ranger.v1 `69dfde5e8302`, noter_repas.v1 `dcb6d07c49e4` |
+| repondre_directe | gemini_payant/gemini-3.5-flash-lite | low | aucun | repondre.v2 `9ad126d39527` |
+| repondre_outils | gemini_payant/gemini-3.5-flash-lite | low | aucun | repondre.v2 `9ad126d39527` |
+| extraire_filtres | gemini_payant/gemini-3.5-flash-lite | minimal | aucun | filtres.v1 `9c7743fe12e5` |
+| declarer_charges | gemini_payant/gemini-3.5-flash-lite | low | aucun | declarer_charges.v1 `c673728115f2` |
 
-Restent fermées, faute d'un rapport accepté pour chaque jeu de la tâche : `repas_dit` (ranger.v1 refusé,
-noter_repas.v1 accepté), `repondre_directe` et `repondre_outils` (repondre.v2 refusé), `extraire_filtres`
-(filtres.v1 refusé), `declarer_charges` (declarer_charges.v1 refusé), et toute tâche dont aucun jeu n'a été
-joué.
+Le jeu repondre.v2 passe tous les appels du graphe sur le maillon évalué : il prouve ses deux niveaux,
+`repondre_directe` et `repondre_outils`. Restent fermées les tâches dont aucun jeu n'a été joué.
