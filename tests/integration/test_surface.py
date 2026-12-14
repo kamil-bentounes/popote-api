@@ -707,12 +707,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.regle_le_complement(uuid, integer)": {"authenticated"},
     "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
     "public.retire_un_produit(uuid, integer)": {"authenticated"},
-    "private.declare_un_genre_retenu(text, boolean, integer)": set(),
+    "private.declare_un_genre_retenu(text, boolean, integer, text)": set(),
     "private.contenants()": set(),
     "private.unite_est_un_contenant(text)": set(),
     **{
         signature: set()
-        for genre in ("unit_weight", "step_duration", "aisle_order")
+        # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
+        for genre in (
+            "unit_weight",
+            "step_duration",
+            "aisle_order",
+            "les_faits",
+            "household_fact",
+            "fact",
+            "habit",
+        )
         for signature in (
             f"private.retenu_lit_{genre}(uuid, uuid, text, integer)",
             f"private.retenu_oublie_{genre}(uuid, uuid, uuid)",
@@ -725,6 +734,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_page(text, text, integer)": {"authenticated"},
     "public.retenu_oublie(uuid, text, uuid, boolean)": {"authenticated"},
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
+    "private.retenu_compte_tout_de_moi(jsonb)": set(),
+    "private.retenu_restaure_tout_de_moi(uuid, uuid, jsonb)": set(),
+    "public.retenu_oublie_tout_de_moi(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     "private.allergenes()": set(),

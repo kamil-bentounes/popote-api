@@ -10,6 +10,7 @@ from typing import Final, NamedTuple
 
 from popote_api.ia.evals.execution import CaseResult
 from popote_api.ia.evals.jeux import OVERALL
+from popote_api.ia.evals.sujets import Tally
 
 # Plus de 2 points perdus sur une mesure : la règle de régression du plan.
 TOLERANCE_POINTS: Final = 2.0
@@ -17,6 +18,8 @@ TOLERANCE_POINTS: Final = 2.0
 # § 1) ; une tranche bloquante, elle, ne tolère aucun échec quelle que soit sa taille.
 MINIMUM_CASES: Final = 10
 RESAMPLES: Final = 10_000
+# Le quantile de la loi normale pour un intervalle à 95 %.
+_NORMAL_QUANTILE: Final = 1.96
 
 type Key = tuple[str, str]
 """(tranche, mesure)"""
@@ -63,6 +66,26 @@ def rates(results: Iterable[CaseResult]) -> dict[Key, Rate]:
         )
         for key, cases in outcomes.items()
     }
+
+
+def error_rates(results: Iterable[CaseResult]) -> dict[Key, Tally]:
+    """Les erreurs sommées sur la tranche avant d'en faire un taux : celui des mots faux d'une voix."""
+    sums: defaultdict[Key, tuple[int, int]] = defaultdict(lambda: (0, 0))
+    for result in results:
+        for measure, tally in result.tallies.items():
+            for key in ((result.case.tranche, measure), (OVERALL, measure)):
+                errors, total = sums[key]
+                sums[key] = errors + tally.errors, total + tally.total
+    return {key: Tally(errors, total) for key, (errors, total) in sums.items()}
+
+
+def wilson(passed: int, total: int) -> tuple[float, float]:
+    """L'intervalle à 95 % d'un taux, en points : juste aussi près de 100 %, où l'approximation normale
+    déborde. 26 réussis sur 30 donnent 70,3 à 94,7."""
+    rate, spread = passed / total, _NORMAL_QUANTILE**2 / total
+    center = (rate + spread / 2) / (1 + spread)
+    margin = _NORMAL_QUANTILE * math.sqrt(rate * (1 - rate) / total + spread / (4 * total)) / (1 + spread)
+    return round(100 * max(center - margin, 0), 1), round(100 * min(center + margin, 1), 1)
 
 
 def regressions(current: Mapping[Key, Rate], reference: Mapping[Key, float]) -> list[Regression]:
