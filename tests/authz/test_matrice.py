@@ -35,6 +35,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from pydantic import SecretStr
 from test_routes_de_foyer import (
     DU_BUDGET_OU_DES_INVITATIONS,
     DU_MENU_LU_PAR_LE_MODELE,
@@ -47,6 +48,7 @@ from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.infra.photos import PreparedPhoto
+from popote_api.infra.stockage import Stockage
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
@@ -121,6 +123,7 @@ class Monde:
     fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
+    photo: UUID  # une photo de plat envoyée par `moi`, que le faux stockage rend en `PHOTO`
 
 
 @dataclass(frozen=True)
@@ -358,6 +361,17 @@ def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -
     assert reponse.status_code == 200
     comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
     assert comptes["cles"] == 0
+
+
+def _photo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.content == PHOTO
+
+
+def _photo_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # La photo de `moi` n'est pas celle de l'autre : `404` avant toute lecture du stockage.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "photo_introuvable"
 
 
 def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1319,6 +1333,11 @@ def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _correction_ouverte(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.headers["Location"] == f"/api/v1/recipe-drafts/{reponse.json()['id']}"
+
+
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
@@ -1333,6 +1352,12 @@ def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_incomplet(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est vide : il le trouve, et il manque de quoi le garder.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "brouillon_incomplet"
 
 
 def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1652,6 +1677,14 @@ def _reponse_pour_le_foyer_rendue(monde: Monde, reponse: httpx.Response) -> None
     assert reponse.json()["operation"]["id"] == str(monde.perso)
 
 
+def _avance_sans_budget_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Le plan de chaque foyer est un brouillon : le refus est le sien, et rien de l'opération ne passe. Le
+    # périmètre, budget posé, est éprouvé dans `tests/integration/test_budget_avances_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plan_non_pose"
+    assert str(monde.perso) not in reponse.text
+
+
 def _reponse_au_lien_rendue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["id"], reponse.json()["label"]["kind"]) == (str(monde.lien), "transfer_to_joint")
@@ -1965,8 +1998,12 @@ def _version_de_la_cuisine(_: Monde) -> dict[str, str]:
 def _retenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {
-        "total": 1,
-        "genres": [{"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True}],
+        "total": 3,
+        "genres": [
+            {"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True},
+            {"genre": "fact", "scope": "person", "count": 1, "can_forget_all": True},
+            {"genre": "habit", "scope": "person", "count": 1, "can_forget_all": True},
+        ],
     }
 
 
@@ -1995,6 +2032,18 @@ def _oubli_fait(monde: Monde, reponse: httpx.Response) -> None:
 def _rayons_introuvables(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "element_introuvable"
+
+
+def _tout_oublie_de_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon fait et mon habitude.
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 2
+
+
+def _rien_oublie_de_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre n'oublie que ce que Popote sait de lui, rien de moi.
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 0
 
 
 def _oubli_annule(monde: Monde, reponse: httpx.Response) -> None:
@@ -2106,6 +2155,7 @@ def _png() -> bytes:
 
 
 IMAGE = _png()
+PHOTO = b"photo du plat de moi"
 FRONTIERE_DU_FORMULAIRE = "frontiere-de-la-matrice"
 FORMULAIRE_D_UNE_PHOTO = (
     (
@@ -2410,6 +2460,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/export"): Cas(
         lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/photos/{id}"): Cas(
+        lambda monde: f"/api/v1/me/export/photos/{monde.photo}", _photo_chez_moi, _photo_introuvable
     ),
     ("GET", "/api/v1/me/export/{section}"): Cas(
         lambda _: "/api/v1/me/export/sessions",
@@ -2825,6 +2878,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reponse_pour_le_foyer_rendue,
         _operation_introuvable,
         lambda _: {"answer": "no"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/household-advances"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.perso}/household-advances",
+        _avance_sans_budget_pose,
+        _avance_sans_budget_pose,
+        lambda monde: {
+            "charge_id": str(monde.charge),
+            "kind": "fixed",
+            "amount": {"amount_cents": 1800, "currency": "EUR"},
+            "incurred_on": "2026-12-03",
+        },
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/operations/{id}/transfer-link-answers"): Cas(
@@ -3315,6 +3380,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: {"id": str(uuid4()), "genre": "aisle_order", "item_id": str(monde.magasin)},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/me/forgettings/about-me"): Cas(
+        lambda _: "/api/v1/me/forgettings/about-me",
+        _tout_oublie_de_moi,
+        _rien_oublie_de_moi,
+        lambda _: {"id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me/forgettings/{forgetting_id}"): Cas(
         lambda monde: f"/api/v1/me/forgettings/{monde.oubli}", _oubli_annule, _oubli_introuvable
     ),
@@ -3338,6 +3410,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/recipes/{id}/corrections"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/corrections",
+        _correction_ouverte,
+        _recette_introuvable,
+        lambda _: {"id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
         lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
     ),
@@ -3346,6 +3426,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _brouillon_ecrit,
         _brouillon_introuvable,
         lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/answers"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/answers",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"question_id": "servings", "answer": {"kind": "servings", "servings": 4}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/keeps"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/keeps",
+        _brouillon_incomplet,
+        _brouillon_introuvable,
+        lambda _: {"force": True},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
@@ -4220,6 +4315,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         fin=fin,
         ligne=ligne,
         signalement=signalement,
+        photo=fabrique.photo(moi.id, moi.foyer_id),
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
@@ -4273,6 +4369,11 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
+    )
+    app.state.stockage = Stockage(
+        "https://projet.supabase.co",
+        SecretStr("sb_secret_" + "k" * 30),
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=PHOTO)),
     )
     return client_de(app)
 
