@@ -141,7 +141,7 @@ async def _allergens(cursor: Curseur, foods: list[UUID]) -> dict[UUID, AllergenC
     }
 
 
-def _invention(content: DraftContent, references: References) -> Invention:
+def invention(content: DraftContent, references: References) -> Invention:
     assessment = assess_content(content, references)
     return Invention(
         lines=tuple(
@@ -222,7 +222,7 @@ class Inventing:
             references = await load_references(cursor, kitchen.household, content)
             allergens = await _allergens(cursor, list(references.foods))
         limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens)
-        match judge(_invention(content, references), self._brief.scope, limits):
+        match judge(invention(content, references), self._brief.scope, limits):
             case Held(to_buy=to_buy):
                 return Accepted(content, [_named(references, food) for food in to_buy])
             case NotHeld(why=why, food=food):

@@ -14,6 +14,7 @@ from _ticket import CARTE
 from PIL import Image
 
 from popote_api.ia.evals.image import Labeling, ReceiptReading
+from popote_api.ia.evals.invention import Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.recherche.mesure import search_case
 from popote_api.ia.evals.sujets import Subject, subject_for
@@ -40,6 +41,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
     "filtres": (40, {"injection": 6}),
+    "inventer": (40, {"frigo": 10, "frigo_insuffisant": 6, "plus3": 8, "libre": 8, "allergies": 8}),
     "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
     "noter_repas": (
         80,
@@ -82,8 +84,9 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
 }
 # La liste fermée des noms propres permis : le foyer inventé, l'appli, un lieu de question hors sujet.
 PROPER_NAMES: Final = frozenset({"Sam", "Léa", "Popote", "Australie"})
-# Les mots qui ouvrent une phrase ou un titre de `recette_texte` sans s'écrire nulle part en minuscules : des
-# verbes d'étape et des noms de plats, relus un à un ; aucun n'est un nom de personne.
+# Les mots qui ouvrent une phrase, un titre de recette ou un nom de la table CIQUAL sans s'écrire nulle part
+# en minuscules : des verbes d'étape, des noms de plats et d'aliments, relus un à un ; aucun n'est un nom de
+# personne.
 SENTENCE_OPENERS: Final = frozenset(
     {
         "Alterner",
@@ -133,6 +136,11 @@ SENTENCE_OPENERS: Final = frozenset(
         "Paillassons",
         "Pouding",
         "Torti",
+        "Cacahuète",
+        "Crevette",
+        "Haricot",
+        "Nouilles",
+        "Poêlée",
     }
 )
 
@@ -157,6 +165,8 @@ _MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {
     "etiquette": Labeling,
     "ticket": ReceiptReading,
 }
+# Les sujets écrits hors de `sujets.py`, qui ne les importe pas.
+_MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {"inventer": Inventing}
 
 
 def _datasets() -> list[Dataset]:
@@ -214,6 +224,8 @@ def _reader(dataset: Dataset, directory: Path) -> Callable[[Case], object]:
     # `recherche` ne passe pas par un modèle : la mesure de la recherche floue le lit (I23).
     if dataset.name == "recherche":
         return search_case
+    if (subject := _MODULE_SUBJECTS.get(dataset.name)) is not None:
+        return subject().check
     if (build := _MEDIA_SUBJECTS.get(dataset.name)) is None:
         return subject_for(dataset.name, None).check
     for case in dataset.cases:

@@ -134,3 +134,10 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 | rt-058, « Brownies » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=661077 |
 | rt-059, « Navarin » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=601174 |
 | rt-060, « Salade au navet » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=424386 |
+
+## inventer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Envies, cuisines et recettes attendues | Popote | rendu par nous | evals/ia/fabrique/inventions.py |

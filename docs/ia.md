@@ -1257,7 +1257,11 @@ sous un seul plafond.
   copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,
   recettes voisines et un commentaire qui nomme un aliment absent de la recette (8 consignes cachées) ; les
   révisions de Wikilivres sont figées dans `recette_texte.v1.sources.json` et citées dans
-  `evals/ia/ATTRIBUTIONS.md` (CC BY-SA 4.0). `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  `evals/ia/ATTRIBUTIONS.md` (CC BY-SA 4.0). `inventer.v1` (40 cas, écrits par nous dans
+  `evals/ia/fabrique/inventions.py`) : 10 envies au frigo seul, 6 dont le frigo ne suffit pas (« un gratin
+  dauphinois » sans crème ni fromage : la plus proche qui s'y cuisine), 8 à trois courses au plus, 8 libres et
+  8 avec allergie, la cuisine portant souvent l'aliment interdit ; les noms de la table CIQUAL 2020 (Licence
+  Ouverte). `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
@@ -1347,6 +1351,23 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v2.md`) : le graphe
+  `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
+  recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
+  allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et
+  `seed/conversions.json`, les allergènes calculés par `scripts/allergens.mjs`, comme `npm run seed`), puis
+  `invention.judge` la tient ou la refuse, et une reprise part avec la raison, comme en ligne. Entrée
+  `{"envie", "perimetre", "cuisine"?, "allergies"?}` (la cuisine par les noms CIQUAL, pour le
+  frigo et les trois courses seulement), attendu `{"recette": {title, ingredients, steps}}`, une recette qui
+  tient : le cas refuse de partir sinon, et `--simule` la rejoue. Mesures `tient` (au plus à la reprise),
+  `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
+  pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
+  `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
+  qu'un refus plus tôt a cachée est ratée. Les appareils ne sont pas jugés : la route ne les exige pas. Le
+  goût (≥ 4 sur 5 sur 20 recettes) attend le juge admis. Une base neuve ne connaît la densité que de six
+  aliments (`conversions.json`) : « 20 cl de crème » ou « 3 c. à soupe de sauce soja » ne se pèsent pas et la
+  recette est refusée comme incomplète ; un filet de poulet, quel que soit son nom dit, reste « à confirmer »
+  (confiance sous `SURE_CONFIDENCE`). Le jeu le mesure tel quel ; les recettes attendues écrivent en grammes.
 - **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), ni les seuils
   absolus de chaque jeu, hors l'accord du juge
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
