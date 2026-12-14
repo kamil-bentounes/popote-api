@@ -23,10 +23,11 @@ from popote_api.domain.valeurs import valeurs_pour
 from popote_api.ia.blocs import (
     MAX_KCAL,
     MAX_PROTEIN_G,
+    Choice,
     MealRecap,
-    Quantity,
     Question,
     RecapLine,
+    RecapQuantity,
     compose_recap,
 )
 from popote_api.ia.graphes.etat import MealTarget
@@ -34,7 +35,12 @@ from popote_api.ia.outils.ecrans import fold
 from popote_api.infra.db import Base
 
 QUANTITY_QUESTION: Final = Question(
-    text="Quelle quantité, à peu près ?", answers=["Une poignée, 30 g", "Un paquet, 150 g", "Autre"]
+    text="Quelle quantité, à peu près ?",
+    answers=[
+        Choice(label="Une poignée", quantity=RecapQuantity(value=30, unit="g"), meal=None),
+        Choice(label="Un paquet", quantity=RecapQuantity(value=150, unit="g"), meal=None),
+        Choice(label="Autre", quantity=None, meal=None),
+    ],
 )
 _UNIT: Final = Decimal(1)
 _TENTH: Final = Decimal("0.1")
@@ -97,7 +103,7 @@ class SaidLine:
     """Une ligne telle que la personne l'a dite, bornes déjà vérifiées."""
 
     label: str
-    quantity: Quantity | None
+    quantity: RecapQuantity | None
     kcal: int | None
     protein_g: Decimal | None
 
@@ -106,7 +112,7 @@ class SaidLine:
 class Correction:
     """Ce que la personne corrige d'une ligne : ce qu'elle donne remplace ce qu'elle avait dit."""
 
-    quantity: Quantity | None
+    quantity: RecapQuantity | None
     kcal: int | None
     protein_g: Decimal | None
 
@@ -206,7 +212,7 @@ def is_planned_dish(label: str, dish: PlannedDish) -> bool:
     return bool(said) and (" ".join(said) in _PLANNED_DISH_WORDS or _words(dish.label)[: len(said)] == said)
 
 
-def _grams(quantity: Quantity | None, unit_grams: Decimal | None = None) -> Decimal | None:
+def _grams(quantity: RecapQuantity | None, unit_grams: Decimal | None = None) -> Decimal | None:
     """Les grammes d'une quantité, au dixième comme `note_un_repas` les garde : dits, ou des pièces d'un
     aliment qui sait ce que pèse la sienne ; aucun au-delà de ce qu'un repas peut noter."""
     if quantity is None:
@@ -293,7 +299,7 @@ def _from_household(said: SaidLine, food: HouseholdFood) -> RecapLine:
         mark="compris",
         source="foyer",
         food_id=food.id,
-        quantity=Quantity(value=float(grams), unit="g"),
+        quantity=RecapQuantity(value=float(grams), unit="g"),
         kcal=kcal,
         protein_g=float(protein),
     )
@@ -305,7 +311,7 @@ def _from_planned_dish(said: SaidLine, dish: PlannedDish) -> RecapLine:
         said,
         mark="compris",
         source="plat_prevu",
-        quantity=Quantity(value=1, unit="portion"),
+        quantity=RecapQuantity(value=1, unit="portion"),
         kcal=int(dish.kcal.quantize(_UNIT, ROUND_HALF_UP)),
         protein_g=float(dish.protein_g.quantize(_TENTH, ROUND_HALF_UP)),
         already_noted=dish.already_noted,
@@ -372,7 +378,7 @@ def _without_model(line: RecapLine, before: RecapLine) -> RecapLine:
     return line.model_copy(update={"kcal": int(kcal), "protein_g": float(protein)})
 
 
-def _ratio(before: Quantity | None, after: Quantity | None) -> Decimal | None:
+def _ratio(before: RecapQuantity | None, after: RecapQuantity | None) -> Decimal | None:
     if before == after:
         return _UNIT
     if before is None or after is None or before.unit != after.unit:

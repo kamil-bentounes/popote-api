@@ -43,7 +43,6 @@ from popote_api.pagination import (
 )
 from popote_api.schemas.assistant import (
     MAX_MESSAGE_LENGTH,
-    Block,
     CreatedThread,
     LastTurn,
     Thread,
@@ -52,6 +51,7 @@ from popote_api.schemas.assistant import (
     TurnReply,
     TurnRequest,
     TurnState,
+    block_from_row,
 )
 from popote_api.security.debit import limite_des_tours
 from popote_api.security.idempotence import RouteIdempotente
@@ -68,7 +68,7 @@ _TURN_STATES: Final[dict[str, TurnState]] = {
     "interrompu": "interrupted",
 }
 
-# Les colonnes que `Block.from_row` lit, nommées comme `to_jsonb(ia_bloc)` les rend ; une attente dont
+# Les colonnes que `block_from_row` lit, nommées comme `to_jsonb(ia_bloc)` les rend ; une attente dont
 # minuit est passé se lit échue, comme la base la passera.
 BLOCK_COLUMNS: Final = sql.SQL(
     "id, fil_id, version, genre, jour_bloc, expire_a, charge, valide_possible, a_recomposer,"
@@ -228,7 +228,7 @@ async def get_thread(request: Request, member: PersonneDuFoyer, id: UUID) -> Thr
         (id,),
     )
     turn = await cursor.fetchone()
-    last_block = None if block is None else Block.from_row(block)
+    last_block = None if block is None else block_from_row(block)
     return Thread(
         id=id,
         messages=messages,
