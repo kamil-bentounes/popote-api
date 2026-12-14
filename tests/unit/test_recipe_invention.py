@@ -220,6 +220,38 @@ def test_l_allergene_passe_avant_le_frigo() -> None:
     assert judge(GRATIN, Scope.FRIDGE, household) == NotHeld(Why.ALLERGEN, CREAM.id)
 
 
+LARDONS = Food(UUID(int=14), "charcuteries et assimilés")
+
+
+def _vegetarian(household: HouseholdLimits, *flesh: Food) -> HouseholdLimits:
+    return replace(household, vegetarian=True, flesh=frozenset(food.id for food in flesh))
+
+
+def test_un_foyer_vegetarien_refuse_une_ligne_de_viande_et_la_nomme() -> None:
+    assert judge(GRATIN, Scope.FREE, _vegetarian(_household(), HAM)) == NotHeld(Why.DIET, HAM.id)
+
+
+def test_un_foyer_vegetarien_refuse_la_viande_qu_une_etape_nomme_sans_ligne() -> None:
+    vegetarian = replace(GRATIN, lines=(_line(SPINACH), _line(GRUYERE)), named=(LARDONS.id,))
+    assert judge(vegetarian, Scope.FREE, _vegetarian(_household(), LARDONS)) == NotHeld(Why.DIET, LARDONS.id)
+
+
+def test_la_ligne_de_viande_est_nommee_avant_celle_que_le_texte_nomme() -> None:
+    invention = replace(GRATIN, named=(LARDONS.id,))
+    assert judge(invention, Scope.FREE, _vegetarian(_household(), LARDONS, HAM)) == NotHeld(Why.DIET, HAM.id)
+
+
+def test_sans_foyer_vegetarien_la_viande_passe() -> None:
+    household = replace(_household(), flesh=frozenset({HAM.id}))
+    assert judge(GRATIN, Scope.FREE, household) == Held(to_buy=())
+
+
+def test_l_allergene_passe_avant_le_regime_et_le_regime_avant_le_frigo() -> None:
+    allergic = _household(allergies=frozenset({Allergen.MILK}))
+    assert judge(GRATIN, Scope.FREE, _vegetarian(allergic, HAM)) == NotHeld(Why.ALLERGEN, CREAM.id)
+    assert judge(GRATIN, Scope.FRIDGE, _vegetarian(_household(pantry=()), HAM)) == NotHeld(Why.DIET, HAM.id)
+
+
 @pytest.mark.parametrize(
     "state", [LineState.TO_CONFIRM, LineState.HOW_MUCH, LineState.NO_QUANTITY, LineState.NOT_RECOGNIZED]
 )

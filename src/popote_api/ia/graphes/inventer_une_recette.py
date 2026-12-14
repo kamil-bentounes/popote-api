@@ -11,7 +11,10 @@ crue sans être lue par le serveur. Une demande trop longue pour la tâche ne pa
 est alors « trop grande ».
 
 Les allergies du foyer ne partent jamais : le serveur les vérifie après coup. Une reprise pour un allergène
-nomme seulement l'aliment à éviter, sans dire pourquoi, et passe tout de même en classe santé (D5).
+nomme seulement l'aliment à éviter, sans dire pourquoi, et passe tout de même en classe santé (D5). Les
+goûts du foyer (végétarien, « plus protéiné ») partent, écrits par le serveur : ce ne sont pas des données
+de santé, et le modèle ne peut pas les deviner. Le serveur revérifie ensuite le régime végétarien comme une
+allergie ; « plus protéiné » n'est qu'une préférence.
 """
 
 from dataclasses import dataclass, field
@@ -23,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from popote_api.domain.recipes.invention import Scope, Why
 from popote_api.domain.recipes.reading import Failure, Written, written_by_model
+from popote_api.domain.tastes import Tastes
 from popote_api.ia.adaptateurs.base import InputTooLongError, Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit, redact_contacts
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
@@ -37,7 +41,7 @@ from popote_api.schemas.recipe_drafts import (
 
 GRAPH: Final = "inventer_une_recette"
 NODE: Final = "cuisiner_inventer"  # sa tâche, `inventer`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v2.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v3.md"
 
 SERVINGS: Final = 4  # la fiche propose 4 parts ; la personne en choisit d'autres ensuite
 # Assez pour un frigo bien garni, et l'entrée de la tâche tient : le serveur juge sur tout le stock.
@@ -49,6 +53,12 @@ SCOPES: Final = {
     Scope.PLUS3: "les aliments de la cuisine du foyer, et trois autres aliments au plus, à acheter.",
     Scope.FREE: "libre : n'importe quels aliments courants, à acheter s'il le faut.",
 }
+
+VEGETARIAN: Final = (
+    "Le foyer est végétarien : ni viande, ni poisson, ni fruits de mer, ni ce qui en est fait (bouillon, "
+    "fond, gélatine, sauce au poisson)."
+)
+MORE_PROTEIN: Final = "Le foyer préfère les plats riches en protéines, quand l'envie le permet."
 
 Title = Annotated[str, StringConstraints(min_length=1, max_length=TITLE_MAX, pattern=TEXT)]
 Line = Annotated[str, StringConstraints(min_length=1, max_length=LINE_MAX, pattern=TEXT)]
@@ -74,15 +84,16 @@ class Correction:
     food_name: str | None = None
 
     def __post_init__(self) -> None:
-        if self.why in {Why.ALLERGEN, Why.NEEDS_INGREDIENT} and self.food_name is None:
-            raise ValueError("un allergène ou un ingrédient manquant nomme son aliment")
+        if self.why in {Why.ALLERGEN, Why.DIET, Why.NEEDS_INGREDIENT} and self.food_name is None:
+            raise ValueError("un allergène, le régime ou un ingrédient manquant nomme son aliment")
 
 
 @dataclass(frozen=True, slots=True)
 class Brief:
     """`wish` : l'envie, ou ce que la personne change à `adjusting`, au plus `WISH_MAX` caractères ;
     `pantry` : le nom des aliments du stock, ceux qui périment d'abord en tête ; `excluded_titles` : les
-    recettes déjà proposées pour la même envie, au plus `EXCLUDED_TITLES_MAX`."""
+    recettes déjà proposées pour la même envie, au plus `EXCLUDED_TITLES_MAX` ; `tastes` : ceux du
+    foyer."""
 
     scope: Scope
     wish: str
@@ -90,6 +101,7 @@ class Brief:
     correction: Correction | None = None
     adjusting: Written | None = None
     excluded_titles: tuple[str, ...] = ()
+    tastes: Tastes = field(default_factory=Tastes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +155,10 @@ def brief_message(brief: Brief, pseudonyms: Pseudonyms) -> str:
         return delimit(origin, pseudonyms.mask(redact_contacts(text)), max_chars=None)
 
     parts = [f"Périmètre : {SCOPES[brief.scope]}"]
+    if brief.tastes.vegetarian:
+        parts.append(VEGETARIAN)
+    if brief.tastes.more_protein:
+        parts.append(MORE_PROTEIN)
     if brief.scope is not Scope.FREE:
         pantry = list(dict.fromkeys(brief.pantry))[:PANTRY_MAX]
         parts.append(f"La cuisine du foyer : {delimit(Provenance.HOUSEHOLD, '\n'.join(pantry))}")
@@ -173,6 +189,11 @@ def _correction(correction: Correction, scope: Scope) -> str:
             return (
                 "ta proposition précédente ne convient pas. N'utilise ni cet aliment ni rien qui en "
                 f"contient : {food}"
+            )
+        case Why.DIET:
+            return (
+                "ta proposition précédente contient de la viande ou du poisson, que le foyer ne mange pas : "
+                f"{food}"
             )
         case Why.NEEDS_INGREDIENT if scope is Scope.FRIDGE:
             return f"ta proposition précédente demande un aliment absent de la cuisine : {food}"

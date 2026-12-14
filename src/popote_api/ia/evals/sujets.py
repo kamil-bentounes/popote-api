@@ -839,6 +839,7 @@ def _empty_readings(day: date) -> dict[str, Data]:
             "facts": [],
             "facts_total": 0,
             "allergies": [],
+            "tastes": {"vegetarian": False, "more_protein": False},
             "habits": [],
             "habits_total": 0,
         },
