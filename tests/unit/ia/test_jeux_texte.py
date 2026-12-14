@@ -344,6 +344,7 @@ def _pointers(
                 "servings_segment": servings[1],
                 "ingredients": [{"segment": segment, "text": text} for segment, text in ingredients],
                 "steps": [{"first": first, "last": last} for first, last in steps],
+                "parts": [],
             },
             ensure_ascii=False,
         )

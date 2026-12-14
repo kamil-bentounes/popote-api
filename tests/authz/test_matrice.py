@@ -1385,6 +1385,12 @@ def _brouillon_incomplet(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["code"] == "brouillon_incomplet"
 
 
+def _une_seule_recette(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est vide : il le trouve, et il n'a rien à séparer.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "une_seule_recette"
+
+
 def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "brouillon_introuvable"
@@ -3602,6 +3608,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _brouillon_incomplet,
         _brouillon_introuvable,
         lambda _: {"force": True},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/splits"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/splits",
+        _une_seule_recette,
+        _brouillon_introuvable,
+        lambda _: {"mode": "apart"},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
