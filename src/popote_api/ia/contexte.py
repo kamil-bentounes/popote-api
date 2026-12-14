@@ -2,9 +2,10 @@
 chaque tour et sous la session de la personne ; aucun cache, qui survivrait à un changement de foyer.
 
 La lecture rend la journée de la personne, les plats du frigo qui périment, les 10 faits les plus récents
-qu'elle voit (0324, I11d) et les allergies du foyer (0329, I17f) ; on en garde une projection en liste
-blanche, sans identifiant, délimitée comme donnée et tenue dans environ 700 jetons. Les allergies sont
-absolues : elles viennent en tête, hors de ce budget, et font passer le tour en classe D5.
+qu'elle voit (0324, I11d), les allergies du foyer (0329, I17f) et ses 20 habitudes les plus reprises (0582,
+I5c) ; on en garde une projection en liste blanche, sans identifiant, délimitée comme donnée et tenue dans
+environ 700 jetons. Les allergies sont absolues : elles viennent en tête, hors de ce budget, et font passer le
+tour en classe D5.
 """
 
 from collections.abc import Mapping
@@ -110,10 +111,57 @@ class KnownFacts(Projection):
         )
 
 
+class HabitItem(Projection):
+    provenance = Provenance.MINE
+
+    food: str
+    quantity: int
+    unit: str
+
+
+class Habit(Projection):
+    provenance = Provenance.MINE
+
+    name: str
+    items: tuple[HabitItem, ...]
+
+
+class Habits(Projection):
+    """Ce que la personne mange d'ordinaire, jamais l'autre membre ; `total` compte aussi celles laissées
+    de côté."""
+
+    provenance = Provenance.MINE
+
+    habits: tuple[Habit, ...]
+    total: int
+
+    @classmethod
+    def of(cls, data: Data, rows: int) -> Self:
+        return cls(
+            habits=tuple(
+                Habit(
+                    name=habit["name"],
+                    items=tuple(
+                        HabitItem(food=item["food"], quantity=item["quantity"], unit=item["unit"])
+                        for item in habit["items"]
+                    ),
+                )
+                # La lecture rend 20 habitudes au plus, pour 5 lignes des autres listes.
+                for habit in data["habits"][: rows * 4]
+            ),
+            total=data["habits_total"],
+        )
+
+
 def household_context(data: Data) -> HouseholdContext:
     """La projection de `ia_lit_contexte()`, telle que le modèle la lit."""
     rest = fit(
-        lambda rows: (Day.of(data["today"], rows), Expiring.of(data, rows), KnownFacts.of(data, rows)),
+        lambda rows: (
+            Day.of(data["today"], rows),
+            Expiring.of(data, rows),
+            KnownFacts.of(data, rows),
+            Habits.of(data, rows),
+        ),
         CONTEXT_LIMITS,
     ).content
     if not data["allergies"]:

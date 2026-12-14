@@ -41,7 +41,7 @@ _UNITS: Final = {
 }
 # Le symbole s'écrit, le mot se dit : les deux deviennent le mot avant la lecture des nombres.
 _SYMBOLS: Final = {"%": " pour cent ", "€": " euros ", "µg": " microgrammes "}
-_CANONICAL_UNITS: Final = frozenset(_UNITS.values())
+CANONICAL_UNITS: Final = frozenset(_UNITS.values())
 _LIGATURES: Final = str.maketrans({"œ": "oe", "Œ": "oe", "æ": "ae", "Æ": "ae"})
 _WORD: Final = re.compile(r"[a-z0-9]+")
 
@@ -58,7 +58,7 @@ def normalize(text: str) -> list[str]:
         numbers.add(len(words))
         words.append(_value(value))
         # Le lecteur joint au nombre l'unité qui le suit : elle reste un mot.
-        if (spoken := _words(text[start:end]))[-1] in _CANONICAL_UNITS and len(spoken) > 1:
+        if (spoken := _words(text[start:end]))[-1] in CANONICAL_UNITS and len(spoken) > 1:
             words.append(spoken[-1])
         position = end
     words.extend(_words(text[position:]))
@@ -106,7 +106,7 @@ def _without_articles(words: list[str], numbers: set[int]) -> list[str]:
         if word in _ARTICLES and index + 1 in numbers:
             continue
         following = words[index + 1] if index + 1 < len(words) else None
-        kept.append("1" if word in _ARTICLES and following in _CANONICAL_UNITS else word)
+        kept.append("1" if word in _ARTICLES and following in CANONICAL_UNITS else word)
     return kept
 
 

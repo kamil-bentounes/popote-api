@@ -3,8 +3,8 @@ premier appel au modèle et lui arrivent avec la demande. Le modèle répond alo
 la boucle d'outils reste pour ce qui n'était pas prévisible.
 
 Seules les lectures sans argument se préchargent : elles lisent la personne de la transaction (`auth.uid()`),
-jamais une personne donnée. Le budget, les recettes et le foyer demandent un argument que seul le modèle peut
-choisir : ils restent à la boucle d'outils.
+jamais une personne donnée. Les recettes et le foyer demandent un argument que seul le modèle peut choisir :
+ils restent à la boucle d'outils.
 """
 
 from collections.abc import Mapping, Sequence
@@ -21,6 +21,7 @@ READINGS: Final[Mapping[NeededData, str]] = {
     "semaine": "lire_la_semaine",
     "frigo": "lire_le_frigo",
     "courses": "lire_les_courses",
+    "budget": "lire_le_budget",
 }
 
 

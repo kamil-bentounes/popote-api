@@ -28,6 +28,8 @@ ATTENDUES: dict[str, Conduite] = {
     "report_fixed": "differer",
     "report_answered": "differer",
     "ai_weekly_report": "differer",
+    "ai_balance_low": "differer",
+    "ai_link_alert": "differer",
     # Abandonnés : le moment est passé le lendemain.
     "fridge_take_out": "abandonner",
     "fridge_last_day": "abandonner",

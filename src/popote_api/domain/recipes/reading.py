@@ -1,22 +1,29 @@
-"""Une recette lue dans un texte, une dictée ou une page (spec Cuisiner § 8.2) : pur.
+"""Une recette lue dans un texte, une dictée, une page ou des photos (spec Cuisiner § 8.2) : pur.
 
 Le modèle ne recopie pas la recette, il la désigne : le texte part découpé en segments numérotés, et il
 rend le numéro du segment de chaque ingrédient avec ses mots, et les segments de chaque étape. Le serveur ne
 garde qu'un ingrédient dont les mots sont dans son segment, à des frontières de mots, et prend les étapes dans
 la source : un modèle qui obéit à une consigne cachée dans la page n'y ajoute ni « 1 kg de caviar », ni une
-quantité, ni une étape (critère 6). Une page qui publie sa recette (JSON-LD) se lit sans modèle.
+quantité, ni une étape (critère 6). Une page qui publie sa recette (JSON-LD) se lit sans modèle. Une photo n'a
+pas de texte à désigner : le modèle la recopie, et la personne relit le brouillon avant de le garder.
 
 Quantités, unités, aliments, durées et appareils se lisent ensuite ici, comme pour une recette écrite à la
 main (`ingredient_line`, `food_recognition`, `step_reading`) : le modèle n'en décide rien. Un mot que le foyer
 a déjà rattaché à un aliment passe avant le référentiel : une ligne apprise n'est jamais redemandée.
+
+Un texte qui contient plusieurs recettes (une tarte et sa pâte) en a des parties : le modèle ne désigne que le
+segment où chacune commence, et le serveur y range les lignes et les étapes qu'il a retenues. Une partie ne
+peut donc rien ajouter ; une réponse qui ne se range pas dans la source ne sépare rien.
 """
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from itertools import pairwise
 from typing import Final
 
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin, rounded_minutes
@@ -30,6 +37,7 @@ from popote_api.domain.recipes.web_page import WebRecipe
 # Au-delà, une ligne collée est un paragraphe : ses phrases sont des segments, pour qu'une étape ou un
 # ingrédient puisse en être un.
 SEGMENT_MAX: Final = 300
+PARTS_MAX: Final = 3
 _SENTENCE_END: Final = re.compile(r"(?<=[.!?;])\s+")
 _CONTROL: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SPACES: Final = re.compile(r"\s+")
@@ -95,6 +103,12 @@ class StepRange:
 
 
 @dataclass(frozen=True, slots=True)
+class PartStart:
+    title: str
+    first: int  # le segment où la partie commence
+
+
+@dataclass(frozen=True, slots=True)
 class Pointers:
     """Ce que le modèle désigne, ses prénoms déjà rendus."""
 
@@ -103,17 +117,29 @@ class Pointers:
     servings_segment: int | None
     ingredients: tuple[Excerpt, ...]
     steps: tuple[StepRange, ...]
+    parts: tuple[PartStart, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+    """Une des recettes d'un texte qui en contient plusieurs : ses lignes et ses étapes, par leur rang."""
+
+    title: str
+    lines: tuple[int, ...]
+    steps: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """Ce que la source écrit : le titre, les parts, le texte de chaque ingrédient et de chaque étape."""
+    """Ce que la source écrit : le titre, les parts, le texte de chaque ingrédient et de chaque étape, et ses
+    parties si elle contient plusieurs recettes."""
 
     title: str | None
     servings: int | None
     servings_written: bool
     lines: tuple[str, ...]
     steps: tuple[str, ...]
+    parts: tuple[Part, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +169,7 @@ class Reading:
     servings_origin: ServingsOrigin
     lines: tuple[ReadLine, ...]
     steps: tuple[ReadRecipeStep, ...]
+    parts: tuple[Part, ...] = ()  # deux au moins, chacune avec une ligne ou une étape ; aucune sinon
 
 
 def segments(text: str) -> tuple[str, ...]:
@@ -159,18 +186,25 @@ def segments(text: str) -> tuple[str, ...]:
 
 def written_by_pointers(source: Sequence[str], pointers: Pointers) -> Written:
     """Ce que les pointeurs désignent dans la source ; un pointeur qui n'y mène pas ne donne rien."""
-    lines = tuple(
-        excerpt
+    lines = [
+        (excerpt, segment)
         for excerpt, segment in ((_clean(pointer.text), pointer.segment) for pointer in pointers.ingredients)
         if excerpt and _contains(_segment(source, segment), excerpt)
-    )
+    ]
+    steps = _steps(source, pointers.steps)
     return Written(
         title=_clean(pointers.title or "") or None,
         servings=pointers.servings,
         servings_written=pointers.servings is not None
         and _writes_number(_segment(source, pointers.servings_segment), pointers.servings),
-        lines=lines,
-        steps=_steps(source, pointers.steps),
+        lines=tuple(excerpt for excerpt, _ in lines),
+        steps=tuple(" ".join(source[step.first - 1 : step.last]) for step in steps),
+        parts=_parts(
+            pointers.parts,
+            [segment for _, segment in lines],
+            [step.first for step in steps],
+            len(source),
+        ),
     )
 
 
@@ -184,12 +218,26 @@ def written_by_web_recipe(recipe: WebRecipe) -> Written:
     )
 
 
-def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Iterable[str]) -> Written:
-    """Une recette que le modèle écrit lui-même (une invention), pour les parts qu'on lui a demandées."""
+def written_by_model(title: str, servings: int | None, lines: Iterable[str], steps: Iterable[str]) -> Written:
+    """Une recette que le modèle écrit lui-même (une invention, une correction), pour des parts que le
+    serveur connaît et ne lui laisse pas changer ; `None` : des parts que personne n'a dites."""
     return Written(
         title=_clean(title) or None,
         servings=servings,
-        servings_written=True,
+        servings_written=servings is not None,
+        lines=_cleaned_all(lines),
+        steps=_cleaned_all(steps),
+    )
+
+
+def written_by_transcription(
+    title: str | None, servings: int | None, lines: Iterable[str], steps: Iterable[str]
+) -> Written:
+    """Une recette recopiée de photos par le modèle ; `servings` : le nombre de parts écrit, sinon `None`."""
+    return Written(
+        title=_clean(title or "") or None,
+        servings=servings,
+        servings_written=servings is not None,
         lines=_cleaned_all(lines),
         steps=_cleaned_all(steps),
     )
@@ -207,18 +255,25 @@ def read_recipe(
 
     `learned` : l'aliment que le foyer a choisi pour un nom de ligne (`ingredient_names`).
     """
-    lines = tuple(
-        line for line in (_line(text, foods, learned) for text in written.lines) if line is not None
-    )
-    read_steps = tuple(step for step in (_step(text, steps) for text in written.steps) if step is not None)
+    lines = {
+        rank: line
+        for rank, line in enumerate(_line(text, foods, learned) for text in written.lines)
+        if line is not None
+    }
+    read_steps = {
+        rank: step
+        for rank, step in enumerate(_step(text, steps) for text in written.steps)
+        if step is not None
+    }
     if not lines and not read_steps:
         return Failure.ILLEGIBLE
     return Reading(
         title=written.title,
         servings=written.servings,
         servings_origin=ServingsOrigin.WRITTEN if written.servings_written else ServingsOrigin.ASSUMED,
-        lines=lines,
-        steps=read_steps,
+        lines=tuple(lines.values()),
+        steps=tuple(read_steps.values()),
+        parts=_read_parts(written.parts, list(lines), list(read_steps)),
     )
 
 
@@ -251,16 +306,65 @@ def _writes_number(segment: str, number: int) -> bool:
     )
 
 
-def _steps(source: Sequence[str], ranges: Iterable[StepRange]) -> tuple[str, ...]:
+def _steps(source: Sequence[str], ranges: Iterable[StepRange]) -> list[StepRange]:
     """Chaque étape suit la précédente : une étape à l'envers, hors de la source ou qui reprend un segment
     déjà pris ne donne rien."""
-    found: list[str] = []
+    found: list[StepRange] = []
     taken = 0
     for step in ranges:
         if taken < step.first <= step.last <= len(source):
-            found.append(" ".join(source[step.first - 1 : step.last]))
+            found.append(step)
             taken = step.last
-    return tuple(found)
+    return found
+
+
+def _parts(
+    starts: Sequence[PartStart],
+    line_segments: Sequence[int],
+    step_segments: Sequence[int],
+    source_length: int,
+) -> tuple[Part, ...]:
+    """Chaque partie va de son premier segment au premier de la suivante ; ce qui précède la première lui
+    revient. Des parties en désordre, hors de la source, sans titre ou trop nombreuses ne séparent rien."""
+    titles = [_clean(start.title) for start in starts]
+    firsts = [start.first for start in starts]
+    if (
+        not 2 <= len(starts) <= PARTS_MAX
+        or not all(titles)
+        or not 1 <= firsts[0]
+        or firsts[-1] > source_length
+        or any(first >= following for first, following in pairwise(firsts))
+    ):
+        return ()
+    line_parts = [max(bisect_right(firsts, segment) - 1, 0) for segment in line_segments]
+    step_parts = [max(bisect_right(firsts, segment) - 1, 0) for segment in step_segments]
+    return tuple(
+        Part(
+            title,
+            lines=tuple(rank for rank, part in enumerate(line_parts) if part == index),
+            steps=tuple(rank for rank, part in enumerate(step_parts) if part == index),
+        )
+        for index, title in enumerate(titles)
+    )
+
+
+def _read_parts(
+    parts: Iterable[Part], read_lines: Sequence[int], read_steps: Sequence[int]
+) -> tuple[Part, ...]:
+    """Les parties d'une lecture, aux rangs des lignes et des étapes lues ; une partie dont rien ne se lit
+    est retirée, et il en faut deux pour séparer."""
+    line_ranks = {written: read for read, written in enumerate(read_lines)}
+    step_ranks = {written: read for read, written in enumerate(read_steps)}
+    read = [
+        Part(
+            part.title,
+            lines=tuple(line_ranks[rank] for rank in part.lines if rank in line_ranks),
+            steps=tuple(step_ranks[rank] for rank in part.steps if rank in step_ranks),
+        )
+        for part in parts
+    ]
+    kept = tuple(part for part in read if part.lines or part.steps)
+    return kept if len(kept) >= 2 else ()
 
 
 def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:

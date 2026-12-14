@@ -1,7 +1,7 @@
 """`POST /api/v1/recipe-readings` de bout en bout (spec Cuisiner § 8.2, § 8.6) : le modèle et la page sont
 simulés, la base, les référentiels, le quota et le brouillon sont réels.
 
-Recettes et pages inventées.
+Recettes et pages inventées, photos générées.
 """
 
 import json
@@ -9,6 +9,7 @@ import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,11 +18,13 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from fastapi import FastAPI
+from PIL import Image
 
-from popote_api.domain.recipes.reading import Failure, Written
+from popote_api.domain.recipes.reading import Failure, Part, Written
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base
 from popote_api.infra.link_reading import LinkRefused, Page, Reason
+from popote_api.infra.photos import MAX_PHOTOS, PreparedPhoto
 
 pytestmark = pytest.mark.integration
 
@@ -53,6 +56,22 @@ class FakeReader:
         self.calls.append(
             {"text": text, "household": household_id, "person": person_id, "names": member_names}
         )
+        return self._outcome()
+
+    async def read_photos(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> Written | Failure | Unavailable:
+        self.calls.append(
+            {"photos": photos, "household": household_id, "person": person_id, "names": member_names}
+        )
+        return self._outcome()
+
+    def _outcome(self) -> Written | Failure | Unavailable:
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -128,6 +147,31 @@ def _text(draft: UUID, text: str = CAKE_TEXT, kind: str = "text") -> dict[str, A
     return {"id": str(draft), "kind": kind, "text": text}
 
 
+def _photo(colour: str) -> bytes:
+    output = BytesIO()
+    Image.new("RGB", (64, 48), colour).save(output, format="PNG")
+    return output.getvalue()
+
+
+async def _post_photos(reading: Reading, member: Member, draft: object, *photos: bytes) -> httpx.Response:
+    return await reading.client.post(
+        "/api/v1/recipe-readings",
+        data={} if draft is None else {"id": str(draft)},
+        files=[("photo", (f"page-{number}.png", photo, "image/png")) for number, photo in enumerate(photos)],
+        headers=member.headers | WRITE,
+    )
+
+
+def _objects_of(fabrique: Fabrique, owner: UUID, *marks: object) -> list[str]:
+    """Les objets du stockage à la personne ou dont le nom porte une des marques : compter tout le stockage se
+    tromperait sur les photos que les tests voisins posent en même temps."""
+    rows = fabrique.admin.execute(
+        "select bucket_id || '/' || name from storage.objects where owner_id = %s or name like any(%s)",
+        (str(owner), [f"%{mark}%" for mark in marks]),
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
 class Foods:
     """Un aliment du référentiel et ce que le foyer a appris, posés en direct, retirés à la fin."""
 
@@ -195,6 +239,49 @@ async def test_a_pasted_recipe_becomes_a_ready_draft_and_counts_one_reading(
         "written",
         180,
     )
+    assert _used(fabrique, sam) == 1
+
+
+async def test_two_recipes_in_a_text_are_read_once_and_kept_apart(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    """« J'en vois deux : une tarte, et sa pâte » : une lecture, puis un brouillon par recette, sans usage."""
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = Written(
+        title="Tarte aux pommes",
+        servings=6,
+        servings_written=True,
+        lines=("250 g de farine", "4 pommes"),
+        steps=("Pétrir la pâte 5 minutes.", "Enfourner 35 minutes."),
+        parts=(Part("La pâte", lines=(0,), steps=(0,)), Part("La garniture", lines=(1,), steps=(1,))),
+    )
+
+    await _post(reading, sam, _text(draft))
+    read = await _draft(reading, sam, draft)
+    split = await reading.client.post(
+        f"/api/v1/recipe-drafts/{draft}/splits",
+        json={"mode": "apart"},
+        headers=sam.headers
+        | WRITE
+        | {"If-Match": f'"v{read["version"]}"', "Idempotency-Key": f'"{uuid4()}"'},
+    )
+    pastry, filling = [await _draft(reading, sam, UUID(kept["id"])) for kept in split.json()["drafts"]]
+
+    flour, apples = (line["id"] for line in read["ingredients"])
+    mix, bake = (step["id"] for step in read["steps"])
+    assert read["parts"] == [
+        {"title": "La pâte", "ingredient_ids": [flour], "step_ids": [mix]},
+        {"title": "La garniture", "ingredient_ids": [apples], "step_ids": [bake]},
+    ]
+    assert split.status_code == 200, split.text
+    assert [
+        (kept["title"], kept["source"], [line["id"] for line in kept["ingredients"]])
+        for kept in (pastry, filling)
+    ] == [
+        ("La pâte", "text", [flour]),
+        ("La garniture", "text", [apples]),
+    ]
     assert _used(fabrique, sam) == 1
 
 
@@ -455,3 +542,116 @@ async def test_nothing_of_the_source_is_kept(reading: Reading, fabrique: Fabriqu
     row = fabrique.admin.execute("select content from public.recipe_draft where id = %s", (draft,)).fetchone()
     assert row is not None
     assert "note privée" not in json.dumps(row[0])
+
+
+async def test_up_to_three_photos_are_read_like_a_text(reading: Reading, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    pages = [_photo(colour) for colour in ("white", "black", "red")][:MAX_PHOTOS]
+
+    response = await _post_photos(reading, sam, draft, *pages)
+
+    assert response.status_code == 201, response.text
+    assert response.json() == {"draft_id": str(draft)}
+    [call] = reading.reader.calls
+    assert (call["household"], call["person"]) == (sam.household, sam.person)
+    assert len(call["photos"]) == 3
+    assert all(photo.jpeg.startswith(b"\xff\xd8") for photo in call["photos"])
+    read = await _draft(reading, sam, draft)
+    assert (read["state"], read["source"], read["title"], read["servings"]) == (
+        "ready",
+        "photo",
+        "Gâteau de Sam",
+        6,
+    )
+    assert [line["text"] for line in read["ingredients"]] == ["200 g de farine", "3 oeufs"]
+    assert _used(fabrique, sam) == 1
+
+
+async def test_a_fourth_photo_is_refused_before_opening_a_draft(reading: Reading, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+
+    response = await _post_photos(reading, sam, draft, *[_photo("white")] * (MAX_PHOTOS + 1))
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "photos_trop_nombreuses"
+    assert reading.reader.calls == []
+    missing = await reading.client.get(f"/api/v1/recipe-drafts/{draft}", headers=sam.headers)
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize("draft", [None, "pas-un-identifiant"], ids=["sans-id", "id-invalide"])
+async def test_photos_without_a_valid_draft_identifier_are_refused(
+    reading: Reading, fabrique: Fabrique, draft: str | None
+) -> None:
+    sam = _member(fabrique)
+
+    response = await _post_photos(reading, sam, draft, _photo("white"))
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "donnees_invalides"
+    assert reading.reader.calls == []
+
+
+async def test_without_a_model_photos_are_refused_before_opening_a_draft(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.app.state.recipe_reader = None
+
+    response = await _post_photos(reading, sam, draft, _photo("white"))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "assistant_indisponible"
+    missing = await reading.client.get(f"/api/v1/recipe-drafts/{draft}", headers=sam.headers)
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [CAKE, Failure.ILLEGIBLE, RuntimeError("le modèle a planté")],
+    ids=["lue", "illisible", "plantee"],
+)
+async def test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo(
+    reading: Reading, fabrique: Fabrique, outcome: Written | Failure | Exception
+) -> None:
+    """Critère 47 de la spec Cuisiner : lue ou non, la photo n'est écrite nulle part."""
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = outcome
+    # Du bruit : son JPEG pèse bien plus que tout brouillon, qui ne peut donc pas en garder une copie.
+    noise = BytesIO()
+    Image.effect_noise((640, 480), 64).convert("RGB").save(noise, format="PNG")
+
+    try:
+        await _post_photos(reading, sam, draft, noise.getvalue())
+    except RuntimeError:
+        pass
+
+    [call] = reading.reader.calls
+    [photo] = call["photos"]
+    assert _objects_of(fabrique, sam.person, sam.household, sam.person, draft, photo.fingerprint) == []
+    row = fabrique.admin.execute("select content from public.recipe_draft where id = %s", (draft,)).fetchone()
+    assert row is not None
+    assert photo.fingerprint not in json.dumps(row[0])
+    assert len(json.dumps(row[0]).encode()) < len(photo.jpeg)
+
+
+@pytest.mark.parametrize("content", [b"{pas du json", b'{"text": "\xff"}'], ids=["json", "utf-8"])
+async def test_a_body_that_is_not_json_is_refused_like_any_other(
+    reading: Reading, fabrique: Fabrique, content: bytes
+) -> None:
+    sam = _member(fabrique)
+
+    response = await reading.client.post(
+        "/api/v1/recipe-readings",
+        content=content,
+        headers=sam.headers | WRITE | {"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "donnees_invalides"
+    assert [error["pointer"] for error in response.json()["errors"]] == [""]
+    assert reading.reader.calls == []

@@ -111,7 +111,7 @@ class TestUneDefinition:
         # d'interrupteur (sans lui, la lecture s'arrêterait en silence) mais se range sous le Budget.
         if definition.type is TypeDePush.BUDGET_ACCES_BANQUE:
             attendu = {"budget"}
-        elif definition.type is TypeDePush.IA_RAPPORT:
+        elif definition.type in {TypeDePush.IA_RAPPORT, TypeDePush.IA_SOLDE, TypeDePush.IA_MAILLON}:
             attendu = {"assistant"}
         else:
             attendu = {definition.monde.value} if definition.monde else {"kitchen", "test"}
@@ -417,6 +417,28 @@ def test_le_rapport_de_la_semaine_previent_le_proprietaire_sans_interrupteur_et_
         "/reglages/popote",
     )
     # La durée de vie qu'en donne la mise en file (`ops/ia_rapport_hebdo.py`) : un jour.
+    assert definition.ttl_s == 86400
+    assert (definition.monde, definition.sujet_des_envois) == (None, "assistant")
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        False,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("type_", "texte"),
+    [
+        ("ai_balance_low", "Le solde de l'assistant est bas ou épuisé : pense à le recharger."),
+        ("ai_link_alert", "Un modèle de l'assistant est à vérifier : une alerte est ouverte."),
+    ],
+)
+def test_une_alerte_de_l_assistant_previent_le_proprietaire_sans_interrupteur_et_attend_le_matin(
+    type_: str, texte: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin) == (texte, "/reglages/popote")
+    # La durée de vie qu'en donne la mise en file (0583) : un jour.
     assert definition.ttl_s == 86400
     assert (definition.monde, definition.sujet_des_envois) == (None, "assistant")
     assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (

@@ -152,6 +152,7 @@ async def test_writing_it_myself_opens_an_empty_draft_without_any_quota(
         "values_unknown": {"reason": "no_servings", "count": 0},
         "questions": [{"id": "servings", "kind": "servings", "choices": [2, 4, 6, 8]}],
         "missing": ["title", "servings", "ingredient_or_step"],
+        "parts": [],
     }
     spent = fabrique.admin.execute(
         "select (select count(*) from public.cook_quota where household_id = %(h)s),"
@@ -824,3 +825,187 @@ async def test_a_draft_is_kept_by_its_reader_alone(
     assert (by_lea.status_code, by_lea.json()["code"]) == (404, "brouillon_introuvable")
     assert (by_sam.status_code, by_sam.json()["code"]) == (404, "brouillon_introuvable")
     assert (await _get(application, sam, draft))["state"] == "ready"
+
+
+# ── Plusieurs recettes dans un texte (« J'en vois deux ») ─────────────────────
+
+
+def _tart() -> dict[str, Any]:
+    """Une tarte et sa pâte, comme une lecture les aurait rangées."""
+    flour, butter, apples, mix, bake = (str(uuid4()) for _ in range(5))
+    return {
+        "title": "Tarte aux pommes",
+        "servings": 6,
+        "ingredients": [
+            {"id": flour, "text": "250 g de farine", "quantity": 250, "unit": "g"},
+            {"id": butter, "text": "125 g de beurre", "quantity": 125, "unit": "g"},
+            {"id": apples, "text": "4 pommes", "quantity": 4},
+        ],
+        "steps": [
+            {"id": mix, "text": "Mélanger la farine et le beurre."},
+            {"id": bake, "text": "Enfourner 35 minutes.", "minutes": 35, "time_origin": "written"},
+        ],
+        "parts": [
+            {"title": "La pâte", "ingredient_ids": [flour, butter], "step_ids": [mix]},
+            {"title": "La garniture", "ingredient_ids": [apples], "step_ids": [bake]},
+        ],
+    }
+
+
+async def _split(
+    application: httpx.AsyncClient,
+    member: Member,
+    draft: UUID,
+    mode: str,
+    version: int | None = 1,
+    key: str | None = None,
+) -> httpx.Response:
+    headers = member.headers | WRITE | {"Idempotency-Key": f'"{key or uuid4()}"'}
+    if version is not None:
+        headers |= {"If-Match": f'"v{version}"'}
+    return await application.post(
+        f"/api/v1/recipe-drafts/{draft}/splits", json={"mode": mode}, headers=headers
+    )
+
+
+def _lines(draft: dict[str, Any]) -> list[str]:
+    return [line["text"] for line in draft["ingredients"]]
+
+
+async def test_recipes_found_in_a_text_are_shown_to_be_chosen(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    content = _tart()
+    draft = _draft_row(fabrique, sam, content)
+
+    shown = await _get(application, sam, draft)
+
+    assert shown["parts"] == content["parts"]
+
+
+async def test_together_keeps_a_single_recipe(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _tart())
+
+    response = await _split(application, sam, draft, "together")
+    shown = await _get(application, sam, draft)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"drafts": [{"id": str(draft), "version": 2}]}
+    assert response.headers["ETag"] == '"v2"'
+    assert (shown["title"], shown["parts"]) == ("Tarte aux pommes", [])
+    assert _lines(shown) == ["250 g de farine", "125 g de beurre", "4 pommes"]
+
+
+async def test_apart_opens_a_draft_for_each_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    draft = _draft_row(fabrique, sam, _tart())
+
+    response = await _split(application, sam, draft, "apart")
+    first, second = response.json()["drafts"]
+    pastry = await _get(application, sam, UUID(first["id"]))
+    filling = await _get(application, sam, UUID(second["id"]))
+    hidden = await application.get(f"/api/v1/recipe-drafts/{second['id']}", headers=lea.headers)
+
+    assert response.status_code == 200, response.text
+    assert (first, pastry["version"], filling["version"]) == (
+        {"id": str(draft), "version": 2},
+        2,
+        second["version"],
+    )
+    assert (pastry["title"], _lines(pastry), [step["text"] for step in pastry["steps"]]) == (
+        "La pâte",
+        ["250 g de farine", "125 g de beurre"],
+        ["Mélanger la farine et le beurre."],
+    )
+    assert (filling["title"], _lines(filling), filling["servings"], filling["source"]) == (
+        "La garniture",
+        ["4 pommes"],
+        6,
+        "text",
+    )
+    assert pastry["parts"] == filling["parts"] == []
+    assert hidden.status_code == 404
+
+
+async def test_splitting_twice_opens_the_drafts_once(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    replayed_draft = _draft_row(fabrique, sam, _tart())
+    raced_draft = _draft_row(fabrique, sam, _tart())
+
+    first = await _split(application, sam, replayed_draft, "apart", key="separer")
+    replayed = await _split(application, sam, replayed_draft, "apart", key="separer")
+    raced = await asyncio.gather(*(_split(application, sam, raced_draft, "apart") for _ in "ab"))
+    drafts = fabrique.admin.execute(
+        "select count(*) from public.recipe_draft where person_id = %s", (sam.person,)
+    ).fetchone()
+
+    assert (first.status_code, replayed.status_code, replayed.json()) == (200, 200, first.json())
+    assert sorted((response.status_code, response.json().get("code")) for response in raced) == [
+        (200, None),
+        (412, "precondition_echouee"),
+    ]
+    assert drafts == (4,)
+
+
+async def test_nothing_else_is_written_before_the_recipes_are_chosen(
+    application: httpx.AsyncClient, fabrique: Fabrique, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _tart())
+    before = await _get(application, sam, draft)
+
+    edited = await _put(application, sam, draft, {"title": "Tarte"}, version=1)
+    answered = await _answer(application, sam, draft, "servings", {"kind": "servings", "servings": 4})
+    kept = await keeper.keep(sam, draft, force=True)
+
+    assert [(response.status_code, response.json()["code"]) for response in (edited, answered, kept)] == [
+        (409, "plusieurs_recettes")
+    ] * 3
+    assert await _get(application, sam, draft) == before
+
+
+@pytest.mark.parametrize(
+    ("state", "content", "version", "expected"),
+    [
+        ("ready", {"title": "Soupe"}, 1, (409, "une_seule_recette")),
+        ("ready", _tart(), 2, (412, "precondition_echouee")),
+        ("ready", _tart(), None, (428, "precondition_requise")),
+        ("kept", {}, 1, (409, "brouillon_garde")),
+        ("reading", {}, 1, (409, "brouillon_non_lu")),
+    ],
+    ids=["une-seule", "perimee", "sans-version", "gardee", "en-lecture"],
+)
+async def test_only_a_ready_draft_with_several_recipes_is_split(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    state: str,
+    content: dict[str, Any],
+    version: int | None,
+    expected: tuple[int, str],
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, content, state=state)
+
+    response = await _split(application, sam, draft, "apart", version=version)
+
+    assert (response.status_code, response.json()["code"]) == expected
+
+
+async def test_a_draft_is_split_by_its_reader_alone(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    draft = _draft_row(fabrique, sam, _tart())
+
+    response = await _split(application, lea, draft, "together")
+
+    assert (response.status_code, response.json()["code"]) == (404, "brouillon_introuvable")
+    assert len((await _get(application, sam, draft))["parts"]) == 2

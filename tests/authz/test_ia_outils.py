@@ -80,6 +80,19 @@ def households(base: Base, fabrique: Fabrique) -> Households:
         admin.execute(
             "insert into public.shopping_item (household_id, label) values (%s, %s)", (household, label)
         )
+    for household, author, label in (
+        (home, sam.id, "loyer-du-foyer"),
+        (elsewhere, eve.id, "temoin-eve-charge"),
+    ):
+        admin.execute(
+            "insert into public.budget_plan (household_id, author_id) values (%s, %s)", (household, author)
+        )
+        admin.execute(
+            "insert into public.budget_charge"
+            " (id, household_id, scope, label, theme, amount_cents, period, nature, natural_key)"
+            " values (gen_random_uuid(), %s, 'shared', %s, 2, 3000, 'month', 'fixed', %s)",
+            (household, label, label),
+        )
     sam_recipe = fabrique.recette(home, titre="Gratin de courge")
     fabrique.recette(elsewhere, titre="Gratin temoin-eve")
 
@@ -105,6 +118,7 @@ def assert_only_sam(content: str) -> None:
         ("lire_la_semaine", {}, "lunch"),
         ("lire_le_frigo", {"lieu": "frigo"}, INJECTION),
         ("lire_les_courses", {}, "farine"),
+        ("lire_le_budget", {}, "loyer-du-foyer"),
         ("chercher_recettes", {"recherche": "gratin"}, "Gratin de courge"),
     ],
 )
