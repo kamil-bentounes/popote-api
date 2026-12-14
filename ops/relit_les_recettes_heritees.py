@@ -31,7 +31,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Any, Final, LiteralString
 from uuid import UUID
@@ -40,7 +40,7 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 
-from popote_api.api.recipes import weight_of
+from popote_api.api.recipes import serving_values, weight_of
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
 from popote_api.domain.recipes.ingredient_line import LineShape, read_line
@@ -110,17 +110,6 @@ on conflict (recipe_id) do update
        coverage = excluded.coverage, computed_at = now()
 """
 REMOVE_NUTRITION: Final[LiteralString] = "delete from public.recipe_nutrition where recipe_id = %s"
-NUTRITION_COLUMNS: Final = (
-    "grams",
-    "kcal",
-    "protein_g",
-    "fiber_g",
-    "carb_g",
-    "fat_g",
-    "kcal_margin",
-    "protein_g_margin",
-    "coverage",
-)
 
 
 @dataclass(frozen=True)
@@ -139,7 +128,7 @@ class RecipePlan:
     kept_lines: int  # celles qui ne se relisent pas
     changed_lines: Mapping[UUID, Reading]
     changed_foods: int
-    nutrition: Mapping[str, float] | None
+    nutrition: nutrition.StoredValues | None
     nutrition_changes: bool
 
 
@@ -195,7 +184,7 @@ class References:
         recipe_id: UUID,
         servings: int | None,
         lines: Sequence[Mapping[str, Any]],
-        stored_nutrition: Mapping[str, Any] | None,
+        stored_nutrition: nutrition.StoredValues | None,
     ) -> RecipePlan:
         kept = changed_foods = 0
         changed: dict[UUID, Reading] = {}
@@ -214,34 +203,30 @@ class References:
                 }
             after.append(line)
         values = self._values(servings, after)
-        return RecipePlan(
-            recipe_id, kept, changed, changed_foods, values, not _same_values(stored_nutrition, values)
-        )
+        return RecipePlan(recipe_id, kept, changed, changed_foods, values, stored_nutrition != values)
 
-    def _values(self, servings: int | None, lines: Sequence[Mapping[str, Any]]) -> dict[str, float] | None:
+    def _values(
+        self, servings: int | None, lines: Sequence[Mapping[str, Any]]
+    ) -> nutrition.StoredValues | None:
         """Les valeurs par part, calculées comme la fiche (`api/recipes.py`)."""
         if servings is None:
             return None
-        weighed = []
+        rows = []
         for line in lines:
             food = None if line["food_id"] is None else self.rows.get(line["food_id"])
-            row = dict(line) | {"ciqual_subgroup": None if food is None else food["ciqual_subgroup"]}
-            nutrients = (
-                None if food is None or food["nutrients"] is None else nutrition.per_100g(food["nutrients"])
+            rows.append(
+                dict(line)
+                | {
+                    "ciqual_subgroup": None if food is None else food["ciqual_subgroup"],
+                    "nutrients": None if food is None else food["nutrients"],
+                }
             )
-            weighed.append((weight_of(row), nutrients))
-        return nutrition.stored_values(nutrition.values_per_serving(weighed, servings))
+        return nutrition.stored(serving_values([weight_of(row) for row in rows], rows, servings))
 
 
 def _same(line: Mapping[str, Any], reading: Reading) -> bool:
     stored = (line["food_id"], line["confidence"], line["resolution_source"], line["grams_reference"])
     return stored == (reading.food_id, reading.confidence, reading.source, reading.grams)
-
-
-def _same_values(stored: Mapping[str, Any] | None, computed: Mapping[str, float] | None) -> bool:
-    if stored is None or computed is None:
-        return stored is None and computed is None
-    return all(Decimal(str(stored[column])) == Decimal(str(computed[column])) for column in NUTRITION_COLUMNS)
 
 
 def read_arguments(argv: Sequence[str]) -> argparse.Namespace | None:
@@ -309,7 +294,10 @@ def _batch(
     lines: dict[UUID, list[dict[str, Any]]] = {recipe_id: [] for recipe_id in present}
     for line in connection.execute(LINES, (present,)).fetchall():
         lines[line["recipe_id"]].append(line)
-    stored = {row["recipe_id"]: row for row in connection.execute(STORED_NUTRITION, (present,)).fetchall()}
+    stored = {
+        row.pop("recipe_id"): nutrition.StoredValues(**row)
+        for row in connection.execute(STORED_NUTRITION, (present,)).fetchall()
+    }
     for recipe in recipes:
         plan = references.plan(
             recipe["id"], recipe["yield_servings"], lines[recipe["id"]], stored.get(recipe["id"])
@@ -355,7 +343,7 @@ def _apply(connection: psycopg.Connection[dict[str, Any]], plan: RecipePlan) -> 
     if plan.nutrition is None:
         connection.execute(REMOVE_NUTRITION, (plan.recipe_id,))
     else:
-        connection.execute(WRITE_NUTRITION, {"recipe_id": plan.recipe_id, **plan.nutrition})
+        connection.execute(WRITE_NUTRITION, {"recipe_id": plan.recipe_id, **asdict(plan.nutrition)})
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:

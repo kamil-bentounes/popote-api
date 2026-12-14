@@ -270,7 +270,7 @@ def read_recipe(
     """
     lines = {
         rank: line
-        for rank, line in enumerate(_line(text, foods, learned) for text in written.lines)
+        for rank, line in enumerate(read_ingredient(text, foods, learned) for text in written.lines)
         if line is not None
     }
     read_steps = {
@@ -380,7 +380,8 @@ def _read_parts(
     return kept if len(kept) >= 2 else ()
 
 
-def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:
+def read_ingredient(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:
+    """Une ligne d'ingrédient : sa quantité, son nom et l'aliment reconnu ; `None` pour un titre de partie."""
     parsed = read_line(text)
     if parsed.shape is LineShape.SECTION:
         return None

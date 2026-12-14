@@ -9,6 +9,8 @@ from uuid import uuid4
 
 import pytest
 
+from popote_api.domain.recipes import nutrition
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import relit_les_recettes_heritees as script
@@ -146,7 +148,7 @@ class TestPlan:
         assert list(plan.changed_lines) == [line["id"]]
         assert (plan.changed_foods, plan.kept_lines, plan.nutrition_changes) == (1, 0, True)
         assert plan.nutrition is not None
-        assert (plan.nutrition["grams"], plan.nutrition["kcal"]) == (100.0, 147.0)
+        assert (plan.nutrition.grams, plan.nutrition.kcal) == (100, 147)
 
     def test_a_second_pass_changes_nothing(self, references: script.References) -> None:
         line = legacy("100 g Pois chiches (cuits)")
@@ -157,7 +159,7 @@ class TestPlan:
         assert (second.changed_lines, second.nutrition_changes) == ({}, False)
 
     def test_values_drawn_from_a_line_no_longer_sure_are_removed(self, references: script.References) -> None:
-        stored = {column: 1 for column in script.NUTRITION_COLUMNS}
+        stored = nutrition.StoredValues(*[Decimal(1)] * 8)
 
         plan = references.plan(RECIPE, 1, [legacy("1 c. à café de poudre de chili")], stored)
 
@@ -177,7 +179,7 @@ class TestPlan:
 
         assert (plan.changed_lines, plan.kept_lines) == ({}, 1)
         assert plan.nutrition is not None
-        assert plan.nutrition["kcal"] == 330.0
+        assert plan.nutrition.kcal == 330
 
 
 class TestCommand:
