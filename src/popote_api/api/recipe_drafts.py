@@ -204,7 +204,7 @@ ECRITE: Final[dict[str, Any]] = {
 DraftId = Annotated[UUID, Path(alias="id", description="Choisi par le client à l'ouverture.")]
 
 
-class _References:
+class References:
     """Les aliments nommés par un brouillon et ce que le foyer en a appris."""
 
     def __init__(
@@ -245,7 +245,7 @@ class _References:
         return None if food_id is None or name is None else IngredientFood(id=food_id, name=name)
 
 
-async def _references(cursor: Curseur, household: UUID, content: DraftContent) -> _References:
+async def load_references(cursor: Curseur, household: UUID, content: DraftContent) -> References:
     foods = sorted(
         {line.food_id for line in content.ingredients if line.food_id is not None}
         | {candidate for line in content.ingredients for candidate in line.candidates}
@@ -257,10 +257,10 @@ async def _references(cursor: Curseur, household: UUID, content: DraftContent) -
     await cursor.execute(CONTAINERS, parameters)
     containers = await cursor.fetchall()
     await cursor.execute(MEASURES, parameters)
-    return _References(food_rows, containers, await cursor.fetchall())
+    return References(food_rows, containers, await cursor.fetchall())
 
 
-def _assess(content: DraftContent, references: _References) -> Assessment:
+def assess_content(content: DraftContent, references: References) -> Assessment:
     return assess(
         servings=content.servings,
         servings_origin=content.servings_origin,
@@ -296,7 +296,7 @@ def _question(
     question: Question,
     content: DraftContent,
     checks: Mapping[UUID, Sequence[CheckCode]],
-    references: _References,
+    references: References,
 ) -> DraftQuestion:
     if question.kind is QuestionKind.SERVINGS:
         return ServingsQuestion(id=question.id, choices=list(SERVINGS_CHOICES))
@@ -351,7 +351,7 @@ def _missing(content: DraftContent) -> list[Missing]:
     return missing
 
 
-def _ingredient(line: StoredIngredient, weight: Weight, references: _References) -> DraftIngredient:
+def _ingredient(line: StoredIngredient, weight: Weight, references: References) -> DraftIngredient:
     return DraftIngredient(
         id=line.id,
         text=line.text,
@@ -388,8 +388,8 @@ async def _view(
         case "kept":
             return KeptDraft(**head, recipe_id=row["kept_recipe_id"])
     content = DraftContent.model_validate(row["content"])
-    references = await _references(member.personne.curseur, member.foyer, content)
-    assessment = _assess(content, references)
+    references = await load_references(member.personne.curseur, member.foyer, content)
+    assessment = assess_content(content, references)
     checks = {step.id: codes for step, codes in zip(content.steps, assessment.checks, strict=True)}
     return ReadyDraft(
         **head,
@@ -663,7 +663,7 @@ def already_replaced(copy: UUID) -> Probleme:
     )
 
 
-def _stale(version: int) -> Probleme:
+def stale(version: int) -> Probleme:
     return Probleme(
         412,
         "precondition_echouee",
@@ -672,7 +672,7 @@ def _stale(version: int) -> Probleme:
     )
 
 
-def _refuse_unless_ready(state: str) -> None:
+def refuse_unless_ready(state: str) -> None:
     if state == "kept":
         raise GARDE
     if state != "ready":
@@ -701,17 +701,17 @@ async def _open(cursor: Curseur, draft: UUID, source_kind: str) -> int:
 
 
 async def _write(
-    cursor: Curseur, draft: UUID, version: int, content: DraftContent, *, stale: Probleme | None = None
+    cursor: Curseur, draft: UUID, version: int, content: DraftContent, *, on_stale: Probleme | None = None
 ) -> int:
-    """`stale` : le refus d'une version périmée, quand la personne n'a pas donné de version à tenir."""
+    """`on_stale` : le refus d'une version périmée, quand la personne n'a pas donné de version à tenir."""
     result = await _result(cursor, WRITE, (draft, version, Jsonb(content.model_dump(mode="json"))))
     match result["status"]:
         case "ok":
             return int(result["version"])
         case "version_perimee":
-            raise _stale(result["version"]) if stale is None else stale
+            raise stale(result["version"]) if on_stale is None else on_stale
         case "transition_refusee":
-            _refuse_unless_ready(result["state"])
+            refuse_unless_ready(result["state"])
         case "brouillon_introuvable":
             raise INTROUVABLE
     msg = f"Statut inattendu de la base : {result['status']}."
@@ -768,9 +768,9 @@ async def put_recipe_draft(
         row = await _row(cursor, draft_id)
         if row is None:
             raise INTROUVABLE
-        _refuse_unless_ready(row["state"])
+        refuse_unless_ready(row["state"])
         if row["version"] != expected:
-            raise _stale(row["version"])
+            raise stale(row["version"])
         version, content = expected, apply_edit(_single_recipe(row), edit)
     else:
         version, content = await _open(cursor, draft_id, "manual"), apply_edit(DraftContent(), edit)
@@ -802,16 +802,16 @@ async def answer_recipe_draft(
     row = await _row(cursor, draft_id)
     if row is None:
         raise INTROUVABLE
-    _refuse_unless_ready(row["state"])
+    refuse_unless_ready(row["state"])
     content = _single_recipe(row)
-    asked = _assess(content, await _references(cursor, member.foyer, content)).questions
+    asked = assess_content(content, await load_references(cursor, member.foyer, content)).questions
     if not asked or asked[0].id != body.question_id:
         raise CHANGED
     answered = apply_answer(content, asked[0], body.answer)
     await _teach(cursor, content, asked[0], body.answer)
     version: int = row["version"]
     if answered != content:
-        version = await _write(cursor, draft_id, version, answered, stale=CHANGED)
+        version = await _write(cursor, draft_id, version, answered, on_stale=CHANGED)
     response.headers["ETag"] = etag_de_version(version)
     return DraftVersion(id=draft_id, version=version)
 
@@ -854,14 +854,14 @@ async def keep_recipe_draft(
         raise INTROUVABLE
     if row["state"] == "kept" and row["kept_recipe_id"] is not None:
         return KeptRecipe(recipe_id=row["kept_recipe_id"])
-    _refuse_unless_ready(row["state"])
+    refuse_unless_ready(row["state"])
     if row["version"] != expected:
-        raise _stale(row["version"])
+        raise stale(row["version"])
     content = _single_recipe(row)
-    references = await _references(cursor, member.foyer, content)
+    references = await load_references(cursor, member.foyer, content)
     recipe = recipe_to_keep(
         content,
-        _assess(content, references),
+        assess_content(content, references),
         known_foods=references.foods.keys(),
         invented=row["source_kind"] == "invented",
         force=body.force,
@@ -884,9 +884,9 @@ async def keep_recipe_draft(
         case "deja_remplacee":
             raise already_replaced(result["recipe_id"])
         case "version_perimee":
-            raise _stale(result["version"])
+            raise stale(result["version"])
         case "transition_refusee":
-            _refuse_unless_ready(result["state"])
+            refuse_unless_ready(result["state"])
         case "brouillon_introuvable":
             raise INTROUVABLE
     msg = f"Statut inattendu de la base : {result['status']}."
@@ -918,9 +918,9 @@ async def split_recipe_draft(
     row = await _row(cursor, draft_id)
     if row is None:
         raise INTROUVABLE
-    _refuse_unless_ready(row["state"])
+    refuse_unless_ready(row["state"])
     if row["version"] != expected:
-        raise _stale(row["version"])
+        raise stale(row["version"])
     content = DraftContent.model_validate(row["content"])
     if not content.parts:
         raise SINGLE_RECIPE

@@ -135,7 +135,10 @@ Dans l'export, les brouillons de la personne seule. Une correction (`source_kind
 (`replaces_version`) ; gardée, elle met à jour la recette du foyer
 (`cuisiner_garde_une_correction`), ou crée sa copie d'une recette du catalogue et la
 remplace pour le foyer (`household_recipe_override`). Une étape dont la durée écrite change
-perd ses durées apprises, ses mesures et ses rallonges.
+perd ses durées apprises, ses mesures et ses rallonges. Une recette inventée (0501) garde
+son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
+l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
+réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a

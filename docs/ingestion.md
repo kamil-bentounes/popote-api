@@ -286,3 +286,23 @@ durée, une température hors borne) ; ce qui ne tiendrait qu'en tronquant rend
 `422 recette_trop_grande`. Toute lecture arrêtée, quota épuisé ou délai de la
 requête compris, écrit le brouillon `failed` avec sa raison : la même demande le
 relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.
+
+`POST /api/v1/recipe-inventions` (`api/recipe_inventions.py`) ouvre, paie et
+écrit son brouillon de la même façon. Le modèle écrit une recette pour l'envie,
+avec le nom des aliments de la cuisine ; le serveur la lit comme une recette
+collée, puis la juge (`domain/recipes/invention.py`) : tout lu, aucun allergène
+du foyer, pas plus de courses que le périmètre n'en permet, des parts
+vraisemblables. Ce qui ne tient pas est redemandé une fois avec sa raison et
+l'aliment en cause, puis refusé (`409 invention_non_tenue`). Les allergies ne
+partent jamais au modèle : seul l'aliment écarté est nommé. « Autre idée » est
+une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix au
+plus).
+
+`POST /api/v1/recipe-drafts/{id}/adjustments` (`api/recipe_adjustments.py`)
+ajuste une recette inventée en parlant (« Sans crème ») : la recette du
+brouillon et la phrase partent comme des données, et la réponse se lit et se
+juge comme une invention, dans le périmètre retenu à l'ouverture (0501). Elle
+remplace la version lue (`If-Match`), sous un usage d'invention ; ce qui
+n'aboutit pas laisse la recette telle qu'elle était. L'`id` de l'ajustement,
+tiré par le client, rejoue sa version sans réinventer. Une recette trop longue
+pour l'entrée de la tâche rend `422 recette_trop_grande`.
