@@ -31,7 +31,7 @@ const token = () => `zq${Math.random().toString(36).slice(2, 10).replace(/\d/g, 
 
 async function addRecipe(spec: Recipe) {
   const { rows } = await owner.query(
-    `insert into public.recipe (title, origin, owner_household_id, yield_servings, active_time_min, freezable,
+    `insert into public.recipe (title, origin, owner_household_id, yield_servings, for_you_min, freezable,
                                 visibility, source_url)
      values ($1, $2, $3, 4, $4, $5, $6, $7) returning id`,
     [spec.title, spec.owner ? 'manuelle' : 'importee', spec.owner ?? null, spec.time ?? null, spec.freezable ?? null,
@@ -244,6 +244,31 @@ describe('la recherche', () => {
     expect(rows.map(row => row.id)).toEqual([...inTitle.sort(), inIngredient])
     expect(rows[0].sort_key).toEqual({ relevance: 2, title: `Zèbre gratin ${word}`, id: rows[0].id })
   })
+})
+
+describe('le temps « pour toi »', () => {
+  it('les étapes « tes gestes » et « à surveiller », chacune arrondie à la minute, comme la fiche ; suit chaque écriture',
+    async () => {
+      const word = token()
+      const id = await addRecipe({ title: `Mijoté ${word}` })
+      const forYou = async () => (await list(cook, { query: word }))[0].active_time_min
+      const step = (ordinal: number, loadType: string | null, minutes: number, gestures: number | null = null) =>
+        owner.query(
+          `insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source, load_type, gesture_min)
+           values ($1, $2, 'une étape', $3, 'declaree', $4, $5)`, [id, ordinal, minutes, loadType, gestures])
+
+      await step(1, 'actif', 4.5, 6)
+      await step(2, 'bloquant', 0.2)
+      await step(3, 'passif', 30, 3)
+      expect(Number(await forYou()), 'les gestes mesurés ne comptent pas ; 0,2 min compte une minute').toBe(6)
+
+      await owner.query('update public.recipe_step set load_type = null where recipe_id = $1 and ordinal = 2', [id])
+      expect(await forYou(), "une étape de nature inconnue : on ne sait pas").toBeNull()
+
+      await owner.query(`update public.recipe_step set load_type = 'passif' where recipe_id = $1 and ordinal = 2`, [id])
+      await owner.query('delete from public.recipe_step where recipe_id = $1 and ordinal = 1', [id])
+      expect(await forYou(), "tout cuit seul : « 0 min pour toi » ne se croit pas").toBeNull()
+    })
 })
 
 describe('les filtres', () => {

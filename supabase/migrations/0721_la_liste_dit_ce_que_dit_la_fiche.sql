@@ -1,23 +1,39 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0721 · « OEUF » TROUVE « ŒUF » DANS LA LISTE DES RECETTES (spec Cuisiner § 7.1 ; issue #1181)
+-- 0721 · LA LISTE DES RECETTES DIT CE QUE DIT LA FICHE (spec Cuisiner § 4.3 et § 7.1 ; issues #1181 et #1185)
 --
--- Le catalogue écrit « Bœuf » et « Boeuf », « œufs » et « oeufs » : la recette copiée d'un site garde son
--- orthographe. `public.nom_comparable` (0124) ôte accents et casse, mais garde les ligatures : « oeuf » ne trouvait
--- que les « oeuf », et « œuf » que les « œuf ».
+-- Deux écarts vus au test total de l'essai, sur les 1 426 recettes héritées de l'ancienne appli.
 --
--- `public.nom_cherchable` : le nom comparable, ligatures écrites en deux lettres (« œ » en « oe », « æ » en « ae »),
--- comme le référentiel des aliments les écrit (`api/food_references.py`). La liste s'en sert des deux côtés : les
--- colonnes `recipe.comparable_title` et `recipe_ingredient.comparable_text` (0503), recalculées ici, et les mots
--- cherchés par `public.cuisiner_recettes` (le corps de 0503, seule la ligne de `v_words` change).
--- `nom_comparable` ne change pas : des index d'unicité en dépendent (un aliment du foyer, une habitude), et deux noms
--- qu'il distinguait aujourd'hui (« Œuf » et « Oeuf ») pourraient s'y heurter.
+-- 1. « oeuf » ne trouvait pas « œuf ». Le catalogue écrit « Bœuf » et « Boeuf », « œufs » et « oeufs » ;
+--    `public.nom_comparable` (0124) ôte accents et casse, mais garde les ligatures. `public.nom_cherchable` : le nom
+--    comparable, ligatures écrites en deux lettres (« œ » en « oe », « æ » en « ae »), comme le référentiel des
+--    aliments les écrit (`api/food_references.py`). La liste s'en sert des deux côtés : les colonnes
+--    `recipe.comparable_title` et `recipe_ingredient.comparable_text` (0503), recalculées ici, et les mots cherchés.
+--    `nom_comparable` ne change pas : des index d'unicité en dépendent (un aliment du foyer, une habitude), et deux
+--    noms qu'il distingue aujourd'hui (« Œuf » et « Oeuf ») pourraient s'y heurter.
 --
--- VERROUS : `access exclusive` sur `recipe` puis `recipe_ingredient` le temps de recalculer leur colonne (environ
+-- 2. La tuile disait « 6 min pour toi » et la fiche « 0 min » : 1 298 recettes du catalogue sur 1 426 différaient,
+--    et « Rapide » en gardait 718 au lieu de 954. La liste lisait `recipe.active_time_min`, la règle de l'ancienne
+--    appli (0092, R6 : une étape passive compte ses gestes mesurés, une étape active le plus grand de sa durée et de
+--    ses gestes) ; la fiche suit la spec (§ 4.3, `domain/recipes/servings.py`) : la somme des étapes « tes gestes »
+--    et « à surveiller » (`actif` et `bloquant`), chacune arrondie à la minute, au moins une. `recipe.for_you_min`
+--    tient cette somme, que `tg_recipe_agrege` recalcule à chaque écriture d'une étape (`private.temps_pour_toi`).
+--    Nulle quand on ne sait pas : sans étape, une étape sans nature, une étape qui prend le cuisinier sans durée, ou
+--    aucune qui le prenne (« 0 min pour toi » ne se croit pas, 0660 ; la fiche le tait aussi). La liste la lit pour
+--    la tuile, le filtre « Rapide » et l'ordre.
+--    `active_time_min` ne change pas : l'ancien front, qui sert la prod jusqu'à la bascule, la lit et la recalcule à
+--    l'identique (`tests/db/front-fige`) ; « Propose-moi » (0662) la lit encore (suite notée dans la PR).
+--    La durée apprise ou dite par un foyer (`household_step_duration`) ne vaut que sur sa fiche : la liste garde la
+--    durée écrite.
+--
+-- VERROUS : `access exclusive` sur `recipe` puis `recipe_ingredient` le temps de recalculer leurs colonnes (environ
 --   1 400 et 14 000 lignes, comme 0503 : moins d'une seconde) ; `lock_timeout` de 3 s, la migration échoue plutôt
---   que d'attendre.
--- COMPATIBLE avec l'appli en ligne : deux colonnes que l'appli ne lit ni n'écrit, et la même fonction (mêmes
+--   que d'attendre. Le rattrapage de `for_you_min` suspend la garde de la classe B de `recipe` le temps de sa
+--   transaction, comme 0660 : elle marquerait chaque recette « corrigée par un foyer ».
+-- COMPATIBLE avec l'appli en ligne : des colonnes que l'appli ne lit ni n'écrit, et la même fonction (mêmes
 --   paramètres, mêmes colonnes rendues).
--- RETOUR ARRIÈRE : rejouer le `create or replace function public.cuisiner_recettes` de 0503, puis
+-- RETOUR ARRIÈRE : rejouer le `create or replace function public.cuisiner_recettes` de 0503 et celui de
+--   `public.tg_recipe_agrege` de 0660 ; `alter table public.recipe drop column for_you_min;`,
+--   `drop function private.temps_pour_toi(uuid);` ; puis
 --   `alter table public.recipe alter column comparable_title set expression as
 --      (public.nom_comparable(coalesce(title, '')));`,
 --   `alter table public.recipe_ingredient alter column comparable_text set expression as
@@ -26,6 +42,7 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+-- ── 1 · Les ligatures ───────────────────────────────────────────────────────
 /* Le nom comparable de 0124, ligatures écrites en deux lettres. Après `lower` : « Œ » y est déjà « œ ».
    `immutable`, comme `nom_comparable` : une colonne générée l'exige. */
 create function public.nom_cherchable(t text)
@@ -42,6 +59,56 @@ alter table public.recipe
 alter table public.recipe_ingredient
   alter column comparable_text set expression as (public.nom_cherchable(raw_text));
 
+-- ── 2 · Le temps « pour toi » ───────────────────────────────────────────────
+alter table public.recipe add column for_you_min numeric check (for_you_min > 0);
+
+/* « N min pour toi » à la recette écrite, la règle de `recipe_times` (`domain/recipes/servings.py`) : `round` arrondit
+   la demie vers le haut, comme `rounded_minutes`. */
+create function private.temps_pour_toi(p_recipe uuid)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select case when bool_or(s.load_type is null)
+                   or bool_or(s.load_type in ('actif', 'bloquant') and s.duration_min is null) then null
+              else sum(greatest(1, round(s.duration_min))) filter (where s.load_type in ('actif', 'bloquant')) end
+    from public.recipe_step s
+   where s.recipe_id = p_recipe
+$$;
+revoke all on function private.temps_pour_toi(uuid)
+  from public, anon, authenticated, service_role, popote_api, popote_internal;
+
+/* 0660, plus `for_you_min`. */
+create or replace function public.tg_recipe_agrege()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare r uuid := coalesce(new.recipe_id, old.recipe_id);
+begin
+  update public.recipe set
+    active_time_min = (
+      select nullif(sum(case
+               when load_type in ('actif', 'bloquant')
+                 then greatest(coalesce(duration_min, 0), coalesce(gesture_min, 0))
+               else coalesce(gesture_min, 0)
+             end), 0)
+      from public.recipe_step where recipe_id = r),
+    for_you_min = private.temps_pour_toi(r),
+    appliances = (
+      select coalesce(array_agg(distinct appliance_type), '{}')
+      from public.recipe_step
+      where recipe_id = r and appliance_type is not null),
+    step_count = (select count(*) from public.recipe_step where recipe_id = r)
+  where id = r;
+  return null;
+end $$;
+
+alter table public.recipe disable trigger class_b_guard;
+update public.recipe r set for_you_min = t.minutes
+  from (select id, private.temps_pour_toi(id) as minutes from public.recipe) t
+ where t.id = r.id and t.minutes is not null;
+alter table public.recipe enable trigger class_b_guard;
+
+-- ── La liste : le corps de 0503, sauf les mots cherchés et le temps lu ─────
 create or replace function public.cuisiner_recettes(p_query text, p_filters text[], p_after jsonb, p_limit int)
 returns table (id uuid, title text, image_url text, active_time_min numeric, kcal numeric, protein_g numeric,
                freezable boolean, missing_count int, origin text, own boolean, sort_key jsonb, has_more boolean)
@@ -86,7 +153,7 @@ begin
      group by s.food_id
   ),
   visible as (
-    select r.id, r.title, r.image_url, r.active_time_min, r.freezable, r.origin,
+    select r.id, r.title, r.image_url, r.for_you_min as active_time_min, r.freezable, r.origin,
            r.owner_household_id is not null as own, n.kcal, n.protein_g, preference.kind as preference,
            not exists (select 1 from public.cook_session_recipe sr join public.cook_session s on s.id = sr.session_id
                         where sr.recipe_id = r.id and sr.dropped_at is null and s.state = 'stored'
@@ -105,7 +172,7 @@ begin
                         where o.household_id = v_household and o.catalogue_recipe_id = r.id)
        and (preference.kind is distinct from 'never' or 'mine' = any(v_filters))
        and ('mine' <> all(v_filters) or r.owner_household_id = v_household)
-       and ('quick' <> all(v_filters) or r.active_time_min <= 20)
+       and ('quick' <> all(v_filters) or r.for_you_min <= 20)
        and ('protein' <> all(v_filters) or n.protein_g_min >= 30)
        and ('freezable' <> all(v_filters) or r.freezable is true)
        and ('liked' <> all(v_filters) or preference.kind = 'like')

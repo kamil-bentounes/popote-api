@@ -65,7 +65,12 @@ def recipe_times(steps: Sequence[SheetStep], factor: Fraction) -> Times:
         return Times(for_you=None, in_all=None)
     known = {step.rank: scaled for step in steps if (scaled := step_minutes(step, factor)) is not None}
     gestures = [step.rank for step in steps if step.nature in _OCCUPYING_THE_COOK]
-    for_you = sum(known[rank] for rank in gestures) if all(rank in known for rank in gestures) else None
+    # Sans étape qui prenne le cuisinier, « 0 min pour toi » ne se croit pas : la liste aussi le tait (0721).
+    for_you = (
+        sum(known[rank] for rank in gestures)
+        if gestures and all(rank in known for rank in gestures)
+        else None
+    )
     in_all = _cooked_alone(steps, parents, known) if len(known) == len(steps) else None
     return Times(for_you=for_you, in_all=in_all)
 

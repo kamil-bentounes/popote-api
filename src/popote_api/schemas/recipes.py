@@ -33,7 +33,9 @@ class RecipeItem(Sortie):
     id: UUID
     title: str | None
     image_id: UUID | None = Field(description="L'identifiant de la photo du plat ; nul sans photo.")
-    active_min: int | None = Field(description="Le temps actif, en minutes ; nul s'il est inconnu.")
+    active_min: int | None = Field(
+        description="Le temps « pour toi » de la fiche, en minutes ; nul si on ne sait pas."
+    )
     kcal: int | None = Field(description="Par part ; nul si on ne sait pas.")
     protein_g: float | None = Field(description="Par part, au dixième ; nul si on ne sait pas.")
     freezable: bool | None = Field(description="Nul : on ne sait pas.")
