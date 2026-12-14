@@ -28,9 +28,9 @@ PR qui portent déjà une partie de la preuve.
 | `monde-budget/37` | Hors voix et photo : l'étiquette est le poste qu'on donne à une opération. | |
 | `parcours-aujourdhui/8` | — | La voix (J2) et les mains libres (J5) : un « oui » dit pendant que Popote parle ne valide rien. |
 | `parcours-aujourdhui/14` | — | La lecture d'étiquette (J7) et le jeu `injection_photo` (J11). |
-| `monde-cuisiner/5` | — | La lecture d'une recette en photo (J7) et le jeu `recette_photo` (J11). |
+| `monde-cuisiner/5` | — | Les parts non écrites sur la photo restent « supposées » (J10, #1001) ; le jeu `recette_photo` (J11) et l'écran (J7, popote-web). |
 | `monde-cuisiner/23` | — | La route de la voix (J2) ; le filtre des montants dits est dans #462. |
-| `monde-cuisiner/47` | — | Photo lue en mémoire et jamais gardée (J6 : #308, #466) ; la quatrième photo refusée et les deux lignes lues avant l'envoi (J7, popote-web). |
+| `monde-cuisiner/47` | — | Photo lue en mémoire et jamais gardée (J6 : #308, #466) ; la recette en photo laisse le seau et le brouillon sans la photo, même en échec, et refuse une quatrième photo (J10, #1001) ; les deux lignes lues avant l'envoi (J7, popote-web). |
 | `monde-cuisiner/48` | — | La route de la voix (J2) : le filtre de #462 ne tait que les montants, pas les objectifs ni les pourcentages. |
 | `monde-cuisiner/55` | — | La dictée (J1, format audio en question) et l'écoute de 3 minutes (popote-web). |
 | `monde-foyer-reglages/35` | — | La limite du jour appliquée à la dictée et à la voix (J1, J2). |

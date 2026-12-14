@@ -1,4 +1,4 @@
-"""Le corps de `POST /recipe-readings` et sa réponse (spec Cuisiner § 8.2)."""
+"""Les corps de `POST /recipe-readings` et sa réponse (spec Cuisiner § 8.2)."""
 
 from typing import Annotated, Final, Literal
 from uuid import UUID
@@ -37,6 +37,12 @@ class LinkReading(Entree):
 
 
 RecipeReading = Annotated[TextReading | LinkReading, Field(discriminator="kind")]
+
+
+class PhotoReadingFields(Entree):
+    """Le formulaire d'une lecture en photos ; ses parties `photo` sont lues par `infra.photos`."""
+
+    id: DraftId
 
 
 class ReadingResult(Sortie):
