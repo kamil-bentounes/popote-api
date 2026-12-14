@@ -512,8 +512,8 @@ class IngredientMissing(Sortie):
     step_id: str
     food_id: UUID
     replacement: IngredientReplacement | None = Field(
-        description="Le voisin sûr de l'aliment, qui respecte les allergies dites du foyer ; nul s'il n'y en "
-        "a pas."
+        description="Le voisin sûr de l'aliment, qui respecte les allergies dites du foyer et son régime "
+        "végétarien, avec sa quantité (sec pour cuit, au rendement de cuisson) ; nul s'il n'y en a pas."
     )
     allergies_known: bool = Field(
         description="Faux : le foyer n'a pas dit ses allergies, le remplaçant ne les a pas vérifiées."

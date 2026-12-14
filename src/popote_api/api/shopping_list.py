@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import reponses_erreur
+from popote_api.infra.db import Curseur
 from popote_api.schemas.shopping_list import ShoppingList
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
@@ -49,7 +50,10 @@ async def get_shopping_list(request: Request, member: PersonneDuFoyer) -> Respon
 
 async def read_shopping_list(member: MembreDuFoyer) -> ShoppingList:
     """La liste du foyer, lue dans la transaction de la personne : après un geste, elle le voit."""
-    curseur = member.personne.curseur
+    return await shopping_list_in(member.personne.curseur)
+
+
+async def shopping_list_in(curseur: Curseur) -> ShoppingList:
     await curseur.execute(READ)
     row = await curseur.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne

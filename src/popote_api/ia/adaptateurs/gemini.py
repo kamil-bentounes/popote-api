@@ -72,6 +72,8 @@ _MALFORMED = frozenset(
 # transitoire.
 _DAILY_QUOTA_MARKER = "PerDay"
 _INVALID_KEY = "API_KEY_INVALID"
+# Google answers 400 to any announced deadline below this one.
+_MINIMUM_SERVER_TIMEOUT_SECONDS = 10
 # 32 jetons par seconde d'audio, d'après la documentation de Gemini sur l'audio.
 _AUDIO_TOKENS_PER_SECOND = 32
 # Le plafond d'une requête groupée d'empreintes.
@@ -287,7 +289,10 @@ def _single_request(timeout_seconds: float) -> types.GenerateContentConfig:
     """Une requête et une seule : le SDK ne relance pas une réponse à suivre (`CONTINUATION`), facturée à
     chaque fois, et n'exécute aucun outil."""
     return types.GenerateContentConfig(
-        http_options=types.HttpOptions(timeout=math.ceil(timeout_seconds * 1000)),
+        # The task's own, shorter deadline is enforced by the callers' asyncio timeouts.
+        http_options=types.HttpOptions(
+            timeout=math.ceil(max(timeout_seconds, _MINIMUM_SERVER_TIMEOUT_SECONDS) * 1000)
+        ),
         automatic_continuation=False,
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )

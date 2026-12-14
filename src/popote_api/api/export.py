@@ -36,7 +36,7 @@ from popote_api.formats import jour_a_paris
 from popote_api.ia.export import thread_item
 from popote_api.ia.memoire import Memory
 from popote_api.infra.db import Curseur
-from popote_api.infra.stockage import Flux, ObjetIntrouvable, Stockage, StockageIndisponible
+from popote_api.infra.storage import ObjectNotFound, Storage, StorageUnavailable, Stream
 from popote_api.pagination import (
     TriCompose,
     TypeCle,
@@ -318,15 +318,15 @@ OCTETS: Final = {"schema": {"type": "string", "format": "binary"}}
 class _PhotoEnFlux(StreamingResponse):
     """Le flux d'une photo, qui rend sa connexion au stockage même si le client part avant la fin."""
 
-    def __init__(self, flux: Flux, *, media_type: str, headers: dict[str, str]) -> None:
-        super().__init__(flux.morceaux, media_type=media_type, headers=headers)
+    def __init__(self, flux: Stream, *, media_type: str, headers: dict[str, str]) -> None:
+        super().__init__(flux.chunks, media_type=media_type, headers=headers)
         self._flux = flux
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await self._flux.ferme()
+            await self._flux.close()
 
 
 @routeur_des_photos.get(
@@ -365,20 +365,20 @@ async def lit_une_photo(
         photo = await curseur.fetchone()
     if photo is None:
         raise Probleme(*PHOTO_INTROUVABLE)
-    stockage: Stockage = request.app.state.stockage
+    storage: Storage = request.app.state.storage
     try:
-        flux = await stockage.ouvre(photo["bucket"], photo["name"])
-    except ObjetIntrouvable as erreur:
+        flux = await storage.open_stream(photo["bucket"], photo["name"])
+    except ObjectNotFound as erreur:
         raise Probleme(*PHOTO_INTROUVABLE) from erreur
-    except StockageIndisponible as erreur:
+    except StorageUnavailable as erreur:
         journal.warning("Photo de l'export illisible : %s", erreur)
         raise Probleme(*STOCKAGE_INDISPONIBLE) from erreur
     extension = EXTENSIONS_DES_PHOTOS.get(photo["content_type"])
     en_tetes = EN_TETES_DE_LA_PHOTO | {
         "Content-Disposition": f'attachment; filename="{id}.{extension or "bin"}"'
     }
-    if flux.taille is not None:
-        en_tetes["Content-Length"] = str(flux.taille)
+    if flux.size is not None:
+        en_tetes["Content-Length"] = str(flux.size)
     return _PhotoEnFlux(
         flux, media_type=photo["content_type"] if extension else "application/octet-stream", headers=en_tetes
     )

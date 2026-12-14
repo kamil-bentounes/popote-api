@@ -28,7 +28,7 @@ from popote_api.domain.recipes.quantity import Container, LineState
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.household_learning import Grams
-from popote_api.schemas.recipes import IngredientFood, ServingValues, ValuesUnknown
+from popote_api.schemas.recipes import Appliance, IngredientFood, ServingValues, ValuesUnknown
 
 TITLE_MAX: Final = 120
 LINE_MAX: Final = 200
@@ -49,7 +49,6 @@ TEMPERATURE_MAX: Final = 1000
 # et le saut de ligne d'un texte collé passent.
 TEXT: Final = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"
 
-Appliance = Literal["four", "plaques"]
 Source = Literal["text", "link", "dictation", "photo", "manual", "invented", "correction"]
 SOURCE = (
     "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; "

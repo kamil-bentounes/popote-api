@@ -109,7 +109,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
 - **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
   flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
-  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là. Google refuse (`400`) un délai
+  annoncé sous 10 s : une tâche plus courte lui annonce 10 s et s'arrête chez nous à son heure.
 - **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
   `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
 - **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
@@ -1302,8 +1303,9 @@ en contient.
   chaque appel du tour en D5 ; le routeur n'envoie alors qu'à un maillon qui reçoit la santé, et 0323 écarte
   déjà le palier gratuit pour un foyer qui a une allergie.
 - **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
-  ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
-  n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
+  ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), dont un ingrédient
+  n'a pas de fiche d'allergènes, ou dont l'aliment reconnu n'est pas sûr (`private.aliment_sur`, 0662 : à
+  confirmer, pas reconnu, ou sans état écrit et sous 0,80 de confiance) : on échoue vers l'exclusion.
 - **Le prompt** (`systeme.v4.md`, et les suivants) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
   de proposer.
 - **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
