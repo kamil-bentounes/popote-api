@@ -165,12 +165,9 @@ const GARDES_DES_LECTURES = [
 // `private.allergies_du_foyer` n'est ouverte à aucun rôle ; sans paramètre, elle ne lit que le foyer de la session.
 // La journée (0582, I5c), pour la même raison (`private.journee_de` et `journee_du_membre`) : elle ne lit que la
 // personne de la session ou l'autre membre de son foyer, désigné par `moi` ou `l_autre`, jamais par un identifiant.
-// Les goûts du foyer (0620), pour la même raison (`private.gouts_du_foyer`) : ceux du seul foyer de la session.
+// Les goûts du foyer (0620), comme les allergies : `private.gouts_du_foyer` n'est ouverte à personne.
 const LECTURES_SOUS_ACCORD = [
-  'private.ia_allergies_du_contexte()',
-  'private.ia_gouts_du_contexte()',
-  'private.ia_journee_lue(date,text)',
-]
+  'private.ia_allergies_du_contexte()', 'private.ia_gouts_du_contexte()', 'private.ia_journee_lue(date,text)']
 
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {
