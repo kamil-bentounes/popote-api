@@ -253,12 +253,12 @@ class Settings(BaseSettings):
     # conteneur d'essai ne l'a pas : sans lui hors local, les clés manquent (journal sans clés, avertissement
     # au démarrage) ; en local il est tiré au hasard par processus. Posé, il fait 32 caractères au moins.
     identity_pepper: SecretStr | None = None
-    # Les limites de connexion, comptées en base (`security/limites_base.py`, migrations 0138 et
-    # 0151). Par IP : 20 essais par fenêtre de 15 min ; par COUPLE (compte, IP) : 5 essais par
-    # fenêtre ; au créneau de trop, blocage de la fenêtre qui double jusqu'à
-    # `connexion_attente_max_s` (24 h). Le COMPTE ENTIER, toutes IP confondues, ne se bloque
-    # qu'après 20 refus en 24 h, pour 60 min (S7c) : un tiers qui connaît l'adresse ne garde pas la
-    # personne dehors.
+    # Les limites de connexion, comptées en base (`security/limites_base.py`, migrations 0138,
+    # 0151 et 0523). Par IP : 20 essais par fenêtre de 15 min ; par COUPLE (compte, IP) : 5 essais
+    # par fenêtre ; au créneau de trop, blocage de la fenêtre qui double jusqu'à
+    # `connexion_attente_max_s` (24 h). Le COMPTE ENTIER, toutes IP inconnues confondues, se bloque
+    # après 20 refus en 24 h, 60 min qui doublent à chaque récidive jusqu'au même plafond : la
+    # force brute sur un code tient à ≈ 0,7 % par an ; un couple connu passe (S7c, 0152).
     connexion_essais_par_couple: int = Field(default=5, ge=1, le=1000)
     connexion_essais_par_ip: int = Field(default=20, ge=1, le=10000)
     connexion_fenetre_s: int = Field(default=900, ge=1, le=86400)
@@ -767,9 +767,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _le_plafond_d_attente_couvre_la_fenetre(self) -> Self:
-        # La base refuse un plafond plus court que la fenêtre : échouer au démarrage plutôt qu'à la connexion.
+        # La base refuse un plafond plus court que la fenêtre, ou que le premier blocage du compte entier
+        # qu'il borne (0523) : échouer au démarrage plutôt qu'à la connexion.
         if self.connexion_attente_max_s < self.connexion_fenetre_s:
             raise ValueError("connexion_attente_max_s : au moins connexion_fenetre_s.")
+        if self.connexion_blocage_compte_entier_s > self.connexion_attente_max_s:
+            raise ValueError("connexion_blocage_compte_entier_s : au plus connexion_attente_max_s.")
         return self
 
     @property

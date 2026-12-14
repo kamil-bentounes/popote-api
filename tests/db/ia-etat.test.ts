@@ -152,10 +152,13 @@ afterAll(async () => {
 // Les lectures de l'assistant (0320) sont `security invoker` : leurs gardes d'argument s'exécutent sous la session de la
 // personne. Elles ne lisent aucune donnée (un libellé fermé, un jour borné) ; toute autre fonction ouverte est une fuite.
 // Les gardes des lectures de l'assistant (0320, 0321), exécutées sous la session de la personne.
+// `ia_personne_lue` (0471, I22) lit un identifiant, celui de l'autre membre du foyer courant : sous la RLS de la
+// session, elle ne rend rien que la personne ne lise déjà.
 const GARDES_DES_LECTURES = [
   'private.ia_jour_lisible(date)',
   'private.ia_lieu_lisible(text)',
   'private.ia_nom_du_repas(text)',
+  'private.ia_personne_lue(text)',
   'private.ia_recherche_lisible(text)',
 ]
 // Les allergies du foyer (0329, I17f), que `ia_lit_contexte` lit sous la session : `security definer`, parce que

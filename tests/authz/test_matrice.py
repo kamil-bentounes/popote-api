@@ -1336,6 +1336,11 @@ def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _correction_ouverte(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.headers["Location"] == f"/api/v1/recipe-drafts/{reponse.json()['id']}"
+
+
 def _photo_gardee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
@@ -1359,6 +1364,12 @@ def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_incomplet(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est vide : il le trouve, et il manque de quoi le garder.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "brouillon_incomplet"
 
 
 def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -3411,6 +3422,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/recipes/{id}/corrections"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/corrections",
+        _correction_ouverte,
+        _recette_introuvable,
+        lambda _: {"id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
     ("PUT", "/api/v1/recipes/{id}/photo"): Cas(
         lambda monde: f"/api/v1/recipes/{monde.recette}/photo",
         _photo_gardee,
@@ -3429,6 +3448,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _brouillon_ecrit,
         _brouillon_introuvable,
         lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/answers"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/answers",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"question_id": "servings", "answer": {"kind": "servings", "servings": 4}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/keeps"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/keeps",
+        _brouillon_incomplet,
+        _brouillon_introuvable,
+        lambda _: {"force": True},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),

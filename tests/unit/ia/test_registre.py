@@ -7,9 +7,12 @@ Ces tests ne touchent pas la base : un outil qui l'atteindrait ici lèverait `Ba
 
 import re
 from collections import Counter
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -234,13 +237,99 @@ async def test_qui_n_accepte_que_moi_ou_l_autre(registry: Registry, name: str, w
     assert str(LEA) not in outcome.content
 
 
-@pytest.mark.parametrize("name", ["lire_ma_journee", "lire_la_semaine"])
-async def test_l_autre_membre_n_est_pas_encore_lu(registry: Registry, name: str) -> None:
-    """Avant I22, `l_autre` est refusé sans aller en base : la lecture de sa journée n'existe pas encore."""
-    outcome = await call(registry, name, {"qui": "l_autre"})
+@dataclass
+class ReadingBase:
+    """Une base qui rend `result` à toute lecture et garde la requête et ses paramètres."""
 
-    assert refused(outcome.content)
-    assert "autre membre" in outcome.content
+    result: dict[str, Any]
+    sent: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
+
+    @asynccontextmanager
+    async def personne(self, person: UUID) -> AsyncIterator["ReadingBase"]:
+        yield self
+
+    async def execute(self, query: str, parameters: tuple[object, ...]) -> None:
+        self.sent.append((query, parameters))
+
+    async def fetchone(self) -> dict[str, Any]:
+        return {"result": self.result}
+
+
+async def read_as_sam(registry: Registry, name: str, arguments: Any, base: ReadingBase) -> Outcome:
+    return await registry.run(
+        "repondre", ToolCall(name, arguments), replace(context(), base=cast(Base, base))
+    )
+
+
+def a_day(*, not_noted: bool | None) -> dict[str, Any]:
+    return {
+        "day": "2031-03-10",
+        "not_noted": not_noted,
+        "energy": 833,
+        "protein": 63,
+        "goals": {"set": True, "energy": 1777, "protein": 77},
+        "meals": [
+            {
+                "meal": "lunch",
+                "state": "eaten",
+                "dish": {"name": "Lentilles", "energy": 500, "protein": 30, "recette": "temoin-hors-liste"},
+                "extras": [{"name": "Yaourt", "energy": 333, "protein": 33, "planned": False}],
+                "extras_total": 1,
+            }
+        ],
+        "facts": ["temoin-hors-liste"],
+    }
+
+
+async def test_la_journee_de_l_autre_part_sous_son_origine(registry: Registry) -> None:
+    """Sa journée telle que l'écran du foyer la montre ; son jour « pas noté » reste à lui (nul en base)."""
+    base = ReadingBase(a_day(not_noted=None))
+
+    outcome = await read_as_sam(registry, "lire_ma_journee", {"qui": "l_autre"}, base)
+
+    assert base.sent == [("select public.ia_lit_ma_journee(%s, %s) as result", (None, "l_autre"))]
+    assert outcome.content == (
+        '<donnee origine="autre">{"day":"2031-03-10","energy":833,"protein":63,'
+        '"goals":{"defined":true,"energy":1777,"protein":77},"meals":[{"meal":"lunch","state":"eaten",'
+        '"dish":{"name":"Lentilles","energy":500,"protein":30},'
+        '"extras":[{"name":"Yaourt","energy":333,"protein":33,"planned":false}],"extras_total":1}]}</donnee>'
+    )
+
+
+async def test_la_semaine_de_l_autre_part_sous_son_origine(registry: Registry) -> None:
+    week = {
+        "from": "2031-03-10",
+        "days": [
+            {
+                "day": "2031-03-10",
+                "mine": [{"meal": "dinner", "state": "planned", "dish": "Curry"}],
+                "household": [{"meal": "dinner", "dish": "Curry", "people": 2}],
+            }
+        ],
+    }
+    base = ReadingBase(week)
+
+    outcome = await read_as_sam(registry, "lire_la_semaine", {"qui": "l_autre", "depuis": "2031-03-10"}, base)
+
+    assert base.sent == [
+        ("select public.ia_lit_la_semaine(%s, %s) as result", (date(2031, 3, 10), "l_autre"))
+    ]
+    assert outcome.content.split("\n") == [
+        '<donnee origine="autre">{"start":"2031-03-10","days":[{"day":"2031-03-10",'
+        '"meals":[{"meal":"dinner","state":"planned","dish":"Curry"}]}]}</donnee>',
+        '<donnee origine="foyer">{"days":[{"day":"2031-03-10",'
+        '"dishes":[{"meal":"dinner","dish":"Curry","people":2}],"dishes_total":1}]}</donnee>',
+    ]
+
+
+async def test_ma_journee_reste_la_mienne(registry: Registry) -> None:
+    base = ReadingBase(a_day(not_noted=False))
+
+    outcome = await read_as_sam(registry, "lire_ma_journee", {}, base)
+
+    assert base.sent == [("select public.ia_lit_ma_journee(%s, %s) as result", (None, "moi"))]
+    assert outcome.content.startswith('<donnee origine="moi">{"day":"2031-03-10","not_noted":false,')
+    assert "temoin-hors-liste" not in outcome.content
 
 
 @pytest.mark.parametrize("arguments", [None, [], "lire", {"recherche": "x" * 81}, {"recherche": ""}])
