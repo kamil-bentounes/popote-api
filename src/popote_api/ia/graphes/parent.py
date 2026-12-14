@@ -520,10 +520,12 @@ def build_thread_graph(
         posed = None if block == state.get("awaited_recap") else block
         messages = [
             *(
-                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None)
+                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None, action=None)
                 for text in [*said, state["demand"]]
             ),
-            ThreadMessage(role="assistant", at=at, segments=answer["segments"], block_ref=posed),
+            ThreadMessage(
+                role="assistant", at=at, segments=answer["segments"], block_ref=posed, action=answer["action"]
+            ),
         ]
         return _appended(state, messages) | {"issue": "repondu"}
 
@@ -555,7 +557,7 @@ def build_thread_graph(
         effect = state.get("effect")
         segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today)
         message = ThreadMessage(
-            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
+            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None, action=None
         )
         answer = Answer(
             segments=segments,

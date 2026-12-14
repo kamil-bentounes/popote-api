@@ -54,6 +54,7 @@ class ThreadMessage(TypedDict):
     at: str
     segments: list[Segment]
     block_ref: BlockRef | None
+    action: Go | Ask | None
 
 
 # Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.

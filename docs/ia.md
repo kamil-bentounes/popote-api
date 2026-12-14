@@ -801,8 +801,9 @@ journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le d�
   viennent du dernier point complet (`dernier_point_complet`, `Memory.values_at`) : un tour en cours ou coupé
   n'y laisse rien, `last_turn` dit son état. Un point élagué entre la lecture du fil et celle du point (un tour
   vient de finir) fait relire le fil une fois. Seuls les champs du contrat sortent de l'état : un message y
-  est `{role, at, segments, block_ref}`, ce que le graphe y garde d'autre (la sortie brute d'un fournisseur)
-  reste en base. Le bloc en attente non échu sort avec sa charge.
+  est `{role, at, segments, block_ref, action}`, ce que le graphe y garde d'autre (la sortie brute d'un
+  fournisseur) reste en base. `action` est le bouton de la réponse (`naviguer`), pour qu'un fil relu le montre
+  encore ; un message gardé avant lui se relit avec `action: null`. Le bloc en attente non échu sort avec sa charge.
 - **Lister** : le dernier actif d'abord, par curseur (`limit`, `cursor`), avec un `ETag`.
 - **Effacer** : `private.ia_efface_le_fil`, par `ia_fil_du_membre` (le foyer, la personne, puis le fil), entre
   au journal `ia_effacement` et efface le fil avec ses tours, ses blocs et les points de toutes ses générations.

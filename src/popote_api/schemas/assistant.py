@@ -218,11 +218,34 @@ class BlockRef(Sortie):
     version: int
 
 
+class GoAction(Sortie):
+    type: Literal["go"]
+    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
+    title: str
+    params: dict[str, str | int]
+
+
+class AskAction(Sortie):
+    type: Literal["ask"]
+    question: str
+    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
+
+
+Action = Annotated[GoAction | AskAction, Field(discriminator="type")]
+
+
 class ThreadMessage(Sortie):
     role: Literal["person", "assistant"]
     at: datetime
     segments: list[Segment]
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+    action: Action | None = Field(description="Le bouton de la réponse, comme au tour.")
+
+    @classmethod
+    def kept(cls, message: Mapping[str, Any]) -> Self:
+        """Un message gardé dans l'état du fil, sans ce que le contrat ne nomme pas. Un message gardé avant
+        que l'état ne garde le bouton n'a pas la clé `action` : il se relit sans bouton."""
+        return cls.model_validate({"action": None} | dict(message))
 
 
 BlockState = Literal["pending", "validated", "abandoned", "expired"]
@@ -447,25 +470,12 @@ class TurnRequest(Entree):
     target: TurnTarget | None = Field(default=None, description="Absente hors de l'écran d'accueil.")
 
 
-class GoAction(Sortie):
-    type: Literal["go"]
-    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
-    title: str
-    params: dict[str, str | int]
-
-
-class AskAction(Sortie):
-    type: Literal["ask"]
-    question: str
-    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
-
-
 class TurnReply(Sortie):
     """La réponse d'un tour : l'événement `fin` du flux, et le corps d'un rejeu du même `turn_id`."""
 
     turn_id: UUID
     segments: list[Segment]
-    action: Annotated[GoAction | AskAction, Field(discriminator="type")] | None = Field(
+    action: Action | None = Field(
         description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
     )
     mode: Literal["normal", "reduced", "rest"] = Field(

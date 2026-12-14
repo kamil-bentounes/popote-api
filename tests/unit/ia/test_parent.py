@@ -222,6 +222,13 @@ async def test_un_nom_d_ecran_va_a_naviguer_sans_aucun_appel(demand: str, action
     assert turn.answer.contexts == []
 
 
+async def test_le_bouton_d_une_reponse_reste_dans_le_fil_relu() -> None:
+    state = await Turn().play("Emmène-moi au frigo")
+
+    person, assistant = state["messages"]
+    assert (person["action"], assistant["action"]) == (None, go("/frigo", "Frigo"))
+
+
 @pytest.mark.parametrize(
     "demand",
     [
@@ -526,12 +533,14 @@ async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse(
             "at": STARTED_AT.isoformat(),
             "segments": [{"t": "txt", "v": "qu'est-ce que je mange ce soir ?"}],
             "block_ref": None,
+            "action": None,
         },
         {
             "role": "assistant",
             "at": STARTED_AT.isoformat(),
             "segments": [{"t": "txt", "v": "réponse de repondre"}],
             "block_ref": None,
+            "action": None,
         },
     ]
 

@@ -725,6 +725,7 @@ class _SummaryInput(_Closed):
                 "at": _MONDAY.isoformat(),
                 "segments": [{"t": "txt", "v": message.texte}],
                 "block_ref": None,
+                "action": None,
             }
             for message in self.messages
         ]

@@ -33541,6 +33541,32 @@
       },
       "ThreadMessage": {
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ask": "#/components/schemas/AskAction",
+                    "go": "#/components/schemas/GoAction"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskAction"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bouton de la réponse, comme au tour.",
+            "title": "Action"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -33577,7 +33603,8 @@
           "role",
           "at",
           "segments",
-          "block_ref"
+          "block_ref",
+          "action"
         ],
         "title": "ThreadMessage",
         "type": "object"
