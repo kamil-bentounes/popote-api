@@ -49,8 +49,8 @@ SANS_ROUTE = "(aucune)"
 MESSAGE_RETIRE = "(message retiré : formé sans modèle)"
 _MARQUE = "_popote_journal"
 # Les journaux des SDK de modèles et de ce qui les porte : à `debug`, ils écrivent le corps des requêtes
-# (consignes, données du foyer) et des réponses ; `httpx` écrit chaque requête à `info`, adresse comprise, et
-# celle de l'API des mots de passe divulgués porte la plage SHA-1 du mot de passe.
+# (consignes, données du foyer) et des réponses ; `httpx` écrit chaque requête à `info`, adresse comprise
+# (celle d'un abonnement push est un secret).
 JOURNAUX_REDUITS = (
     "google_genai",
     "google.genai",
@@ -172,8 +172,15 @@ def configure(flux: TextIO | None = None) -> None:
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
     logging.getLogger("uvicorn.access").disabled = True
-    # Le silence ne dépend pas de l'import d'un module (`infra.fuites` relève aussi `httpx`) ; `httpcore`
-    # trace l'hôte et le port à DEBUG, adresse de push comprise.
+    tait_les_journaux_bavards()
+
+
+def tait_les_journaux_bavards() -> None:
+    """Relève à `WARNING` le niveau de `JOURNAUX_REDUITS`, journal JSON posé ou non.
+
+    Le silence ne dépend pas de l'import d'un module ; `httpcore` trace l'hôte et le port à DEBUG, adresse de
+    push comprise.
+    """
     for nom in JOURNAUX_REDUITS:
         logging.getLogger(nom).setLevel(logging.WARNING)
 

@@ -28,6 +28,7 @@ from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
 from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.classe_operations import ModelLabelClassifier
 from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.graphes.lire_une_photo import PhotoReader
 from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
@@ -40,7 +41,6 @@ from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
 from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
-from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
@@ -70,6 +70,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     llm_config = load_llm_config()
     if settings.json_logs:
         journal.configure()
+    else:
+        journal.tait_les_journaux_bavards()
     base = Base.depuis_dsn(
         _secret(settings.database_url),
         _secret(settings.database_url_internal),
@@ -190,11 +192,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.page_reader = read_page
     # Sans hôte admis, l'image d'un site ne se lit pas : la carte se montre sans photo.
     app.state.site_images = SiteImages(settings.hotes_des_images_admis)
-    app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
-    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
-    app.state.classeur_des_libelles = None
+    # Sans clé de modèle, rien ne part au modèle ; avec, rien non plus tant que `budget_classement_par_modele`
+    # est fermé.
+    app.state.classeur_des_libelles = ModelLabelClassifier(router) if router is not None else None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
