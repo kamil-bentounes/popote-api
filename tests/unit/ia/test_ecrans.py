@@ -92,7 +92,7 @@ def test_l_enumeration_des_ecrans_suit_le_catalogue() -> None:
     [
         (SANS_FOYER, {"/compte", "/compte/supprimer"}),
         (MEMBRE, {"/", "/frigo", "/foyer", "/compte/quitter"}),
-        (RESPONSABLE, {"/", "/foyer", "/foyer/retirer/$id"}),
+        (RESPONSABLE, {"/", "/foyer", "/foyer/retirer/$id", "/cuisiner/nouvelle"}),
     ],
 )
 def test_un_ecran_s_ouvre_selon_la_personne(viewer: Viewer, ouverts: set[str]) -> None:
@@ -108,7 +108,7 @@ def test_un_ecran_s_ouvre_selon_la_personne(viewer: Viewer, ouverts: set[str]) -
         # Retirer qui ? Seul dans le foyer, il n'y a personne.
         (SEUL, {"/foyer/retirer/$id"}),
         # Tant que l'écran n'existe pas dans le front, personne n'y va.
-        (RESPONSABLE, {"/cuisiner/nouvelle", "/reglages/aide/bug"}),
+        (RESPONSABLE, {"/reglages/aide/bug"}),
     ],
 )
 def test_un_ecran_reste_ferme_a_qui_n_y_a_pas_acces(viewer: Viewer, fermes: set[str]) -> None:

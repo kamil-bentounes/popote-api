@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from popote_api.ia.adaptateurs.base import ToolCall
 from popote_api.ia.charge import READ_IN_APP, SENT, DataCategory, Provenance, TurnAliases
-from popote_api.ia.outils.ecrans import CATALOGUE_PATH, Viewer, load_catalogue
+from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.outils.lecture import Day, fit
 from popote_api.ia.outils.outil import Limits, Outcome, ToolContext
 from popote_api.ia.outils.registre import (
@@ -505,15 +505,12 @@ async def test_une_destination_porte_le_libelle_du_serveur(registry: Registry) -
 
 
 async def test_un_ecran_pas_encore_livre_n_est_pas_propose(registry: Registry) -> None:
-    outcome = await call(registry, "proposer_navigation", {"ecran": "/cuisiner/nouvelle"})
+    outcome = await call(registry, "proposer_navigation", {"ecran": "/reglages/aide/bug"})
 
     assert outcome.destination is None and refused(outcome.content)
 
 
-async def test_un_parametre_invalide_est_ecarte_jamais_corrige(tmp_path: Path) -> None:
-    catalogue = CATALOGUE_PATH.read_text(encoding="utf-8").replace("available: false", "available: true")
-    (tmp_path / "ecrans.yaml").write_text(catalogue, encoding="utf-8")
-    delivered = load_registry(load_catalogue(tmp_path / "ecrans.yaml"))
+async def test_un_parametre_invalide_est_ecarte_jamais_corrige(registry: Registry) -> None:
     in_two_days = str(TODAY + timedelta(days=2))
 
     for proposed, settled in [
@@ -522,7 +519,7 @@ async def test_un_parametre_invalide_est_ecarte_jamais_corrige(tmp_path: Path) -
         ({"jour": str(TODAY + timedelta(days=31)), "parts": 0}, {}),
     ]:
         outcome = await call(
-            delivered, "proposer_navigation", {"ecran": "/cuisiner/nouvelle", "parametres": proposed}
+            registry, "proposer_navigation", {"ecran": "/cuisiner/nouvelle", "parametres": proposed}
         )
 
         assert outcome.destination is not None
