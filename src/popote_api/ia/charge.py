@@ -320,6 +320,65 @@ class Pseudonyms:
         return replace(call, system=self.mask(call.system), messages=messages)
 
 
+class DataCategory(StrEnum):
+    """Ce que « Ce que je sais de toi » nomme (spec foyer-réglages § 9.3), en codes que l'écran traduit."""
+
+    FIRST_NAME = "first_name"
+    EMAIL_ADDRESS = "email_address"
+    HOUSEHOLD_NAME = "household_name"
+    # Ses objectifs, ses jauges, ses repas prévus et notés (`SENT_FROM_THE_OTHER_MEMBER`).
+    OTHER_MEMBER_DAY = "other_member_day"
+    WEIGHT = "weight"
+    MY_GOALS = "my_goals"
+    MY_MEALS = "my_meals"
+    WEEK = "week"
+    FRIDGE = "fridge"
+    SHOPPING = "shopping"
+    RECIPES = "recipes"
+    FACTS = "facts"
+    ALLERGIES = "allergies"
+    PHOTOS = "photos"
+    VOICE = "voice"
+
+
+# Ce que les outils et les lectures d'avance de l'assistant lisent dans l'appli ; les allergies, seulement
+# pour que le serveur juge une recette inventée.
+READ_IN_APP: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.FACTS,
+    DataCategory.ALLERGIES,
+)
+# Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
+# plus du texte libre.
+SENT: Final = (
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.FACTS,
+    DataCategory.PHOTOS,
+    DataCategory.VOICE,
+)
+# Ce qui ne part jamais. Le pare-feu cherche le prénom et l'adresse dans chaque appel ; les autres, aucune
+# projection ne les porte : le serveur ne tient pas le poids, et ne lit pas le nom du foyer pour l'assistant.
+NEVER_SENT: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.EMAIL_ADDRESS,
+    DataCategory.HOUSEHOLD_NAME,
+    DataCategory.WEIGHT,
+)
+
+
 class PayloadRefusedError(ModelError):
     """Le pare-feu a trouvé ce qui ne doit jamais partir : l'appel n'est pas fait (alerte de sécurité)."""
 

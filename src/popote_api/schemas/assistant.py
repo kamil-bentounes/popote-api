@@ -23,6 +23,7 @@ from popote_api.ia.blocs import (
     MealRecap,
     Unit,
 )
+from popote_api.ia.charge import DataCategory
 from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.llm_config import PresetName
@@ -105,6 +106,25 @@ class DataService(Sortie):
 
 class DataServices(Sortie):
     services: list[DataService]
+
+
+class SentToProvider(Sortie):
+    data: list[DataCategory] = Field(description="Les données de l'appli qui peuvent partir au fournisseur.")
+    free_text: Literal[True] = Field(
+        description="Toute phrase écrite ou dite à Popote part au fournisseur, les prénoms du foyer masqués."
+    )
+    never: list[DataCategory] = Field(
+        description=(
+            "Ce qui ne part jamais : le pare-feu de charge refuse tout appel qui porte un prénom ou une "
+            "adresse ; le reste, aucune donnée envoyée ne le porte."
+        )
+    )
+
+
+class PopoteKnows(Sortie):
+    read_in_app: list[DataCategory] = Field(description="Ce que Popote lit dans l'appli pour répondre.")
+    sent_to_provider: SentToProvider
+    services: list[DataService] = Field(description="Les mêmes que `GET /assistant/services`.")
 
 
 class ScreenOffer(Sortie):

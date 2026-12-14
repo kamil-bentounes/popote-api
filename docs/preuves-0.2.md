@@ -790,3 +790,25 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
     - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
     - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
     - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.
+
+## « Foyer et réglages » : les critères qui passent par l'assistant (G24)
+
+Les critères de la spec Foyer (v2) que l'API porte et qui demandent l'assistant, et le test qui prouve
+chacun ; modèles simulés, aucun appel payant.
+
+| Critère | Preuve |
+|---|---|
+| 1 : la carte « Popote et moi » dit son état | `test_etat_des_reglages.py` (§ « Popote et moi », 0543), `test_reglages_http.py` |
+| 14 : les restes du foyer, sans plafond chiffré, les mêmes pour Léa | `ia/test_popote_usage.py`, `ia/test_limite.py` |
+| 15 : régler en parlant, rien avant « Valider » au toucher | `ia/test_regler_en_parlant.py` (G22) ; « supprime mon compte » : `unit/ia/test_naviguer.py` |
+| 29 : le fil et les faits de Léa hors de l'export de Sam | `ia/test_export.py` ; ses habitudes, avec leur table (plan IA) |
+| 35 : la limite du jour coupe les réponses et les réglages à la voix | `ia/test_sse_base.py` (limite en route), `ia/test_regler_en_parlant.py` (au repos) |
+| 40 : « Ce que je sais », une seule source avec le pare-feu | `ia/test_popote_connait.py`, `unit/ia/test_charge.py`, `ia/test_repondre_base.py` (nom du foyer) |
+| 47 : « Ce que j'ai retenu » montre ses faits et ses habitudes | `authz/test_ia_faits.py` (G9b, avec les faits du plan IA) |
+
+Critère 40 : le prénom et l'adresse, le pare-feu les cherche dans chaque appel et refuse l'appel ; le nom du
+foyer, aucune projection ne le porte (prouvé sur le graphe `repondre`, qui lit tout ce qu'il peut) ; le poids, le
+serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces deux-là, mais la liste blanche des
+projections : un nom de foyer écrit par la personne elle-même part comme une phrase. Les objectifs, les jauges et
+les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
+part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
