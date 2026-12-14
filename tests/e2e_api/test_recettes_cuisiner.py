@@ -24,7 +24,7 @@ import httpx
 import pytest
 import yaml
 from _client import application_de_test, client_de, cookie
-from _dictee import ADMITTED, CATALOGUE, LINK_TABLES, REGISTRY
+from _dictee import ADMITTED, CATALOGUE, LINK_TABLES, MANUAL, REGISTRY
 from _fabrique import Fabrique
 from _ia import Settings
 from _site_local import PUBLIC_IP, SITE, LocalSite, authority_and_leaf, html, redirect, robots, served_site
@@ -260,7 +260,9 @@ async def scene(
     del settings  # l'assistant actif et ses plafonds larges, posés pour la durée du test
     link = f"{ProviderTier.GEMINI_PAID}/essai-{uuid4().hex[:12]}"
     model = SimulatedModel({link: []})
-    assistant = Assistant(served_first_by(link), {ProviderTier.GEMINI_PAID: model}, CATALOGUE, REGISTRY)
+    assistant = Assistant(
+        served_first_by(link), {ProviderTier.GEMINI_PAID: model}, CATALOGUE, REGISTRY, MANUAL
+    )
     app = application_de_test(base, monkeypatch)
     app.state.assistant = assistant
     app.state.recipe_reader = assistant.recipe_reader(base)
