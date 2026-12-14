@@ -112,6 +112,10 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # tour, que le fil est à la personne et au foyer de la session ; seuls l'identifiant et la version du
     # bloc en sortent (I13c).
     "ia/blocs.py",
+    # Corriger et oublier un fait de l'assistant : `ia_corrige_un_fait` et `ia_supprime_un_fait` sont
+    # réservées à `popote_api` et ne touchent qu'un fait de la personne ou de son foyer ; la lecture passe par
+    # la RLS (I11d).
+    "api/assistant.py",
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",

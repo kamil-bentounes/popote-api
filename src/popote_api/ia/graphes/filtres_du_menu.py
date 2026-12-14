@@ -66,21 +66,32 @@ class PhraseFilterReader:
             household_id=household_id,
             person_id=person_id,
             turn_id=uuid4(),
-            system=self.prompt.substitute(appliances=", ".join(f"`{code}`" for code in sorted(appliances))),
-            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(phrase))),)),),
+            system=filters_system(self.prompt, appliances),
+            messages=(filters_message(phrase, pseudonyms),),
             member_names=member_names,
             carries_health_data=self.health.mentioned_in((phrase,)),
         )
         match await self.router.structure(request, PhraseFilters):
             case Served(value=structured):
-                said = structured.value
-                return FilterReading(
-                    dish_types=tuple(dish_type.value for dish_type in said.exclude_dish_types),
-                    foods=tuple(pseudonyms.unmask(food) for food in said.exclude_foods),
-                    appliance=said.want_appliance,
-                    max_minutes=said.max_minutes,
-                )
+                return filter_reading(structured.value, pseudonyms)
             case Unavailable() as unavailable:
                 return unavailable
             case Declined() | Restart():
                 return None
+
+
+def filters_system(prompt: Template, appliances: frozenset[str]) -> str:
+    return prompt.substitute(appliances=", ".join(f"`{code}`" for code in sorted(appliances)))
+
+
+def filters_message(phrase: str, pseudonyms: Pseudonyms) -> Message:
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(phrase))),))
+
+
+def filter_reading(said: PhraseFilters, pseudonyms: Pseudonyms) -> FilterReading:
+    return FilterReading(
+        dish_types=tuple(dish_type.value for dish_type in said.exclude_dish_types),
+        foods=tuple(pseudonyms.unmask(food) for food in said.exclude_foods),
+        appliance=said.want_appliance,
+        max_minutes=said.max_minutes,
+    )

@@ -1,6 +1,8 @@
 """`POST /api/v1/me/push-subscriptions/{id}/test-notifications` : un essai, 5 par heure et par personne."""
 
 import logging
+import math
+import time
 from collections.abc import AsyncIterator, Callable
 from uuid import UUID, uuid4
 
@@ -153,15 +155,18 @@ class TestLeQuota:
         app = application()
         session = fabrique.session(sam.id)
         abonnement, _ = await abonne(app, session, Abonne())
+        debut = time.monotonic()
         for _ in range(5):
             assert (await essaie(app, session, abonnement)).status_code == 202
 
         reponse = await essaie(app, session, abonnement)
+        ecoule = time.monotonic() - debut
 
         assert reponse.status_code == 429
         assert reponse.json()["code"] == "quota_notifications_essai"
-        # Le plus ancien des cinq libère sa place une heure après lui : moins d'une seconde s'est écoulée.
-        assert 3599 <= int(reponse.headers["Retry-After"]) <= 3600
+        # Le plus ancien des cinq libère sa place une heure après lui, moins le temps écoulé depuis : la borne
+        # suit la mesure, car une CI chargée met plus d'une seconde à jouer les six essais.
+        assert 3600 - math.ceil(ecoule) <= int(reponse.headers["Retry-After"]) <= 3600
         assert len(essais_en_file(fabrique, abonnement)) == 5
         assert len(service.recues) == 5
         assert essais_comptes(fabrique, sam) == 5

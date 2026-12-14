@@ -27,6 +27,7 @@ from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
 from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.classe_operations import ModelLabelClassifier
 from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.graphes.lire_une_photo import PhotoReader
 from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
@@ -187,8 +188,9 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.page_reader = read_page
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
-    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
-    app.state.classeur_des_libelles = None
+    # Sans clé de modèle, rien ne part au modèle ; avec, rien non plus tant que `budget_classement_par_modele`
+    # est fermé.
+    app.state.classeur_des_libelles = ModelLabelClassifier(router) if router is not None else None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()

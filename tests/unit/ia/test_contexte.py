@@ -1,0 +1,60 @@
+"""Le contexte du foyer d'un tour (I7b, I17f) : ce que le modèle lit de la lecture de la base."""
+
+from typing import Any
+
+from popote_api.ia.contexte import household_context
+from popote_api.ia.graphes.etat import HouseholdContext
+
+TODAY = {
+    "day": "2026-12-13",
+    "not_noted": True,
+    "energy": 0,
+    "protein": 0,
+    "goals": {"set": False, "energy": None, "protein": None},
+    "meals": [],
+}
+
+
+def read(allergies: list[str], today: dict[str, Any] = TODAY) -> dict[str, Any]:
+    return {
+        "today": today,
+        "expiring": [],
+        "expiring_total": 0,
+        "facts": [],
+        "facts_total": 0,
+        "allergies": allergies,
+    }
+
+
+def test_sans_allergie_le_contexte_ne_porte_aucune_donnee_de_sante() -> None:
+    context = household_context(read([]))
+
+    assert not context.carries_health_data
+    assert "allergies" not in context.content
+
+
+def test_les_allergies_du_foyer_se_lisent_en_francais_et_passent_le_tour_en_sante() -> None:
+    context = household_context(read(["milk", "peanut", "tree_nut"]))
+
+    assert context.carries_health_data
+    assert (
+        '<donnee origine="foyer">{"allergies":["lait","arachide","fruits à coque"]}</donnee>'
+        in context.content
+    )
+
+
+def test_les_allergies_restent_quand_le_reste_du_contexte_ne_tient_pas() -> None:
+    meal = {
+        "meal": "lunch",
+        "state": "eaten",
+        "dish": {"name": "gratin " * 1000, "energy": 500, "protein": 20},
+        "extras": [],
+        "extras_total": 0,
+    }
+    context = household_context(read(["sesame"], {**TODAY, "meals": [meal]}))
+
+    assert context == HouseholdContext(
+        '<donnee origine="foyer">{"allergies":["sésame"]}</donnee>\n'
+        '<donnee origine="systeme">{"refused":"Le résultat est trop long, même raccourci."}</donnee>',
+        carries_health_data=True,
+    )
