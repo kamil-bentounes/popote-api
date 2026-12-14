@@ -13,7 +13,8 @@ propriétaire.
 
 `admission_errors` vérifie, en test sur le dépôt (l'image ne livre pas les rapports), que chaque admission de
 `llm-config.yaml` cite un rapport qui la prouve : réel, accepté, le jeu entier passé, sur la tâche de la
-chaîne, le maillon admis et la réflexion que la chaîne lui donne.
+chaîne (les deux niveaux de `repondre` partagent un jeu), le maillon admis et la réflexion que la chaîne lui
+donne.
 
 Sortie : 0 fait, 2 refusé.
 """
@@ -32,6 +33,7 @@ from popote_api.ia.evals.jeux import OVERALL
 from popote_api.ia.evals.juge import with_grading_task
 from popote_api.ia.evals.metriques import Difference, Rate, paired_difference
 from popote_api.ia.evals.rapport import BASELINE_COLUMNS, PRIVATE
+from popote_api.ia.graphes import repondre
 from popote_api.ia.llm_config import LlmConfig, load_llm_config
 
 # Le petit est gardé à 1 point au plus du fort sur chaque mesure, la borne haute de l'écart apparié à 4 points
@@ -41,6 +43,9 @@ KEEP_SMALL_HIGH: Final = 4.0
 # Le coût réel d'une tâche ne passe pas 1,3 fois son coût visé (plan 0.5 IA, § 4).
 TARGET_FACTOR: Final = Fraction(13, 10)
 _DONE, _REFUSED = 0, 2
+# Le jeu de `repondre` passe tous les appels du graphe, l'escalade comprise, sur le maillon évalué : son
+# rapport prouve les deux niveaux du graphe.
+_ANSWER_TASKS: Final = frozenset(repondre.TASKS.values())
 
 
 class BaselineError(Exception):
@@ -91,7 +96,7 @@ def admission_errors(config: LlmConfig, reports: Path) -> list[str]:
 def _unproven(report: Mapping[str, Any], task: str, link: str, thinking: str | None) -> str | None:
     if (reason := _incomplete(report)) is not None:
         return reason
-    if report["tache"] != task:
+    if report["tache"] != task and not {report["tache"], task} <= _ANSWER_TASKS:
         return f"le rapport mesure la tâche {report['tache']}"
     if report["maillon"] != link:
         return f"le rapport mesure {report['maillon']}"
