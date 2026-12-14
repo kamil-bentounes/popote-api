@@ -192,7 +192,7 @@ async def test_sans_signature_valide_404_et_rien_n_est_lu(
     assert lectures_de(monde, branchement) == []
 
 
-async def test_sans_banque_configuree_la_passe_est_indisponible(
+async def test_sans_banque_configuree_la_passe_le_dit(
     monde: Monde, banque: Banque, application: FastAPI
 ) -> None:
     branchement = await connectee(monde, banque)
@@ -200,7 +200,7 @@ async def test_sans_banque_configuree_la_passe_est_indisponible(
 
     reponse = await passe(application)
 
-    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_indisponible"
+    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_non_configuree"
     assert lectures_de(monde, branchement) == []
 
 
@@ -509,7 +509,7 @@ async def test_la_verification_exige_la_signature_et_la_banque(
     sans_banque = await verifie(application, [identifiant])
 
     assert sans_signature.status_code == 404
-    assert sans_banque.status_code == 503 and sans_banque.json()["code"] == "banque_indisponible"
+    assert sans_banque.status_code == 503 and sans_banque.json()["code"] == "banque_non_configuree"
 
 
 async def test_la_verification_ne_journalise_ni_session_ni_fermeture(

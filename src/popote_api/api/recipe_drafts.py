@@ -29,6 +29,7 @@ catalogue.
 """
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict
 from decimal import Decimal
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID, uuid4
@@ -631,20 +632,10 @@ def recipe_to_keep(
 def _kept_values(
     values: nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh | None,
 ) -> dict[str, float] | None:
-    if not isinstance(values, nutrition.ServingValues) or values.grams.value <= 0:
+    kept = nutrition.stored(values)
+    if kept is None:
         return None
-    return {
-        "grams": float(values.grams.value),
-        "kcal": float(values.kcal.value),
-        "protein_g": float(values.protein_g.value),
-        "fiber_g": float(values.fiber_g.value),
-        "carb_g": float(values.carb_g.value),
-        "fat_g": float(values.fat_g.value),
-        "kcal_margin": float(values.kcal.high - values.kcal.value),
-        "protein_g_margin": float(values.protein_g.value - values.protein_g.low),
-        # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
-        "coverage": 1,
-    }
+    return {name: float(value) for name, value in asdict(kept).items()}
 
 
 async def _row(cursor: Curseur, draft: UUID) -> Mapping[str, Any] | None:

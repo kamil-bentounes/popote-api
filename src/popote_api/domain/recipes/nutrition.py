@@ -64,6 +64,23 @@ class NothingToWeigh:
 
 
 @dataclass(frozen=True)
+class StoredValues:
+    """Une ligne de `recipe_nutrition`, que lisent la liste et « Propose-moi » : les valeurs par part, et
+    l'écart à la fourchette du côté qui compte pour chacune (« Protéiné » lit la borne basse)."""
+
+    grams: Decimal
+    kcal: Decimal
+    protein_g: Decimal
+    fiber_g: Decimal
+    carb_g: Decimal
+    fat_g: Decimal
+    kcal_margin: Decimal
+    protein_g_margin: Decimal
+    # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
+    coverage: int = 1
+
+
+@dataclass(frozen=True)
 class _Weighed:
     grams: Decimal
     low: Decimal
@@ -136,6 +153,22 @@ def values_per_serving(
         fat_g=per_serving(lambda food: food.fat_g, _TENTH),
         salt_g=per_serving(lambda food: food.salt_g, _TENTH),
         grams=per_serving(lambda _food: Decimal(100), _WHOLE),  # cent grammes pour cent grammes : la masse
+    )
+
+
+def stored(values: ServingValues | UnknownValues | NothingToWeigh | None) -> StoredValues | None:
+    """Ce que `recipe_nutrition` garde des valeurs : rien si elles sont inconnues ou ne pèsent rien."""
+    if not isinstance(values, ServingValues) or values.grams.value <= 0:
+        return None
+    return StoredValues(
+        grams=values.grams.value,
+        kcal=values.kcal.value,
+        protein_g=values.protein_g.value,
+        fiber_g=values.fiber_g.value,
+        carb_g=values.carb_g.value,
+        fat_g=values.fat_g.value,
+        kcal_margin=values.kcal.high - values.kcal.value,
+        protein_g_margin=values.protein_g.value - values.protein_g.low,
     )
 
 
