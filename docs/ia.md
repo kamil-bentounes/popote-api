@@ -323,8 +323,13 @@ valable, le plafond global n'est pas comparé (le rapport le dit). Le rapport é
 prévenu sur ses appareils (`ai_weekly_report`, « Le rapport de la semaine de l'assistant est prêt. », reporté
 après les heures calmes) ; relancé pour la même semaine, il récrit le rapport sans prévenir deux fois.
 
-- **Pas encore** : la banque (K9) : sa mesure, `ops/ia_banque_mesure.py`, n'existe pas ; le rapport la dit non
-  mesurée.
+La section « Banque » porte la mesure sur données réelles (K9, `ops/ia_banque_mesure.py`, migration 0564) :
+parmi les opérations du joint qu'une règle apprise du modèle a rangées et que le foyer a validées dans la
+semaine, combien gardées telles quelles, combien corrigées (l'étiquette posée a changé la charge proposée,
+`budget_operation.model_charge_id`), et le taux gardé. Des nombres seulement : la requête ne lit ni libellé, ni
+montant, ni foyer. En deçà de 10 opérations, pas de taux ; sous 85 % gardées, le rapport dit de couper le
+classement par le modèle (`POPOTE_BUDGET_CLASSEMENT_PAR_MODELE=false`) ; le classement par règles continue.
+Une opération corrigée après sa validation compte de nouveau la semaine de sa correction.
 
 ## Les compteurs de maillon
 

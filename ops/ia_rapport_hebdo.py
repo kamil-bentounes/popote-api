@@ -3,7 +3,8 @@
 
 Lit la semaine finie (du lundi 6 h au lundi 6 h, heure de Paris, les fenêtres des plafonds) dans le suivi en
 ligne : coût par tâche et par maillon, modes réduit et repos, échecs, chiffres retirés faute de source,
-premier mot par maillon, « Ce n'est pas ça » par nœud, réponses au modèle fort, alertes ouvertes. Il en tire
+premier mot par maillon, « Ce n'est pas ça » par nœud, réponses au modèle fort, opérations de la banque
+rangées par le modèle puis gardées ou corrigées (K9, `ia_banque_mesure.py`), alertes ouvertes. Il en tire
 trois alertes : coût projeté au-delà d'un plafond, fort au-delà de 1,3 fois sa part visée, « Ce n'est pas ça »
 au-delà de 5 % sur un nœud.
 
@@ -26,22 +27,21 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Final
-from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
 from _geste import Say, dry_run, run
+from _semaine import PARIS, WEEK_DAYS, last_full_week, monday_argument, week_bounds
+from ia_banque_mesure import BankMeasure, bank_lines, read_bank_measure
 from ia_mesure_latence import WakeFailed, wake_ms
 from psycopg.rows import TupleRow, class_row
 
 from popote_api.ia.llm_config import LlmConfig, PresetName, load_llm_config, model_id_of
 from popote_api.push.types import DEFINITIONS, TypeDePush
 
-PARIS: Final = ZoneInfo("Europe/Paris")
-DAY_STARTS_AT: Final = time(6)
 MICRODOLLARS_PER_DOLLAR: Final = 1_000_000
 ANSWER_TASKS: Final = ("repondre_directe", "repondre_outils")
 # Le routeur (plan socle 0.5 IA, § 8) : le fort sert 5 % des réponses ; l'alerte s'ouvre à 1,3 fois.
@@ -50,7 +50,6 @@ FEEDBACK_ALERT_PERCENT: Final = 5
 # En deçà, une part ne dit rien : une réponse de plus la ferait basculer.
 MINIMUM_SAMPLE: Final = 10
 PROJECTION_DAYS: Final = 30
-WEEK_DAYS: Final = 7
 REPORT: Final = TypeDePush.IA_RAPPORT
 
 Connection = psycopg.Connection[TupleRow]
@@ -121,6 +120,7 @@ class Week:
     # `None` : aucun taux de change valable à la fin de la semaine, le plafond en euros ne se convertit pas.
     global_cap_microusd: int | None
     households_over_cap: int
+    bank: BankMeasure
     open_alerts: tuple[OpenAlert, ...]
 
     @property
@@ -133,23 +133,6 @@ class Alerts:
     projected_over_cap: bool
     strong_over_target: bool
     nodes: tuple[str, ...]
-
-
-def week_bounds(monday: date) -> tuple[datetime, datetime]:
-    if monday.weekday() != 0:
-        msg = f"le {monday:%d/%m/%Y} n'est pas un lundi"
-        raise ValueError(msg)
-    start = datetime.combine(monday, DAY_STARTS_AT, tzinfo=PARIS)
-    end = datetime.combine(monday + timedelta(days=WEEK_DAYS), DAY_STARTS_AT, tzinfo=PARIS)
-    return start.astimezone(UTC), end.astimezone(UTC)
-
-
-def last_full_week(now: datetime) -> date:
-    local = now.astimezone(PARIS)
-    monday = local.date() - timedelta(days=local.weekday())
-    if local < datetime.combine(monday, DAY_STARTS_AT, tzinfo=PARIS):
-        monday -= timedelta(days=WEEK_DAYS)
-    return monday - timedelta(days=WEEK_DAYS)
 
 
 def strong_model(config: LlmConfig) -> str:
@@ -305,6 +288,7 @@ def read_week(connection: Connection, monday: date, config: LlmConfig) -> Week:
         strong_model=strong,
         global_cap_microusd=None if global_cap is None else global_cap[0],
         households_over_cap=totals(HOUSEHOLDS_OVER_CAP)[0],
+        bank=read_bank_measure(connection, start, end),
         open_alerts=read_open_alerts(connection),
     )
 
@@ -451,7 +435,7 @@ def markdown(week: Week, alerts: Alerts, *, wake: str) -> str:
             "",
             "## Banque",
             "",
-            "Non mesurée : la mesure du rapprochement (K9, `ops/ia_banque_mesure.py`) n'existe pas encore.",
+            *bank_lines(week.bank),
             "",
             "## Réveil du conteneur",
             "",
@@ -474,16 +458,6 @@ def markdown(week: Week, alerts: Alerts, *, wake: str) -> str:
 
 
 # ── Le geste ──────────────────────────────────────────────────────────────────
-def _monday(text: str) -> date:
-    try:
-        day = date.fromisoformat(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"« {text} » n'est pas une date AAAA-MM-JJ") from None
-    if day.weekday() != 0:
-        raise argparse.ArgumentTypeError(f"le {day:%d/%m/%Y} n'est pas un lundi")
-    return day
-
-
 def _wake(url: str | None) -> str:
     if url is None:
         return "non mesuré"
@@ -528,7 +502,9 @@ def main(
     argv: Sequence[str], environ: Mapping[str, str], say: Say = print, now: Callable[[], datetime] = _utc_now
 ) -> int:
     parser = argparse.ArgumentParser(prog="ia_rapport_hebdo.py", description=__doc__.splitlines()[0])
-    parser.add_argument("--semaine", type=_monday, help="le lundi de la semaine (la dernière finie sinon)")
+    parser.add_argument(
+        "--semaine", type=monday_argument, help="le lundi de la semaine (la dernière finie sinon)"
+    )
     parser.add_argument("--wake-url", help="l'adresse de `readyz` sur l'essai, conteneur arrêté")
     parser.add_argument("--report-dir", type=Path, help="le dossier du rapport, avec --applique")
     parser.add_argument(
