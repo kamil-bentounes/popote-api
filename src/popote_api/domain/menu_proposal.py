@@ -2,7 +2,8 @@
 Cuisiner § 6.2).
 
 La base ne rend que des recettes qu'on peut proposer (visibles, planifiables, avec des parts, sans « Plus
-jamais ») ; le classement écarte le reste. Les objectifs sont deux moyennes du jour pour tout le foyer, jamais
+jamais »), en marquant pour un foyer végétarien celles où elle trouve de la viande ou du poisson (0621) ; le
+classement écarte le reste. Les objectifs sont deux moyennes du jour pour tout le foyer, jamais
 par personne : un repas en prend la part de `goals.per_meal`.
 """
 
@@ -16,6 +17,7 @@ from popote_api.domain.allergens import Allergen, AllergenContent, Ingredient
 from popote_api.domain.dish_type import dish_type
 from popote_api.domain.goals import per_meal
 from popote_api.domain.menu import Candidate, MenuContext, MenuFilters, StockFood
+from popote_api.domain.tastes import Tastes
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +49,7 @@ def read_inputs(inputs: Mapping[str, Any]) -> MenuInputs:
             allergies=_allergens(inputs["allergies"]),
             appliances=None if inputs["appliances"] is None else frozenset(inputs["appliances"]),
             filters=MenuFilters(),
+            tastes=Tastes(inputs["tastes"]["vegetarian"], inputs["tastes"]["more_protein"]),
         ),
         titles={UUID(recipe["id"]): recipe["title"] for recipe in recipes},
         pictured=frozenset(UUID(recipe["id"]) for recipe in recipes if recipe["pictured"]),
@@ -73,6 +76,7 @@ def _candidate(recipe: Mapping[str, Any], foods: Mapping[str, Mapping[str, Any]]
         liked=recipe["liked"],
         last_cooked=_date(recipe["last_cooked"]),
         freezable=recipe["freezable"],
+        flesh=recipe["flesh"],
     )
 
 

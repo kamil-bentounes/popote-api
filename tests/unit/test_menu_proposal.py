@@ -8,6 +8,7 @@ from popote_api.domain.allergens import Allergen
 from popote_api.domain.dish_type import DishType
 from popote_api.domain.menu import rank_menus
 from popote_api.domain.menu_proposal import read_inputs
+from popote_api.domain.tastes import Tastes
 
 MILK = "00000000-0000-4000-8000-0000000000a1"
 SAUCE = "00000000-0000-4000-8000-0000000000a2"
@@ -33,6 +34,7 @@ def _recipe(recipe_id: str, title: str, foods: list[str | None], **overrides: An
         "foods": foods,
         "main_food": None,
         "stock": [],
+        "flesh": False,
     } | overrides
 
 
@@ -46,6 +48,7 @@ def _inputs(**overrides: Any) -> dict[str, Any]:
         "appliances": None,
         "targets": None,
         "allergies": None,
+        "tastes": {"vegetarian": False, "more_protein": False},
         "recipes": [
             _recipe(GRATIN, "Gratin de chou-fleur", [MILK]),
             _recipe(CURRY, "Curry de légumes", [SAUCE]),
@@ -84,6 +87,18 @@ def test_an_ingredient_without_food_or_whose_food_was_never_read_cannot_be_check
     foods = _inputs()["foods"] | {SAUCE: {"name": "Sauce curry", "contains": None, "unverifiable": None}}
 
     assert _offered(_inputs(allergies=["gluten"], foods=foods)) == {GRATIN}
+
+
+def test_a_vegetarian_household_is_not_offered_a_recipe_the_base_found_meat_or_fish_in() -> None:
+    chicken = _recipe(CURRY, "Curry de poulet", [SAUCE], flesh=True)
+    inputs = _inputs(
+        tastes={"vegetarian": True, "more_protein": True}, recipes=[*_inputs()["recipes"][::2], chicken]
+    )
+
+    assert read_inputs(inputs).context.tastes == Tastes(vegetarian=True, more_protein=True)
+    assert _offered(inputs) == {GRATIN, SOUP}
+    omnivore = inputs | {"tastes": {"vegetarian": False, "more_protein": False}}
+    assert _offered(omnivore) == {GRATIN, CURRY, SOUP}
 
 
 def test_the_daily_targets_of_the_household_become_those_of_a_meal() -> None:

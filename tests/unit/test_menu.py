@@ -31,6 +31,7 @@ from popote_api.domain.menu import (
     rank_menus,
     resize_recipe,
 )
+from popote_api.domain.tastes import Tastes
 
 TODAY = date(2026, 11, 20)
 CONTEXT = MenuContext(
@@ -42,6 +43,7 @@ CONTEXT = MenuContext(
     allergies=None,
     appliances=None,
     filters=MenuFilters(),
+    tastes=Tastes(),
 )
 LONG_AGO = date(2026, 1, 1)
 SPINACH = UUID(int=1001)
@@ -67,6 +69,7 @@ def recipe(number: int, **changes: object) -> Candidate:
         liked=False,
         last_cooked=LONG_AGO,
         freezable=None,
+        flesh=False,
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
@@ -140,6 +143,14 @@ class TestExcluded:
     def test_a_household_without_allergy_filters_nothing(self) -> None:
         context = replace(CONTEXT, allergies=frozenset())
         assert first_choices([recipe(1, ingredients=(Ingredient(None, None),))], context) == [1]
+
+    def test_a_vegetarian_household_is_never_offered_meat_or_fish(self) -> None:
+        context = replace(CONTEXT, tastes=Tastes(vegetarian=True))
+        assert first_choices([recipe(1, flesh=True), recipe(2)], context) == [2]
+
+    def test_meat_or_fish_is_offered_to_a_household_that_is_not_vegetarian(self) -> None:
+        context = replace(CONTEXT, tastes=Tastes(more_protein=True))
+        assert first_choices([recipe(1, flesh=True)], context) == [1]
 
     def test_without_known_appliances_nothing_is_filtered(self) -> None:
         assert first_choices([recipe(1, appliances=frozenset({"oven"}))], CONTEXT) == [1]
@@ -226,6 +237,17 @@ class TestScore:
         on_target = [recipe(n, protein_grams=30.0) for n in range(1, 4)]
         assert len(rank_menus(on_target, context, 8)[0].recipes) == 2
 
+    def test_more_protein_does_not_count_a_serving_above_the_goal_against_it(self) -> None:
+        rich, close = recipe(1, protein_grams=45.0), recipe(2, protein_grams=25.0)
+        context = replace(CONTEXT, protein_target=30.0)
+        assert first_choices([rich, close], context) == [2, 1]
+        assert first_choices([rich, close], replace(context, tastes=Tastes(more_protein=True))) == [1, 2]
+
+    def test_more_protein_without_goals_aims_at_a_protein_rich_serving(self) -> None:
+        candidates = [recipe(1, protein_grams=10.0), recipe(2, protein_grams=32.0), recipe(3)]
+        context = replace(CONTEXT, tastes=Tastes(more_protein=True))
+        assert first_choices(candidates, context) == [2, 1, 3]
+
     def test_without_goals_nutrition_does_not_count(self) -> None:
         assert first_choices([recipe(2, protein_grams=40.0, energy_kcal=600.0), recipe(1)]) == [1, 2]
 
@@ -290,6 +312,11 @@ class TestReasons:
         assert self.reason(recipe(1, protein_grams=30.0), context) == Protein(30)
         assert self.reason(recipe(1, protein_grams=29.0), context) == Quick(30)
 
+    def test_protein_for_a_household_that_wants_more_without_goals(self) -> None:
+        context = replace(CONTEXT, tastes=Tastes(more_protein=True))
+        assert self.reason(recipe(1, protein_grams=31.6), context) == Protein(32)
+        assert self.reason(recipe(1, protein_grams=29.0), context) == Quick(30)
+
     def test_protein_needs_a_goal(self) -> None:
         assert self.reason(recipe(1, protein_grams=40.0)) == Quick(30)
 
@@ -347,6 +374,12 @@ class TestCompletion:
         context = replace(CONTEXT, allergies=frozenset({Allergen.PEANUT}))
         peanut = (allergic_to(Allergen.PEANUT),)
         candidates = [recipe(1, ingredients=peanut), recipe(2, ingredients=peanut), recipe(3)]
+        menus = rank_menus(candidates, context, 6, kept((1, 4)))
+        assert [lines(menu) for menu in menus] == [[(1, 4), (3, 2)]]
+
+    def test_a_kept_recipe_with_meat_stays_for_a_vegetarian_household(self) -> None:
+        context = replace(CONTEXT, tastes=Tastes(vegetarian=True))
+        candidates = [recipe(1, flesh=True), recipe(2, flesh=True), recipe(3)]
         menus = rank_menus(candidates, context, 6, kept((1, 4)))
         assert [lines(menu) for menu in menus] == [[(1, 4), (3, 2)]]
 
