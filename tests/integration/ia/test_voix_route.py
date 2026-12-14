@@ -26,6 +26,7 @@ from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Step, Text, Tra
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
+from popote_api.ia.manuel import load_manual
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.parlable import SHOWN_INSTEAD
@@ -36,6 +37,7 @@ pytestmark = pytest.mark.integration
 VOICE = "/api/v1/assistant/voix"
 CATALOGUE = load_catalogue()
 REGISTRY = load_registry(CATALOGUE)
+MANUAL = load_manual(CATALOGUE)
 ANSWER = "Ce soir, des pâtes au pesto. Il reste 12,50 € pour la semaine. Bon appétit !"
 SPOKEN = ["Ce soir, des pâtes au pesto.", "Bon appétit !"]
 ALL_SAID = {"device_from": None, "reason": None}
@@ -66,7 +68,11 @@ class World:
     def serve(self, *steps: Step, admitted: bool = True) -> SimulatedModel:
         model = SimulatedModel({self.link: list(steps)})
         self.app.state.assistant = Assistant(
-            voice_config(self.link, admitted=admitted), {ProviderTier.GROQ: model}, CATALOGUE, REGISTRY
+            voice_config(self.link, admitted=admitted),
+            {ProviderTier.GROQ: model},
+            CATALOGUE,
+            REGISTRY,
+            MANUAL,
         )
         return model
 

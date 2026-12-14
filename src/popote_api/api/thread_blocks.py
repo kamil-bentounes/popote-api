@@ -27,7 +27,7 @@ from psycopg import sql
 from popote_api.domain.moment import REPAS_BASE, moment_de
 from popote_api.errors import Probleme, reponse, reponses_erreur
 from popote_api.ia import conclusion, recomposition
-from popote_api.ia.blocs import DatabaseBlocks, MealRecap, Quantity
+from popote_api.ia.blocs import DatabaseBlocks, MealRecap, RecapQuantity
 from popote_api.ia.rapprochement import Correction, DatabaseFoodFinder, recompose
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.assistant import (
@@ -35,8 +35,11 @@ from popote_api.schemas.assistant import (
     BlockModification,
     BlockValidated,
     BlockValidation,
+    ChargeRefusal,
     LineCorrection,
+    ProblemeDesCharges,
     ProblemeDuBloc,
+    block_from_row,
 )
 from popote_api.schemas.repas import MealEntryNoted
 from popote_api.security.session import PersonneDuFoyer
@@ -54,6 +57,13 @@ _REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "moment_change": (409, "Le repas a changé depuis : le récapitulatif se recompose."),
 }
 _REFUSALS_409: Final = "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`)"
+_CHARGE_REFUSALS: Final[Mapping[ChargeRefusal, str]] = {
+    "charge_existe": "Ligne {line} : une charge de ce nom existe déjà, à un autre montant. Rien n'est posé.",
+    "sans_place": "Ligne {line} : le budget n'a pas de place pour toi. Rien n'est posé.",
+    "budget_deja_pose": "Le budget est déjà posé : ses charges se changent dans le Budget. Rien n'est posé.",
+    "plan_non_modifiable": "Le budget est en pause. Rien n'est posé.",
+    "sans_plan": "Le budget n'est pas encore commencé. Rien n'est posé.",
+}
 _BLOCK_OF_THE_PERSON: Final = sql.SQL(
     "select {columns} from public.ia_bloc b"
     " where b.id = %s and b.fil_id = %s and exists (select from public.ia_fil f where f.id = b.fil_id"
@@ -82,14 +92,17 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
         "validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») "
         "vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas "
         "a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le "
-        "serveur le recompose aussitôt, à relire avant de valider de nouveau."
+        "serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes "
+        "ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi "
+        "(`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire."
     ),
     response_model=BlockValidated,
     responses={
         404: {"model": ProblemeDuBloc, "description": "Bloc introuvable (`bloc_introuvable`)."},
         409: {
-            "model": ProblemeDuBloc,
-            "description": f"{_REFUSALS_409} ou le repas a changé (`moment_change`) : avec le bloc.",
+            "model": ProblemeDesCharges,
+            "description": f"{_REFUSALS_409}, le repas a changé (`moment_change`) ou le Budget refuse une "
+            "charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
         },
         410: {"model": ProblemeDuBloc, "description": "Le bloc est échu (`bloc_expire`), avec lui."},
         422: {
@@ -120,12 +133,21 @@ async def validate_block(
     if issue == "bloc_introuvable":
         raise _block_not_found()
     row = outcome["bloc"]
-    block = Block.from_row(row)
+    block = block_from_row(row)
     if issue == "a_recomposer":
         tasks.add_task(_recompose, request.app.state.base, member.foyer, member.personne.id, row)
         return _refused(request, "moment_change", block)
     if issue in _REFUSALS:
         return _refused(request, issue, block)
+    if issue == "charges_refusees":
+        reason, line = outcome["motif"], outcome["ligne"]
+        return reponse(
+            request,
+            409,
+            issue,
+            _CHARGE_REFUSALS[reason].format(line=line),
+            extensions={"block": block.model_dump(mode="json"), "reason": reason, "line": line},
+        )
     if outcome["conclusion"]:
         facts = await session_facts(member)
         tasks.add_task(
@@ -184,7 +206,7 @@ async def modify_block(
     row = await _block_of_the_person(member.personne.curseur, member.foyer, id, block_id)
     if row is None:
         raise _block_not_found()
-    block = Block.from_row(row)
+    block = block_from_row(row)
     refusal = _state_refusal(block, body.version)
     if refusal is not None:
         return _refused(request, refusal, block)
@@ -224,7 +246,7 @@ async def modify_block(
     )
     if modified.block is None:
         raise _block_not_found()
-    block = Block.from_row(modified.block)
+    block = block_from_row(modified.block)
     if modified.issue != "modifie":
         return _refused(request, modified.issue, block)
     return block
@@ -251,5 +273,7 @@ def _state_refusal(block: Block, version: int) -> str | None:
 
 def _correction(line: LineCorrection) -> Correction:
     protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
-    quantity = None if line.quantity is None else Quantity(value=line.quantity.value, unit=line.quantity.unit)
+    quantity = (
+        None if line.quantity is None else RecapQuantity(value=line.quantity.value, unit=line.quantity.unit)
+    )
     return Correction(quantity=quantity, kcal=line.kcal, protein_g=protein)
