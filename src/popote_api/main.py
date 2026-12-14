@@ -45,7 +45,6 @@ from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
-from popote_api.infra.stockage import cree_stockage
 from popote_api.infra.storage import create_storage
 from popote_api.push.envoi import nouveau_client
 from popote_api.routes_publiques import ROUTES_PUBLIQUES
@@ -180,8 +179,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.horloge_unix = time.time  # l'instant de la signature interne ; les tests la remplacent
     app.state.sonde = SondeBase(base.repond if settings.database_url else None)
     app.state.auth_admin = auth_admin
-    app.state.stockage = cree_stockage(settings)  # lit en flux une photo de l'export
-    app.state.storage = create_storage(settings)  # pose, lit et retire l'image d'une recette
+    app.state.storage = create_storage(settings)  # l'image d'une recette, une photo de l'export
     app.state.mails = mails
     app.state.plan_worker = plan_worker
     # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; « Ranger »

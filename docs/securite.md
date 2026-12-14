@@ -2124,7 +2124,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
   (l'avis est la seule différence avec l'ancienne `delete_my_account`).
 
-### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/stockage.py`)
+### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/storage.py`)
 
 - **Ce qui sort** : ce que la base garde de la personne, ni plus ni moins. Ses données (avec un profil,
   `export_de_la_personne` de § 4.29 ; sans profil, la copie faite au départ, jamais relue des tables : elle doublerait
@@ -2171,8 +2171,9 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   - **Le stockage** : l'API lit `/storage/v1/object/authenticated/<seau>/<nom>` avec la clé secrète (`apikey`, comme
     l'admin d'Auth), sans suivre de redirection ni lire le proxy de l'environnement, `Accept-Encoding: identity` (une
     réponse compressée est un `503`) ; délais de 3 s à la connexion et de 10 s par lecture, 12 s pour l'ouverture.
-    Un objet absent du stockage rend `404` ; tout autre écart, `503 stockage_indisponible` (le journal porte le statut
-    ou le type d'erreur, jamais l'adresse ni la clé). Sans clé configurée, `503`.
+    Un objet absent du stockage (`404`, ou `400` et `NoSuchKey` selon sa version) rend `404` ; tout autre écart,
+    `503 stockage_indisponible` (le journal porte le statut ou le type d'erreur, jamais l'adresse ni la clé). Sans clé
+    configurée, `503`. Un seul client pour l'image d'une recette et pour l'export (`infra/storage.py`).
   - **En flux** : des morceaux de 64 Kio au plus, jamais le fichier entier en mémoire ; `Content-Length` repris du
     stockage ; la connexion au stockage se rend même si le client part avant la fin (`_PhotoEnFlux`). La connexion à
     la base revient au pool avant la première lecture du stockage (`RouteSansTransaction`).
