@@ -54,6 +54,7 @@ _NATURES_BY_LOAD_TYPE: Final = {
     "bloquant": StepNature.WATCH,
     "passif": StepNature.ALONE,
 }
+_LOAD_TYPES_BY_NATURE: Final = {nature: load_type for load_type, nature in _NATURES_BY_LOAD_TYPE.items()}
 _ORIGINS_BY_DURATION_SOURCE: Final = {
     "declaree": TimeOrigin.WRITTEN,
     "defaut": TimeOrigin.ESTIMATED,
@@ -98,6 +99,11 @@ def nature_from_load_type(load_type: str | None) -> StepNature | None: ...
 def nature_from_load_type(load_type: str | None) -> StepNature | None:
     """La nature d'une étape du catalogue, où elle reste nulle : dérivée de `load_type` à la lecture."""
     return None if load_type is None else _NATURES_BY_LOAD_TYPE[load_type]
+
+
+def load_type_of(nature: StepNature | None) -> str | None:
+    """Le `load_type` du catalogue qu'écrit une étape gardée : l'inverse de `nature_from_load_type`."""
+    return None if nature is None else _LOAD_TYPES_BY_NATURE[nature]
 
 
 def time_origin_from_duration_source(duration_source: str | None) -> TimeOrigin | None:

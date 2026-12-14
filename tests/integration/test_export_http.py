@@ -43,7 +43,7 @@ pytestmark = pytest.mark.integration
 Ligne = tuple[object, ...]
 
 ROUTE = "/api/v1/me/export"
-SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte", "reglages"]
+SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte", "reglages", "photos"]
 # Lues dans `tests/integration/ia/test_export.py` : ce foyer n'a pas d'assistant, elles y sont vides.
 SECTIONS_DE_L_ASSISTANT = ["assistant_fils", "assistant_faits", "assistant_usage"]
 # Les champs exacts de chaque élément : un champ de plus (une empreinte, une clé, une IP) fait échouer.
@@ -73,6 +73,7 @@ CHAMPS = {
     "mails": {"id", "kind", "state", "created_at", "sent_at", "abandoned_at", "provider_id"},
     "compte": {"email"},
     "reglages": {"table", "data"},
+    "photos": {"id", "bucket", "name", "size", "content_type", "created_at"},
 }
 
 
@@ -95,6 +96,7 @@ def foyer_de_deux(fabrique: Fabrique) -> Iterator[tuple[Personne, Personne]]:
         fabrique.admin.execute(
             "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (personne.id,)
         )
+        fabrique.photo(personne.id, seme.foyer_id)
     yield seme.a, seme.b
 
 
@@ -181,6 +183,11 @@ def ids_de(admin: psycopg.Connection[Ligne], table: str, personne: UUID) -> set[
     return {str(ligne[0]) for ligne in lignes}
 
 
+def photos_de(admin: psycopg.Connection[Ligne], personne: UUID) -> set[str]:
+    lignes = admin.execute("select id::text from storage.objects where owner_id = %s", (str(personne),))
+    return {str(ligne[0]) for ligne in lignes.fetchall()}
+
+
 # ── L'index ───────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -247,12 +254,14 @@ async def test_chacun_recoit_ses_donnees_et_rien_de_l_autre(
     assert [e["kind"] for e in sections["evenements"]] == ["code_demande"]
     assert sections["compte"] == [{"email": prenom_et_email(admin, moi.id)[1]}]
     assert [r["table"] for r in sections["reglages"]] == ["person_setting"]
+    assert {p["id"] for p in sections["photos"]} == photos_de(admin, moi.id)
 
     texte = json.dumps(sections, ensure_ascii=False)
     assert all(marque in texte for marque in textes_de(mes_marques))
     son_prenom, son_email = prenom_et_email(admin, autre.id)
     for absent in [str(autre.id), son_prenom, son_email, *textes_de(ses_marques)]:
         assert absent not in texte
+    assert not photos_de(admin, autre.id) & {e.get("id") for s in sections.values() for e in s}
     for table in ("login_session", "webauthn_credential", "mail_outbox"):
         assert not ids_de(admin, table, autre.id) & {e.get("id") for s in sections.values() for e in s}
 
@@ -519,7 +528,7 @@ async def test_un_curseur_forge_ou_d_une_autre_section_rend_400(
 
 async def test_une_section_inconnue_rend_404(client: httpx.AsyncClient, fabrique: Fabrique) -> None:
     moi = fabrique.personne(fabrique.foyer())
-    reponse = await page(client, fabrique.session(moi.id), "photos")
+    reponse = await page(client, fabrique.session(moi.id), "albums")
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "section_introuvable"
 
@@ -603,6 +612,7 @@ FONCTIONS = [
     "select * from public.mon_export_assistant_faits(null, null, %s)",
     "select * from public.mon_export_assistant_usage(null, null, %s)",
     "select * from public.mon_export_table('meal_slot', null, %s)",
+    "select * from public.mon_export_photos(null, null, %s)",
 ]
 
 
@@ -614,6 +624,8 @@ TOUTES = [
     "select * from public.mon_export_assistant_index()",
     "select * from public.mon_export_reglages()",
     "select * from public.mon_export_index_du_foyer()",
+    "select * from public.mon_export_photos_index()",
+    "select * from public.mon_export_photo('00000000-0000-0000-0000-000000000000')",
 ]
 
 
