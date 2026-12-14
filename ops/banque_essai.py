@@ -44,6 +44,7 @@ from uuid import UUID
 
 import httpx
 
+from popote_api.infra.banque_enable import OCTETS_MAX_LISTE_DE_BANQUES
 from popote_api.infra.jwt_banque import CleRefusee, SignataireBanque
 
 BASE_URL = "https://api.enablebanking.com"
@@ -143,6 +144,7 @@ def enumerations(valeurs: Any) -> tuple[str, ...]:
 class Reponse:
     status: int
     corps: Any = field(repr=False)
+    octets: int = 0
 
     def objet(self) -> dict[str, Any]:
         return self.corps if isinstance(self.corps, dict) else {}
@@ -182,7 +184,13 @@ class Client:
         self._http.close()
 
     def appelle(
-        self, methode: str, chemin: str, *, params: dict[str, str] | None = None, corps: Any = None
+        self,
+        methode: str,
+        chemin: str,
+        *,
+        params: dict[str, str] | None = None,
+        corps: Any = None,
+        octets_max: int = OCTETS_MAX_REPONSE,
     ) -> Reponse:
         jeton = self._signataire.jeton()
         self.requetes.append((methode, chemin))
@@ -197,15 +205,15 @@ class Client:
                 lu = b""
                 for morceau in reponse.iter_bytes():
                     lu += morceau
-                    if len(lu) > OCTETS_MAX_REPONSE:
+                    if len(lu) > octets_max:
                         raise EcartError("réponse trop grosse")
                 status = reponse.status_code
         except httpx.HTTPError as erreur:
             raise AccesError(f"appel impossible ({type(erreur).__name__})") from None
         try:
-            return Reponse(status, json.loads(lu) if lu else None)
+            return Reponse(status, json.loads(lu) if lu else None, len(lu))
         except ValueError:
-            return Reponse(status, None)
+            return Reponse(status, None, len(lu))
 
     def attend(self, reponse: Reponse, etape: str) -> dict[str, Any]:
         if reponse.status != 200 or not isinstance(reponse.corps, dict):
@@ -318,13 +326,16 @@ def releve_l_application(client: Client, environnement: str) -> list[Releve]:
     ]
 
 
-def liste_des_banques(client: Client, pays: str | None) -> list[dict[str, Any]]:
-    params = {"country": pays} if pays else None
-    corps = client.attend(client.appelle("GET", "/aspsps", params=params), "banques")
-    banques = corps.get("aspsps")
+def liste_des_banques(client: Client, pays: str) -> tuple[list[dict[str, Any]], Releve]:
+    """Les banques d'un pays, et la taille de la liste (l'appli la borne à `OCTETS_MAX_LISTE_DE_BANQUES`)."""
+    reponse = client.appelle(
+        "GET", "/aspsps", params={"country": pays}, octets_max=OCTETS_MAX_LISTE_DE_BANQUES
+    )
+    banques = client.attend(reponse, "banques").get("aspsps")
     if not isinstance(banques, list):
         raise EcartError("banques : liste absente")
-    return [banque for banque in banques if isinstance(banque, dict)]
+    taille = Releve("contrat", f"octets_de_la_liste_{pays.lower()}", reponse.octets)
+    return [banque for banque in banques if isinstance(banque, dict)], taille
 
 
 def sans_accent(texte: str) -> str:
@@ -355,7 +366,9 @@ def banque_publique(banque: dict[str, Any]) -> dict[str, Any] | None:
 
 def parcours_reel(client: Client) -> tuple[list[Releve], list[dict[str, Any]]]:
     releves = releve_l_application(client, "PRODUCTION")
-    publiques = [p for b in liste_des_banques(client, "FR") if (p := banque_publique(b))]
+    banques, taille = liste_des_banques(client, "FR")
+    releves.append(taille)
+    publiques = [p for b in banques if (p := banque_publique(b))]
     en_tetes: set[str] = set()
     for banque in publiques:
         en_tetes.update(banque["required_psu_headers"])
@@ -493,7 +506,10 @@ def parcours_bac_a_sable(
     client: Client, moyens: Moyens, adresse_de_retour: str, avec_refus: bool
 ) -> list[Releve]:
     releves = releve_l_application(client, "SANDBOX")
-    mock = next((b for b in liste_des_banques(client, None) if b.get("name") == NOM_DU_MOCK), None)
+    # Sans pays, toute la liste du bac à sable dépasse 1 Mio ; le Mock ASPSP existe dans chaque pays.
+    banques, taille = liste_des_banques(client, "FR")
+    releves.append(taille)
+    mock = next((b for b in banques if b.get("name") == NOM_DU_MOCK), None)
     if mock is None:
         raise EcartError("le Mock ASPSP n'est pas dans la liste du bac à sable")
     releves += [

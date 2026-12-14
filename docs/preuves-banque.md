@@ -44,8 +44,53 @@ Valeurs de repli, si la réponse est défavorable : celles du plan (tableau des 
 ## Relevé : bac à sable
 
 <!-- essai:bac-a-sable:debut -->
-Pas encore relevé : `ops/banque_essai.py --bac-a-sable` n'a pas été lancé (geste du propriétaire G1, G2 a).
+Relevé le 2026-12-14.
+
+| Inconnue | Relevé | Valeur |
+|---|---|---|
+| contrat | `champs_de_l_application` | active, countries, description, environment, kid, name, redirect_urls, services |
+| contrat | `application_active` | oui |
+| contrat | `adresses_de_retour_enregistrees` | 1 |
+| contrat | `pays_de_l_application` | AT, BE, BG, CY, DE, DK, EE, ES, FI, FR, GR, HR, HU, IE, IS, IT, LI, LT, LU, LV, MT, NL, NO, PL, PT, RO, SE, SI, SK |
+| contrat | `services_de_l_application` | AIS, PIS |
+| N3 | `en_tetes_psu_requis_du_mock` | aucun |
+| contrat | `validite_maximale_du_mock_s` | 15552000 |
+| N2 | `parametres_du_retour_accepte` | code, state |
+| contrat | `champs_de_la_session` | access, accounts, aspsp, psu_type, session_id |
+| contrat | `champs_d_un_compte_de_session` | account_id, account_servicer, all_account_ids, cash_account_type, credit_limit, currency, details, identification_hash, identification_hashes, legal_age, name, postal_address, product, psu_status, uid, usage |
+| N12 | `comptes_dans_la_session` | 1 |
+| N12 | `comptes_sans_uid` | 0 |
+| N2 | `statut_du_rejeu_du_code` | 422 |
+| N2 | `erreur_du_rejeu_du_code` | ALREADY_AUTHORIZED |
+| contrat | `champs_du_detail_de_session` | access, accounts, accounts_data, aspsp, authorized, closed, created, psu_id_hash, psu_type, status |
+| contrat | `statut_de_session` | AUTHORIZED |
+| N4 | `types_de_solde_compte_0` | ITAV, ITBD, OTHR |
+| N5 | `taille_des_pages_compte_0` | p100, p100, p100 |
+| N5 | `suite_apres_la_derniere_page_compte_0` | oui |
+| N6 | `operations_sans_booking_date_compte_0` | 0 |
+| N6 | `operations_booked_sans_entry_reference_compte_0` | 0 |
+| contrat | `statuts_d_operation_vus_compte_0` | BOOK |
+| N13 | `requetes_de_donnees_faites` | 6 |
+| N13 | `limite_atteinte` | non |
+| N13 | `code_du_premier_refus` | aucun |
+| N13 | `lectures_reussies_apres_les_pages_compte_0` | 2 |
+| N2 | `parametres_du_retour_refuse` | error, error_description, state |
+| N2 | `valeur_de_error_au_refus` | access_denied |
 <!-- essai:bac-a-sable:fin -->
+
+Ce que le relevé du 14/12 apprend :
+
+- **la liste des banques** : sans pays, celle du bac à sable dépasse 1 Mio et le premier lancement s'est arrêté
+  (« réponse trop grosse »). Le script cherche désormais le Mock ASPSP dans la liste de France (il existe dans
+  chaque pays). Le client de l'appli ne lit que la liste d'un pays, sous sa borne à elle
+  (`OCTETS_MAX_LISTE_DE_BANQUES`, 8 Mio ; 1 Mio pour les autres réponses) ; `octets_de_la_liste_fr`, relevé
+  par les deux parcours, en mesure la marge ;
+- **N2** : le rejeu du code rend `422 ALREADY_AUTHORIZED` ; le client le range sur son code (`CodeRefuse`),
+  quel que soit le statut. Le faux d'Enable Banking rend désormais ce `422`. `access_denied` au refus est lu
+  par le retour comme un accord refusé ;
+- **N4** : `ITBD` est rendu ; il est le premier de l'ordre de préférence ;
+- **N5** : pages de 100, et encore une suite après la troisième : la lecture de l'appli s'arrête à 8 pages
+  (`PAGES_MAX`) et finit en `partial`.
 
 ## Relevé : application de production restreinte
 

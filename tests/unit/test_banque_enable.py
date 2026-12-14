@@ -542,6 +542,18 @@ async def test_une_reponse_juste_sous_la_borne_passe(client: Callable[[Gestionna
     assert await c.banque.soldes(UID, None) == ()
 
 
+async def test_la_liste_des_banques_a_sa_propre_borne(client: Callable[[Gestionnaire], Client]) -> None:
+    # Toute la liste du bac à sable dépasse déjà 1 Mio (relevé du 14/12) : celle d'un pays n'a pas la borne
+    # d'une réponse de compte, mais la sienne, lue une fois par jour (`banque_liste`).
+    corps = json.dumps({"aspsps": []}).encode()
+    sous_la_borne = corps + b" " * (banque_enable.OCTETS_MAX_LISTE_DE_BANQUES - len(corps))
+    c = client(lambda r: Reponse(200, content=sous_la_borne))
+    assert await c.banque.banques("FR") == ()
+    c = client(lambda r: Reponse(200, content=sous_la_borne + b" "))
+    with pytest.raises(ReponseInattendue, match="trop grosse"):
+        await c.banque.banques("FR")
+
+
 @pytest.mark.parametrize("corps", [b"", b"pas du json", b"[", b"[" * 100_000, b'"texte"', b"null"])
 async def test_un_succes_sans_corps_utilisable_est_refuse(
     client: Callable[[Gestionnaire], Client], corps: bytes

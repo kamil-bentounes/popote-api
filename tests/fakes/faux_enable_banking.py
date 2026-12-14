@@ -324,7 +324,7 @@ class FauxEnableBanking:
         if autorisation is None:
             return self._erreur(400, "WRONG_AUTHORIZATION_CODE")
         if autorisation.code_utilise:
-            return self._erreur(400, "ALREADY_AUTHORIZED")
+            return self._erreur(422, "ALREADY_AUTHORIZED")
         if self._horloge() - autorisation.code_cree_a > VIE_D_UN_CODE_S:
             return self._erreur(400, "EXPIRED_AUTHORIZATION_CODE")
         autorisation.code_utilise = True
