@@ -26968,7 +26968,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le temps actif, en minutes ; nul s'il est inconnu.",
+            "description": "Le temps « pour toi » de la fiche, en minutes ; nul si on ne sait pas.",
             "title": "Active Min"
           },
           "freezable": {
