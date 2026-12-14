@@ -5,8 +5,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from _budget_http import Monde
-from test_budget_etat_http import budget_pose_et_accepte
+from _budget_http import Acteur, Monde
+from test_budget_etat_http import ETAT, budget_pose_et_accepte
 
 pytestmark = pytest.mark.integration
 
@@ -127,3 +127,49 @@ async def test_on_ne_se_rappelle_pas_son_propre_virement(monde: Monde) -> None:
     assert (soi.status_code, soi.json()["code"]) == (403, "rappel_de_soi")
     inconnu = await monde.sam.ecrit("POST", f"{TRANSFERS}/{uuid4()}/reminders")
     assert (inconnu.status_code, inconnu.json()["code"]) == (404, "virement_introuvable")
+
+
+async def test_c_est_le_tien_se_repond_depuis_l_etat_du_budget(monde: Monde) -> None:
+    """Deux virements du même montant, un crédit que rien ne départage : B1 donne le crédit et la place."""
+    ids = await virements_prepares(monde)
+    admin = monde.fabrique.admin
+    (foyer, debut, de_sam, de_lea) = admin.execute(
+        "select t.household_id, t.month, t.amount_cents,"
+        " (select l.amount_cents from public.budget_transfer l where l.id = %s)"
+        " from public.budget_transfer t where t.id = %s",
+        (ids[str(monde.lea.id)], ids[str(monde.sam.id)]),
+    ).fetchone()  # type: ignore[misc]
+    with admin.transaction():
+        admin.execute("select private.budget_autorise('reception', true)")
+        admin.execute(
+            "update public.budget_transfer set received_cents = %s where id = %s",
+            (de_sam - de_lea, ids[str(monde.sam.id)]),
+        )
+    credit = admin.execute(
+        "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key, state)"
+        " values (%s, %s, %s, 'VIREMENT RECU', %s, 'to_tell') returning id",
+        (foyer, debut, de_lea, uuid4().bytes * 2),
+    ).fetchone()[0]  # type: ignore[index]
+    admin.execute("select private.budget_apres_une_lecture(%s, null, %s::uuid[])", (foyer, [credit]))
+
+    async def le_mien(acteur: Acteur) -> dict[str, Any]:
+        etat = (await acteur.lit(ETAT)).json()
+        [mien] = [v for v in etat["transfers"] + etat["next_transfers"] if v["id"] in map(str, ids.values())
+                  and v["person"]["is_me"]]  # fmt: skip
+        return mien  # type: ignore[no-any-return]
+
+    a_dire = await le_mien(monde.sam)
+    assert (a_dire["state"], a_dire["seat_id"]) == ("tied", str(await monde.sam.ma_place()))
+    [a_departager] = a_dire["tied_credits"]
+    assert a_departager == {"operation_id": str(credit), "date": debut.isoformat(), "my_answer": None}
+    attribution = f"/api/v1/budget/operations/{a_departager['operation_id']}/transfer-attributions"
+
+    assert (await monde.sam.ecrit("POST", attribution, {"seat_id": None})).json()["outcome"] == "waiting"
+    assert (await le_mien(monde.sam))["tied_credits"][0]["my_answer"] == "not_mine"
+    de_lea_lu = await le_mien(monde.lea)
+    assert de_lea_lu["tied_credits"][0]["my_answer"] is None
+
+    reponse = await monde.lea.ecrit("POST", attribution, {"seat_id": de_lea_lu["seat_id"]})
+    assert reponse.json()["outcome"] == "attributed"
+    recu = await le_mien(monde.lea)
+    assert (recu["state"], recu["tied_credits"]) == ("received", [])

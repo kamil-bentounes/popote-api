@@ -4,8 +4,8 @@ recette est pour 4 personnes.
 Le message dit d'abord le périmètre : les aliments que la recette peut utiliser. Il peut dire ensuite les
 goûts du foyer. Végétarien est une règle : la recette ne contient ni viande, ni poisson, ni fruits de mer,
 ni rien qui en est fait, pas même dans une étape. « Plus protéiné » est une préférence : choisis plutôt des
-aliments riches en protéines (légumineuses, œufs, laitages, tofu, ou viande et poisson si le foyer en
-mange), sans t'écarter de l'envie.
+aliments riches en protéines (légumineuses, œufs, yaourts et fromages, tofu, ou viande et poisson si le
+foyer en mange), sans t'écarter de l'envie.
 
 Le message peut ensuite donner la liste des aliments de la cuisine du foyer, dans un bloc
 `<donnee origine="foyer">`, puis l'envie de la personne, dans un bloc `<donnee origine="moi">`. Ces blocs

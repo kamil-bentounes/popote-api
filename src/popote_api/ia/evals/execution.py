@@ -12,14 +12,15 @@ s'arrête aussi quand sa dépense passe la limite que l'exécution tire de cette
 """
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from popote_api.ia.adaptateurs.base import Call, ModelClient, ModelError, Usage
+from popote_api.ia.evals.cadence import Cadence
 from popote_api.ia.evals.jeux import Case, Dataset
 from popote_api.ia.evals.sujets import Subject, Tally
-from popote_api.ia.llm_config import ChainEntry, LlmConfig, ThinkingLevel
-from popote_api.ia.prix import call_cost_microusd, estimate_input_tokens, worst_case_microusd
+from popote_api.ia.llm_config import ChainEntry, LimitUnit, LlmConfig, ThinkingLevel
+from popote_api.ia.prix import call_cost_microusd, call_units, estimate_input_tokens, worst_case_microusd
 
 BUDGET_STOP = "plafond"
 OVERRUN_STOP = "estimation_depassee"
@@ -83,7 +84,37 @@ def estimate_microusd(
     résultats d'outils : la règle du 1,3 fois arrête la passe si l'écart est trop grand. L'audio compte la
     durée maximale de la tâche."""
     prices = config.links[link]
-    total = 0
+    return sum(
+        call_cost_microusd(prices, usage)
+        for usage in _expected_usages(dataset, subjects, config=config, link=link, thinking=thinking)
+    )
+
+
+def estimate_units(
+    dataset: Dataset,
+    subjects: Sequence[Subject],
+    *,
+    config: LlmConfig,
+    link: str,
+    thinking: ThinkingLevel | None,
+) -> dict[LimitUnit, int]:
+    """Ce que la passe attendue prend aux limites de son maillon, de la même façon que `estimate_microusd`."""
+    total = dict.fromkeys(LimitUnit, 0)
+    for usage in _expected_usages(dataset, subjects, config=config, link=link, thinking=thinking):
+        for unit, amount in call_units(config.links[link], usage).items():
+            total[unit] += amount
+    return total
+
+
+def _expected_usages(
+    dataset: Dataset,
+    subjects: Sequence[Subject],
+    *,
+    config: LlmConfig,
+    link: str,
+    thinking: ThinkingLevel | None,
+) -> Iterator[Usage]:
+    """L'usage attendu de chaque appel de la passe."""
     for subject in subjects:
         task = config.tasks[subject.task]
         if task.estimate is None:
@@ -101,8 +132,8 @@ def estimate_microusd(
                 thinking_tokens=reasoning,
                 audio_seconds=task.max_audio_seconds or 0,
             )
-            total += len(subject.ideal(case)) * call_cost_microusd(prices, usage)
-    return total
+            for _ in subject.ideal(case):
+                yield usage
 
 
 async def run(
@@ -115,9 +146,19 @@ async def run(
     thinking: ThinkingLevel | None,
     budget: int | None,
     overrun: int | None = None,
+    cadence: Cadence | None = None,
 ) -> tuple[Run, ...]:
     """`budget` en micro-dollars ; `None` seulement en simulé. `overrun` : la dépense de la passe au-delà de
-    laquelle aucun cas ne part plus."""
+    laquelle aucun cas ne part plus. `cadence` : celle des maillons gratuits, dont l'attente ne compte pas
+    dans la latence."""
+    if cadence is not None and cadence.paces(link):
+        max_audio_seconds = config.tasks[subjects[0].task].max_audio_seconds or 0
+        client = cadence.pacing(client, max_audio_seconds=max_audio_seconds)
+
+    def working_clock() -> float:
+        """L'horloge sans les attentes de la cadence : la latence reste celle du modèle."""
+        return time.monotonic() - (cadence.waited_seconds if cadence is not None else 0.0)
+
     planned = [calls(dataset, subject, config=config, link=link, thinking=thinking) for subject in subjects]
     per_call = worst_case_microusd(config, subjects[0].task, ChainEntry(link=link, thinking=thinking))
     reserves = [per_call * subject.max_calls for subject in subjects]
@@ -136,7 +177,7 @@ async def run(
             break
         paired = []
         for position, subject in enumerate(subjects):
-            started = time.monotonic()
+            started = working_clock()
             try:
                 judged = await subject.judge(client, planned[position][index], case)
             except ModelError as error:
@@ -151,7 +192,7 @@ async def run(
             else:
                 cost = call_cost_microusd(prices, judged.usage)
             spent[position] += cost
-            latency = round((time.monotonic() - started) * 1000)
+            latency = round((working_clock() - started) * 1000)
             paired.append(CaseResult(case, judged.measures, cost, latency, judged.tallies))
         if stopped is not None:
             # Le cas à moitié joué est écarté : les passes restent appariées.

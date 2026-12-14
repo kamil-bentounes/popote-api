@@ -189,15 +189,37 @@ class AFinir(Sortie):
     read_state: FraicheurDeLaLecture
 
 
+class CreditADepartager(Sortie):
+    operation_id: UUID = Field(
+        description=(
+            "Le crédit : « C'est le tien ? » y répond par "
+            "`POST /budget/operations/{id}/transfer-attributions`."
+        )
+    )
+    date: Jour
+    my_answer: Literal["mine", "not_mine"] | None = Field(
+        description="Ce que la personne qui lit a déjà répondu ; nulle tant qu'elle n'a pas répondu."
+    )
+
+
 class Virement(Sortie):
     id: UUID | None = Field(description="Nul tant que le virement n'est qu'une prévision.")
     version: int | None
+    seat_id: UUID = Field(
+        description="La place du virement : « le mien » l'envoie à `transfer-attributions`."
+    )
     forecast: bool = Field(description="Vrai avant le 29 : le montant est recalculé si le budget change.")
     calendar: Literal["forecast", "prepared", "open"]
     month: Mois
     person: PersonneNommee
     amount: Montant
     state: EtatDuVirement
+    tied_credits: list[CreditADepartager] = Field(
+        description=(
+            "Pour `tied` : les crédits du même montant que rien ne départage, du plus ancien au plus "
+            "récent ; vide sinon."
+        )
+    )
     announced_at: datetime | None
     announced_source: Literal["declared", "personal_auto", "personal_validation"] | None
     received: Montant
@@ -261,6 +283,14 @@ class Reste(Sortie):
     shares: list[PartDuReste]
     choice: Literal["take", "cushion", "deduct"] | None
     proposer: PersonneNommee | None
+    proposed_choice: Literal["take", "cushion", "deduct"] | None = Field(
+        description="La réponse que la proposition ouverte demande d'accepter ; nulle hors de `proposed`."
+    )
+    proposed_always: bool | None = Field(
+        description=(
+            "« Toujours pareil » : acceptée, elle devient aussi la règle du foyer ; nul hors de `proposed`."
+        )
+    )
     effective_month: Mois | None
     rule: Literal["ask", "take", "cushion", "deduct"]
 
