@@ -23,6 +23,7 @@
 | [`preuves-banque.md`](preuves-banque.md) | Ce qu'Enable Banking fait vraiment : les inconnues du Budget, leurs relevés (script `ops/banque_essai.py`) |
 | [`preuves-0.6.md`](preuves-0.6.md) | Les critères de voix et de photo des specs et la preuve de 0.6 qui ferme chacun (script `ops/releve_criteres_voix_photo.py`) |
 | [`security/aipd-budget-banque.md`](security/aipd-budget-banque.md) | L'analyse d'impact de la lecture de la banque |
+| [`security/aipd-images-et-son.md`](security/aipd-images-et-son.md) | L'analyse d'impact des photos et du son lus par un modèle |
 | [`security/threat-models/budget-banque.md`](security/threat-models/budget-banque.md) | Le modèle de menaces de la banque |
 
 ## Référence

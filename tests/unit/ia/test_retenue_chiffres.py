@@ -145,6 +145,7 @@ def test_le_flux_lettre_a_lettre_rend_le_meme_texte_et_ne_revele_rien_avant_d_av
     assert all(shown.startswith(seen) for seen in screen)
 
 
+@pytest.mark.serie("mesure une durée : les autres processus de la phase parallèle la gonflent")
 def test_le_texte_sans_nombre_sort_sans_attendre() -> None:
     guard = NumberGuard(allowed_numbers([]))
 
@@ -156,6 +157,7 @@ def test_le_texte_sans_nombre_sort_sans_attendre() -> None:
     assert elapsed < 0.02
 
 
+@pytest.mark.serie("mesure une durée : les autres processus de la phase parallèle la gonflent")
 def test_la_retenue_ne_retarde_aucun_morceau_de_plus_de_20_ms() -> None:
     answer = "Je regarde ta journée. Tu as mangé 1 777 kcal et deux cent trente grammes de riz. " * 40
     guard = NumberGuard(allowed_numbers([delimit(Provenance.MINE, '{"kcal": 1777, "rice_g": 230}')]))

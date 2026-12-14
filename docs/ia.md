@@ -830,6 +830,11 @@ l'assistant, rendu en `text/event-stream`.
   (`max_audio_seconds`, que `llm-config.yaml` exige de toute tâche audio), `413 audio_trop_long` ; 1 Mio au
   plus (`limites.py`), `413 corps_trop_gros` ; un autre type, `415` ; un WAV d'un autre format ou sans son,
   `422 audio_illisible`. Rien ne part au modèle avant ces contrôles.
+- **Où part le son** : au service payant de Gemini ; chez Groq, seulement une fois la rétention nulle
+  activée sur le compte et la ligne datée `ia_groq_zdr_confirme_le` posée (Groq garde sinon 30 jours) ; chez
+  Cloudflare, seulement une fois son avenant de traitement lu (`ia_cloudflare_dpa_lu_le`, comme l'image).
+  Avant, ces maillons sont sautés sans appel. Jamais au palier gratuit de Gemini. L'analyse d'impact :
+  [aipd-images-et-son.md](security/aipd-images-et-son.md).
 - **Le vocabulaire** : au plus 100 aliments du foyer, le plus noté d'abord, lus sous la RLS de la personne ;
   un libellé qui nomme un membre, une adresse ou un identifiant est retiré avant l'appel (le client gardé
   refuserait toute la dictée).
@@ -909,6 +914,35 @@ si elle dit juste et que les deux personnes du foyer la préfèrent, à l'oreill
   <dossier> --project-name popote-ecoute-voix`, puis supprimer le projet), écouter avec la seconde personne,
   dépouiller, commiter les deux rapports avec la ligne de `llm-config.yaml`. Les commandes sont en tête de
   l'outil.
+
+## Essayer les mains libres
+
+`ops/ia_mains_libres.py` (socle 0.6, J5, `evals/ia/voix/mains-libres/`) : les mains libres (spec Cuisiner,
+§ 11.5) ne sont livrés que si les deux téléphones du foyer tiennent l'essai ; sinon la spec garde
+« maintenir pour parler » seul (K-C6), sans débat.
+
+- **La page** (`mains-libres/index.html`, statique, sans dépendance ni appel réseau hors d'elle-même) : le
+  micro passe par un `AudioWorklet` (`capteur.js`, trames de 20 ms datées par l'horloge du son) avec
+  l'annulation d'écho demandée ; `detecteur.js` décide qu'une personne parle (énergie au-dessus du bruit
+  de fond appris, et voisement par autocorrélation, sur 80 ms de suite), ce qui écarte souffle, sifflement,
+  choc bref et résidu d'écho. Popote parle avec `popote.wav` posé à côté de la page s'il existe (la voix
+  choisie en J3), sinon avec une voix de synthèse, et le rapport le dit.
+- **Les mesures**, sur environ un quart d'heure : 15 s où Popote parle seule (aucun faux départ toléré) ;
+  5 coupures où la personne parle par-dessus Popote, chacune mesurée du début de sa voix au silence de
+  Popote (300 ms au plus) ; l'arrière-plan (l'écoute doit reprendre seule au retour) ; 10 minutes d'écoute
+  avec l'écran tenu allumé (Wake Lock), sans trou de plus de 0,5 s entre deux trames ni micro muet une
+  seconde. La page affiche un bloc « POPOTE-MAINS-LIBRES v1 ».
+- **La décision** (`--resultats`, un fichier hors dépôt avec les deux blocs) : l'outil écrit
+  `evals/ia/rapports/mains-libres-<date>.md`, une ligne par téléphone, ce qui a manqué et la décision. Un
+  téléphone sans bloc est « pas essayé », et la décision reste « maintenir pour parler ».
+- **Les tests** (`mains-libres.test.js`, `test_mains_libres.py`) jouent le détecteur sur des signaux de
+  synthèse (voix formantique, bruit, sifflement, choc, écho atténué) à 8, 16 et 44,1 kHz, et vérifient que
+  les seuils de la page et de l'outil sont les mêmes. Les clips de dictée réels (I15d) les remplaceront
+  quand ils seront sur `main`.
+- **Ce qui revient au propriétaire** : publier la page (`npx wrangler pages deploy
+  evals/ia/voix/mains-libres --project-name popote-mains-libres`, en https : le micro l'exige), faire
+  l'essai sur chaque téléphone, en cuisine, hotte allumée, recopier les deux blocs, lancer l'outil, commiter
+  le rapport, puis supprimer le projet Pages.
 
 ## Mesurer la latence de la voix
 

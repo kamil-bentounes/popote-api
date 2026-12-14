@@ -1,6 +1,6 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.3.3
+config_version: 0.3.4
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
@@ -32,8 +32,10 @@ providers:
     trains: false
     human_review: false
     active: true
-    data_classes: [D0, D1, D3]
+    data_classes: [D0, D1]
+    # Le son (dictée) et la santé n'y partent qu'une fois la rétention nulle activée et confirmée.
     dated_classes:
+      D3: ia_groq_zdr_confirme_le
       D5: ia_groq_zdr_confirme_le
   cloudflare:
     label: Cloudflare
@@ -42,13 +44,14 @@ providers:
     trains: false
     human_review: false
     active: true
-    data_classes: [D0, D1, D3]
+    data_classes: [D0, D1]
     # Gratuit jusqu'à 10 000 neurones par jour, partagés par toutes les tâches ; remis à zéro à 00:00 UTC.
     limits:
       - {unit: neurons, window: day, maximum: 10000}
-    # L'avenant de traitement (lieu, transferts) n'est pas encore lu.
+    # L'avenant de traitement (lieu, transferts) n'est pas encore lu : ni image, ni son, ni santé d'ici là.
     dated_classes:
       D2: ia_cloudflare_dpa_lu_le
+      D3: ia_cloudflare_dpa_lu_le
       D5: ia_cloudflare_dpa_lu_le
   anthropic:
     label: Anthropic
