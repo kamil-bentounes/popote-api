@@ -17,7 +17,6 @@ import psycopg
 import pytest
 from _fabrique import Fabrique, Personne
 from _suppression import FoyerSeme, en_tant_que, seme_foyer
-from test_suppression_differentielle import instantane
 
 pytestmark = pytest.mark.integration
 
@@ -108,6 +107,36 @@ def remaining(admin: Admin, threads: list[UUID]) -> dict[str, int]:
     return {table: int(str(row[0])) for table, row in counts.items() if row is not None}
 
 
+def snapshot(admin: Admin, threads: list[UUID]) -> dict[str, tuple[int, str]]:
+    """Ce qui reste de ces fils, table par table : le nombre de lignes et une empreinte, sans les horodatages.
+
+    Les autres bancs écrivent dans ces tables en parallèle : un instantané des tables entières varierait."""
+    prefixes = [f"{thread}.%" for thread in threads]
+    columns = admin.execute(
+        "select table_name, string_agg(format('%%I', column_name), ', ' order by ordinal_position)"
+        "  from information_schema.columns"
+        " where table_schema = 'public' and table_name = any(%s) and data_type not like 'timestamp%%'"
+        " group by table_name",
+        (list(ASSISTANT_TABLES),),
+    ).fetchall()
+    result: dict[str, tuple[int, str]] = {}
+    for table, names in columns:
+        key: list[str] | list[UUID]
+        if table in CHECKPOINT_TABLES:
+            where, key = "thread_id like any(%s)", prefixes
+        else:
+            where, key = f"{'id' if table == 'ia_fil' else 'fil_id'} = any(%s)", threads
+        row = admin.execute(
+            f"select count(*), coalesce(md5(string_agg(h, '' order by h)), '')"  # noqa: S608
+            f"  from (select md5(row({names})::text) as h from public.{table} where {where}) q",
+            (key,),
+        ).fetchone()
+        assert row is not None
+        result[str(table)] = (int(str(row[0])), str(row[1]))
+    assert result.keys() == set(ASSISTANT_TABLES)
+    return result
+
+
 def journal(admin: Admin) -> set[UUID]:
     return {UUID(str(row[0])) for row in admin.execute("select fil_id from public.ia_effacement").fetchall()}
 
@@ -170,14 +199,12 @@ def test_les_quatre_departs_laissent_l_assistant_dans_le_meme_etat(
     assert household.b is not None
     with fabrique.admin.transaction(force_rollback=True):
         admin = fabrique.admin
-        seed_thread(admin, household.a)
-        seed_thread(admin, household.b)
+        threads = [seed_thread(admin, household.a), seed_thread(admin, household.b)]
         states = []
         for gesture in GESTURES:
             with admin.transaction(force_rollback=True):
                 leave(fabrique, admin, household, gesture)
-                snapshot = instantane(admin)
-                states.append({table: snapshot[table] for table in ASSISTANT_TABLES})
+                states.append(snapshot(admin, threads))
         assert all(state == states[0] for state in states[1:]), states
 
 
