@@ -31,7 +31,9 @@ const PATHS: Record<Path, string[]> = {
   stored: ['ready', 'cooking', 'to_store', 'stored'],
 }
 
-type Options = { target?: number, servings?: number[], foods?: string[], startedAt?: string, endedAt?: string }
+// `containers` : les barquettes du dressage de chaque recette retenue, cuite, comme les pose la fin de la cuisine.
+type Options = { target?: number, servings?: number[], containers?: number[], foods?: string[], startedAt?: string,
+  endedAt?: string }
 
 let cook: Actor
 let partner: Actor
@@ -62,12 +64,19 @@ async function session(state: Path, options: Options = {}, actor: Actor = cook) 
     recipes.push(recipe)
     for (const [ordinal, foodId] of (options.foods ?? []).entries()) {
       await owner.query(
-        `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id) values ($1, $2, 'un ingrédient', $3)`,
+        `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit)
+         values ($1, $2, 'un ingrédient', $3, 200, 'g')`,
         [recipe, ordinal + 1, foodId])
     }
     await owner.query(
       `insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)
        values ($1, $2, 'banc 0580', $3, $4)`, [id, recipe, servings, position])
+    const containers = options.containers?.[position]
+    if (containers !== undefined) {
+      await owner.query(
+        `insert into public.cook_dressing_recipe (session_id, recipe_id, cooked, containers, snapshot)
+         values ($1, $2, true, $3, '{}')`, [id, recipe, containers])
+    }
   }
   for (const next of PATHS[state]) {
     await owner.query('update public.cook_session set state = $2 where id = $1', [id, next])
@@ -125,6 +134,7 @@ afterEach(async () => {
   await owner.query('delete from public.cook_session where household_id = any($1)',
     [[cook.householdId, neighbour.householdId]])
   await owner.query('delete from public.portion where household_id = $1', [cook.householdId])
+  await owner.query('delete from public.stock_item where household_id = $1', [cook.householdId])
   await owner.query('delete from public.cycle where household_id = $1', [cook.householdId])
 })
 
@@ -151,16 +161,16 @@ describe('0580 · la tuile Cuisiner : les huit états de la bulle', () => {
     expect(await tile()).toEqual({ state: 'cooking', done: 1, total: 2 })
   })
 
-  it('à ranger : les barquettes et les minutes passées depuis la fin de la cuisine', async () => {
-    await session('to_store', { servings: [6, 4], endedAt: at(-75) })
+  it('à ranger : les barquettes du dressage et les minutes passées depuis la fin de la cuisine', async () => {
+    await session('to_store', { servings: [6, 4], containers: [5, 3], endedAt: at(-75) })
 
-    expect(await tile()).toEqual({ state: 'to_store', portions: 10, since_minutes: 75 })
+    expect(await tile()).toEqual({ state: 'to_store', portions: 8, since_minutes: 75 })
   })
 
   it('à ranger sans fin notée : aucune durée inventée', async () => {
-    await session('to_store', { servings: [6] })
+    await session('to_store', { servings: [6], containers: [4] })
 
-    expect(await tile()).toEqual({ state: 'to_store', portions: 6, since_minutes: null })
+    expect(await tile()).toEqual({ state: 'to_store', portions: 4, since_minutes: null })
   })
 
   it('en pause : depuis quand', async () => {
@@ -176,11 +186,14 @@ describe('0580 · la tuile Cuisiner : les huit états de la bulle', () => {
     expect(await tile()).toEqual({ state: 'ready' })
   })
 
-  it('aux courses : les articles à prendre', async () => {
+  it('aux courses : les lignes de la liste qui restent à prendre, pas ce que couvre le placard', async () => {
     const [flour, egg] = await Promise.all([food(), food()])
     await session('shopping', { servings: [2], foods: [flour, egg] })
+    await owner.query(
+      `insert into public.stock_item (household_id, label, food_id, quantity, unit, location, source)
+       values ($1, 'au placard', $2, 1000, 'g', 'placard', 'manuel')`, [cook.householdId, egg])
 
-    expect(await tile()).toEqual({ state: 'shopping', to_buy: 2 })
+    expect(await tile()).toEqual({ state: 'shopping', to_buy: 1 })
   })
 
   it('un menu à finir : les parts retenues et la cible', async () => {
@@ -239,9 +252,9 @@ describe('0580 · la tuile Cuisiner : l\'ordre et le foyer', () => {
 
 describe('0580 · les choses à faire de Cuisiner, après celles du frigo', () => {
   it('une session à ranger depuis plus d\'une heure : ses barquettes, depuis quand', async () => {
-    const storing = await session('to_store', { servings: [6, 4], endedAt: at(-HOUR - 1) })
+    const storing = await session('to_store', { servings: [6, 4], containers: [5, 3], endedAt: at(-HOUR - 1) })
 
-    expect(await chore()).toEqual({ kind: 'to_store', session_id: storing, portions: 10, since: at(-HOUR - 1) })
+    expect(await chore()).toEqual({ kind: 'to_store', session_id: storing, portions: 8, since: at(-HOUR - 1) })
     expect(await chore(partner)).toMatchObject({ kind: 'to_store', session_id: storing })
   })
 
