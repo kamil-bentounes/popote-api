@@ -1636,6 +1636,12 @@ def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert monde.ligne in reponse.text
 
 
+def _aucun_remplacant_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma ligne, ajoutée à la main, n'a pas d'aliment à remplacer : Popote n'est pas appelé.
+    assert reponse.status_code == 200
+    assert reponse.json()["proposal"] is None
+
+
 def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     # Le geste atteint ma ligne : ajoutée à la main, aucune recette ne la demande.
     assert reponse.status_code == 409
@@ -3975,6 +3981,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"food_id": str(uuid4())},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/replacement-proposals"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/replacement-proposals",
+        _aucun_remplacant_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
