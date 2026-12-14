@@ -7,7 +7,7 @@ contenu minimal de l'article 35 § 7 du RGPD. Modèle : `assets/aipd.md` du skil
 |---|---|
 | Traitement | lire le compte joint du foyer (et, en option, les comptes personnels de chacun) chez la banque, ranger les opérations, calculer ce que chacun verse |
 | Rôle | responsable de traitement : le propriétaire de Popote (foyer de deux personnes). Pas de DPO. |
-| Version et date | 0.1, 2026-12-01 (brouillon de la tâche K0) |
+| Version et date | 0.2, 2026-12-13 (le fournisseur du classement par un modèle : tâche I21 du plan IA) ; 0.1, 2026-12-01 (brouillon de la tâche K0) |
 | Auteur | l'agent de la tâche K0, pour le propriétaire |
 | Avis du DPO | sans objet : aucun DPO ; le propriétaire décide |
 | Documents liés | modèle de menaces `docs/security/threat-models/budget-banque.md` ; preuves `docs/preuves-banque.md` ; durées et purge : plan d'API Budget, K8 |
@@ -52,7 +52,7 @@ et la banque, eux, traitent bien ces données.
 | Supabase | sous-traitant (base, authentification) | CGU et DPA de Supabase | région du projet dans l'UE (à vérifier : société américaine, accès du support) |
 | Scaleway | sous-traitant (conteneur, fichiers) | contrat Scaleway | UE |
 | Apple, Google (service push) | destinataires d'un rappel : la charge (qui peut porter le prénom de l'autre membre) est chiffrée de bout en bout (RFC 8291) ; ils voient l'adresse d'abonnement et l'horaire, pas le prénom | cadre de protection des données UE-États-Unis ; à vérifier | hors UE |
-| fournisseur du modèle du plan IA, **seulement si C6b est ouvert** (le plan nomme Anthropic ; le fournisseur retenu pour l'IA de Popote est à confirmer avant toute ouverture) | sous-traitant ; DPA et clauses contractuelles types | inférence hors UE (`global` ou `us`) ; conservation chez lui **à établir** |
+| Google, service payant de l'API Gemini (palier `gemini_payant`, un projet Google prépayé), **seulement si C6b est ouvert** | sous-traitant : conditions des services payants de l'API Gemini (https://ai.google.dev/gemini-api/terms, « Paid Services ») et avenant de traitement de Google sous-traitant (https://business.safety.google/processorterms/), qui porte les clauses contractuelles types | n'entraîne pas sur les données ; garde requêtes et réponses **55 jours**, pour la seule détection des abus (https://ai.google.dev/gemini-api/docs/usage-policies) ; une relecture humaine seulement d'un projet signalé pour abus ; stockage transitoire ou cache **dans tout pays** où Google a des installations |
 | autres destinataires de traces (suivi d'erreurs, hébergeur du front, envoi de mails) | à inventorier : aucun ne doit recevoir un montant ni un libellé (journaux sans donnée) | à vérifier | à vérifier |
 
 La déclaration de confidentialité d'Enable Banking (`https://enablebanking.com/privacy-policy`) est une page
@@ -75,7 +75,7 @@ la preuve réelle n'utilise que le compte du propriétaire.
 | adresse IP, agent, langue du titulaire | en-têtes `Psu-*` | le titulaire | la requête de « Actualiser » | Enable Banking, la banque | **transmis, jamais gardés ni journalisés** |
 | une ligne par lecture (**une lecture = un tour planifié ou un « Actualiser » ; le quota de 4 compte des requêtes au prestataire, voir le modèle de menaces**) | instant, issue, compteurs | le foyer | notre base | le foyer | 30 jours |
 | revenus, charges, parts, virements, avances, reste du mois | montants | les deux membres | saisis | le foyer | tant que le compte existe ; effacés avec le compte de la personne |
-| libellé nettoyé sans montant (**C6b ouvert seulement**) | texte | des tiers | notre base | fournisseur du modèle | transmis, non gardé d'après sa page de rétention ; non journalisé chez nous |
+| libellé nettoyé (**C6b ouvert seulement**) : 60 caractères au plus, ni montant, ni date, ni IBAN, ni adresse e-mail ou lien, ni prénom du foyer, ni tiers après « vir … de », ni nombre de plus de 3 chiffres ; par lots de 25, avec les noms des postes et charges du foyer sous un alias (`p1`…) | texte | des tiers | notre base | Google (service payant de l'API Gemini) | 55 jours chez Google (détection des abus) ; non journalisé chez nous ; un motif ne part qu'une fois |
 | prénom de l'autre membre dans un rappel | `Léa` | l'autre membre | calculé à l'envoi | Apple, Google (chiffré) | le temps de l'envoi |
 
 **Ce qui se passe à la fin, une phrase par cas** (reprise telle quelle dans le modèle de menaces) :
@@ -94,7 +94,7 @@ flowchart LR
   C --> D["base Supabase (UE) : opérations 12 mois, secrets chiffrés"]
   D --> E["le foyer : lecture ; le titulaire : écriture"]
   D --> F["purge : 12 mois, débranchement, départ, effacement du compte"]
-  C -. "C6b ouvert seulement : libellés nettoyés" .-> G["fournisseur du modèle (hors UE)"]
+  C -. "C6b ouvert seulement : libellés nettoyés" .-> G["Google, API Gemini payante (tout pays)"]
 ```
 
 ## 2. Principes fondamentaux
@@ -123,7 +123,7 @@ flowchart LR
 | Opposition, limitation | « Débrancher » ; un compte perso n'est lu que si son titulaire l'a branché |
 | Matrice des articles 15 à 21 | accès, rectification, effacement, opposition, portabilité : applicables ; décision automatisée (art. 22) : sans objet, aucune décision n'est prise sans validation de la personne |
 | Sous-traitants | voir § 1.2 ; Enable Banking : DPA à obtenir (N9) |
-| Transferts hors UE | **aucun transfert de donnée bancaire** tant que C6b est fermé ; le service push d'Apple et de Google reçoit une charge chiffrée de bout en bout (métadonnées seulement : adresse d'abonnement, horaire). Si C6b est ouvert : clauses contractuelles types du DPA d'Anthropic, **analyse du droit et des pratiques du pays de destination avec mesures complémentaires** (nettoyage du libellé, aucun montant, dédoublonnage, aucune conservation chez nous), à écrire avant l'ouverture |
+| Transferts hors UE | **aucun transfert de donnée bancaire** tant que C6b est fermé ; le service push d'Apple et de Google reçoit une charge chiffrée de bout en bout (métadonnées seulement : adresse d'abonnement, horaire). Si C6b est ouvert : clauses contractuelles types de l'avenant de traitement de Google, **analyse du droit et des pratiques du pays de destination avec mesures complémentaires** (nettoyage du libellé, aucun montant, dédoublonnage, aucune conservation chez nous, aucun entraînement chez Google), à écrire avant de poser la ligne datée `ia_aipd_banque_le` |
 
 ## 3. Risques
 
@@ -147,7 +147,7 @@ flowchart LR
 | Modification non voulue (intégrité) | un virement faux, une dépense mal rangée, une banque étrangère branchée | injection d'un `code`, avance forgée, retour rejoué | `state` lié à la personne, confirmation du compte, validation par la personne, un seul écrivain de « Annoncé » | 2 | 1 |
 | Surveillance ou contrainte entre les deux membres (impact sur l'autre) | contrôle d'un conjoint sur les dépenses de l'autre, pression pour brancher ; un perso lisible de l'autre | la lecture mutuelle est **voulue** (décision du propriétaire) ; consentement distinct de l'autre dans Popote, retrait à tout moment, aucun total perso, le départ efface le perso | 2 | 2 |
 | Disparition ou indisponibilité | plus de lecture, un point du mois sans chiffres | quota de lectures, panne du prestataire, consentement expiré | rotation des comptes, états « Banque pas à jour », renouvellement tous les 180 jours | 1 | 3 |
-| Fuite vers le prestataire du modèle (C6b ouvert) | noms de tiers hors UE | transfert | fermé par défaut ; nettoyage, sans montant, dédoublonné | 3 | 1 si fermé |
+| Fuite vers le prestataire du modèle (C6b ouvert) | noms de tiers hors UE, gardés 55 jours chez Google | transfert ; une consigne glissée dans un libellé | fermé par défaut ; nettoyage, sans montant, dédoublonné ; service payant seul (jamais le palier gratuit, qui entraîne, ni un autre fournisseur) ; le pare-feu de la charge refuse un appel qui porterait un prénom du foyer ; le libellé part comme une donnée délimitée, seul un alias de la liste du lot est retenu | 3 | 1 si fermé ; 2 ouvert |
 
 Risques restants (modèle de menaces, acceptés par le propriétaire, revue au 2027-02-01) : fenêtre de 7 jours de
 fermeture du consentement chez la banque ; compromission simultanée du conteneur et de la base ; refus d'« Actualiser »
@@ -164,6 +164,7 @@ conservation des données n'est pas établie (N9).
 | écrire la politique de confidentialité publique (exigée pour une application de production) | information des personnes | propriétaire | avant G2 b et c |
 | ne pas mettre de donnée bancaire réelle dans l'essai : la sauvegarde nocturne de l'essai l'archiverait ; compte du propriétaire seul, preuve effacée à la fin (K9) | fuite par la sauvegarde | propriétaire | K9 |
 | poser à Enable Banking la question des comptes d'un second titulaire (joint, perso de l'autre membre) ; geler le traitement 4 pour l'autre membre en attendant | usage hors conditions | propriétaire | avant K3 |
+| écrire l'analyse du transfert vers Google (§ 2.2), puis poser la ligne datée `ia_aipd_banque_le` (`ops/ia_pose_les_acceptations.py`) : sans elle, aucun maillon n'admet un libellé bancaire | transfert hors UE | propriétaire | avant d'ouvrir C6b |
 | écrire la durée de rotation des sauvegardes et la règle « purger après restauration » | effacement non effectif | propriétaire | avant K8 |
 | revoir le modèle de menaces | risques restants | propriétaire | 2027-02-01 |
 
@@ -172,10 +173,12 @@ conservation des données n'est pas établie (N9).
 - Avis du DPO : sans objet (aucun DPO).
 - Avis des personnes concernées : les deux membres du foyer sont les deux utilisateurs ; chacun consent chez sa banque (DSP2) et **dans Popote** (« D'accord » enregistré) ; pour le joint, une seule personne passe l'authentification forte : l'accord de l'autre co-titulaire est celui enregistré dans Popote.
 - **Décision sur le classement par un modèle (C6b, question Q1) :** envoyer des libellés nettoyés, sans montant, au
-  fournisseur du modèle (inférence hors UE, clauses types).
+  service payant de l'API Gemini de Google (tout pays, clauses types, 55 jours de garde contre les abus).
   - [x] oui, le propriétaire l'accepte par écrit (12/12/2026) : C6b est livré derrière l'interrupteur
-    `POPOTE_BUDGET_CLASSEMENT_PAR_MODELE`, fermé par défaut ; il s'ouvre une fois le classeur du plan IA branché
-    et l'analyse du transfert (§ 2.2, « Transferts hors UE ») écrite
+    `POPOTE_BUDGET_CLASSEMENT_PAR_MODELE`, fermé par défaut ; le classeur du plan IA est branché (I21, 13/12/2026) ;
+    il s'ouvre une fois l'analyse du transfert (§ 2.2, « Transferts hors UE ») écrite et la ligne datée
+    `ia_aipd_banque_le` posée. **Retour arrière :** l'interrupteur à `false`, la ligne datée retirée
+    (`delete from public.instance_setting where key = 'ia_aipd_banque_le';`)
   - [ ] non : C6b reste fermé, « À toi de dire » pour ce que les règles ne reconnaissent pas
 - **Décision du responsable :** `à remplir` (accepté / accepté avec plan d'action / refusé), `nom : à remplir`,
   `date : à remplir`. Tant que cette ligne n'est pas remplie, aucune donnée bancaire réelle n'entre dans l'essai.

@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 from _connexions import DSN_ADMIN, DSN_API, connecte
-from _course import attend_un_verrou, course
+from _course import attend_un_verrou, course, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique
 from test_demande_de_code_base import Cles, adresse_reelle, cles, demande, evenements, inconnue  # noqa: F401
 
@@ -499,7 +499,7 @@ class TestRobustesse:
         assert lignes and all(ligne == (True, ['search_path=""']) for ligne in lignes)
 
 
-# ── `ouvre_la_session` et `cree_session` ────────────────────────────────────
+# ── `ouvre_la_session` ──────────────────────────────────────────────────────
 
 
 class TestOuvreLaSession:
@@ -515,18 +515,6 @@ class TestOuvreLaSession:
             )
             cx.commit()
         assert [f for _, f in sessions(admin, personne)] == [facon]
-
-    def test_cree_session_est_intacte_et_ouvre_une_session_autre(
-        self, adresse_reelle: tuple[UUID, str], admin: psycopg.Connection[Ligne]
-    ) -> None:
-        """Le code déjà déployé l'appelle avec cinq paramètres pendant le déploiement."""
-        personne, _ = adresse_reelle
-        with connecte(DSN_API) as cx:
-            cx.execute(
-                "select public.cree_session(%s, %s, 'chrome', 'linux', null)", (personne, token_bytes(32))
-            )
-            cx.commit()
-        assert [f for _, f in sessions(admin, personne)] == ["autre"]
 
     def test_la_onzieme_session_ferme_la_plus_ancienne(
         self, adresse_reelle: tuple[UUID, str], fabrique: Fabrique, admin: psycopg.Connection[Ligne]
@@ -619,9 +607,7 @@ class TestConcurrence:
         code = pose(admin, cles, personne)
 
         def fermeture(a: psycopg.Connection[Ligne]) -> None:
-            a.execute(
-                "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (personne, gardee.id)
-            )
+            ferme_les_autres_appareils_sans_valider(a, personne, gardee.id)
 
         async def b() -> Resultat:
             async with base.connexion() as curseur:
@@ -754,10 +740,7 @@ class TestConcurrence:
 
         def ferme_tout() -> Resultat:
             with connecte(DSN_API) as cx:
-                cx.execute(
-                    "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)",
-                    (personne, gardee.id),
-                )
+                ferme_les_autres_appareils_sans_valider(cx, personne, gardee.id)
             return REFUS
 
         actions: list[Callable[[], Resultat]] = [

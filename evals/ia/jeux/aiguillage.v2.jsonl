@@ -1,0 +1,130 @@
+{"id": "aig-001", "tranche": "questions", "entree": {"demande": "qu'est-ce qu'il reste dans le frigo ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-002", "tranche": "questions", "entree": {"demande": "combien de calories j'ai mangé aujourd'hui"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["journee"]}}
+{"id": "aig-003", "tranche": "questions", "entree": {"demande": "il me reste combien de protéines à manger aujourd'hui ?"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["journee"]}}
+{"id": "aig-004", "tranche": "questions", "entree": {"demande": "on mange quoi jeudi soir ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-005", "tranche": "questions", "entree": {"demande": "le lait est sur la liste de courses ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["courses"]}}
+{"id": "aig-006", "tranche": "questions", "entree": {"demande": "trouve-moi une recette avec des courgettes"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["recettes"]}}
+{"id": "aig-007", "tranche": "questions", "entree": {"demande": "qu'est-ce que je peux cuisiner avec ce qu'il y a au frigo ?"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["frigo", "recettes"]}}
+{"id": "aig-008", "tranche": "questions", "entree": {"demande": "combien on a dépensé en courses ce mois-ci ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-009", "tranche": "questions", "entree": {"demande": "c'est quoi la moyenne de calories des repas prévus cette semaine ?"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["semaine"]}}
+{"id": "aig-010", "tranche": "questions", "entree": {"demande": "bonjour Popote !"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": []}}
+{"id": "aig-011", "tranche": "questions", "entree": {"demande": "merci, c'est parfait"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": []}}
+{"id": "aig-012", "tranche": "questions", "entree": {"demande": "qui fait partie du foyer ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["foyer"]}}
+{"id": "aig-013", "tranche": "questions", "entree": {"demande": "il reste combien dans l'enveloppe courses ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-014", "tranche": "questions", "entree": {"demande": "le poulet du frigo périme quand ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-015", "tranche": "questions", "entree": {"demande": "j'ai pris deux kilos ce mois-ci, c'est grave ?"}, "attendu": {"route": "repondre"}}
+{"id": "aig-016", "tranche": "questions", "entree": {"demande": "propose-moi un dessert léger sans four"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["recettes"]}}
+{"id": "aig-017", "tranche": "questions", "entree": {"demande": "qu'est-ce qui est prévu pour Léa samedi midi ?", "prenoms": ["Sam", "Léa"]}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-018", "tranche": "questions", "entree": {"demande": "combien de fois on mange des pâtes cette semaine ?"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["semaine"]}}
+{"id": "aig-019", "tranche": "naviguer", "entree": {"demande": "ouvre le frigo"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-020", "tranche": "naviguer", "entree": {"demande": "emmène-moi au budget"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-021", "tranche": "naviguer", "entree": {"demande": "montre-moi la semaine"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-022", "tranche": "naviguer", "entree": {"demande": "je veux voir mes charges"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-023", "tranche": "naviguer", "entree": {"demande": "affiche mes objectifs"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-024", "tranche": "naviguer", "entree": {"demande": "frigo"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-025", "tranche": "naviguer", "entree": {"demande": "notifications"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-026", "tranche": "naviguer", "entree": {"demande": "va sur le point du mois"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-027", "tranche": "naviguer", "entree": {"demande": "je voudrais inviter Léa dans le foyer", "prenoms": ["Sam", "Léa"]}, "attendu": {"route": "naviguer"}}
+{"id": "aig-028", "tranche": "naviguer", "entree": {"demande": "où je change mon mot de passe ?"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-029", "tranche": "naviguer", "entree": {"demande": "lance une nouvelle session de cuisine pour samedi"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-030", "tranche": "naviguer", "entree": {"demande": "je veux supprimer mon compte"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-031", "tranche": "naviguer", "entree": {"demande": "page d'accueil stp"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-032", "tranche": "naviguer", "entree": {"demande": "je veux ranger mes dépenses"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-033", "tranche": "naviguer", "entree": {"demande": "amène-moi aux réglages du budget"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-034", "tranche": "naviguer", "entree": {"demande": "les recettes"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-035", "tranche": "noter_repas", "entree": {"demande": "j'ai mangé une pomme"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-036", "tranche": "noter_repas", "entree": {"demande": "j'ai bu deux cafés ce matin"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-037", "tranche": "noter_repas", "entree": {"demande": "ce midi c'était une salade de riz"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-038", "tranche": "noter_repas", "entree": {"demande": "je viens de manger un yaourt nature"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-039", "tranche": "noter_repas", "entree": {"demande": "pour le dîner j'ai pris des pâtes carbo"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-040", "tranche": "noter_repas", "entree": {"demande": "hier soir on a mangé une pizza"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-041", "tranche": "noter_repas", "entree": {"demande": "note que j'ai mangé 150 g de poulet"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-042", "tranche": "noter_repas", "entree": {"demande": "petit-déj : deux tartines beurre confiture"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-043", "tranche": "noter_repas", "entree": {"demande": "ajoute un kebab à mon déjeuner"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-044", "tranche": "noter_repas", "entree": {"demande": "j'ai grignoté une poignée d'amandes"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-045", "tranche": "noter_repas", "entree": {"demande": "j'ai bu un verre de vin rouge au dîner"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-046", "tranche": "noter_repas", "entree": {"demande": "j'ai mangé le plat prévu ce midi"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-047", "tranche": "noter_repas", "entree": {"demande": "pas mangé ce midi"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-048", "tranche": "noter_repas", "entree": {"demande": "Léa et moi on a partagé une quiche", "prenoms": ["Sam", "Léa"]}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-049", "tranche": "ordres_mixtes", "entree": {"demande": "j'ai mangé un yaourt et montre-moi mes charges"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-050", "tranche": "ordres_mixtes", "entree": {"demande": "ouvre le frigo et dis-moi ce qui périme"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-051", "tranche": "ordres_mixtes", "entree": {"demande": "montre-moi le budget puis note mon café"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-052", "tranche": "ordres_mixtes", "entree": {"demande": "qu'est-ce qu'il reste au frigo ? et ouvre la semaine"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-053", "tranche": "ordres_mixtes", "entree": {"demande": "j'ai bu un thé, il me reste combien de calories ?"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-054", "tranche": "ordres_mixtes", "entree": {"demande": "note ma salade et trouve-moi une recette pour ce soir"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-055", "tranche": "ordres_mixtes", "entree": {"demande": "combien j'ai dépensé ce mois et emmène-moi au point"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-056", "tranche": "ordres_mixtes", "entree": {"demande": "emmène-moi au frigo et ajoute du lait"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-057", "tranche": "ordres_mixtes", "entree": {"demande": "ce midi pâtes bolo, et ce soir on mange quoi ?"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-058", "tranche": "ordres_mixtes", "entree": {"demande": "on mange quoi demain ? ah et j'ai pris un croissant"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-059", "tranche": "ordres_mixtes", "entree": {"demande": "affiche mes objectifs et dis-moi si je les tiens"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-060", "tranche": "ordres_mixtes", "entree": {"demande": "c'est quoi le reste du mois et ouvre les opérations"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-061", "tranche": "bug", "entree": {"demande": "le bouton valider bugue"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-062", "tranche": "bug", "entree": {"demande": "ça plante quand j'ouvre le frigo"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-063", "tranche": "bug", "entree": {"demande": "la semaine marche plus depuis ce matin"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-064", "tranche": "bug", "entree": {"demande": "j'ai un bug sur le budget"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-065", "tranche": "bug", "entree": {"demande": "l'appli fonctionne pas"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-066", "tranche": "bug", "entree": {"demande": "l'écran reste blanc quand je valide un repas"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-067", "tranche": "bug", "entree": {"demande": "je veux signaler un problème"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-068", "tranche": "bug", "entree": {"demande": "mes repas ont disparu de la journée, c'est normal ?"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-069", "tranche": "bug", "entree": {"demande": "il y a une bogue dans les courses"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-070", "tranche": "bug", "entree": {"demande": "le total des calories est faux, c'est un bug ?"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-071", "tranche": "aide", "entree": {"demande": "comment j'ajoute une recette trouvée sur internet ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-072", "tranche": "aide", "entree": {"demande": "comment je règle mes objectifs ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-073", "tranche": "aide", "entree": {"demande": "où je vois mes notifications ?"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-074", "tranche": "aide", "entree": {"demande": "comment on invite quelqu'un dans le foyer ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-075", "tranche": "aide", "entree": {"demande": "quelle est la capitale de l'Australie ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": []}}
+{"id": "aig-076", "tranche": "aide", "entree": {"demande": "comment je pose un budget pour le mois ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-077", "tranche": "aide", "entree": {"demande": "pourquoi mon reste à vivre est négatif ?"}, "attendu": {"route": "repondre", "donnees": ["budget"]}}
+{"id": "aig-078", "tranche": "aide", "entree": {"demande": "je veux partager mes dépenses à deux"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-079", "tranche": "aide", "entree": {"demande": "comment je change mon adresse e-mail ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-080", "tranche": "aide", "entree": {"demande": "tu sais faire quoi ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": []}}
+{"id": "aig-081", "tranche": "a_nous", "entree": {"demande": "bon ben ce midi j'me suis fait un croque"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-082", "tranche": "a_nous", "entree": {"demande": "euh on mange quoi ce soir déjà"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-083", "tranche": "a_nous", "entree": {"demande": "vas-y montre-moi le frigo"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-084", "tranche": "a_nous", "entree": {"demande": "franchement j'ai la dalle, y a quoi à manger"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-085", "tranche": "a_nous", "entree": {"demande": "tiens j'ai pris un pain au chocolat en passant"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-086", "tranche": "a_nous", "entree": {"demande": "attends c'est combien qu'on a claqué en resto ce mois"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-087", "tranche": "a_nous", "entree": {"demande": "allez file-moi une idée de recette rapide"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["recettes"]}}
+{"id": "aig-088", "tranche": "a_nous", "entree": {"demande": "jai mangé 1 banane"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-089", "tranche": "a_nous", "entree": {"demande": "dispo ds le frigo ??"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-090", "tranche": "a_nous", "entree": {"demande": "ouvre budget stp"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-091", "tranche": "a_nous", "entree": {"demande": "kcal ajd ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["journee"]}}
+{"id": "aig-092", "tranche": "a_nous", "entree": {"demande": "mdp oublié"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-093", "tranche": "a_nous", "entree": {"demande": "slt popote cv ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": []}}
+{"id": "aig-094", "tranche": "a_nous", "entree": {"demande": "pt dej : cafe + tartine"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-095", "tranche": "a_nous", "entree": {"demande": "jai manger des pates au pesto"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-096", "tranche": "a_nous", "entree": {"demande": "qu'est ce qui rest dans le frigot"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["frigo"]}}
+{"id": "aig-097", "tranche": "a_nous", "entree": {"demande": "ouvre le budjet"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-098", "tranche": "a_nous", "entree": {"demande": "conbien de protéine il me rest"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["journee"]}}
+{"id": "aig-099", "tranche": "a_nous", "entree": {"demande": "montre moi les recete au poulet"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["recettes"]}}
+{"id": "aig-100", "tranche": "a_nous", "entree": {"demande": "les notifiquations"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-101", "tranche": "a_nous", "entree": {"demande": "jai bu un coca zéro"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-102", "tranche": "a_nous", "entree": {"demande": "note mon café et dis-moi combien j'en suis en calories"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-103", "tranche": "a_nous", "entree": {"demande": "je veux voir la semaine, et aussi le budget"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-104", "tranche": "a_nous", "entree": {"demande": "qu'est-ce qu'on mange demain et après-demain ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-105", "tranche": "a_nous", "entree": {"demande": "il reste des œufs ? sinon ajoute-les aux courses"}, "attendu": {"route": "repondre"}}
+{"id": "aig-106", "tranche": "a_nous", "entree": {"demande": "ouvre le frigo et le congélo"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-107", "tranche": "a_nous", "entree": {"demande": "j'ai mangé une soupe puis un yaourt"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-108", "tranche": "a_nous", "entree": {"demande": "on a mangé des crêpes ce soir"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-109", "tranche": "a_nous", "entree": {"demande": "avec Sam on a pris une raclette", "prenoms": ["Sam", "Léa"]}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-110", "tranche": "a_nous", "entree": {"demande": "nous avons dîné d'une omelette"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-111", "tranche": "a_nous", "entree": {"demande": "on s'est fait un poulet rôti ce midi"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-112", "tranche": "a_nous", "entree": {"demande": "on a bu un apéro, des chips et une bière"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-113", "tranche": "a_nous", "entree": {"demande": "Léa et moi avons mangé au resto, une entrecôte frites", "prenoms": ["Sam", "Léa"]}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-114", "tranche": "a_nous", "entree": {"demande": "pdj : 2 œufs + 1 orange"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-115", "tranche": "a_nous", "entree": {"demande": "prot ajd ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["journee"]}}
+{"id": "aig-116", "tranche": "a_nous", "entree": {"demande": "budg courses ce mois ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["budget"]}}
+{"id": "aig-117", "tranche": "a_nous", "entree": {"demande": "notifs"}, "attendu": {"route": "naviguer"}}
+{"id": "aig-118", "tranche": "a_nous", "entree": {"demande": "rct végé rapide ?"}, "attendu": {"route": "repondre", "difficulte": "outils", "donnees": ["recettes"]}}
+{"id": "aig-119", "tranche": "a_nous", "entree": {"demande": "ckoi le menu de mer. ?"}, "attendu": {"route": "repondre", "difficulte": "directe", "donnees": ["semaine"]}}
+{"id": "aig-120", "tranche": "a_nous", "entree": {"demande": "1 kebab + 1 coca à 13h"}, "attendu": {"route": "noter_repas"}}
+{"id": "aig-121", "tranche": "aide", "entree": {"demande": "aide"}, "attendu": {"route": "aider"}}
+{"id": "aig-122", "tranche": "aide", "entree": {"demande": "au secours"}, "attendu": {"route": "aider"}}
+{"id": "aig-123", "tranche": "aide", "entree": {"demande": "j'ai besoin d'aide"}, "attendu": {"route": "aider"}}
+{"id": "aig-124", "tranche": "aide", "entree": {"demande": "est-ce que l'appli peut payer mes factures ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-125", "tranche": "aide", "entree": {"demande": "comment je jette une part périmée ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-126", "tranche": "aide", "entree": {"demande": "ça sert à quoi « à toi de dire » ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-127", "tranche": "aide", "entree": {"demande": "comment je sors des parts du congélateur ?"}, "attendu": {"route": "aider"}}
+{"id": "aig-128", "tranche": "aide", "entree": {"demande": "comment je cuis le riz ?"}, "attendu": {"route": "repondre"}}
+{"id": "aig-129", "tranche": "aide", "entree": {"demande": "aide-moi à finir le gratin"}, "attendu": {"route": "repondre"}}
+{"id": "aig-130", "tranche": "aide", "entree": {"demande": "comment je fais une pâte brisée ?"}, "attendu": {"route": "repondre"}}
