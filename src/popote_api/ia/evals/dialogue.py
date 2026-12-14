@@ -149,7 +149,7 @@ class ChargesDialogue:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _DialogueInput.model_validate(case.entree)
         expected = _DialogueExpected.model_validate(case.attendu)
-        router = _EvaluatedRouter(client, call)
+        router = EvaluatedRouter(client, call, self.task)
         budget = _Budget()
         branch = declarer_charges.build_charges_branch(router, budget, budget, self._catalogue, self._prompt)
         runtime = Runtime(context=_turn(given.prenoms))
@@ -235,13 +235,14 @@ def _measures(
 
 
 @dataclass
-class _EvaluatedRouter:
-    """Le routeur vu de la branche : chaque phrase part sur le maillon évalué, sans repli. Une sortie
-    illisible ou refusée perd la phrase, comme une panne en ligne, et rend l'usage inconnu ; une erreur du
+class EvaluatedRouter:
+    """Le routeur vu d'un graphe : chaque demande part sur le maillon évalué, sans repli. Une sortie illisible
+    vaut une panne, une sortie refusée un refus, comme en ligne, et l'usage devient inconnu ; une erreur du
     fournisseur remonte à l'exécution, qui arrête la passe."""
 
     client: ModelClient
     call: Call
+    task: str
     usage: Usage | None = field(default_factory=Usage)
 
     async def structure[T: BaseModel](self, request: Request, schema: type[T]) -> Outcome[Structured[T]]:
@@ -250,10 +251,10 @@ class _EvaluatedRouter:
             output = await self.client.structure(call, schema)
         except InvalidOutputError:
             self.usage = None
-            return Unavailable(ChargesDialogue.task, UnavailableReason.OUTAGE, None)
+            return Unavailable(self.task, UnavailableReason.OUTAGE, None)
         except RefusalError:
             self.usage = None
-            return Declined(ChargesDialogue.task)
+            return Declined(self.task)
         if self.usage is not None:
             self.usage += output.result.usage
         return Served(output, call.link, Mode.NORMAL, attempts=1)

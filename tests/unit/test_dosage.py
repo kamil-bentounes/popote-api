@@ -203,6 +203,7 @@ def test_proprietes_sur_des_tirages() -> None:
                     assert energie > reste or energie <= dosage.total_kcal
 
 
+@pytest.mark.serie("mesure une durée : les autres processus de la phase parallèle la gonflent")
 def test_six_lignes_de_quarante_pas_en_moins_de_100_ms() -> None:
     lignes = [
         LigneHabitude(
