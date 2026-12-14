@@ -1227,6 +1227,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.apprend_le_rayon(uuid, text, integer)": set(),
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
+    # 0751 (les noms de la liste, le rayon d'un cochage) : internes à la liste et à son déclencheur.
+    "private.cuisiner_nom_d_un_aliment(text)": set(),
+    "private.cuisiner_nom_d_une_ligne(text)": set(),
+    "private.cuisiner_forme_d_un_nom(text)": set(),
+    "private.cuisiner_garde_le_rayon_du_cochage()": set(),
     # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
     "private.reglage_bien_forme(jsonb)": set(),
     "private.recapitule_un_reglage(uuid, jsonb)": set(),

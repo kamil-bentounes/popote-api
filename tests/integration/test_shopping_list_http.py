@@ -257,6 +257,24 @@ async def test_the_household_reads_its_list_with_its_estimate(
     }
 
 
+async def test_tap_water_is_not_to_buy(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    row = fabrique.admin.execute(
+        "select id from public.food where source = 'ciqual' and source_code = '18066'"
+    ).fetchone()
+    assert row is not None, "l'eau du robinet du référentiel (npm run seed)"
+    tap_water = row[0]
+    assert isinstance(tap_water, UUID)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Fèves au cumin", {tap_water: (225, "cl"), rice: (300, "g")})
+
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    assert list(lines) == [f"food:{rice}"]
+
+
 async def test_the_aisles_follow_the_order_the_household_checks_them_in(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -351,6 +369,32 @@ async def test_lea_checks_a_line_and_sam_sees_it(
     )
     seen_by_sam = (await application.get(URL, headers=sam.headers)).json()
     assert seen_by_sam["checked_by"] == {str(lea.person): {"name": _name(fabrique, lea.person)}}
+    assert seen_by_sam["last_aisle_of_other"]["aisle"] == "other"
+
+
+async def test_sam_still_sees_the_aisle_lea_checked_in_after_he_moves_the_line(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "Bidule du banc"}, headers=lea.headers | _once()
+    )
+    await application.put(
+        _taken_url("label:bidule-du-banc"),
+        json={"taken": []},
+        headers=lea.headers | _once() | {"If-Match": '"v1"'},
+    )
+
+    moved = await application.put(
+        _aisle_url("label:bidule-du-banc"),
+        json={"aisle": "chilled"},
+        headers=sam.headers | _once() | {"If-Match": '"v2"'},
+    )
+
+    assert moved.status_code == 200, moved.text
+    seen_by_sam = moved.json()["shopping_list"]
+    assert _lines(seen_by_sam)["label:bidule-du-banc"][0] == "chilled"
     assert seen_by_sam["last_aisle_of_other"]["aisle"] == "other"
 
 
@@ -727,6 +771,95 @@ async def test_an_item_already_on_the_list_is_not_added_again(
     assert response.status_code == 200, response.text
     assert response.headers["ETag"] == '"v1"'
     assert response.json() == {"outcome": "already_on_list", "line_key": "label:bidule-du-banc", "version": 1}
+
+
+async def test_an_item_the_menu_already_asks_for_is_its_line(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    lea = _member(fabrique)
+    zucchini = shop.food("Courgette, pulpe et peau, crue", "légumes")
+    shop.menu(lea.household, "Ratatouille", {zucchini: (550, "g")})
+
+    response = await application.post(
+        ADD_URL,
+        json={"id": str(uuid4()), "name": "courgettes", "quantity": {"amount": 200, "unit": "g"}},
+        headers=lea.headers | _once(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"outcome": "already_on_list", "line_key": f"food:{zucchini}", "version": 0}
+    lines = _lines((await application.get(URL, headers=lea.headers)).json())
+    assert [line["name"] for _, line in lines.values()] == ["Courgette"]
+
+
+async def test_an_item_the_menu_asked_for_and_was_bought_is_added_again(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    lea = _member(fabrique)
+    zucchini = shop.food("Courgette, pulpe et peau, crue", "légumes")
+    shop.menu(lea.household, "Ratatouille", {zucchini: (2, None)})
+    shop.check(lea, zucchini, "Courgette", 2, datetime.now(UTC))
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "courgette"}, headers=lea.headers | _once()
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["line_key"] == "label:courgette"
+
+
+async def test_a_line_of_the_reference_reads_by_its_common_name(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    zucchini = shop.food("Courgette, pulpe et peau, crue", "légumes")
+    cream = shop.food("Crème de lait, 15 à 20% MG, légère, fluide, rayon frais", None)
+    long_life = shop.food("Lait demi-écrémé, UHT", None)
+    fresh = shop.food("Lait demi-écrémé, pasteurisé", None)
+    shop.menu(
+        sam.household,
+        "Gratin",
+        {zucchini: (550, "g"), cream: (20, "cl"), long_life: (10, "cl"), fresh: (10, "cl")},
+    )
+
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    assert {key: line["name"] for key, (_, line) in lines.items()} == {
+        f"food:{zucchini}": "Courgette",
+        f"food:{cream}": "Crème de lait",
+        f"food:{long_life}": "Lait demi-écrémé, UHT",
+        f"food:{fresh}": "Lait demi-écrémé, pasteurisé",
+    }
+
+
+@pytest.mark.parametrize(
+    ("written", "name"),
+    [
+        ("400  g colin", "Colin"),
+        ("1  c. à c. ail semoule (( ou frais équivalent ) )", "Ail semoule"),
+        ("400 g Châtaigne précuite", "Châtaigne précuite"),
+        ("20 cl d'huile d'olive", "Huile d'olive"),
+        ("1 1/2 kg de pommes de terre (charlotte)", "Pommes de terre"),
+        ("2 oignons", "Oignons"),
+        ("3 gousses d'ail, hachées", "Ail"),
+        ("400 g", "400 g"),
+    ],
+)
+async def test_a_line_to_confirm_reads_by_the_name_its_recipe_writes(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop, written: str, name: str
+) -> None:
+    sam = _member(fabrique)
+    pollock = shop.food("Lieu noir", None)
+    recipe, _ = shop.menu(sam.household, "Poisson", {})
+    fabrique.admin.execute(
+        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit, state)"
+        " values (%s, 0, %s, %s, 400, 'g', 'to_confirm')",
+        (recipe, written, pollock),
+    )
+
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    assert [line["name"] for _, line in lines.values()] == [name]
 
 
 async def test_adding_needs_an_idempotency_key(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
@@ -1793,6 +1926,7 @@ async def test_sam_has_finished_and_will_come_back_for_what_is_left(
     lines = _lines((await application.get(URL, headers=sam.headers)).json())
     assert lines[f"food:{nutmeg}"][1]["state"] == "to_resume"
     assert lines[f"food:{spinach}"][1]["state"] == "to_resume"
+    assert lines[f"food:{nutmeg}"][1]["for"]["manual"] is False
 
 
 async def test_sam_has_the_rest_already_and_the_session_is_ready(
