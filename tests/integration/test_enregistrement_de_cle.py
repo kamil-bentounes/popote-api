@@ -19,7 +19,7 @@ import pytest
 from _authentificateur import Algorithme, Authentificateur
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_API, connecte
-from _course import attend_un_verrou
+from _course import attend_un_verrou, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique, Personne, SessionDeTest
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
@@ -639,9 +639,7 @@ class TestCourses:
         credential = authentificateur().cree(options)
         admin: psycopg.Connection[Ligne] = banc.fabrique.admin
         with connecte(DSN_API) as a:
-            a.execute(
-                "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (banc.moi.id, gardee.id)
-            )
+            ferme_les_autres_appareils_sans_valider(a, banc.moi.id, gardee.id)
             tache = asyncio.create_task(banc.enregistre(credential))
             try:
                 await attend_un_verrou(admin, "consomme_un_defi", a.info.backend_pid)

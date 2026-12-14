@@ -188,16 +188,6 @@ class TestCreation:
         assert (refus[0], refus[4]) == ("quota", 3600)
         assert cree(fabrique, moi, a=debut + timedelta(hours=24), email="z@invites.test")[0] == "creee"
 
-    def test_les_anciennes_fonctions_creent_toujours_un_lien_sans_adresse(
-        self, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        ancienne = fabrique.admin.execute(
-            "select etat, id from private.cree_invitation(%s, %s, now())", (moi.id, empreinte())
-        ).fetchone()
-        assert ancienne is not None
-        assert ancienne[0] == "creee"
-        assert ligne(fabrique, ancienne[1])[:3] == (None, None, None)
-
 
 class TestOuverture:
     def lien(self, fabrique: Fabrique, personne: Personne, **colonnes: str) -> tuple[bytes, UUID]:

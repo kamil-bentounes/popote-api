@@ -223,7 +223,6 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.instance_setting": NotExported("réglage de l'instance, le même pour tous"),
     "public.login_code": _ACCESS,
     "public.login_throttle": _ACCESS,
-    "public.password_reset": _ACCESS,
     "public.reprise_en_cours": _ACCESS,
     "public.webauthn_challenge": _ACCESS,
     "public.webauthn_user": _ACCESS,

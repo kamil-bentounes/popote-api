@@ -25,7 +25,6 @@ from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne, SessionDeTest
 from psycopg import errors
 from test_connexion import Banc as BancDeCode
-from test_verifie_mot_de_passe import Comptes
 
 from popote_api.infra.db import Base
 
@@ -409,7 +408,7 @@ class TestSupprimer:
     async def test_la_derniere_cle_se_supprime_et_le_code_par_mail_ouvre_encore_une_session(
         self, base: Base, fabrique: Fabrique
     ) -> None:
-        banc = BancDeCode(base, fabrique, Comptes(fabrique))
+        banc = BancDeCode(base, fabrique)
         personne, email = banc.personne()
         try:
             cle = fabrique.cle(personne)

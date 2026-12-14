@@ -260,14 +260,6 @@ otp_expiry = 3600
 subject = "Popote : confirme ton adresse e-mail"
 content_path = "./supabase/templates/confirmation.html"
 
-[auth.email.template.recovery]
-subject = "Popote : choisis un nouveau mot de passe"
-content_path = "./supabase/templates/recovery.html"
-
-[auth.email.template.magic_link]
-subject = "Popote : ton lien de connexion"
-content_path = "./supabase/templates/magic_link.html"
-
 [auth.email.template.invite]
 subject = "Popote : tu es invité·e"
 content_path = "./supabase/templates/invite.html"
