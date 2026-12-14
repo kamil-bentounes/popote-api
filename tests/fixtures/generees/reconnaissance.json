@@ -840,6 +840,11 @@
   "confiance": 0.837
  },
  {
+  "ecrit": "boeuf hachee",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
   "ecrit": "lardon",
   "code": "28720",
   "confiance": 1
@@ -992,6 +997,11 @@
  {
   "ecrit": "sauce mayonnaise",
   "code": "11054",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouquet garni",
+  "code": "11070",
   "confiance": 1
  },
  {
@@ -1205,6 +1215,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "thym frais",
+  "code": "11070",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -1323,5 +1338,35 @@
   "ligne": "200 g de pâtes cuites",
   "code": "9811",
   "confiance": 1
+ },
+ {
+  "ligne": "1,5 kg Viande de boeuf",
+  "code": "6001",
+  "confiance": 1
+ },
+ {
+  "ligne": "500 g de viande de porc",
+  "code": "28104",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g Viande d'agneau",
+  "code": "21521",
+  "confiance": 1
+ },
+ {
+  "ligne": "100 g de viande des Grisons",
+  "code": "28860",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 Bouquet garni",
+  "code": "11070",
+  "confiance": 1
+ },
+ {
+  "ligne": "250 g Viande de boeuf hachée",
+  "code": "6254",
+  "confiance": 0.837
  }
 ]

@@ -199,3 +199,9 @@ def test_lit_la_forme_que_la_ligne_ecrit_parentheses_comprises(raw: str, forms: 
     """La forme sort du nom avec la préparation et les parenthèses, mais elle dit quel aliment peser : des
     pois chiches cuits ne sont pas des pois chiches secs. Ce qui suit « ou » est une autre façon de faire."""
     assert read_line(raw).forms == forms
+
+
+def test_un_bouquet_garni_n_est_pas_l_unite_bouquet() -> None:
+    line = read_line("1 Bouquet garni")
+
+    assert (line.quantity, line.unit, line.name) == (Decimal(1), None, "Bouquet garni")

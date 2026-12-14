@@ -38,6 +38,8 @@ _STOP_WORDS: Final = frozenset(
         "petit", "petite", "gros", "grosse", "grand",
     }
 )  # fmt: skip
+# « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
+_MEAT_OF: Final = re.compile(r"^viandes? d(?:e|u)? (?=\S)")
 _ARTICLES: Final = frozenset({"de", "du", "des", "la", "le", "les", "un", "une", "au", "aux", "en", "et"})
 
 # Les préparations industrielles, pénalisées quand la recette ne les demande pas : « poulet » tombait sur
@@ -134,6 +136,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "steak hache": "boeuf hache 15",
     "viande hachee": "boeuf hache 15",
     "boeuf hache": "boeuf hache 15",
+    "boeuf hachee": "boeuf hache 15",
     "lardon": "lardon fume cru",
     "creme fraiche": "creme de lait 30 mg epaisse rayon frais",
     "creme epaisse": "creme de lait 30 mg epaisse rayon frais",
@@ -208,6 +211,8 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "sucre glace": "sucre blanc",
     "chevre frais": "fromage de chevre frais lait pasteurise ou cru",
     "sauce mayonnaise": "mayonnaise preemballee",
+    # Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
+    "bouquet garni": "thym frais",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -324,8 +329,9 @@ def recognize(
     written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
 ) -> Recognition | None:
     """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
+    name = _MEAT_OF.sub("", _fold(written))
     # Le synonyme se cherche aussi sur la forme nettoyée : « de la farine » est « farine ».
-    canonical = SYNONYMS.get(_fold(written)) or _synonyms_by_words().get(" ".join(_words(written))) or written
+    canonical = SYNONYMS.get(name) or _synonyms_by_words().get(" ".join(_words(name))) or name
     searched = _words(canonical)
     if not searched:
         return None
