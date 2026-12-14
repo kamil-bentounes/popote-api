@@ -1225,6 +1225,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0604 (avancer en parlant) : l'outil `proposer_avance` récapitule sous la personne de la session.
     "public.ia_recapitule_une_avance(jsonb)": {"authenticated"},
     "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
+    # 0660 : la réparation des recettes de l'ancienne appli, lancée par `postgres` (docs/exploitation.md).
+    "private.repare_les_recettes_heritees()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
