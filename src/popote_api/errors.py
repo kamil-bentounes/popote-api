@@ -42,6 +42,9 @@ DEFI_D_AUTHENTIFICATION: Final = 'Cookie realm="popote"'
 PAS_DE_SESSION: Final = "Connecte-toi pour continuer."
 # Sauf une session fermée (`session_fermee`) : seul qui a tenu son jeton vrai l'apprend (migration 0524).
 SESSION_FERMEE: Final = "Cet appareil a été déconnecté. Connecte-toi pour continuer."
+# Ou une session ouverte quand son compte a été supprimé (`compte_supprime`, migration 0606) : la réponse de
+# `DELETE /me` perdue, l'appareil qui rejoue apprend que la suppression a eu lieu.
+COMPTE_SUPPRIME: Final = "Ce compte a été supprimé."
 # `403`, jamais `401` : la session est valide, c'est le geste qui exige une preuve récente (le front ne se
 # déconnecte que sur `401`). Codes stables : `preuve_incorrecte` et `reauthentification_requise`.
 PREUVE_INCORRECTE: Final = "Ce code ou cette clé n'est pas valable. Recommence, ou demande un nouveau code."

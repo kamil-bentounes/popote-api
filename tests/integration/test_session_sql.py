@@ -116,11 +116,11 @@ def test_personne_refusee_ne_rend_personne_et_ne_repousse_rien(
     assert ligne_de(fabrique, session) == avant
 
 
-def est_fermee(cx: psycopg.Connection[Ligne], empreinte: bytes) -> object:
+def est_fermee(cx: psycopg.Connection[Ligne], empreinte: bytes) -> bool:
     with cx.transaction():
-        ligne = cx.execute("select public.la_session_est_fermee(%s)", (empreinte,)).fetchone()
+        ligne = cx.execute("select public.raison_du_refus_de_session(%s)", (empreinte,)).fetchone()
     assert ligne is not None
-    return ligne[0]
+    return ligne[0] == "session_fermee"
 
 
 @pytest.mark.parametrize(

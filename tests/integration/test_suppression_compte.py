@@ -5,12 +5,13 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from _connexions import DSN_ADMIN
-from _fabrique import Fabrique, Personne
+from _connexions import DSN_ADMIN, DSN_API, connecte
+from _fabrique import Fabrique, Personne, SessionDeTest
 from _suppression import en_tant_que, nombre, seme_foyer
 from psycopg import errors
 
@@ -352,3 +353,71 @@ def test_la_suppression_attend_le_verrou_du_foyer(fabrique: Fabrique) -> None:
     assert erreurs == []
     assert nombre(fabrique.admin, "select count(*) from public.user_profile where id = %s", graine.a.id) == 0
     supprime_auth(fabrique.admin, graine.a.id)
+
+
+# E8 n° 11 : la réponse de `DELETE /me` perdue, l'appareil rejoue avec son cookie. Ce que l'API lit alors.
+def raison_du_refus(empreinte: bytes) -> object:
+    with connecte(DSN_API) as cx:
+        ligne = cx.execute("select public.raison_du_refus_de_session(%s)", (empreinte,)).fetchone()
+    assert ligne is not None
+    return ligne[0]
+
+
+@pytest.fixture
+def jetons_retenus(fabrique: Fabrique) -> Iterator[list[SessionDeTest]]:
+    """Les sessions dont l'empreinte reste après l'effacement : retirées à la fin, sans attendre la purge."""
+    sessions: list[SessionDeTest] = []
+    yield sessions
+    fabrique.admin.execute(
+        "delete from private.jeton_de_compte_supprime where token_hash = any(%s)",
+        ([s.empreinte for s in sessions],),
+    )
+
+
+def test_le_jeton_d_une_session_ouverte_a_la_suppression_dit_compte_supprime(
+    fabrique: Fabrique, jetons_retenus: list[SessionDeTest]
+) -> None:
+    graine = seme_foyer(fabrique, a_deux=True)
+    ouverte = fabrique.session(graine.a.id)
+    fermee = fabrique.session(graine.a.id, revoquee=True)
+    echue = fabrique.session(graine.a.id, echeance_dans=-timedelta(minutes=1))
+    assert graine.b is not None
+    celle_de_l_autre = fabrique.session(graine.b.id)
+    jetons_retenus.extend([ouverte, fermee, echue])
+    efface(fabrique.admin, graine.a.id)
+    supprime_auth(fabrique.admin, graine.a.id)
+    assert raison_du_refus(ouverte.empreinte) == "compte_supprime"
+    # Une session déjà refusée avant la suppression n'en apprend pas plus après.
+    assert raison_du_refus(fermee.empreinte) is None
+    assert raison_du_refus(echue.empreinte) is None
+    assert raison_du_refus(celle_de_l_autre.empreinte) is None  # toujours valide : rien à refuser
+    assert raison_du_refus(os.urandom(32)) is None
+    nettoie_evenements(fabrique.admin)
+
+
+def test_l_empreinte_retenue_ne_dit_pas_a_qui_elle_etait(fabrique: Fabrique) -> None:
+    """B9 : après la suppression, rien ne relie l'empreinte à la personne ni à son adresse."""
+    colonnes = fabrique.admin.execute(
+        "select array_agg(attname::text order by attnum) from pg_attribute"
+        " where attrelid = 'private.jeton_de_compte_supprime'::regclass and attnum > 0 and not attisdropped"
+    ).fetchone()
+    assert colonnes == (["token_hash", "deleted_at"],)
+
+
+def test_la_purge_retire_l_empreinte_apres_30_jours(
+    fabrique: Fabrique, jetons_retenus: list[SessionDeTest]
+) -> None:
+    graine = seme_foyer(fabrique, a_deux=False)
+    ancienne, recente = fabrique.session(graine.a.id), fabrique.session(graine.a.id)
+    jetons_retenus.extend([ancienne, recente])
+    efface(fabrique.admin, graine.a.id)
+    supprime_auth(fabrique.admin, graine.a.id)
+    fabrique.admin.execute(
+        "update private.jeton_de_compte_supprime set deleted_at = now() - interval '30 days 1 second'"
+        " where token_hash = %s",
+        (ancienne.empreinte,),
+    )
+    fabrique.admin.execute("select private.purge_login_session()")
+    assert raison_du_refus(ancienne.empreinte) is None
+    assert raison_du_refus(recente.empreinte) == "compte_supprime"
+    nettoie_evenements(fabrique.admin)

@@ -247,9 +247,19 @@ gabarit de récupération d'Auth n'est plus nommé.
   bannie ni supprimée : `401 session_fermee`, et l'écran dit « Cet appareil a été déconnecté ». `public.la_session_est_fermee`
   (`popote_api` seul) n'est lue que dans ce refus, dans la même transaction. Seul qui a tenu le jeton vrai l'apprend : un jeton
   inventé n'a aucune empreinte en base, un jeton tourné non plus ; ni le moment ni l'auteur de la fermeture ne sont dits. La ligne
-  vit 30 jours (purge) ; ensuite `pas_de_session`. Un compte supprimé n'a plus de lignes : `pas_de_session`. Une session fermée
+  vit 30 jours (purge) ; ensuite `pas_de_session`. Une session fermée
   pendant la requête, que la base relit sous le verrou, rend encore `pas_de_session` (course rare : la requête suivante dit
   `session_fermee`).
+- **Compte supprimé (0606, E8 n° 11).** L'effacement du compte (`private.efface_le_compte`) retient, dans
+  `private.jeton_de_compte_supprime`, l'empreinte de chaque session **encore ouverte** de la personne, sans la personne ni
+  aucune autre colonne que la date. `public.raison_du_refus_de_session` (`popote_api` seul ; elle remplace
+  `la_session_est_fermee`, gardée pour l'API en ligne jusqu'à la version qui suit) rend alors `compte_supprime` :
+  `401 compte_supprime` (« Ce compte a été supprimé. »), sur toute route. C'est la réponse perdue de `DELETE /me` rejouée,
+  ou un autre onglet qui recharge. Seul l'appareil qui tenait une session ouverte à la suppression l'apprend ; un jeton inventé, une
+  adresse connue, une session déjà fermée ou échue n'apprennent rien (`pas_de_session`). L'empreinte d'un jeton aléatoire
+  de 32 octets, sans personne, ne permet de retrouver ni la personne ni son adresse (B9). Elle vit 30 jours
+  (`purge_login_session`), comme une session fermée. Un départ échu (`efface_un_compte_expire`) ne retient rien : le
+  départ a déjà fermé les sessions.
 - **Appareil.** `browser` et `os` : des familles courtes bornées par CHECK, résumées de l'en-tête `User-Agent` par
   `resume_agent`. Ni le texte de l'agent, ni l'IP, ni une localisation n'est gardé avec la session.
 - **Droits.** `popote_api` (contexte connexion) et `service_role` (contexte service), jamais `authenticated` ni
@@ -996,7 +1006,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   succès ; un `404` d'une autre origine, non. L'événement `compte_supprime` est écrit par `efface_mes_donnees`, pas par la
   route ; sa `person_id` passe à null quand `auth.users` disparaît. Un journal ne reçoit jamais mot de passe ni jeton.
   Pas d'`Idempotency-Key` : l'effacement emporte les lignes d'idempotence et la session de la personne ; un second
-  `DELETE` avec le même cookie rend `401`. Tests :
+  `DELETE` avec le même cookie (la réponse perdue) rend `401 compte_supprime` pendant 30 jours (0606, § 4.4). Tests :
   `tests/integration/test_suppression_route.py` ; mutations rejouées : sans garde de réauth, sans effacement, sans appel à
   Auth, et effacement dans la transaction de session (le `503` annule alors l'effacement) font chacun échouer un test.
 
