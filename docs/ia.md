@@ -383,7 +383,9 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   capacité (la vision pour une photo, les outils s'il en part), le droit sur la donnée (D2 pour une photo, D5
   pour une contrainte de santé, en plus de la classe de la tâche) et une entrée qui tient dans sa forme
   d'appel. Une variante n'envoie d'outils que si elle les requiert ; une variante privée d'une capacité de la
-  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace.
+  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace ;
+  un état de la configuration, pas une panne : les routes le disent `503 pas_encore_possible` (« Popote ne sait pas
+  encore faire ça. »), que réessayer ne change pas.
 - **Une lecture** (`private.ia_route_etat`, migration 0313) : l'état et la marge de chaque candidat (la part
   restante de sa limite la plus proche), la fin de son jour, l'heure de la base, les paliers et maillons
   coupés (`ia_paliers_coupes`) et les lignes datées posées. Un palier ou une classe que sa ligne datée n'a
@@ -854,7 +856,7 @@ l'assistant, rendu en `text/event-stream`.
   `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
   je ne t'entends pas pour le moment. »).
 - **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
-  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+  n'a pas admis de maillon, la route rend `503 pas_encore_possible` (« Popote ne sait pas encore faire ça. »).
 
 ## La voix de Popote
 
@@ -993,7 +995,7 @@ n'écrit rien.
 - **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
   le poids d'une portion en grammes seulement.
 - **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
-  `503 lecture_indisponible`.
+  `503 pas_encore_possible`.
 
 ## Les alertes
 
@@ -1098,7 +1100,7 @@ de la liste.
   reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
   pour un brouillon échu en prend un.
 - **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
-  rend `503 lecture_indisponible`.
+  rend `503 pas_encore_possible`.
 
 ## Les graphes des recettes : `lire_une_recette` et `inventer_une_recette`
 
