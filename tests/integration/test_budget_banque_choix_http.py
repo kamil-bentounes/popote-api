@@ -476,13 +476,13 @@ async def test_un_compte_que_la_banque_n_ouvre_plus_rend_409(monde: Monde, banqu
     assert rien_n_est_choisi(monde, connexion_id)
 
 
-async def test_sans_coffre_le_choix_rend_503(monde: Monde, banque: Banque) -> None:
+async def test_sans_coffre_le_choix_dit_la_banque_pas_configuree(monde: Monde, banque: Banque) -> None:
     connexion_id = await propose(monde, banque, monde.sam)
     [compte] = await comptes_proposes(monde.sam, connexion_id, JOINT)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.banque_configuree = replace(application.state.banque_configuree, coffre=None)
     assert refus(
-        await choisit(monde.sam, connexion_id, [compte], "confirm_joint"), 503, "banque_indisponible"
+        await choisit(monde.sam, connexion_id, [compte], "confirm_joint"), 503, "banque_non_configuree"
     )
     assert rien_n_est_choisi(monde, connexion_id)
 
