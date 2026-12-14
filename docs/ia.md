@@ -1315,8 +1315,8 @@ en contient.
 `--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
 sous un seul plafond.
 
-- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
-  pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
+- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd` au moins égal au coût
+  estimé (voir « L'estimation »), sinon elle ne part pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
   jeu, les prompts, la réflexion (`--reflexion`, celle de la tâche par défaut, aucune pour un modèle qui n'en
   prend pas, comme le routeur) et la taille d'entrée de chaque cas sont contrôlés avant le premier appel.
 - **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`), fois les
@@ -1471,8 +1471,37 @@ sous un seul plafond.
   --tranches a,b` ne rejoue que ces tranches. L'étage et les tranches sont dans le rapport et son nom
   (`<jeu>.v<N>-<maillon>-<réflexion>-etage<n>-<date>.json`).
 - **Le coût** : `rapports/couts/couts-<date>.json` donne, pour chaque passe, le jeu, le maillon, la réflexion,
-  le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au plafond.
-  Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+  l'estimation, le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au
+  plafond. Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+- **L'estimation** (I16) : avant tout refus, la CLI imprime le coût estimé de chaque passe, leur somme, la
+  limite de 1,3 fois cette somme et le plafond ; une passe réelle ne part pas si l'estimation dépasse
+  `--budget-usd`. L'estimation (`estimate_microusd`) compte, pour chaque cas qui appelle le modèle, l'entrée
+  du cas et la sortie prévue de la tâche (`estimate` de `llm-config.yaml`, réflexion comprise pour un modèle
+  qui réfléchit ; le plafond de sortie sans prévision ; la durée maximale pour l'audio), fois les appels de sa
+  réponse attendue (deux pour un tour d'outils). Dès que la dépense passe 1,3 fois l'estimation des passes
+  parties, la passe s'arrête (`arret : estimation_depassee`), les suivantes ne partent pas et la CLI le dit
+  (« estimation dépassée ») : l'estimation est fausse, on la revoit avant de relancer (plan des évaluations,
+  § 1).
+- **La cadence** (I16, `evals/cadence.py`) : un maillon gratuit (Groq, Cloudflare) n'a pas de prix mais des
+  limites. En passe réelle, chacun de ses appels réserve son pire cas (son entrée comptée, sa sortie maximale ;
+  la durée maximale de la tâche pour une transcription) dans chaque fenêtre glissante de son maillon et de son
+  palier, attend qu'il y tienne, puis compte l'usage rendu. L'évaluation ne prend que 2/5 de chaque limite du
+  jour (la clé de Groq sert aussi à l'appli et à l'ancienne appli, le pool de Cloudflare à toutes les tâches) ;
+  la minute et l'heure se tiennent entières. Une minute dépassée par ailleurs (`transitoire`) se réessaie
+  trois fois après le délai demandé (une minute sans délai dit), un quota du jour épuisé arrête la passe.
+  L'attente ne compte pas dans la latence. Avant de partir, un appel qu'une limite ne laisserait jamais
+  passer arrête tout (sortie 2), et la CLI imprime le calendrier : les jours de chaque passe à la part du
+  jour de la limite qui la borne le plus, et leur somme.
+- **Les baselines et la matrice** (I16, `python -m popote_api.ia.evals.baselines`) : `ajouter <rapport>…`
+  inscrit dans `evals/ia/baselines.md` les taux d'un rapport **réel, accepté, de l'étage 1, jeu entier passé**
+  (le jeu privé en tranche `prive`), chaque ligne avec l'empreinte du rapport ; un rapport simulé, refusé,
+  interrompu ou déjà inscrit n'écrit rien. `matrice <couts-<date>.json>` imprime, par jeu, les candidats
+  dans l'ordre de `--candidats` (taux sur l'ensemble, coût par cas signalé au-delà de 1,3 fois le coût visé
+  de la tâche, p50 et p95, verdict), puis le premier face à chacun des autres sur les mêmes cas (même jeu,
+  même étage, mêmes tranches, passes entières) : le premier, le petit, n'est gardé que s'il est accepté et,
+  sur chaque mesure, à 1 point au plus du fort, la borne haute de l'écart apparié à 4 points au plus. La
+  matrice « tâche → tête de chaîne, réflexion, niveau de chaque repli » de `baselines.md` s'écrit d'après
+  elle ; les admissions de `llm-config.yaml` citent l'empreinte du rapport.
 - **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
   `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
   défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,

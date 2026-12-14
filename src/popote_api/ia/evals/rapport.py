@@ -34,7 +34,7 @@ PRIVATE: Final = "prive"
 # Le jeu privé ne décide qu'à partir de 100 cas (plan des évaluations, E6) : en dessous, un cas pèse plus
 # d'un point et le jeu n'est qu'indicatif.
 PRIVATE_BLOCKING_CASES: Final = 100
-_BASELINE_COLUMNS: Final = ("date", "jeu", "tranche", "mesure", "taux", "rapport")
+BASELINE_COLUMNS: Final = ("date", "jeu", "tranche", "mesure", "taux", "rapport")
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def read_baselines(path: Path, dataset: str) -> dict[Key, float]:
         cells = tuple(cell.strip() for cell in line.strip().strip("|").split("|"))
         if not line.lstrip().startswith("|"):
             in_table = False
-        elif cells == _BASELINE_COLUMNS:
+        elif cells == BASELINE_COLUMNS:
             in_table = True
         elif in_table and not set(line) <= set("|-: "):
             _, name, tranche, measure, points, _ = cells
