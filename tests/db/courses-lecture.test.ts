@@ -1,8 +1,9 @@
 /**
  * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
  * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
- * depuis 0382 qui a ajouté une ligne à la main, et depuis 0383 l'âge du dernier prix (`rayons.test.ts`). Chaque cas
- * joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
+ * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
+ * le rayon de l'autre tant que son cochage a moins d'un quart d'heure. Chaque cas joue dans une transaction annulée :
+ * le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -18,6 +19,7 @@ type CheckedLine = { food: string | null; name: string; taken: Quantity[]; by: s
 
 const NOW = new Date('2026-11-20T12:00:00Z')
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000)
+const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000)
 const CEREALS = 'produits céréaliers'
 
 let sam: Actor
@@ -259,16 +261,29 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
     await menu('Gratin', [{ food: rice, qty: 300, unit: 'g' }, { food: zucchini, qty: 2 },
       { food: butter, qty: 50, unit: 'g' }])
     await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea, at: hoursAgo(2) })
-    await check({ food: butter, name: 'Beurre', taken: [{ amount: 50, unit: 'g' }], by: lea, at: hoursAgo(1) })
-    await check({ food: rice, name: 'Riz', taken: [{ amount: 300, unit: 'g' }], by: sam.userId, at: hoursAgo(0.1) })
+    await check({ food: butter, name: 'Beurre', taken: [{ amount: 50, unit: 'g' }], by: lea, at: minutesAgo(10) })
+    await check({ food: rice, name: 'Riz', taken: [{ amount: 300, unit: 'g' }], by: sam.userId, at: minutesAgo(6) })
     const forSam = await readAs(sam.userId)
     expect(forSam.checked_by).toEqual({ [lea]: { name: 'Léa' }, [sam.userId]: { name: 'sam-lecture-0373' } })
-    expect(forSam.last_aisle_of_other).toEqual({ person_id: lea, aisle: 'chilled', checked_at: hoursAgo(1).toISOString()
-      .replace('.000Z', '+00:00') })
+    expect(forSam.last_aisle_of_other).toEqual({ person_id: lea, aisle: 'chilled', checked_at: minutesAgo(10)
+      .toISOString().replace('.000Z', '+00:00') })
     const butterLine = forSam.aisles.find((aisle: { aisle: string }) => aisle.aisle === 'chilled').lines[0]
     expect(butterLine).toMatchObject({ state: 'checked', checked_by: lea, taken: [{ amount: 50, unit: 'g' }] })
     expect((await readAs(lea)).last_aisle_of_other).toMatchObject({ person_id: sam.userId, aisle: 'dry_savory' })
   }))
+
+  it('un cochage de l’autre d’un quart d’heure ou plus ne dit plus où il est : l’heure est celle de la base',
+    rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const butter = await addFood(owner, 'Beurre', 'beurres')
+      await menu('Gratin', [{ food: rice, qty: 300, unit: 'g' }, { food: butter, qty: 50, unit: 'g' }])
+      await check({ food: butter, name: 'Beurre', taken: [{ amount: 50, unit: 'g' }], by: lea, at: minutesAgo(16) })
+      expect((await readAs(sam.userId)).last_aisle_of_other).toBeNull()
+      await owner.query(`update public.shopping_line set checked_at = $1 where food_id = $2`, [minutesAgo(15), butter])
+      expect((await readAs(sam.userId)).last_aisle_of_other).toBeNull()
+      await check({ food: rice, name: 'Riz', taken: [{ amount: 300, unit: 'g' }], by: lea, at: minutesAgo(14) })
+      expect((await readAs(sam.userId)).last_aisle_of_other).toMatchObject({ person_id: lea, aisle: 'dry_savory' })
+    }))
 
   it('une coche qui ne compte plus ne dit pas où est l’autre', rolledBack(async () => {
     await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea, at: hoursAgo(30),

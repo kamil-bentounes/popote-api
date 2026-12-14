@@ -1,9 +1,9 @@
 /**
  * Ce que la migration 0700 doit tenir : une ligne de recette dont l'aliment reste à confirmer (état `to_confirm`, ou
  * confiance sous 0,80 sans état écrit) ne fait jamais nommer l'aliment deviné par la liste de courses. Elle y est une
- * ligne à elle, sous le texte de la recette : jamais cumulée avec l'aliment deviné, jamais couverte par son placard,
- * et rangée au frigo sous ce texte, sans aliment. Les gestes de la liste la traitent comme une ligne qu'aucun voisin
- * ne remplace. Chaque cas joue dans une transaction annulée.
+ * ligne à elle, sous le nom que la recette écrit (sans sa quantité depuis 0751) : jamais cumulée avec l'aliment
+ * deviné, jamais couverte par son placard, et rangée au frigo sous ce nom, sans aliment. Les gestes de la liste la
+ * traitent comme une ligne qu'aucun voisin ne remplace. Chaque cas joue dans une transaction annulée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -14,6 +14,7 @@ import { connexion } from './helpers/pg'
 type Result = { status: string; [field: string]: unknown }
 
 const BEANS = '200 g de haricots noirs'
+const BEANS_NAME = 'Haricots noirs'
 const HOUR = 3_600_000
 
 let sam: Actor
@@ -95,15 +96,15 @@ afterAll(async () => {
 })
 
 describe('une ligne de recette à confirmer, sur la liste', () => {
-  it('se lit sous le texte de la recette, sans cumul avec l’aliment deviné ni son placard', rolledBack(async () => {
+  it('se lit sous le nom que la recette écrit, sans cumul avec l’aliment deviné ni son placard', rolledBack(async () => {
     const { chili, fish, session, doubtfulKey, foodKey } = await menu()
     expect(await list()).toEqual([
       expect.objectContaining({
-        line_key: foodKey, label: 'Lieu noir, cru', state: 'to_buy', to_buy: { g: 200 }, at_home: { g: 100 },
+        line_key: foodKey, label: 'Lieu noir', state: 'to_buy', to_buy: { g: 200 }, at_home: { g: 100 },
         recipe_ids: [fish],
       }),
       expect.objectContaining({
-        line_key: doubtfulKey, food_id: null, label: BEANS, aisle: 'other', state: 'to_buy', to_buy: { g: 200 },
+        line_key: doubtfulKey, food_id: null, label: BEANS_NAME, aisle: 'other', state: 'to_buy', to_buy: { g: 200 },
         at_home: {}, recipe_ids: [chili], sessions: [session], covered: [],
       }),
     ])
@@ -111,7 +112,7 @@ describe('une ligne de recette à confirmer, sur la liste', () => {
 
   it('suit l’état écrit sur la ligne avant sa confiance', rolledBack(async () => {
     const { doubtfulKey } = await menu({ state: 'to_confirm', confidence: null })
-    expect(await lineOf(doubtfulKey)).toMatchObject({ label: BEANS, to_buy: { g: 200 } })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ label: BEANS_NAME, to_buy: { g: 200 } })
   }))
 
   it('redevient l’aliment une fois la ligne reconnue, même de faible confiance', rolledBack(async () => {
@@ -122,13 +123,13 @@ describe('une ligne de recette à confirmer, sur la liste', () => {
 })
 
 describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
-  it('cochée, elle entre au frigo sous le texte de la recette, sans aliment', rolledBack(async () => {
+  it('cochée, elle entre au frigo sous le nom que la recette écrit, sans aliment', rolledBack(async () => {
     const { session, doubtfulKey, foodKey } = await menu()
     expect(await asSam('public.cuisiner_coche($1, $2, 0)', [doubtfulKey, JSON.stringify([{ amount: 200, unit: 'g' }])]))
       .toMatchObject({ status: 'ok', version: 1 })
     const { rows } = await owner.query(
       'select label, food_id, quantity::float, unit from public.stock_item where shopping_line_id = $1', [doubtfulKey])
-    expect(rows).toEqual([{ label: BEANS, food_id: null, quantity: 200, unit: 'g' }])
+    expect(rows).toEqual([{ label: BEANS_NAME, food_id: null, quantity: 200, unit: 'g' }])
     expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', covered: [session] })
     expect(await lineOf(foodKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
   }))
@@ -147,7 +148,7 @@ describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
   it('cochée il y a plus de 24 h, elle reste prise tant que la session la demande', rolledBack(async () => {
     const { doubtfulKey } = await menu()
     await checkedYesterday(doubtfulKey)
-    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', label: BEANS })
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', label: BEANS_NAME })
   }))
 
   it('cochée il y a plus de 24 h, elle reste prise un jour après une session finie', rolledBack(async () => {

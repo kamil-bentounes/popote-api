@@ -244,7 +244,7 @@ describe('les choix et les lignes gardées', () => {
     const rice = await addFood(owner, 'Riz')
     await stock(rice, 500, 'g')
     await saveLine({ food: rice, label: 'Riz', detached: true, amount: 200, unit: 'g' })
-    expect(await lineOf(rice)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 }, manual: true, needs: [] })
+    expect(await lineOf(rice)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 }, manual: false, needs: [] })
   }))
 
   it('un article ajouté sans quantité reste à acheter, dans son rayon', rolledBack(async () => {

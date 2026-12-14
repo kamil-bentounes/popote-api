@@ -558,12 +558,12 @@
       "AddedLine": {
         "properties": {
           "line_key": {
-            "description": "La ligne de l'article : `label:<nom sans accent ni ponctuation>`.",
+            "description": "La ligne de l'article : `label:<nom sans accent ni ponctuation>`, ou celle de l'aliment que le menu demande (`food:<aliment>`).",
             "title": "Line Key",
             "type": "string"
           },
           "outcome": {
-            "description": "`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne la même ligne (« sopalin » et « Essuie-tout ») ; rien n'a changé.",
+            "description": "`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne la même ligne (« sopalin » et « Essuie-tout »), ou un menu le demande encore sous ce nom (« courgettes » : « Courgette ») ; rien n'a changé.",
             "enum": [
               "added",
               "already_on_list"
@@ -14190,7 +14190,7 @@
         "type": "object"
       },
       "LastAisleOfOther": {
-        "description": "Où est l'autre : le rayon de la dernière ligne cochée par une autre personne que soi.",
+        "description": "Où est l'autre : le rayon où était la dernière ligne cochée par une autre personne que soi.",
         "properties": {
           "aisle": {
             "enum": [
@@ -14720,7 +14720,7 @@
       "LinePurpose": {
         "properties": {
           "manual": {
-            "description": "Une ligne ajoutée à la main, ou gardée par « Je repasserai ».",
+            "description": "Un article ajouté à la main (`label:<nom>`), même gardé par « Je repasserai » ; faux pour ce qu'un menu a demandé.",
             "title": "Manual",
             "type": "boolean"
           },
@@ -30984,6 +30984,7 @@
             "type": "string"
           },
           "name": {
+            "description": "Un aliment, sous son nom courant (« Courgette ») ; sous son nom entier si un autre aliment de la liste a le même. Une ligne de recette à confirmer, sous le nom que la recette écrit, sans sa quantité (« Colin »). Un article ajouté, tel qu'il a été dit.",
             "title": "Name",
             "type": "string"
           },
@@ -31122,7 +31123,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Le rayon de la dernière coche d'une autre personne, si elle a moins d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
           }
         },
         "required": [
@@ -109365,7 +109367,7 @@
     },
     "/api/v1/shopping-lines": {
       "post": {
-        "description": "L'article devient une ligne à acheter, dans le rayon deviné de son nom : un nom courant prend son nom de liste (« sopalin » : « Essuie-tout », en entretien), sinon le rayon d'un aliment du même nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un article déjà à acheter rend `200` `already_on_list` ; un article pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé, même sous une autre clé d'idempotence, il n'ajoute rien de plus.",
+        "description": "L'article devient une ligne à acheter, dans le rayon deviné de son nom : un nom courant prend son nom de liste (« sopalin » : « Essuie-tout », en entretien), sinon le rayon d'un aliment du même nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un article déjà à acheter rend `200` `already_on_list`, comme un article qu'un menu demande encore sous ce nom, au singulier comme au pluriel (« courgettes » : la ligne « Courgette ») ; un article pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé, même sous une autre clé d'idempotence, il n'ajoute rien de plus.",
         "operationId": "add_shopping_item",
         "parameters": [
           {
