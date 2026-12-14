@@ -415,6 +415,41 @@ scripts k6 de `ops/charge/`.
   - la course : 10 acceptés, 15 refusés, 26 reprises après un `503` ; la base garde 10 saisies et aucune part ;
   - le Budget : 1 000 lectures, p95 184 ms, aucun refus : tenu.
 
+### La cause du dépassement, et sa correction (0607)
+
+Le pool n'était qu'un symptôme : il saturait parce que chaque lecture le gardait trop longtemps. La cause est en
+base. `auto_explain` (avec `log_nested_statements`) montre que `private.repas_effectifs`, qu'« Aujourd'hui » et
+« Semaine » appellent plusieurs fois par lecture, parcourait deux tables entières, tous foyers confondus :
+- `meal_extra`, une fois par case et par sous-requête, car l'extra prévu se cherchait par `meal_slot_id` et le
+  seul index de la table commence par `household_id` ;
+- `portion`, hachée en entier, car le planificateur compte 1 000 lignes pour un `generate_series` à bornes
+  variables.
+
+Une base qui ne porte qu'un foyer ne le voit pas : la mesure du 11/12 (p95 16,3 ms) tournait sur une base vide.
+Avec 50 foyers chargés, un appel lisait 71 408 pages au lieu de 2 003. La migration 0607 ajoute l'index
+`meal_extra (meal_slot_id)` et lit la barquette d'une case par sa clé. Désormais,
+`tests/integration/test_today_perf.py` compte les pages lues par l'écran, seul puis entouré de voisins (2 000
+extras et 2 000 barquettes d'un autre foyer) : le test échoue sans l'index (+7 392 pages) et sans la lecture
+par clé (+1 622 pages).
+
+Avant et après (14/12/2026), sur la même pile locale et avec le même banc : 25 foyers « Aujourd'hui » et 25
+foyers Budget chargés comme ci-dessus, 50 lecteurs, une lecture toutes les 6 s pendant 2 minutes, k6 2.4.0,
+une instance uvicorn. La machine est partagée (22 cœurs, charge entre 13 et 47) : chaque passage porte sa
+charge.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| `ops/mesure_today.py`, côté base, 300 appels | p95 856 ms (p50 649) | p95 46,5 ms (p50 37,2) |
+| `GET /me/today`, charge 28 à 42 | p95 2 185 ms, 68 refus sur 834 | p95 168 ms, aucun refus sur 1 000 (charge 30 à 40) |
+| `GET /me/today`, charge 46 | p95 3 868 ms, 135 refus sur 708 | p95 500 ms, aucun refus sur 1 000 (charge 43 à 47) |
+| `GET /me/week` | p95 2 160 ms (charge 46) | p95 200 ms (charge 13 à 26) |
+| `GET /me/budget` | p95 803 ms (charge 46) | p95 133 et 194 ms ; un passage à 6,2 s |
+
+Le Budget n'appelle pas `private.repas_effectifs` : 0607 ne le change pas. Sur les quatre passages faits, l'un
+a donné p95 6,2 s (médiane 90 ms, sans aucun refus). Le passage suivant, échantillonné en base toutes les 2 s, n'a
+montré aucune requête de l'API de plus de 300 ms, et chaque lecture faite seule prend de 47 à 88 ms. Ce passage
+isolé dit la charge de la machine plus que le Budget. Il reste à mesurer sur l'essai.
+
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
 Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en
