@@ -269,11 +269,25 @@ class Pseudonyms:
     other_member_name: str | None = None
     _markers: dict[str, str] = field(default_factory=dict)
     _pattern: re.Pattern[str] | None = field(init=False)
+    _other_pattern: re.Pattern[str] | None = field(init=False)
 
     def __post_init__(self) -> None:
         if self.other_member_name is not None and self.other_member_name not in self.member_names:
             raise ValueError("Le prénom de l'autre membre doit être parmi les prénoms masqués.")
         self._pattern = _names_pattern(self.member_names)
+        others = () if self.other_member_name is None else (self.other_member_name,)
+        self._other_pattern = _names_pattern(others)
+
+    def other_member_markers(self) -> tuple[str, ...]:
+        """Les marqueurs déjà posés sur une graphie du prénom de l'autre membre, dans leur ordre."""
+        pattern = self._other_pattern
+        if pattern is None:
+            return ()
+        return tuple(
+            marker
+            for surface, marker in self._markers.items()
+            if any(pattern.fullmatch(folded) for folded, _ in _foldings(surface))
+        )
 
     def mask(self, text: str) -> str:
         text = text.translate(_MARKER_BRACKETS)

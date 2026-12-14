@@ -705,6 +705,8 @@ un réglage proposé.
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
+  Avant la date, une phrase du serveur dit quel marqueur est l'autre membre (« ⟦n1⟧ est l'autre membre du
+  foyer : lis ses données avec qui = l_autre. ») : un prénom masqué ne dit pas qui il est.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
   `proposer_fait`, `proposer_reglage` et `proposer_avance`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un

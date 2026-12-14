@@ -210,10 +210,22 @@ def turn_opening(
             messages.append(Message(Role.USER, (mine(text),)))
         else:
             messages.append(Message(Role.MODEL, (Text(pseudonyms.mask(text)),)))
-    demands = [*filter(None, [state.get("resumed")]), state["demand"]]
+    demands = [mine(demand) for demand in [*filter(None, [state.get("resumed")]), state["demand"]]]
     situation = Text(f"Nous sommes le {WEEKDAYS[today.weekday()]} {today.isoformat()}.")
-    messages.append(Message(Role.USER, (*read_ahead, *map(mine, demands), situation)))
+    messages.append(Message(Role.USER, (*read_ahead, *demands, *_other_member(pseudonyms), situation)))
     return _alternate(messages)
+
+
+def _other_member(pseudonyms: Pseudonyms) -> tuple[Text, ...]:
+    """Un prénom masqué ne dit pas qui il est : sans cela, « ⟦n1⟧ a mangé quoi ? » se lit comme une question
+    sur soi."""
+    markers = pseudonyms.other_member_markers()
+    if not markers:
+        return ()
+    verb = "est" if len(markers) == 1 else "désignent"
+    return (
+        Text(f"{' et '.join(markers)} {verb} l'autre membre du foyer : lis ses données avec qui = l_autre."),
+    )
 
 
 def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:

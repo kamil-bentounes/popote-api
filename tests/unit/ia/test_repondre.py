@@ -548,6 +548,19 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
     assert (request.person_id, request.household_id) == (PERSON, HOUSEHOLD)
 
 
+async def test_le_modele_sait_quel_marqueur_est_l_autre_membre() -> None:
+    """Sans cela, « ⟦n1⟧ a mangé quoi ? » se lit comme une question sur soi : le modèle lit sa journée."""
+    router = Router([reply("Je regarde.")])
+
+    await Turn(router).play("Léa a pris combien de kcal ? Et Sam ?")
+
+    (request,) = router.requests
+    assert request.messages[-1].blocks[-2:] == (
+        Text("⟦n1⟧ est l'autre membre du foyer : lis ses données avec qui = l_autre."),
+        Text("Nous sommes le vendredi 2026-11-20."),
+    )
+
+
 @pytest.mark.parametrize("health", [False, True])
 async def test_une_allergie_du_contexte_passe_chaque_appel_du_tour_en_sante(health: bool) -> None:
     router = Router([calls("lire_le_frigo", text="Je regarde."), reply("Voilà ton frigo.")])
@@ -584,6 +597,7 @@ async def test_le_resume_du_fil_puis_les_messages_a_replier_viennent_avant_la_fe
         Text(delimit(Provenance.MINE, "un plus ancien")),
         Text(delimit(Provenance.MINE, "le plus récent")),
         Text(delimit(Provenance.MINE, "et maintenant ?")),
+        Text("⟦n1⟧ est l'autre membre du foyer : lis ses données avec qui = l_autre."),
         Text("Nous sommes le vendredi 2026-11-20."),
     )
 
