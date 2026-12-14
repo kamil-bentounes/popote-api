@@ -624,6 +624,7 @@ async def test_sans_maillon_admis_la_lecture_n_est_pas_encore_possible(world: Wo
 # --- aucune trace de la photo -------------------------------------------------------------------------------
 
 
+@pytest.mark.serie("compte storage.objects en entier, où les tests voisins déposent leurs photos")
 async def test_la_photo_n_est_ecrite_nulle_part(world: World, caplog: pytest.LogCaptureFixture) -> None:
     global _written
     caplog.set_level(logging.DEBUG)
