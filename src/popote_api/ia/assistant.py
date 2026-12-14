@@ -36,6 +36,9 @@ DICTATION_DEADLINE_SECONDS: Final = 12.0
 # Une lecture de photo attend le modèle hors de toute transaction, et ses photos déjà préparées : un essai
 # de 15 s (`lire_etiquette.timeout_seconds`) tient dessous, et l'échéance sous le délai de 25 s de la requête.
 PHOTO_DEADLINE_SECONDS: Final = 18.0
+# Un ticket est une longue lecture (`limites.LONG_READING_SECONDS`, 75 s) : deux essais de 20 s
+# (`lire_ticket.timeout_seconds`) tiennent dessous, avec la marge des écritures du quota et du brouillon.
+RECEIPT_DEADLINE_SECONDS: Final = 45.0
 
 
 @runtime_checkable
@@ -92,6 +95,11 @@ class Assistant:
 
     def photo_router(self, base: Base) -> Router:
         return Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=PHOTO_DEADLINE_SECONDS)
+
+    def receipt_router(self, base: Base) -> Router:
+        return Router(
+            self.config, self.clients, DatabaseStore(base), deadline_seconds=RECEIPT_DEADLINE_SECONDS
+        )
 
     def voice_router(self, base: Base) -> Router:
         """Le délai de chaque phrase est celui que la voix lui laisse (`voix.popote_voice`)."""
