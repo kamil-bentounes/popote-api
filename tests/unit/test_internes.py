@@ -601,7 +601,9 @@ async def test_un_en_tete_absent_est_journalise_en_info_une_signature_fausse_en_
         await appel(
             app, "GET", "/internal/lecture", en_tetes=signee("GET", "/internal/lecture", secret="x" * 32)
         )
-    niveaux = {r.getMessage().split(": ")[1]: r.levelno for r in caplog.records}
+    # La racine peut être restée à INFO (`journal.configure`) : le journal d'accès entre alors dans caplog.
+    refus = [r for r in caplog.records if r.name == "popote_api.api.internes"]
+    niveaux = {r.getMessage().split(": ")[1]: r.levelno for r in refus}
     assert niveaux == {"en_tete_absent.": logging.INFO, "signature_fausse.": logging.WARNING}
 
 
