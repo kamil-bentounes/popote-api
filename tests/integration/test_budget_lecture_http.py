@@ -226,12 +226,12 @@ async def test_les_refus_de_perimetre(monde: Monde, banque: Banque) -> None:
     assert (await monde.sam.ecrit("POST", LECTURES, corps(perso))).status_code == 201
 
 
-async def test_une_lecture_sans_banque_configuree_est_indisponible(monde: Monde, banque: Banque) -> None:
+async def test_une_lecture_sans_banque_configuree_le_dit(monde: Monde, banque: Banque) -> None:
     branchement = await branche(monde, banque, monde.sam)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.banque_configuree = DispositifBancaire(banque.client, None, None)
     reponse = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
-    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_indisponible"
+    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_non_configuree"
 
 
 async def test_une_panne_de_la_banque_garde_les_chiffres_et_marque_le_consentement(
