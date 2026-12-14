@@ -54,19 +54,21 @@ def _estimate_case(
     kcal: int,
     protein: float,
     tranche: str = "plats_composes",
+    packaged: bool | None = None,
 ) -> str:
+    expected = {"ciqual": "25001", "grammes": grams, "kcal": kcal, "proteines": protein}
     return json.dumps(
         {
             "id": f"est-{index:03d}",
             "tranche": tranche,
             "entree": {"aliment": food, "quantite": {"value": quantity[0], "unit": quantity[1]}},
-            "attendu": {"ciqual": "25001", "grammes": grams, "kcal": kcal, "proteines": protein},
+            "attendu": expected if packaged is None else {**expected, "emballe": packaged},
         },
         ensure_ascii=False,
     )
 
 
-def _estimates(*estimates: tuple[int, int, float]) -> Reply:
+def _estimates(*estimates: tuple[int, int, float], unpackaged: tuple[int, ...] = ()) -> Reply:
     return Reply(
         reply(
             json.dumps(
@@ -77,6 +79,7 @@ def _estimates(*estimates: tuple[int, int, float]) -> Reply:
                             "hypothesis": "une recette courante",
                             "kcal": kcal,
                             "protein_g": protein,
+                            "packaged": line not in unpackaged,
                         }
                         for line, kcal, protein in estimates
                     ]
@@ -135,6 +138,33 @@ async def test_estimer_juge_les_kcal_et_les_proteines_a_quinze_pour_cent_de_la_t
     ]
 
 
+async def test_estimer_juge_l_emballage_seulement_quand_le_cas_le_dit(tmp_path: Path) -> None:
+    lasagna = ("part de lasagnes", (1, "portion"), 300, 402, 18.9)
+
+    measures, _ = await _judge_estimating(
+        tmp_path,
+        [
+            _estimate_case(1, *lasagna, packaged=False),
+            _estimate_case(2, *lasagna, packaged=False),
+            _estimate_case(3, *lasagna, packaged=False),
+            _estimate_case(4, *_STEW),
+        ],
+        [
+            _estimates((1, 402, 18.9), unpackaged=(1,)),
+            _estimates((1, 402, 18.9)),
+            _estimates(),
+            _estimates((1, 339, 46.2), unpackaged=(1,)),
+        ],
+    )
+
+    assert measures == [
+        {**_EVERY_ESTIMATE, "emballage": True},
+        {**_EVERY_ESTIMATE, "emballage": False},
+        {"estimee": False, "kcal_et_proteines": False, "dans_les_bornes": True, "emballage": False},
+        _EVERY_ESTIMATE,
+    ]
+
+
 async def test_estimer_une_valeur_proche_de_zero_se_juge_a_un_plancher_fixe(tmp_path: Path) -> None:
     tea = ("thé", (250, "g"), 250, 3, 0.0)
 
@@ -171,12 +201,15 @@ async def test_estimer_une_estimation_hors_des_bornes_est_ecartee_comme_en_ligne
 async def test_estimer_une_sortie_illisible_rate_tout(tmp_path: Path) -> None:
     measures, _ = await _judge_estimating(
         tmp_path,
-        [_estimate_case(1, *_STEW), _estimate_case(2, *_STEW)],
+        [_estimate_case(1, *_STEW), _estimate_case(2, *_STEW, packaged=False)],
         # Au-delà de 5000 kcal, le schéma du tour refuse la sortie entière.
-        [reply("pas du JSON"), _estimates((1, 5001, 46.2))],
+        [reply("pas du JSON"), _estimates((1, 5001, 46.2), unpackaged=(1,))],
     )
 
-    assert measures == [dict.fromkeys(_EVERY_ESTIMATE, False)] * 2
+    assert measures == [
+        dict.fromkeys(_EVERY_ESTIMATE, False),
+        dict.fromkeys([*_EVERY_ESTIMATE, "emballage"], False),
+    ]
 
 
 async def test_estimer_envoie_la_ligne_numerotee_en_donnee_sous_la_consigne_du_tour(tmp_path: Path) -> None:
@@ -224,14 +257,18 @@ def test_estimer_refuse_un_cas_que_le_tour_ne_pourrait_pas_juger(
 def test_estimer_le_simule_reussit_chaque_mesure(tmp_path: Path) -> None:
     jeu = _dataset(
         tmp_path,
-        [_estimate_case(1, *_STEW), _estimate_case(2, "croissant", (1, "piece"), 60, 252, 4.0)],
-        "estimer.v1.jsonl",
+        [
+            _estimate_case(1, *_STEW),
+            _estimate_case(2, "croissant", (1, "piece"), 60, 252, 4.0, packaged=False),
+            _estimate_case(3, "yaourt aux fruits", (1, "piece"), 125, 116, 4.0, packaged=True),
+        ],
+        "estimer.v2.jsonl",
     )
     rapports = tmp_path / "rapports"
 
     assert main(["--jeu", str(jeu), "--maillon", LINK, "--simule", "--rapports", str(rapports)], {}) == 0
 
-    assert _report(rapports) == dict.fromkeys(_EVERY_ESTIMATE, (2, 2))
+    assert _report(rapports) == {**dict.fromkeys(_EVERY_ESTIMATE, (3, 3)), "emballage": (2, 2)}
 
 
 # La fabrique des plats
@@ -243,7 +280,7 @@ def table() -> dict[str, plats.TableFood]:
 
 
 def test_le_jeu_estimer_commis_est_celui_que_la_fabrique_rend(table: dict[str, plats.TableFood]) -> None:
-    committed = DATASETS / "estimer.v1.jsonl"
+    committed = DATASETS / "estimer.v2.jsonl"
 
     assert committed.read_text(encoding="utf-8") == plats.dataset(plats.fabricate(table))
     assert load_dataset(committed).name == "estimer"
@@ -257,7 +294,16 @@ def test_chaque_tranche_des_plats_a_son_effectif(table: dict[str, plats.TableFoo
         "fast_food": 16,
         "boissons": 16,
         "portions_en_mots": 16,
+        "emballage": 12,
     }
+
+
+def test_chaque_cas_de_la_tranche_emballage_dit_si_l_aliment_a_son_etiquette(
+    table: dict[str, plats.TableFood],
+) -> None:
+    said = Counter(case.attendu["emballe"] for case in plats.fabricate(table) if case.tranche == "emballage")
+
+    assert said == {True: 6, False: 6}
 
 
 def test_chaque_plat_vaut_la_table_pour_ses_grammes(table: dict[str, plats.TableFood]) -> None:

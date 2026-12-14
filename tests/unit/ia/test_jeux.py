@@ -58,6 +58,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "fast_food": 16,
             "boissons": 16,
             "portions_en_mots": 16,
+            "emballage": 12,
         },
     ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),

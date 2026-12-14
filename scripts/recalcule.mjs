@@ -197,7 +197,7 @@ if (!SANS_RATTACHEMENT) {
     if (i.resolution_source !== 'reference' && i.resolution_source !== 'aucune') continue
     const ligne = analyser(i.raw_text)
     if (ligne.forme === 'section') continue
-    const corr = rattacher(ligne.aliment, index)
+    const corr = rattacher(ligne.aliment, index, { etats: ligne.etats })
     const nouveau = corr?.foodId ?? null
     if (nouveau === i.food_id) continue
     const c = {

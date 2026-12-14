@@ -1,13 +1,13 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.5.0
+config_version: 0.5.1
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
 providers:
   gemini_gratuit:
     label: Google, service gratuit
-    location: n'importe quel pays
+    location: n’importe quel pays
     keeps: peut servir à améliorer les produits de Google, relecture humaine possible
     trains: true
     human_review: true
@@ -17,7 +17,7 @@ providers:
     data_classes: [D0, D1]
   gemini_payant:
     label: Google, service payant
-    location: n'importe quel pays
+    location: n’importe quel pays
     keeps: peut garder transitoirement ou en cache
     trains: false
     human_review: false

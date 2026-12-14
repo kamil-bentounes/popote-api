@@ -199,7 +199,7 @@ async def _messages(request: Request, cursor: Curseur, household: UUID, thread: 
         values = await memory.values_at(
             Generation(thread, row["dernier_point_generation"]), row["dernier_point_complet"]
         )
-    return [ThreadMessage.model_validate(message) for message in values.get("messages", ())]
+    return [ThreadMessage.kept(message) for message in values.get("messages", ())]
 
 
 @router.get(

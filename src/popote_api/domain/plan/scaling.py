@@ -161,7 +161,15 @@ def _add_recipe(
     parents: dict[int, tuple[int, ...]] = {}
     incoming: dict[int, Link] = {}
     previous: int | None = None
+    # Le four reste à la température que la recette lui a donnée : « Enfournez » après « Préchauffez à
+    # 200 °C » cuit à 200 °C.
+    oven_temperature: int | None = None
     for recipe_step in recipe.steps:
+        temperature = recipe_step.temperature
+        if recipe_step.appliance == OVEN:
+            if temperature is None:
+                temperature = oven_temperature
+            oven_temperature = temperature
         ranks = recipe_step.depends_on or (() if previous is None else (previous,))
         parents[recipe_step.rank] = ranks
         previous = recipe_step.rank
@@ -176,7 +184,7 @@ def _add_recipe(
                     learned.get(identifier, recipe_step.minutes), recipe_step.scale_rule, decimal_factor
                 ),
                 appliance=recipe_step.appliance,
-                temperature=recipe_step.temperature,
+                temperature=temperature,
                 places=0 if recipe_step.appliance is None else places_taken(factor),
                 food=recipe_step.food,
                 gesture=recipe_step.gesture,

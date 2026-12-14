@@ -11,8 +11,11 @@ import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from functools import cache
 from typing import Final
 from uuid import UUID
+
+from popote_api.domain.recipes.ingredient_line import WrittenForm
 
 THRESHOLD: Final = Decimal("0.34")  # sous ce score, on ne rattache pas ; réglé sur le corpus
 MAX_CANDIDATES: Final = 3
@@ -35,6 +38,9 @@ _STOP_WORDS: Final = frozenset(
         "petit", "petite", "gros", "grosse", "grand",
     }
 )  # fmt: skip
+# « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
+_MEAT_OF: Final = re.compile(r"^viandes? d(?:e|u)? (?=\S)")
+_ARTICLES: Final = frozenset({"de", "du", "des", "la", "le", "les", "un", "une", "au", "aux", "en", "et"})
 
 # Les préparations industrielles, pénalisées quand la recette ne les demande pas : « poulet » tombait sur
 # « Poulet au curry, préemballé ».
@@ -72,6 +78,32 @@ _GENERIC: Final = re.compile("aliment moyen", re.IGNORECASE)
 _GENERIC_FACTOR: Final = 1.08
 _COOKED: Final = "cuit"
 _COOKED_FACTOR: Final = 0.75  # une recette qui ne précise rien pèse l'aliment cru
+# L'état que l'aliment porte dans son nom, plié : « Pois chiche, sec », « Thon, au naturel, appertisé ».
+_DRIED: Final = re.compile(r"\b(?:secs?|seches?|sechee?s?|deshydrate\w*|lyophilise\w*)\b")
+_NAMED_RAW: Final = re.compile(r"\bcrue?s?\b")
+_CANNED: Final = re.compile(r"\bappertise")
+_CONCENTRATED: Final = re.compile(r"\bconcentre")
+_PLANT_BASED: Final = re.compile(r"\bvegeta")
+# Un aliment qui n'a pas la forme écrite est un autre aliment : assez bas pour que le plus haut score possible
+# (générique et premier mot : 1,458) reste à confirmer, et qu'un aliment de la bonne forme passe devant.
+_CONTRADICTED_FACTOR: Final = 0.5
+# Ce que la forme écrite demande, ajouté à la demande pour lever les pénalités qui le visent : des tomates
+# en conserve sont appertisées, de la levure sèche est déshydratée.
+_DEMANDED_BY_FORM: Final[Mapping[WrittenForm, str]] = {
+    WrittenForm.CANNED: "appertise en conserve",
+    WrittenForm.DRAINED: "appertise en conserve",
+    WrittenForm.DRIED: "seche deshydrate lyophilise",
+    WrittenForm.CONCENTRATED: "concentre",
+}
+# Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le nomment jamais seuls. « Haricots
+# noirs » rendait « Lieu noir », « poudre de chili » une poudre cacaotée pour bébé, « colorant alimentaire »
+# une levure alimentaire.
+_QUALIFIERS: Final = frozenset(
+    {
+        "noir", "noire", "blanc", "blanche", "rouge", "vert", "verte", "jaune", "poudre", "filet",
+        "preparation", "alimentaire",
+    }
+)  # fmt: skip
 # « carotte » choisissait « Bœuf aux carottes » : le premier mot du nom est la chose, pas un complément.
 _LEADING_WORD_FACTOR: Final = 1.35
 _TAIL_WORD_BONUS: Final = 0.12  # « lait demi-écrémé » contre « Lait demi-écrémé, UHT »
@@ -104,6 +136,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "steak hache": "boeuf hache 15",
     "viande hachee": "boeuf hache 15",
     "boeuf hache": "boeuf hache 15",
+    "boeuf hachee": "boeuf hache 15",
     "lardon": "lardon fume cru",
     "creme fraiche": "creme de lait 30 mg epaisse rayon frais",
     "creme epaisse": "creme de lait 30 mg epaisse rayon frais",
@@ -122,6 +155,9 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "tagliatelles": "pates seches standard crues",
     "penne": "pates seches standard crues",
     "macaroni": "pates seches standard crues",
+    # « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
+    "pates cuites": "pates seches standard cuites non salees",
+    "pates crues": "pates seches standard crues",
     "sucre": "sucre blanc",
     "sucre en poudre": "sucre blanc",
     "creme": "creme de lait 30 mg epaisse",
@@ -168,6 +204,15 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "noix de beurre": "beurre 82 mg doux",
     "noix de saint jacques": "coquille saint jacques noix crue",
     "saint jacques": "coquille saint jacques noix crue",
+    # Mesure du 14/12/2026 sur les recettes héritées : « un sachet de levure » est la levure chimique, jamais
+    # la levure alimentaire ; le sucre glace est un sucre blanc, pas roux ; le chèvre frais, un fromage.
+    "levure": "levure chimique poudre lever",
+    "levure fraiche": "levure de boulanger compressee",
+    "sucre glace": "sucre blanc",
+    "chevre frais": "fromage de chevre frais lait pasteurise ou cru",
+    "sauce mayonnaise": "mayonnaise preemballee",
+    # Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
+    "bouquet garni": "thym frais",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -227,6 +272,11 @@ class _Entry:
     composite: bool
     generic: bool
     cooked: bool
+    dried: bool
+    named_raw: bool
+    canned: bool
+    concentrated: bool
+    plant_based: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +286,7 @@ class _Query:
     penalties: frozenset[int]
     transformations: frozenset[int]
     composite: bool
+    forms: frozenset[WrittenForm]
 
 
 class FoodIndex:
@@ -274,19 +325,24 @@ def _fold(text: str) -> str:
     return _SPACES.sub(" ", _NOT_FOLDED.sub(" ", bare)).strip()
 
 
-def recognize(written: str, index: FoodIndex) -> Recognition | None:
+def recognize(
+    written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
+) -> Recognition | None:
+    """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
+    name = _MEAT_OF.sub("", _fold(written))
     # Le synonyme se cherche aussi sur la forme nettoyée : « de la farine » est « farine ».
-    canonical = SYNONYMS.get(_fold(written)) or SYNONYMS.get(" ".join(_words(written))) or written
+    canonical = SYNONYMS.get(name) or _synonyms_by_words().get(" ".join(_words(name))) or name
     searched = _words(canonical)
     if not searched:
         return None
-    demand = _fold(canonical)
+    demand = " ".join((_fold(canonical), *(_DEMANDED_BY_FORM.get(form, "") for form in sorted(forms))))
     query = _Query(
         words=tuple(searched),
         word_set=frozenset(searched),
         penalties=frozenset(i for i, pattern in enumerate(_PENALTIES) if pattern.search(demand)),
         transformations=frozenset(i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(demand)),
         composite=_COMPOSITE.search(demand) is not None,
+        forms=forms,
     )
     scored = [
         (score, entry.food)
@@ -341,6 +397,17 @@ def _after_negation(words: Sequence[str], tokens: Sequence[str], start: int, ind
     return start + max(1, index.phrase_at(tokens, start))
 
 
+@cache
+def _synonyms_by_words() -> Mapping[str, str]:
+    """Une clé se cherche aussi sans ses articles : « lait de soja bio » trouve « lait de soja ». Celle qui
+    perdrait un mot qui porte le sens (« fromage frais » n'est pas « fromage ») ne se réduit pas."""
+    return {
+        " ".join(_words(key)): target
+        for key, target in SYNONYMS.items()
+        if all(len(word) == 1 or word in _ARTICLES or word not in _STOP_WORDS for word in key.split(" "))
+    } | dict(SYNONYMS)
+
+
 def _tokens(text: str) -> tuple[str, ...]:
     return tuple(_stem(word) for word in _fold(text).split(" ") if word)
 
@@ -349,9 +416,10 @@ def _score(query: _Query, entry: _Entry) -> float:
     """Moyenne harmonique du rappel (ai-je retrouvé ce que je cherche ?) et de la précision (la cible
     parle-t-elle d'autre chose ?) ; seul ce que la recette n'a pas demandé est pénalisé. Le calcul suit
     l'original opération par opération : les flottants, donc les départages, sont les mêmes."""
-    common = sum(1 for word in query.words if word in entry.head_set)
-    if not common:
+    shared = [word for word in query.words if word in entry.head_set]
+    if all(word in _QUALIFIERS for word in shared):
         return 0.0
+    common = len(shared)
     extra = sum(1 for word in entry.countable_head if word not in query.word_set)
     recall = common / len(query.words)
     precision = common / max(1, common + extra)
@@ -366,18 +434,34 @@ def _score(query: _Query, entry: _Entry) -> float:
     # Les facteurs un à un, dans l'ordre de l'original : le même flottant au dernier bit.
     if entry.generic:
         score *= _GENERIC_FACTOR
-    if entry.cooked:
+    if entry.cooked and WrittenForm.COOKED not in query.forms:
         score *= _COOKED_FACTOR
     if entry.head[0] == query.words[0]:
         score *= _LEADING_WORD_FACTOR
     in_tail = sum(1 for word in query.words if word not in entry.head_set and word in entry.words)
     if in_tail:
         score *= 1 + _TAIL_WORD_BONUS * in_tail
+    if _contradicts(query.forms, entry):
+        score *= _CONTRADICTED_FACTOR
     return score
+
+
+def _contradicts(forms: frozenset[WrittenForm], entry: _Entry) -> bool:
+    """Cuit, en conserve ou égoutté n'est ni sec ni cru (« Pâtes sèches, cuites » est cuit) ; cru n'est ni
+    cuit ni appertisé ; sec, concentré et végétal doivent être écrits dans le nom de l'aliment."""
+    prepared = forms & {WrittenForm.COOKED, WrittenForm.CANNED, WrittenForm.DRAINED}
+    return bool(
+        (prepared and not entry.cooked and (entry.dried or entry.named_raw))
+        or (WrittenForm.RAW in forms and (entry.cooked or entry.canned))
+        or (WrittenForm.DRIED in forms and not entry.dried)
+        or (WrittenForm.CONCENTRATED in forms and not entry.concentrated)
+        or (WrittenForm.PLANT_BASED in forms and not entry.plant_based)
+    )
 
 
 def _entry(food: IndexedFood) -> _Entry:
     words = _words(food.name)
+    folded = _fold(food.name)
     head = tuple(dict.fromkeys(_words(re.split("[,(]", food.name, maxsplit=1)[0]) or words))
     return _Entry(
         food=food,
@@ -394,6 +478,11 @@ def _entry(food: IndexedFood) -> _Entry:
         composite=_COMPOSITE.search(_fold(_HEAD_END.split(food.name, maxsplit=1)[0])) is not None,
         generic=_GENERIC.search(food.name) is not None,
         cooked=food.state == _COOKED,
+        dried=_DRIED.search(folded) is not None,
+        named_raw=_NAMED_RAW.search(folded) is not None,
+        canned=_CANNED.search(folded) is not None,
+        concentrated=_CONCENTRATED.search(folded) is not None,
+        plant_based=_PLANT_BASED.search(folded) is not None,
     )
 
 

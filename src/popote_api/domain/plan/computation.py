@@ -32,7 +32,12 @@ from popote_api.domain.plan.sentences import (
     instead_of,
     sentences,
 )
-from popote_api.domain.recipes.durations import ScaleRule, default_scale_rule, nature_from_load_type
+from popote_api.domain.recipes.durations import (
+    ScaleRule,
+    StepNature,
+    default_scale_rule,
+    nature_from_load_type,
+)
 
 _PHRASE_CODES: Final = {
     Merged: "merged",
@@ -168,10 +173,12 @@ def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) ->
 
 
 def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) -> RecipeStep:
-    nature = nature_from_load_type(step["load_type"])
+    # Une nature inconnue (« je ne sais pas » d'une recette du foyer) se planifie comme un geste des mains :
+    # le plan le plus prudent, qui garde un cuisinier sur l'étape plutôt que de la laisser se faire seule.
+    nature = nature_from_load_type(step["load_type"]) or StepNature.HANDS
     # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
     minutes = minutes_if_missing if step["minutes"] is None else Decimal(str(step["minutes"]))
-    if nature is None or minutes is None:
+    if minutes is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
     scale_rule = default_scale_rule(nature) if step["scale_rule"] is None else ScaleRule(step["scale_rule"])
     return RecipeStep(

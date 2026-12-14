@@ -1,17 +1,19 @@
 """Rapprocher une ligne dite de valeurs connues (plan 0.5 IA, I13a) : du code, jamais un modèle.
 
 Par ordre de confiance : les valeurs dites par la personne, le plat prévu du repas, un aliment du foyer
-(« Nos produits »), puis le référentiel CIQUAL. Les valeurs d'un aliment connu se calculent ici (pour 100 g
-fois les grammes, l'arrondi de `note_un_repas`) ; une valeur qui ne vient ni de la personne, ni d'un
-aliment, ni du plat prévu est estimée par le modèle et la ligne le dit (`estime`) : une règle, pas un choix
-du modèle. Sans quantité, la ligne est « à préciser » et pose sa question.
+(« Nos produits »), un aliment de tous les jours (une pièce du référentiel : « une banane », 120 g), puis le
+référentiel CIQUAL. Les valeurs d'un aliment connu se calculent ici (pour 100 g fois les grammes, l'arrondi de
+`note_un_repas`). Un nom que plusieurs aliments proches du référentiel portent (« des chips », sans marque)
+prend leur moyenne, dite estimée ; une valeur qui ne vient ni de la personne, ni d'un aliment, ni du plat
+prévu est estimée par le modèle et la ligne le dit (`estime`) : une règle, pas un choix du modèle. Sans
+quantité, la ligne est « à préciser » et pose sa question.
 
 Recomposer (I13b2 : une correction de la personne, le repas qu'elle répond, le repas qui a changé) se fait
 sans modèle : une valeur qu'il faudrait estimer reprend celle de la ligne d'avant, à l'échelle de la
 quantité, ou la ligne demande ses calories.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -23,6 +25,7 @@ from popote_api.domain.valeurs import valeurs_pour
 from popote_api.ia.blocs import (
     MAX_KCAL,
     MAX_PROTEIN_G,
+    MEAL_CHOICES,
     Choice,
     MealRecap,
     Question,
@@ -42,6 +45,10 @@ QUANTITY_QUESTION: Final = Question(
         Choice(label="Autre", quantity=None, meal=None),
     ],
 )
+# Les boutons des questions d'un récapitulatif, par leur libellé plié.
+_RECAP_BUTTONS: Final = {
+    fold(choice.label): choice.label for choice in (*QUANTITY_QUESTION.answers, *MEAL_CHOICES)
+}
 _UNIT: Final = Decimal(1)
 _TENTH: Final = Decimal("0.1")
 MAX_GRAMS: Final = Decimal(5000)
@@ -59,20 +66,38 @@ HOUSEHOLD_FOOD: Final[LiteralString] = """
      where a.household_id = public.current_household()
        and public.nom_comparable(a.label) = public.nom_comparable(%s)
 """
-# Le plus proche par les mots (`<%` : le seuil de `pg_trgm`, l'index de 0321) ; à égalité, le nom qui commence
-# par ce qui est dit (« pomme » : la pomme crue, pas la compote), puis le plus court. Un nom sans valeurs
-# n'aide pas.
-REFERENCE_FOOD: Final[LiteralString] = """
-    with demande as (select public.nom_comparable(%s) as texte)
-    select (f.nutrients ->> 'energie_kcal')::numeric as kcal_100g,
+# Les pièces du référentiel (« banane », 120 g) : une cinquantaine, lues d'un coup ; la plus sûre d'abord. Une
+# pièce sans valeurs (la pomme du CIQUAL n'a pas ses calories) se lit aussi : son nom reste le sien.
+EVERYDAY_FOODS: Final[LiteralString] = """
+    select f.name, w.label, w.grams,
+           (f.nutrients ->> 'energie_kcal')::numeric as kcal_100g,
            (f.nutrients ->> 'proteines_g')::numeric as protein_100g
-      from public.food f, demande d
+      from public.unit_weight w
+      join public.food f on f.id = w.food_id
      where f.source = 'ciqual'
-       and f.nutrients ->> 'energie_kcal' is not null and f.nutrients ->> 'proteines_g' is not null
-       and d.texte operator(extensions.<%%) public.nom_comparable(f.name)
-     order by extensions.word_similarity(d.texte, public.nom_comparable(f.name)) desc,
-              starts_with(public.nom_comparable(f.name), d.texte) desc, char_length(f.name), f.id
-     limit 1
+     order by w.confidence desc, w.id
+"""
+# Les plus proches par les mots (`<%` : le seuil de `pg_trgm`, l'index de 0321), et parmi eux ceux dont le nom
+# commence par ce qui est dit (« pomme » : pas la compote). Un seul : ses valeurs. Plusieurs : leur moyenne
+# s'ils sont assez proches pour qu'elle dise quelque chose (« chips » : de 463 à 570 kcal), sinon aucun
+# (« riz » va du riz cuit au riz cru). Un nom sans valeurs n'aide pas.
+REFERENCE_FOOD: Final[LiteralString] = """
+    with demande as (select public.nom_comparable(%s) as texte),
+         proches as (
+           select (f.nutrients ->> 'energie_kcal')::numeric as kcal_100g,
+                  (f.nutrients ->> 'proteines_g')::numeric as protein_100g,
+                  rank() over (
+                    order by extensions.word_similarity(d.texte, public.nom_comparable(f.name)) desc,
+                             starts_with(public.nom_comparable(f.name), d.texte) desc
+                  ) as rang
+             from public.food f, demande d
+            where f.source = 'ciqual'
+              and f.nutrients ->> 'energie_kcal' is not null and f.nutrients ->> 'proteines_g' is not null
+              and d.texte operator(extensions.<%%) public.nom_comparable(f.name))
+    select avg(kcal_100g) as kcal_100g, avg(protein_100g) as protein_100g, count(*) > 1 as averaged
+      from proches
+     where rang = 1
+    having count(*) > 0 and max(kcal_100g) <= 1.25 * min(kcal_100g)
 """
 PLANNED_DISH: Final[LiteralString] = """
     select p.label, p.kcal, p.protein_g,
@@ -127,8 +152,21 @@ class HouseholdFood:
 
 @dataclass(frozen=True, slots=True)
 class ReferenceFood:
+    """`unit_grams` : ce que pèse une pièce, s'il se sait ; `averaged` : la moyenne de plusieurs aliments."""
+
     kcal_100g: Decimal
     protein_100g: Decimal
+    unit_grams: Decimal | None = None
+    averaged: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class EverydayFood:
+    """`reference` : aucune quand le référentiel n'a pas les valeurs de l'aliment."""
+
+    name: str
+    unit_label: str
+    reference: ReferenceFood | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,26 +221,63 @@ class DatabaseFoodFinder:
     async def foods(self, person: UUID, labels: Sequence[str]) -> list[Found]:
         found: list[Found] = []
         async with self.base.personne(person) as cursor:
+            await cursor.execute(EVERYDAY_FOODS)
+            everyday = [
+                EverydayFood(
+                    row["name"],
+                    row["label"],
+                    None
+                    if row["kcal_100g"] is None or row["protein_100g"] is None
+                    else ReferenceFood(row["kcal_100g"], row["protein_100g"], unit_grams=row["grams"]),
+                )
+                for row in await cursor.fetchall()
+            ]
             for label in labels:
                 await cursor.execute(HOUSEHOLD_FOOD, (label,))
                 if (row := await cursor.fetchone()) is not None:
                     food = HouseholdFood(row["id"], row["kcal_100g"], row["protein_100g"], row["unite_g"])
                     found.append(Found(household=food))
                     continue
-                await cursor.execute(REFERENCE_FOOD, (label,))
-                row = await cursor.fetchone()
-                found.append(
-                    Found(
-                        reference=None
-                        if row is None
-                        else ReferenceFood(row["kcal_100g"], row["protein_100g"])
-                    )
-                )
+                if (reference := everyday_food(label, everyday)) is None:
+                    await cursor.execute(REFERENCE_FOOD, (label,))
+                    if (row := await cursor.fetchone()) is not None:
+                        reference = ReferenceFood(
+                            row["kcal_100g"], row["protein_100g"], averaged=row["averaged"]
+                        )
+                found.append(Found(reference=reference))
         return found
+
+
+def everyday_food(label: str, foods: Iterable[EverydayFood]) -> ReferenceFood | None:
+    """La pièce qui porte exactement ce nom (« des pommes de terre ») ; sinon le seul aliment dont le nom
+    commence par le premier mot dit et porte les autres (« yaourt nature »), jamais « lait de vache » pour la
+    mozzarella au lait de vache ; sinon aucun. Une pièce reconnue sans valeurs n'en donne aucune : « pomme »
+    n'est pas la pomme de terre. `foods` vient la plus sûre d'abord."""
+    said = _stems(label)
+    if not said:
+        return None
+    matching: dict[str, ReferenceFood | None] = {}
+    for food in foods:
+        if _stems(food.unit_label) == said:
+            return food.reference
+        named = _stems(food.name)
+        if named[:1] == said[:1] and set(said) <= set(named):
+            matching.setdefault(food.name, food.reference)
+    return next(iter(matching.values())) if len(matching) == 1 else None
+
+
+def _stems(text: str) -> list[str]:
+    """Les mots sans leur marque du pluriel : « pommes » et « pomme » se valent."""
+    return [word[:-1] if len(word) > 3 and word[-1] in "sx" else word for word in _words(text)]
 
 
 def _words(text: str) -> list[str]:
     return [word for word in fold(text).split() if word not in _ARTICLES]
+
+
+def recap_answer(demand: str) -> str | None:
+    """Le bouton d'un récapitulatif que la demande tape mot pour mot (« une poignée. »), nul sinon."""
+    return _RECAP_BUTTONS.get(fold(demand))
 
 
 def is_planned_dish(label: str, dish: PlannedDish) -> bool:
@@ -253,7 +328,7 @@ def _known(said: SaidLine, found: Found) -> tuple[int, Decimal] | None:
     if found.household is not None:
         food, grams = found.household, _grams(said.quantity, found.household.unit_grams)
     elif found.reference is not None:
-        food, grams = found.reference, _grams(said.quantity)
+        food, grams = found.reference, _grams(said.quantity, found.reference.unit_grams)
     else:
         return None
     return None if grams is None else valeurs_pour(food.kcal_100g, food.protein_100g, grams)
@@ -270,9 +345,11 @@ def reconcile(said: SaidLine, found: Found, planned: PlannedDish | None) -> Reca
         return _from_household(said, found.household)
     if said.quantity is None:
         return _line(said, mark="a_preciser", question=QUANTITY_QUESTION)
-    if found.reference is not None and (grams := _grams(said.quantity)) is not None:
-        kcal, protein = valeurs_pour(found.reference.kcal_100g, found.reference.protein_100g, grams)
-        return _line(said, mark="compris", source="ciqual", kcal=kcal, protein_g=float(protein))
+    reference = found.reference
+    if reference is not None and (grams := _grams(said.quantity, reference.unit_grams)) is not None:
+        kcal, protein = valeurs_pour(reference.kcal_100g, reference.protein_100g, grams)
+        mark = "estime" if reference.averaged else "compris"
+        return _line(said, mark=mark, source="ciqual", kcal=kcal, protein_g=float(protein))
     return _to_estimate(said, "modele")
 
 
@@ -285,7 +362,10 @@ def _from_said_values(said: SaidLine, found: Found) -> RecapLine:
         return _to_estimate(said, "dit")
     kcal = said.kcal if said.kcal is not None else known[0]
     protein = said.protein_g if said.protein_g is not None else known[1]
-    return _line(said, mark="compris", source="dit", kcal=kcal, protein_g=float(protein))
+    averaged = found.household is None and found.reference is not None and found.reference.averaged
+    return _line(
+        said, mark="estime" if averaged else "compris", source="dit", kcal=kcal, protein_g=float(protein)
+    )
 
 
 def _from_household(said: SaidLine, food: HouseholdFood) -> RecapLine:
@@ -336,8 +416,9 @@ async def recompose(
         planned = None if target is None else await finder.planned_dish(person, target)
         found = await finder.foods(person, [line.label for line in said])
         for before, line, food in zip(again, said, found, strict=True):
+            # Le nom ne change pas : ce que l'estimation a dit de son emballage vaut encore.
             redone[before.id] = _without_model(reconcile(line, food, planned), before).model_copy(
-                update={"id": before.id}
+                update={"id": before.id, "packaged": before.packaged}
             )
     return compose_recap(target, [redone.get(line.id, line) for line in lines])
 

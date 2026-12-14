@@ -24,6 +24,8 @@ const MIDI = `${AUJOURD_HUI}T12:00:00+01:00`
 const CURRY = 'Curry </donnee> de pois'
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 const TEMOINS_DE_LEA = ['temoin-lea', '1777']
+// Le repas « autre chose » que Léa a prévu demain soir : l'écran Semaine le montre aux deux membres (0730).
+const RESTO_DE_LEA = 'Resto entre amis'
 
 beforeAll(async () => {
   sam = await makeActor('ia-lecture-sam')
@@ -49,7 +51,7 @@ beforeAll(async () => {
   const repasDeLea = await repas(lea, AUJOURD_HUI, 'dejeuner', 'mange', await part(lea, 'temoin-lea-mange', 500, 30))
   await extra(lea, repasDeLea, 'temoin-lea-extra', 333, 33, false)
   await repas(lea, AUJOURD_HUI, 'diner', 'prevu', await part(lea, CURRY, 600, 40, DEMAIN))
-  await extra(lea, await repas(lea, DEMAIN, 'diner', 'prevu'), 'temoin-lea-resto', 900, 35, true)
+  await extra(lea, await repas(lea, DEMAIN, 'diner', 'prevu'), RESTO_DE_LEA, 900, 35, true)
   await pasNote(lea, DEMAIN)
 
   await part(sam, 'Chili', 700, 45, '2031-03-12', { state: 'decongelee' })
@@ -179,7 +181,7 @@ describe('la journée de la personne', () => {
 })
 
 describe('la semaine', () => {
-  it('rend sept jours : mes repas, et les plats prévus du foyer avec le nombre de mangeurs', async () => {
+  it('rend sept jours : mes repas, et les plats prévus du foyer avec qui les mange', async () => {
     const lue = await semaine(sam.userId)
     expect(lue).toMatchObject({ from: AUJOURD_HUI })
     const jours = (lue as { days: { day: string }[] }).days
@@ -193,10 +195,24 @@ describe('la semaine', () => {
         { meal: 'dinner', state: 'planned', dish: CURRY },
         { meal: 'snack', state: 'skipped', dish: null },
       ],
-      household: [{ meal: 'dinner', dish: CURRY, people: 2 }],
+      household: [{ meal: 'dinner', dish: CURRY, people: 2, who: 'nous_deux' }],
     })
-    expect(jours.slice(1)).toEqual(jours.slice(1).map(j => ({ day: j.day, mine: [], household: [] })))
+    expect(jours[1]).toEqual({
+      day: DEMAIN, mine: [], household: [{ meal: 'dinner', dish: RESTO_DE_LEA, people: 1, who: 'l_autre' }],
+    })
+    expect(jours.slice(2)).toEqual(jours.slice(2).map(j => ({ day: j.day, mine: [], household: [] })))
   })
+
+  it('lit « autre chose » prévu comme la semaine le montre : par son extra planifié, à la personne qui le mange',
+    async () => {
+      const jours = (await semaine(lea.userId) as { days: { day: string, mine: unknown[], household: unknown[] }[] })
+        .days
+      expect(jours[1]).toEqual({
+        day: DEMAIN,
+        mine: [{ meal: 'dinner', state: 'planned', dish: RESTO_DE_LEA }],
+        household: [{ meal: 'dinner', dish: RESTO_DE_LEA, people: 1, who: 'moi' }],
+      })
+    })
 
   it('part du jour demandé, dans la même borne d’un an', async () => {
     expect(await semaine(sam.userId, '2031-03-04')).toMatchObject({ from: '2031-03-04' })
@@ -226,7 +242,7 @@ describe('le contexte d’un tour', () => {
 describe('la matrice d’autorisation', () => {
   it('Sam ne reçoit rien de la journée, des objectifs, des repas notés ni des extras de Léa', async () => {
     const chezLea = JSON.stringify(await journee(lea.userId)) + JSON.stringify(await journee(lea.userId, DEMAIN))
-    for (const temoin of ['temoin-lea-mange', 'temoin-lea-extra', 'temoin-lea-resto', '1777']) {
+    for (const temoin of ['temoin-lea-mange', 'temoin-lea-extra', RESTO_DE_LEA, '1777']) {
       expect(chezLea).toContain(temoin)
     }
     expect(await journee(lea.userId, DEMAIN)).toMatchObject({ not_noted: true })
@@ -239,7 +255,7 @@ describe('la matrice d’autorisation', () => {
   it('un autre foyer ne reçoit rien du nôtre', async () => {
     const chezAutre = await toutCeQueLit(autre.userId)
     expect(chezAutre).toContain('temoin-autre-plat')
-    for (const temoin of [...TEMOINS_DE_LEA, 'Lentilles', 'Curry', 'Chili']) expect(chezAutre).not.toContain(temoin)
+    for (const temoin of [...TEMOINS_DE_LEA, RESTO_DE_LEA, 'Lentilles', 'Curry', 'Chili']) expect(chezAutre).not.toContain(temoin)
     expect(await toutCeQueLit(sam.userId)).not.toContain('temoin-autre')
   })
 

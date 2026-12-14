@@ -274,7 +274,10 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
         quantity=None if quantity is None else float(scaled_quantity(quantity, factor)),
         unit=row["unit"],
         state=state,
-        food=None if row["food_id"] is None else IngredientFood(id=row["food_id"], name=row["food_name"]),
+        # Un aliment supposé ne se nomme pas : la ligne écrite le dit mieux qu'un aliment peut-être faux.
+        food=None
+        if row["food_id"] is None or state is LineState.TO_CONFIRM
+        else IngredientFood(id=row["food_id"], name=row["food_name"]),
     )
 
 
