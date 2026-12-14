@@ -164,6 +164,14 @@ gabarit de récupération d'Auth n'est plus nommé.
   **révoque la session présentée** si elle est valide (événement `session_fermee`) ; un cookie invalide est ignoré. Une personne bannie ou supprimée n'ouvre pas de session.
 - **Faire tourner, fermer.** `fait_tourner_session` change l'empreinte (l'ancienne meurt aussitôt ; une session morte
   ne tourne pas) ; `ferme_session` est idempotente ; `marque_reauth` exige la session ET la personne.
+- **Fermée ou refusée (0524).** Une session refusée rend `401 pas_de_session`, sauf une session **fermée** (`revoked_at` :
+  déconnexion, appareil fermé ailleurs, retrait, départ, nouvelle connexion sur ce navigateur) d'une personne ni
+  bannie ni supprimée : `401 session_fermee`, et l'écran dit « Cet appareil a été déconnecté ». `public.la_session_est_fermee`
+  (`popote_api` seul) n'est lue que dans ce refus, dans la même transaction. Seul qui a tenu le jeton vrai l'apprend : un jeton
+  inventé n'a aucune empreinte en base, un jeton tourné non plus ; ni le moment ni l'auteur de la fermeture ne sont dits. La ligne
+  vit 30 jours (purge) ; ensuite `pas_de_session`. Un compte supprimé n'a plus de lignes : `pas_de_session`. Une session fermée
+  pendant la requête, que la base relit sous le verrou, rend encore `pas_de_session` (course rare : la requête suivante dit
+  `session_fermee`).
 - **Appareil.** `browser` et `os` : des familles courtes bornées par CHECK, résumées de l'en-tête `User-Agent` par
   `resume_agent`. Ni le texte de l'agent, ni l'IP, ni une localisation n'est gardé avec la session.
 - **Droits.** `popote_api` (contexte connexion) et `service_role` (contexte service), jamais `authenticated` ni
