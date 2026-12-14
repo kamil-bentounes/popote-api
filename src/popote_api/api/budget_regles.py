@@ -54,7 +54,10 @@ LIT_LES_REGLES: Final[LiteralString] = """
       left join public.user_profile a on a.id = r.created_by
      where r.owner_person_id is null or r.owner_person_id = auth.uid()
 """
-LIT_UNE_REGLE: Final[LiteralString] = LIT_LES_REGLES + " and r.id = %s"
+# Enveloppée : un `and` ajouté au `where` ne lierait que la règle du perso, pas celles du foyer.
+LIT_UNE_REGLE: Final = sql.SQL("select * from ({lecture}) as regles where id = %s").format(
+    lecture=sql.SQL(LIT_LES_REGLES)
+)
 
 
 def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:

@@ -28935,6 +28935,15 @@
       },
       "RetourRendu": {
         "properties": {
+          "account_use": {
+            "description": "Le compte de la demande : celui du foyer ou un perso.",
+            "enum": [
+              "joint",
+              "personal"
+            ],
+            "title": "Account Use",
+            "type": "string"
+          },
           "outcome": {
             "description": "`received` : les comptes attendent le choix (`choosing_account`) ; `refused` : l'accord a été refusé ou son code a expiré ; `no_accounts` : aucun compte à proposer (tous déjà branchés).",
             "enum": [
@@ -28944,10 +28953,36 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "purpose": {
+            "description": "Le geste de la demande, tel que `POST /budget/bank-authorizations` l'a reçu.",
+            "enum": [
+              "new",
+              "renew",
+              "take_over"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le consentement renouvelé ou repris ; nul pour un accord neuf.",
+            "title": "Supersedes"
           }
         },
         "required": [
-          "outcome"
+          "outcome",
+          "account_use",
+          "purpose",
+          "supersedes"
         ],
         "title": "RetourRendu",
         "type": "object"
@@ -42010,7 +42045,7 @@
     },
     "/api/v1/budget/bank-authorizations/returns": {
       "post": {
-        "description": "Publique : le `state` désigne la demande, aucune session n'est exigée ; celle d'une autre personne rend `404`. Échange le `code` et range les comptes à choisir (`received`), ou constate le refus (`refused` : `error` présent, `code` absent ou expiré) ; `no_accounts` si tous les comptes sont déjà branchés dans le foyer. Recharger la page rend la même issue sans second échange pendant les 15 minutes de la demande. `404 autorisation_introuvable` pour toute demande inconnue, périmée, en cours d'échange, d'une autre personne ou dont la banque n'est pas celle demandée. Sans `Idempotency-Key` (route publique).",
+        "description": "Publique : le `state` désigne la demande, aucune session n'est exigée ; celle d'une autre personne rend `404`. Échange le `code` et range les comptes à choisir (`received`), ou constate le refus (`refused` : `error` présent, `code` absent ou expiré) ; `no_accounts` si tous les comptes sont déjà branchés dans le foyer. La réponse dit aussi la demande terminée (`account_use`, `purpose`, `supersedes`), pour relancer ou annoncer le bon parcours. Recharger la page rend la même réponse sans second échange pendant les 15 minutes de la demande. `404 autorisation_introuvable` pour toute demande inconnue, périmée, en cours d'échange, d'une autre personne ou dont la banque n'est pas celle demandée. Sans `Idempotency-Key` (route publique).",
         "operationId": "return_from_bank",
         "requestBody": {
           "content": {

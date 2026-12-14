@@ -306,6 +306,24 @@ def test_l_ecart_d_arrondi_va_au_coussin(duo: Foyers) -> None:
     assert etat(duo, duo.lea, LE_3_DECEMBRE)["set_aside"]["to_take"] == euros(6000)
 
 
+@pytest.mark.parametrize("choix", ["take", "deduct", "cushion"])
+def test_les_centimes_que_le_reste_a_l_euro_ne_rend_pas_vont_au_coussin(duo: Foyers, choix: str) -> None:
+    reste = novembre_valide(duo, 6156)
+    assert reste["amount"] == euros(6100)
+    assert au_coussin(duo) == [("2026-11", 56)]
+    rejoue = appelle_a(
+        duo.sam, LE_1ER_DECEMBRE_A_12_H, "select public.budget_valide_le_point(%s, 1)", NOVEMBRE
+    )
+    assert (rejoue["replayed"], au_coussin(duo)) == (True, [("2026-11", 56)])
+    accepte(duo, choix)
+    assert au_coussin(duo) == [("2026-11", 56), ("2026-11", 6100 if choix == "cushion" else 100)]
+
+
+def test_un_reste_sous_l_euro_va_tout_entier_au_coussin_sans_question(duo: Foyers) -> None:
+    assert novembre_valide(duo, 45) is None
+    assert au_coussin(duo) == [("2026-11", 45)]
+
+
 def test_le_garder_en_coussin_met_tout_le_reste_au_coussin(duo: Foyers) -> None:
     novembre_valide(duo)
     accepte(duo, "cushion")
