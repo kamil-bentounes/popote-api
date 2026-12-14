@@ -1214,6 +1214,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
     "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
     "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_remplacement(uuid, uuid, uuid[], uuid)": set(),
+    # 0623 (« Remplacer » par Popote) : la question part au modèle et le serveur retient ce qu'il revérifie.
+    "private.cuisiner_dans_la_table(uuid)": set(),
+    "public.cuisiner_question_de_remplacement(text, integer)": {"authenticated"},
+    "public.cuisiner_retient_un_remplacant(text, integer, uuid[], numeric[])": {"authenticated"},
     "private.cuisiner_ingredient_mineur(uuid, uuid)": set(),
     "private.cuisiner_prise_n_est_plus_a_reprendre()": set(),
     "private.apprend_le_rayon(uuid, text, integer)": set(),

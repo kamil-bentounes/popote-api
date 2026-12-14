@@ -22,6 +22,8 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
     "/api/v1/cooking-sessions/{id}/menu-proposals": "proposer un menu : la même demande garde le même menu"
     " sous la même empreinte ; garder la réponse tiendrait la transaction pendant la lecture de la phrase",
+    "/api/v1/shopping-lines/{line_key}/replacement-proposals": "« Remplacer » : la proposition est gardée"
+    " une heure, la même demande la rend ; garder la réponse tiendrait la transaction pendant le modèle",
     "/api/v1/me/household-departure": "quitter le foyer : le départ efface les réponses gardées (C6) ;"
     " rejouer rend 403 aucun_foyer",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",

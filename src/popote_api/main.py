@@ -33,6 +33,7 @@ from popote_api.ia.graphes.classe_operations import ModelLabelClassifier
 from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.graphes.lire_une_photo import PhotoReader
 from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
+from popote_api.ia.graphes.remplacer_un_aliment import FoodReplacer
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.routeur import DatabaseStore, Router
@@ -191,6 +192,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.menu_filter_reader = PhraseFilterReader(router) if router is not None else None
     app.state.stock_recap_reader = PhraseReader(router) if router is not None else None
     app.state.stock_photo_reader = PhotoReader(router) if router is not None else None
+    # Sans clé de modèle, « Remplacer » ne propose que les voisins de la table : hors table, `503`.
+    app.state.food_replacer = FoodReplacer(router) if router is not None else None
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.recipe_inventor = None if assistant is None else assistant.recipe_inventor(base)

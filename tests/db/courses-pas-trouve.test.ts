@@ -1,10 +1,11 @@
 /**
- * Ce que la migration 0379 doit tenir : « Pas trouvé » sur une ligne de la liste (spec § 9.4 ; critère 10).
+ * Ce que les migrations 0379 et 0622 doivent tenir : « Pas trouvé » sur une ligne de la liste (spec § 9.4 ; critère 10).
  * `public.cuisiner_pas_trouve(ligne, choix, version)` : `replace` propose un voisin sûr sans rien écrire, `later`
  * marque la ligne « à reprendre », `without` retire un ingrédient mineur ou demande de retirer la recette.
  * `public.cuisiner_remplace(ligne, aliment, version)` : « D'accord », la recette de la session note le remplacement.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux connexions, sur un foyer à eux, validés.
  */
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, makeOrphan, type Actor } from './helpers/db'
@@ -100,6 +101,14 @@ async function allergies(...allergens: string[]) {
     returns boolean language sql stable set search_path = '' as $$ select true $$`)
 }
 
+/** Les goûts de Sam (0350), dans la transaction en cours. */
+async function tastes(vegetarian: boolean, moreProtein = false) {
+  await owner.query(
+    `insert into public.person_food_preference (person_id, vegetarian, more_protein) values ($1, $2, $3)
+     on conflict (person_id) do update set vegetarian = excluded.vegetarian, more_protein = excluded.more_protein`,
+    [sam.userId, vegetarian, moreProtein])
+}
+
 /** Joue `body` dans une transaction annulée à la fin. */
 const rolledBack = (body: () => Promise<void>) => async () => {
   await owner.query('begin')
@@ -129,18 +138,39 @@ afterAll(async () => {
 })
 
 describe('la table des voisins', () => {
-  it('chaque aliment nommé existe, et une famille partage son état et son sous-groupe', async () => {
+  it('chaque aliment nommé existe une fois ; une famille partage son sous-groupe, et son état à poids égal',
+    async () => {
+      const { rows } = await owner.query(
+        `select v.family, v.source_code, v.weight::float as weight, f.state, f.ciqual_subgroup
+           from private.cuisiner_voisins() v
+           left join public.food f on f.source = 'ciqual' and f.source_code = v.source_code
+          order by v.family, v.preference`)
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter(row => row.state === null).map(row => row.source_code)).toEqual([])
+      expect(new Set(rows.map(row => row.source_code)).size).toBe(rows.length)
+      const families = Map.groupBy(rows, row => row.family as string)
+      for (const [family, members] of families) {
+        expect(members.length, family).toBeGreaterThan(1)
+        expect(new Set(members.map(row => row.ciqual_subgroup)).size, family).toBe(1)
+        for (const sameWeight of Map.groupBy(members, row => row.weight as number).values())
+          expect(new Set(sameWeight.map(row => row.state)).size, family).toBe(1)
+      }
+    })
+
+  it('un poids qui change vient du rendement de cuisson du référentiel (Bognár)', async () => {
     const { rows } = await owner.query(
-      `select v.family, v.source_code, f.state, f.ciqual_subgroup
-         from private.cuisiner_voisins() v
-         left join public.food f on f.source = 'ciqual' and f.source_code = v.source_code
-        order by v.family, v.preference`)
-    expect(rows.length).toBeGreaterThan(0)
-    expect(rows.filter(row => row.state === null).map(row => row.source_code)).toEqual([])
-    const families = Map.groupBy(rows, row => row.family as string)
-    for (const [family, members] of families) {
-      expect(members.length, family).toBeGreaterThan(1)
-      expect(new Set(members.map(row => `${row.state}/${row.ciqual_subgroup}`)).size, family).toBe(1)
+      `select v.family, v.source_code, v.weight::float as weight from private.cuisiner_voisins() v
+        order by v.family, v.weight, v.preference`)
+    const conversions = JSON.parse(readFileSync(new URL('../../seed/conversions.json', import.meta.url), 'utf8'))
+    const yields = new Map((conversions.cooking_yield.par_code as { ciqual_code: string; factor: number }[])
+      .map(entry => [entry.ciqual_code, entry.factor]))
+    for (const [family, members] of Map.groupBy(rows, row => row.family as string)) {
+      const weights = new Set(members.map(row => row.weight as number))
+      if (weights.size === 1) continue
+      const lightest = members.filter(row => row.weight === 1)
+      expect(lightest.length, family).toBeGreaterThan(0)
+      for (const raw of lightest)
+        expect(weights, `${family} : ${raw.source_code}`).toEqual(new Set([1, yields.get(raw.source_code)]))
     }
   })
 })
@@ -287,6 +317,72 @@ describe('les allergies du foyer (D7, par le double de test)', () => {
 
     expect(await notFound(keyOf(fresh), 'replace'))
       .toMatchObject({ proposal: { food_id: frozen }, allergies_known: true })
+  }))
+})
+
+describe('du cru au cuit, au rendement de cuisson', () => {
+  it('du riz cru introuvable : du riz cuit, 2,5 fois plus ; « D’accord » le note', rolledBack(async () => {
+    const [raw, cooked] = [await ciqual('9100'), await ciqual('9104')]
+    const { recipe, session } = await cooking([{ food: raw, qty: 200, unit: 'g' }], 'Riz cantonais')
+
+    expect((await notFound(keyOf(raw), 'replace')).proposal)
+      .toMatchObject({ food_id: cooked, quantities: [{ amount: 500, unit: 'g' }] })
+    expect(await replace(keyOf(raw), cooked)).toEqual({ status: 'ok', line_key: keyOf(cooked), ready: [] })
+
+    expect(await substitutions(session)).toEqual([
+      { recipe_id: recipe, from_food_id: raw, to_food_id: cooked, to_amount: 500, to_unit: 'g' }])
+    expect(await lineOf(keyOf(cooked))).toMatchObject({ state: 'to_buy', to_buy: { g: 500 } })
+  }))
+
+  it('des lentilles cuites introuvables : des lentilles sèches, 2,3 fois moins, au gramme', rolledBack(async () => {
+    const [cooked, dry] = [await ciqual('20505'), await ciqual('20504')]
+    await cooking([{ food: cooked, qty: 300, unit: 'g' }], 'Salade de lentilles')
+
+    expect((await notFound(keyOf(cooked), 'replace')).proposal)
+      .toMatchObject({ food_id: dry, quantities: [{ amount: 130, unit: 'g' }] })
+  }))
+
+  it('revenir à l’aliment d’origine rend sa quantité et efface le remplacement', rolledBack(async () => {
+    const [raw, cooked] = [await ciqual('9100'), await ciqual('9104')]
+    const { session } = await cooking([{ food: raw, qty: 200, unit: 'g' }], 'Riz cantonais')
+    await replace(keyOf(raw), cooked)
+
+    expect((await notFound(keyOf(cooked), 'replace')).proposal)
+      .toMatchObject({ food_id: raw, quantities: [{ amount: 200, unit: 'g' }] })
+    await replace(keyOf(cooked), raw)
+
+    expect(await substitutions(session)).toEqual([])
+    expect(await lineOf(keyOf(raw))).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
+  }))
+
+  it('un rendement ne se lit qu’en grammes : demandé à la pièce, ni proposé ni accepté', rolledBack(async () => {
+    const [raw, cooked] = [await ciqual('9100'), await ciqual('9104')]
+    const { session } = await cooking([{ food: raw, qty: 2, unit: null }], 'Riz cantonais')
+
+    expect((await notFound(keyOf(raw), 'replace')).proposal).toBeNull()
+    expect(await replace(keyOf(raw), cooked)).toEqual({ status: 'remplacant_refuse' })
+    expect(await substitutions(session)).toEqual([])
+  }))
+})
+
+describe('le régime du foyer (0350, amendement n° 14)', () => {
+  it.each([['28720', '28501'], ['10021', '10038']])(
+    'végétarien : ni viande ni poisson proposé ou accepté (%s)', (origin, neighbour) => rolledBack(async () => {
+      const [from, to] = [await ciqual(origin), await ciqual(neighbour)]
+      const { session } = await cooking([{ food: from, qty: 200, unit: 'g' }], 'Plat du banc')
+      await tastes(true)
+
+      expect((await notFound(keyOf(from), 'replace')).proposal).toBeNull()
+      expect(await replace(keyOf(from), to)).toEqual({ status: 'remplacant_refuse' })
+      expect(await substitutions(session)).toEqual([])
+    })())
+
+  it('« plus protéiné » est une préférence : il ne refuse rien', rolledBack(async () => {
+    const [smoked, plain] = [await ciqual('28720'), await ciqual('28501')]
+    await cooking([{ food: smoked, qty: 200, unit: 'g' }], 'Quiche')
+    await tastes(false, true)
+
+    expect((await notFound(keyOf(smoked), 'replace')).proposal).toMatchObject({ food_id: plain })
   }))
 })
 
