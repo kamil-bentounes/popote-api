@@ -23,7 +23,7 @@ journal = logging.getLogger(__name__)
 MEBIBYTE = 1024 * 1024
 TAILLE_MAX_OCTETS = MEBIBYTE
 # Les lectures de photos (spec § 6.1) : jusqu'à 3 photos, chacune bornée à son tour par `infra.photos`.
-PHOTO_PATHS = re.compile(r"/api/v1/((recipe|receipt)-readings|assistant/etiquettes)")
+PHOTO_PATHS = re.compile(r"/api/v1/((recipe|receipt)-readings|stock-photo-recaps|assistant/etiquettes)")
 PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 # L'image d'un signalement est son corps entier : 2 Mio, refusés par la route (`image_trop_lourde`), plus une
 # marge pour que ce refus-là, plus clair, passe avant celui du middleware.
