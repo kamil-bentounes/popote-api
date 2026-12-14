@@ -19,7 +19,7 @@ from typing import Final
 from popote_api.domain.plan.fusion import merge, merge_candidates
 from popote_api.domain.plan.model import Instance, Placement, Plan, Step, precedences
 from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP
-from popote_api.domain.plan.validation import validate
+from popote_api.domain.plan.validation import Rule, cookings_without_exit, oven_violations, validate
 from popote_api.domain.recipes.durations import StepNature
 
 MAX_BLOCKS: Final = 6
@@ -107,10 +107,16 @@ class _Grid:
         self._steps = {step.id: step for step in instance.steps}
         self._order = [self._steps[step_id] for step_id in sorter.static_order()]
         self._incoming = {link.after: link for link in instance.links}
+        self._pins = {pin.step: pin.cook for pin in instance.pins}
+        self._last_dish = max(
+            (index for index, step in enumerate(self._order) if _is_dish(step)), default=None
+        )
         self._placed: dict[str, Placement] = {}
 
     def explore(self) -> None:
-        if all(self._fits_its_appliance(step) for step in self._instance.steps):
+        if not cookings_without_exit(self._instance) and all(
+            self._fits_its_appliance(step) for step in self._instance.steps
+        ):
             self._place(0)
 
     def _fits_its_appliance(self, step: Step) -> bool:
@@ -136,7 +142,8 @@ class _Grid:
             for cook in self._free_cooks(step, start, end):
                 self._progress.spend()
                 self._placed[step.id] = Placement(step.id, cook, start, end)
-                self._place(index + 1)
+                if index != self._last_dish or self._oven_changes_in_time():
+                    self._place(index + 1)
                 del self._placed[step.id]
 
     def _may_beat_the_limit(self, index: int) -> bool:
@@ -155,22 +162,42 @@ class _Grid:
         taken = sum(p.end - p.start for p in self._placed.values() if p.cook is not None)
         return taken + remaining <= len(self._instance.cooks) * self._progress.leave_limit
 
+    def _oven_changes_in_time(self) -> bool:
+        """Tous les plats posés, l'écart entre deux plats voisins ne peut plus changer : un plan qui le
+        manque se coupe ici plutôt qu'à chacune de ses feuilles. Plus tôt, un plat à venir pourrait encore
+        s'intercaler entre eux."""
+        return not any(
+            violation.rule is Rule.OVEN_CHANGE for violation in oven_violations(self._steps, self._placed)
+        )
+
     def _starts(self, step: Step) -> range:
         earliest = max((self._placed[before].end for before in self._waits_for[step.id]), default=0)
+        if step.id in self._pins:
+            return range(earliest, 1)
         latest = HORIZON - step.duration
         if (link := self._incoming.get(step.id)) is not None:
             latest = min(latest, self._placed[link.before].end + link.max_gap)
         return range(earliest, latest + 1)
 
     def _free_cooks(self, step: Step, start: int, end: int) -> list[int | None]:
-        """Les cuisiniers libres ; de ceux qui n'ont encore rien fait, le premier seul : ils se valent."""
+        """Les cuisiniers libres ; de ceux qui n'ont encore rien fait, le premier seul : ils se valent.
+        Celui qui tient une étape en cours ne vaut pas les autres : il compte d'emblée parmi ceux qui ont
+        à faire."""
         if step.nature is StepNature.ALONE:
             return [None]
-        working = {p.cook for p in self._placed.values() if p.cook is not None}
-        first_idle = [cook for cook in self._instance.cooks if cook not in working][:1]
+        if step.id in self._pins:
+            candidates = [self._pins[step.id]]
+        else:
+            working = {
+                cook
+                for cook in [*self._pins.values(), *(p.cook for p in self._placed.values())]
+                if cook is not None
+            }
+            first_idle = [cook for cook in self._instance.cooks if cook not in working][:1]
+            candidates = [*sorted(working), *first_idle]
         return [
             cook
-            for cook in [*sorted(working), *first_idle]
+            for cook in candidates
             if not any(p.cook == cook and p.start < end and start < p.end for p in self._placed.values())
         ]
 
@@ -195,3 +222,8 @@ class _Grid:
             or abs(other - step.temperature) <= TEMPERATURE_GROUP_GAP
             for p in sharing
         )
+
+
+def _is_dish(step: Step) -> bool:
+    """Un plat qui cuit au four à sa température, préchauffage exclu : ce que juge le changement du four."""
+    return step.appliance == OVEN and step.temperature is not None and step.label_code is None

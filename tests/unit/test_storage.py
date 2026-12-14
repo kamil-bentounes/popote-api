@@ -1,7 +1,7 @@
 """Le client du stockage de Supabase, contre un serveur simulé : ce qui part, revient ou est refusé."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
 import httpx
 import pytest
@@ -11,10 +11,13 @@ from pydantic import SecretStr
 from popote_api import errors
 from popote_api.config import Settings
 from popote_api.infra.storage import (
+    CHUNK_SIZE,
     MAX_OBJECT_BYTES,
+    ObjectNotFound,
     Storage,
     StorageUnavailable,
     StoredImage,
+    StreamInterrupted,
     create_storage,
 )
 
@@ -224,3 +227,158 @@ async def test_an_unavailable_storage_answers_503_and_logs_its_cause(
     assert any(
         record.exc_info is not None and "injoignable" in record.getMessage() for record in caplog.records
     )
+
+
+# ── Un objet en flux (l'export des photos, 0.4ter F10b) ─────────────────────────────────────────────────
+BUCKET = "photos-des-plats"
+NAME = f"{HOUSEHOLD}/plat du jour.jpg"
+
+
+async def read_all(chunks: AsyncIterator[bytes]) -> list[bytes]:
+    return [chunk async for chunk in chunks]
+
+
+class ObservedBody(httpx.AsyncByteStream):
+    """A body that tells whether it was closed, and that can break after its first chunk."""
+
+    def __init__(self, chunks: list[bytes], breaks_after: int | None = None) -> None:
+        self.chunks = chunks
+        self.breaks_after = breaks_after
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for rank, chunk in enumerate(self.chunks):
+            if rank == self.breaks_after:
+                raise httpx.ReadError("connexion coupée")
+            yield chunk
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_a_streamed_object_comes_in_chunks_of_64_kib_at_most_with_the_secret_key_alone() -> None:
+    content = bytes(range(256)) * 600  # 150 Kio : plus que la borne d'une image, que le flux ne connaît pas
+    client, sent = storage(answer(content=content))
+
+    stream = await client.open_stream(BUCKET, NAME)
+    chunks = await read_all(stream.chunks)
+
+    assert b"".join(chunks) == content
+    assert max(len(chunk) for chunk in chunks) == CHUNK_SIZE == 64 * 1024
+    assert stream.size == len(content)
+    [request] = sent
+    assert request.method == "GET"
+    assert str(request.url) == (
+        f"{URL}/storage/v1/object/authenticated/photos-des-plats/{HOUSEHOLD}/plat%20du%20jour.jpg"
+    )
+    assert request.headers["apikey"] == KEY
+    assert "authorization" not in request.headers
+    assert request.headers["accept-encoding"] == "identity"
+
+
+async def test_the_connection_closes_once_the_object_is_read() -> None:
+    body = ObservedBody([b"a" * 10, b"b" * 10])
+    client, _ = storage(lambda _: httpx.Response(200, stream=body))
+
+    stream = await client.open_stream(BUCKET, NAME)
+    assert not body.closed
+    assert b"".join(await read_all(stream.chunks)) == b"a" * 10 + b"b" * 10
+    assert body.closed
+    assert stream.size is None  # sans `Content-Length`, la taille n'est pas inventée
+
+
+async def test_a_stream_dropped_before_its_first_byte_releases_its_connection() -> None:
+    body = ObservedBody([b"a" * 10])
+    client, _ = storage(lambda _: httpx.Response(200, stream=body))
+
+    stream = await client.open_stream(BUCKET, NAME)
+    await stream.close()
+    await stream.close()
+    assert body.closed
+
+
+async def test_a_cut_while_reading_breaks_the_stream_instead_of_ending_it() -> None:
+    body = ObservedBody([b"a" * 10, b"b" * 10], breaks_after=1)
+    client, _ = storage(lambda _: httpx.Response(200, stream=body))
+
+    stream = await client.open_stream(BUCKET, NAME)
+    with pytest.raises(StreamInterrupted) as raised:
+        await read_all(stream.chunks)
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+    assert body.closed
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(404, json={"error": "not_found"}), httpx.Response(400, json=NO_SUCH_KEY)],
+    ids=["404", "400-NoSuchKey"],
+)
+async def test_a_missing_object_cannot_be_streamed(response: httpx.Response) -> None:
+    client, _ = storage(lambda _: response)
+    with pytest.raises(ObjectNotFound):
+        await client.open_stream(BUCKET, NAME)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(400, json={"statusCode": "400"}),
+        httpx.Response(500),
+        httpx.Response(302, headers={"Location": "https://ailleurs.example/x"}),
+        httpx.Response(200, content=b"x", headers={"Content-Encoding": "gzip"}),
+    ],
+    ids=["400", "500", "redirection", "compressed"],
+)
+async def test_any_other_answer_to_a_stream_is_unavailable(response: httpx.Response) -> None:
+    client, sent = storage(lambda _: response)
+    with pytest.raises(StorageUnavailable) as raised:
+        await client.open_stream(BUCKET, NAME)
+    assert KEY not in str(raised.value)
+    assert len(sent) == 1  # une redirection n'est pas suivie : la clé ne part pas ailleurs
+
+
+async def test_an_error_answer_cut_while_it_is_read_is_unavailable() -> None:
+    body = ObservedBody([b'{"code":', b'"NoSuchKey"}'], breaks_after=1)
+    client, _ = storage(lambda _: httpx.Response(400, stream=body))
+    with pytest.raises(StorageUnavailable):
+        await client.open_stream(BUCKET, NAME)
+    assert body.closed
+
+
+async def test_an_unreachable_storage_cannot_stream_and_never_names_the_object() -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refusée", request=request)
+
+    client, _ = storage(fail)
+    with pytest.raises(StorageUnavailable) as raised:
+        await client.open_stream(BUCKET, NAME)
+    assert NAME not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "name", ["../autre/x.jpg", "a/./x.jpg", "a//x.jpg", "/a/x.jpg", "a/x.jpg/", "a/..", ""]
+)
+async def test_a_name_that_would_leave_its_bucket_is_never_sent(name: str) -> None:
+    client, sent = storage(answer(content=b"x"))
+    with pytest.raises(ObjectNotFound):
+        await client.open_stream(BUCKET, name)
+    assert sent == []
+
+
+@pytest.mark.parametrize("bucket", ["", ".", ".."])
+async def test_a_bucket_that_is_not_a_segment_is_never_sent(bucket: str) -> None:
+    client, sent = storage(answer(content=b"x"))
+    with pytest.raises(ObjectNotFound):
+        await client.open_stream(bucket, NAME)
+    assert sent == []
+
+
+async def test_a_bucket_is_encoded_as_a_single_segment() -> None:
+    client, sent = storage(answer(content=b"x"))
+    await read_all((await client.open_stream("seau/../autre", "a/x.jpg")).chunks)
+    assert sent[0].url.raw_path == b"/storage/v1/object/authenticated/seau%2F..%2Fautre/a/x.jpg"
+
+
+async def test_without_address_or_key_no_stream_is_sent() -> None:
+    with pytest.raises(StorageUnavailable):
+        await Storage(None, None).open_stream(BUCKET, NAME)

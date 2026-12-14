@@ -128,6 +128,9 @@ class Kitchen:
         self._recipes.append(recipe)
         return recipe
 
+    def ready_in(self, recipe: UUID, minutes: int) -> None:
+        self._admin.execute("update public.recipe set in_all_min = %s where id = %s", (minutes, recipe))
+
     def food(self, name: str) -> UUID:
         row = self._admin.execute(
             "insert into public.food (source, source_code, name) values ('ciqual', %s, %s) returning id",
@@ -137,11 +140,21 @@ class Kitchen:
         self._foods.append(row[0])  # type: ignore[arg-type]
         return row[0]  # type: ignore[return-value]
 
-    def ingredient(self, recipe: UUID, ordinal: int, food: UUID, grams: int) -> None:
+    def ingredient(
+        self,
+        recipe: UUID,
+        ordinal: int,
+        food: UUID,
+        grams: int,
+        *,
+        confidence: float | None = None,
+        state: str | None = None,
+    ) -> None:
         self._admin.execute(
-            "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, grams_reference)"
-            " values (%s, %s, 'ingrédient', %s, %s)",
-            (recipe, ordinal, food, grams),
+            "insert into public.recipe_ingredient"
+            " (recipe_id, ordinal, raw_text, food_id, grams_reference, confidence, state)"
+            " values (%s, %s, 'ingrédient', %s, %s, %s, %s)",
+            (recipe, ordinal, food, grams, confidence, state),
         )
 
     def stock(self, household: UUID, food: UUID) -> None:
@@ -215,6 +228,18 @@ async def _confirm(
     )
 
 
+async def _validate(
+    application: httpx.AsyncClient, member: Member, session: UUID, version: int | None
+) -> httpx.Response:
+    """« On passe aux courses » d'un menu choisi à la main : sans `menu_hash`, sous la version lue."""
+    condition = {} if version is None else {"If-Match": f'"v{version}"'}
+    return await application.post(
+        f"/api/v1/cooking-sessions/{session}/menu-confirmations",
+        json={"key": str(uuid4())},
+        headers=member.headers | condition | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+
+
 async def _every_menu(
     application: httpx.AsyncClient, member: Member, session: UUID, **first: Any
 ) -> list[dict[str, Any]]:
@@ -239,6 +264,14 @@ def _retain(fabrique: Fabrique, session: UUID, recipe: UUID, servings: int, *, d
         " values (%s, %s, 'Retenue', %s, 1, case when %s then now() end)",
         (session, recipe, servings, dropped),
     )
+
+
+def _session(fabrique: Fabrique, session: UUID) -> tuple[int, str, datetime | None]:
+    row = fabrique.admin.execute(
+        "select version, state, menu_validated_at from public.cook_session where id = %s", (session,)
+    ).fetchone()
+    assert row is not None
+    return row  # type: ignore[return-value]
 
 
 def _lines(menu: dict[str, Any]) -> dict[str, int]:
@@ -393,6 +426,34 @@ async def test_a_vegetarian_household_is_offered_no_meat_nor_fish_in_a_title_a_f
 
     offered = {item["recipe_id"] for menu in menus for item in menu["menu"]}
     assert offered == ({str(curry)} if vegetarian else {str(curry), str(roast), str(gratin), str(pie)})
+
+
+async def test_an_allergic_household_is_not_offered_a_recipe_whose_food_popote_is_unsure_of(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    fabrique.admin.execute(
+        "insert into public.person_allergy (person_id, allergens) values (%s, '{peanut}')",
+        (member.person,),
+    )
+    lentils = kitchen.food("Lentilles corail")
+    fabrique.admin.execute(
+        "insert into public.food_allergen (food_id, contains, unverifiable) values (%s, '{}', '{}')",
+        (lentils,),
+    )
+    sure = kitchen.recipe(member.household, "Dahl")
+    kitchen.ingredient(sure, 0, lentils, 200, confidence=0.9)
+    # « Beurre de cacahuète » lu comme des lentilles : Popote hésite, la ligne est à confirmer.
+    unsure = kitchen.recipe(member.household, "Dahl au beurre")
+    kitchen.ingredient(unsure, 0, lentils, 200, confidence=0.5)
+    confirmed = kitchen.recipe(member.household, "Dahl confirmé")
+    kitchen.ingredient(confirmed, 0, lentils, 200, confidence=0.5, state="recognized")
+    session = kitchen.session(member.household, servings=3)
+
+    menus = await _every_menu(application, member, session)
+
+    offered = {item["recipe_id"] for menu in menus for item in menu["menu"]}
+    assert offered == {str(sure), str(confirmed)}
 
 
 async def test_without_a_past_session_no_appliance_is_missing(
@@ -889,6 +950,26 @@ async def test_completing_keeps_the_retained_recipes_and_fills_what_is_missing(
     assert _retained(fabrique, session) == _lines(completed)
 
 
+async def test_completing_keeps_a_retained_recipe_popote_would_not_offer(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    soup = kitchen.recipe(member.household, "Soupe", servings=8, plannable=False)
+    beans = kitchen.recipe(member.household, "Fèves")
+    other = kitchen.recipe(member.household, "Plat")
+    kitchen.recipe(member.household, "Jamais planifiable", plannable=False)
+    session = kitchen.session(member.household, servings=6)
+    _retain(fabrique, session, soup, 2)
+    _retain(fabrique, session, beans, 2)
+
+    completed = await _menu(application, member, session, mode="complete")
+    confirmed = await _confirm(application, member, session, completed["menu_hash"], uuid4())
+
+    assert _lines(completed) == {str(soup): 2, str(beans): 2, str(other): 2}
+    assert confirmed.status_code == 200, confirmed.text
+    assert _retained(fabrique, session) == _lines(completed)
+
+
 async def test_nothing_to_complete_when_nothing_is_missing_or_a_retained_recipe_is_out(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
@@ -910,6 +991,94 @@ async def test_nothing_to_complete_when_nothing_is_missing_or_a_retained_recipe_
     assert [(response.status_code, response.json()["code"]) for response in responses] == [
         (409, "plus_de_menu")
     ] * 2
+
+
+@pytest.mark.parametrize(("to_buy", "state"), [(False, "ready"), (True, "shopping")])
+async def test_a_menu_chosen_by_hand_is_validated_as_it_is_even_below_the_target(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen, to_buy: bool, state: str
+) -> None:
+    member = kitchen.member()
+    chosen = kitchen.recipe(member.household, "Choisie", plannable=False)
+    if to_buy:
+        kitchen.ingredient(chosen, 1, kitchen.food("Fèves"), 300)
+    session = kitchen.session(member.household, servings=6)
+    _retain(fabrique, session, chosen, 4)
+    version, _, _ = _session(fabrique, session)
+
+    validated = await _validate(application, member, session, version)
+
+    assert validated.status_code == 200, validated.text
+    body = validated.json()
+    assert body["state"] == state
+    assert validated.headers["ETag"] == f'"v{body["version"]}"'
+    _, stored_state, validated_at = _session(fabrique, session)
+    assert stored_state == state
+    assert validated_at is not None
+    assert _retained(fabrique, session) == {str(chosen): 4}
+
+
+async def test_validating_by_hand_a_menu_already_validated_writes_nothing(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    session = kitchen.session(member.household, servings=4)
+    _retain(fabrique, session, kitchen.recipe(member.household), 4)
+    version, _, _ = _session(fabrique, session)
+    first = await _validate(application, member, session, version)
+    before = _session(fabrique, session)
+
+    again = await _validate(application, member, session, first.json()["version"])
+
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert _session(fabrique, session) == before
+
+
+async def test_validating_by_hand_needs_the_version_read_and_a_retained_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    session = kitchen.session(member.household, servings=4)
+    _retain(fabrique, session, kitchen.recipe(member.household), 2)
+    empty = kitchen.session(member.household, servings=4)
+    _retain(fabrique, empty, kitchen.recipe(member.household), 2, dropped=True)
+    version, _, _ = _session(fabrique, session)
+
+    without_version = await _validate(application, member, session, None)
+    stale = await _validate(application, member, session, version - 1)
+    nothing_retained = await _validate(application, member, empty, _session(fabrique, empty)[0])
+
+    assert without_version.status_code == 428
+    assert stale.status_code == 412
+    assert stale.json()["code"] == "precondition_echouee"
+    assert stale.headers["ETag"] == f'"v{version}"'
+    assert nothing_retained.status_code == 409
+    assert nothing_retained.json()["code"] == "menu_vide"
+    assert _session(fabrique, session)[2] is None
+    assert _session(fabrique, empty)[2] is None
+
+
+async def test_validating_by_hand_a_session_of_another_household_or_already_cooking_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    stranger = kitchen.member()
+    cooking = kitchen.session(member.household)
+    _retain(fabrique, cooking, kitchen.recipe(member.household), 4)
+    for state in ("ready", "cooking"):
+        fabrique.admin.execute("update public.cook_session set state = %s where id = %s", (state, cooking))
+    elsewhere = kitchen.session(stranger.household)
+    _retain(fabrique, elsewhere, kitchen.recipe(stranger.household), 4)
+
+    refused = await _validate(application, member, cooking, _session(fabrique, cooking)[0])
+    unknown = await _validate(application, member, elsewhere, _session(fabrique, elsewhere)[0])
+
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "session_etat_incompatible"
+    assert refused.json()["state"] == "cooking"
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "session_introuvable"
+    assert _session(fabrique, elsewhere)[2] is None
 
 
 NO_FILTER = {"exclude_dish_types": [], "exclude_foods": [], "want_appliance": None, "max_minutes": None}
@@ -1072,6 +1241,22 @@ async def test_a_wanted_appliance_puts_a_dish_using_it_in_the_menu(
         assert set(_lines(menu)) <= quick | {str(oven)}
 
 
+async def test_the_time_limit_reads_the_time_in_all_not_the_time_for_you(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    # 4 min pour toi, mais 3 h 16 en tout : 2 h de bain-marie, puis 1 h au frais.
+    terrine = kitchen.recipe(member.household, "Terrine", minutes=4)
+    kitchen.ready_in(terrine, 196)
+    quick = {str(kitchen.recipe(member.household, f"Salade {index}", minutes=10)) for index in range(3)}
+    session = kitchen.session(member.household, servings=8)
+
+    menus = await _every_menu(application, member, session, filters=NO_FILTER | {"max_minutes": 20})
+
+    for menu in menus:
+        assert set(_lines(menu)) <= quick
+
+
 async def test_without_a_reader_a_phrase_is_refused_and_filters_still_work(
     base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
@@ -1147,10 +1332,19 @@ async def test_popote_at_its_limit_says_when_she_is_back(
 
 
 @pytest.mark.parametrize(
-    "reason", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+    ("reason", "code"),
+    [
+        (UnavailableReason.OUTAGE, "lecture_indisponible"),
+        (UnavailableReason.CUT, "lecture_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
 )
 async def test_popote_unable_to_read_says_so(
-    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader, reason: UnavailableReason
+    application: httpx.AsyncClient,
+    kitchen: Kitchen,
+    reader: SimulatedReader,
+    reason: UnavailableReason,
+    code: str,
 ) -> None:
     member = kitchen.member()
     kitchen.recipe(member.household)
@@ -1160,7 +1354,7 @@ async def test_popote_unable_to_read_says_so(
     response = await _propose(application, member, session, phrase="Pas de soupe")
 
     assert response.status_code == 503
-    assert response.json()["code"] == "lecture_indisponible"
+    assert response.json()["code"] == code
 
 
 async def test_a_phrase_the_model_declines_changes_nothing(

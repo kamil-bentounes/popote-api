@@ -1,13 +1,13 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.3.4
+config_version: 0.5.1
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
 providers:
   gemini_gratuit:
     label: Google, service gratuit
-    location: n'importe quel pays
+    location: n’importe quel pays
     keeps: peut servir à améliorer les produits de Google, relecture humaine possible
     trains: true
     human_review: true
@@ -17,7 +17,7 @@ providers:
     data_classes: [D0, D1]
   gemini_payant:
     label: Google, service payant
-    location: n'importe quel pays
+    location: n’importe quel pays
     keeps: peut garder transitoirement ou en cache
     trains: false
     human_review: false
@@ -419,28 +419,45 @@ tasks:
     result_cache: false
     estimate: {calls_per_day: 8, input_tokens: 75, output_tokens: 500}
 
-# Du meilleur au moins bon (§ 4 du routeur). Aucun maillon n'est admis : les admissions arrivent avec les rapports
-# d'évaluation, et une chaîne sans maillon admis rend la phrase d'impossibilité de sa tâche.
+# Du meilleur au moins bon (§ 4 du routeur). Seul un maillon admis est appelé : son admission cite le rapport
+# d'évaluation qui la prouve (evals/ia/rapports, matrice dans evals/ia/baselines.md), et une chaîne sans maillon
+# admis rend la phrase d'impossibilité de sa tâche.
 chains:
   aiguillage:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 46410396f4aab32c25158d7bf03d9ceecc0d194439aaded14406c26796d5fbd0
+        level: equivalent
+        date: 2026-12-14
     # Qwen n'a pas `minimal` sur Cloudflare.
     - {link: cloudflare/@cf/qwen/qwen3.8-27b, thinking: low}
   repas_dit:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 69dfde5e8302219821eed87687c4fefa12742e5b5a152971f834a210ca8c65bc
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_payant/gemini-4-hydrogen}
   estimer:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 1f744b6cbfee89b23bf6df74d7202fc8e4642f4574089593b527f8fc2beceee6
+        level: equivalent
+        date: 2026-12-14
   repondre_directe:
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_payant/gemini-4-hydrogen}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}
     - {link: groq/qwen/qwen3.8-27b, variant: sans_outil, group: groq_petits_textes}
@@ -448,24 +465,44 @@ chains:
     - {link: gemini_gratuit/gemini-3.1-flash-lite}
   repondre_outils:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9ad126d3952752d5626bfcc7da941725733796bf5aeea32e3bf2f5711ea913b6
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}
   resumer:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 35408af48653771b47cc3bb6158e039692c974d7f44ebf9a91c188dfe9a525e2
+        level: equivalent
+        date: 2026-12-14
   aider:
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: ea0a1b909c0f1a998c75147f489bbbddb0f8c01af90331053c4c4465cb88c2a9
+        level: equivalent
+        date: 2026-12-14
     - {link: gemini_payant/gemini-4-hydrogen}
   declarer_charges:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: c673728115f26b0101d1bf9d7b816732032cb9da9efe4765dd0f39d55f2ef97f
+        level: equivalent
+        date: 2026-12-14
   lire_recette_texte:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 1b9b72fb84e8b4def16e1698eafd6f84a5ddeb1cadaefd9311ec27afb5d5eabc
+        level: equivalent
+        date: 2026-12-14
     - {link: groq/qwen/qwen3.8-27b, variant: court, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, variant: court, group: groq_petits_textes}
     - {link: cloudflare/@cf/qwen/qwen3.8-27b}
@@ -479,7 +516,11 @@ chains:
   lire_frigo: *photo
   inventer:
     - {link: gemini_payant/gemini-4-hydrogen}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 7f180e2a134813fa805a420edc8b3cf52e10311beea5fea5d4c06b0259bbffd9
+        level: equivalent
+        date: 2026-12-14
   remplacer:
     - {link: gemini_payant/gemini-4-hydrogen}
     - {link: gemini_payant/gemini-3.5-flash-lite}
@@ -487,7 +528,11 @@ chains:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
-    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - link: gemini_payant/gemini-3.5-flash-lite
+      admission:
+        report: 9c7743fe12e504e656d57cc278aeafb11171c9bb0063dfb912481f9c3d4b7d57
+        level: equivalent
+        date: 2026-12-14
   # Libellés bancaires (D4) : Google payant seul, en lot le soir.
   classer_operations:
     - {link: gemini_payant/gemini-4-hydrogen, batch: true}
@@ -509,6 +554,7 @@ nodes:
   cuisiner_corriger: inventer
   cuisiner_filtres: extraire_filtres
   cuisiner_ticket: lire_ticket
+  cuisiner_remplacer: remplacer
 
 # Le premier maillon d'une tâche selon le réglage du foyer ; la chaîne de repli ne change pas (§ 11).
 presets:

@@ -1,0 +1,35 @@
+{
+  "arret": "requete",
+  "budget_microusd": 3600000,
+  "config": "0.3.4",
+  "cout_microusd": 9850,
+  "date": "2026-12-14T12:57:56+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 60,
+    "empreinte": "decced3c3fcf0fbf3ac18bfffc7f82953d33ec620e01608f286ca06457cb8778",
+    "nom": "recette_texte",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 0,
+      "cout_microusd": 9850,
+      "latence_ms": null,
+      "prompt": 2,
+      "tranches": {}
+    }
+  ],
+  "reflexion": "low",
+  "tache": "lire_recette_texte",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "passe interrompue : requete"
+    ]
+  }
+}

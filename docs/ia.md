@@ -54,26 +54,27 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
   fournisseur) sans ses taux (`neurons`) ;
 - un plafond du jour (`caps`, par foyer) au-dessus de celui du mois.
 
-Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
-dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
-chaque empreinte citée y existe. **Un maillon sans admission est écarté sans erreur** (`admitted_chain`).
-Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution. Un palier
-inactif peut nommer la ligne datée qui l'ouvre (`activated_by`, une des lignes `ia_*_le`) : le gratuit de
-Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand l'administrateur accepte ses conditions ; un palier
-actif qui en nomme une est refusé.
+Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé dans
+`evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que chaque
+empreinte citée y existe et prouve l'admission (`admission_errors` : réel, accepté, étage 1 entier, même
+tâche, même maillon, même réflexion ; le jeu `repondre` prouve ses deux niveaux). **Un maillon sans admission
+est écarté sans erreur** (`admitted_chain`). Une clé absente n'est jamais une erreur de chargement : son
+palier est « absent » à l'exécution. Un palier inactif peut nommer la ligne datée qui l'ouvre (`activated_by`,
+une des lignes `ia_*_le`) : le gratuit de Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand
+l'administrateur accepte ses conditions ; un palier actif qui en nomme une est refusé.
 
 Écarts au plan : les clés sont en anglais ; l'adaptateur et le secret ne s'écrivent pas, ils découlent du
 palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
 jetons) et les limites sont portés par le maillon, puisque le même modèle coûte 0 au palier gratuit.
 
-**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur
-maillon au moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`,
-les plafonds de 1 $ par jour et 15 $ par mois. **Aucun maillon n'est admis** : les admissions arrivent avec
-les rapports d'évaluation. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux
-jetons de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la
-minute, l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à
-l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour
-`repondre` au petit et au fort.
+**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur maillon au
+moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`, les plafonds de
+1 $ par jour et 15 $ par mois. Les maillons admis, et les rapports qui les prouvent, sont dans la matrice
+d'`evals/ia/baselines.md`. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux jetons
+de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la minute,
+l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à l'exécution ;
+un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour `repondre` au petit et
+au fort.
 
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
 (`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
@@ -109,7 +110,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
 - **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
   flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
-  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là. Google refuse (`400`) un délai
+  annoncé sous 10 s : une tâche plus courte lui annonce 10 s et s'arrête chez nous à son heure.
 - **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
   `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
 - **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
@@ -382,7 +384,9 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   capacité (la vision pour une photo, les outils s'il en part), le droit sur la donnée (D2 pour une photo, D5
   pour une contrainte de santé, en plus de la classe de la tâche) et une entrée qui tient dans sa forme
   d'appel. Une variante n'envoie d'outils que si elle les requiert ; une variante privée d'une capacité de la
-  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace.
+  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace ;
+  un état de la configuration, pas une panne : les routes le disent `503 pas_encore_possible` (« Popote ne sait pas
+  encore faire ça. »), que réessayer ne change pas.
 - **Une lecture** (`private.ia_route_etat`, migration 0313) : l'état et la marge de chaque candidat (la part
   restante de sa limite la plus proche), la fin de son jour, l'heure de la base, les paliers et maillons
   coupés (`ia_paliers_coupes`) et les lignes datées posées. Un palier ou une classe que sa ligne datée n'a
@@ -565,6 +569,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
   (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
   est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+  Le récapitulatif qui attendait reste dans `awaited_recap` le temps de ce tour : le libellé d'un de ses
+  boutons tapé (« Une poignée ») va à `noter_repas` sans modèle, qui renvoie au bouton et repose le même bloc
+  en attente ; le message de ce tour ne le reporte pas.
 - **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
@@ -577,19 +584,30 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
 repas avant la validation.
 
-- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
-  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc. Une valeur que le modèle
+  rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom (« biscuit 100 kcal
+  garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
+  l'écran, ou à celui que la personne choisit, et la réponse dit d'abord que seuls le déjeuner et le dîner se
+  notent.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
-  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  son identifiant), un aliment courant (`unit_weight` : son poids à la pièce, « une banane » vaut 120 g, et
+  ses valeurs CIQUAL), le référentiel CIQUAL (`pg_trgm`). Quand plusieurs aliments CIQUAL sont aussi proches
+  du nom (« chips » sans marque), la ligne prend leur moyenne, `estime` : un paquet inconnu n'est pas une
+  valeur sûre ; des valeurs trop écartées (plus de 25 %) ne font pas de moyenne. Sans quantité, la ligne est
   `a_preciser` et pose sa question. Chaque réponse porte sa valeur (`quantity`, ou `meal` pour la question
   du repas) : l'écran la renvoie dans la correction sans lire le libellé ; « Autre » n'en porte aucune.
-- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+- **`estimer`** (tâche `estimer`, `prompts/noter_repas/estimer.v2.md`) : un seul appel pour les lignes qui
+  restent sans valeur, toujours marquées `estime`. Le modèle dit aussi si l'aliment s'achète d'ordinaire avec
+  son étiquette (`packaged`) : faux pour un fruit, un plat maison, une part ou un plat servi, l'écran n'y
+  propose pas de photographier une étiquette. Une ligne sans cet avis le garde vrai (l'étiquette reste
+  proposée), une ligne recomposée garde celui de son estimation.
   Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
   la ligne `a_preciser`.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
@@ -633,7 +651,7 @@ ne s'y pose avant la validation d'un bloc `charges`.
   le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
   le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les
   porte et si les oublis ont été rappelés. Un conteneur mort ne perd que ces lignes en attente.
-- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v1.md`) : les charges que la phrase
+- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v3.md`) : les charges que la phrase
   dit, en vrac ou à cheval sur deux thèmes, et les thèmes où il n'y a rien. La phrase part masquée et
   délimitée, avec ce que Popote vient de demander ; un libellé qui ressemble à un ordre reste un nom.
 - **Les lignes** : un montant que la phrase ne porte pas (retenue des chiffres) est écarté et redemandé ; une
@@ -697,13 +715,15 @@ un réglage proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v6.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v11.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
+  Avant la date, une phrase du serveur dit quel marqueur est l'autre membre (« ⟦n1⟧ est l'autre membre du
+  foyer : lis ses données avec qui = l_autre. ») : un prénom masqué ne dit pas qui il est.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
   `proposer_fait`, `proposer_reglage` et `proposer_avance`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
@@ -784,8 +804,9 @@ journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le d�
   viennent du dernier point complet (`dernier_point_complet`, `Memory.values_at`) : un tour en cours ou coupé
   n'y laisse rien, `last_turn` dit son état. Un point élagué entre la lecture du fil et celle du point (un tour
   vient de finir) fait relire le fil une fois. Seuls les champs du contrat sortent de l'état : un message y
-  est `{role, at, segments, block_ref}`, ce que le graphe y garde d'autre (la sortie brute d'un fournisseur)
-  reste en base. Le bloc en attente non échu sort avec sa charge.
+  est `{role, at, segments, block_ref, action}`, ce que le graphe y garde d'autre (la sortie brute d'un
+  fournisseur) reste en base. `action` est le bouton de la réponse (`naviguer`), pour qu'un fil relu le montre
+  encore ; un message gardé avant lui se relit avec `action: null`. Le bloc en attente non échu sort avec sa charge.
 - **Lister** : le dernier actif d'abord, par curseur (`limit`, `cursor`), avec un `ETag`.
 - **Effacer** : `private.ia_efface_le_fil`, par `ia_fil_du_membre` (le foyer, la personne, puis le fil), entre
   au journal `ia_effacement` et efface le fil avec ses tours, ses blocs et les points de toutes ses générations.
@@ -853,7 +874,7 @@ l'assistant, rendu en `text/event-stream`.
   `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
   je ne t'entends pas pour le moment. »).
 - **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
-  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+  n'a pas admis de maillon, la route rend `503 pas_encore_possible` (« Popote ne sait pas encore faire ça. »).
 
 ## La voix de Popote
 
@@ -992,7 +1013,7 @@ n'écrit rien.
 - **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
   le poids d'une portion en grammes seulement.
 - **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
-  `503 lecture_indisponible`.
+  `503 pas_encore_possible`.
 
 ## Les alertes
 
@@ -1097,7 +1118,7 @@ de la liste.
   reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
   pour un brouillon échu en prend un.
 - **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
-  rend `503 lecture_indisponible`.
+  rend `503 pas_encore_possible`.
 
 ## Les graphes des recettes : `lire_une_recette` et `inventer_une_recette`
 
@@ -1110,7 +1131,7 @@ la main (`domain/recipes/reading.py`) et les référentiels.
 | Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
 |---|---|---|---|---|
 | `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v2.md` |
-| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v2.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v4.md` |
 
 - **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
   donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
@@ -1243,7 +1264,8 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   bloc et le toucher rend `409 avance_refusee`, et rien n'est noté. La réponse donne l'avance notée
   (`advance`, le modèle de `GET /budget/advances`).
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
-  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
+  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, ou les outils du graphe pour un
+  outil inconnu, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
 
@@ -1302,8 +1324,9 @@ en contient.
   chaque appel du tour en D5 ; le routeur n'envoie alors qu'à un maillon qui reçoit la santé, et 0323 écarte
   déjà le palier gratuit pour un foyer qui a une allergie.
 - **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
-  ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
-  n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
+  ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), dont un ingrédient
+  n'a pas de fiche d'allergènes, ou dont l'aliment reconnu n'est pas sûr (`private.aliment_sur`, 0662 : à
+  confirmer, pas reconnu, ou sans état écrit et sous 0,80 de confiance) : on échoue vers l'exclusion.
 - **Le prompt** (`systeme.v4.md`, et les suivants) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
   de proposer.
 - **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
@@ -1363,7 +1386,7 @@ sous un seul plafond.
   catalogue des appareils de la référence, puis ce que le serveur garde de la lecture (`understand` : un
   appareil hors du catalogue ou un temps hors des bornes est perdu). Mesures : `types_de_plat`, `aliments`
   (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. `ranger` (tâche
-  `repas_dit`, `prompts/ranger/lire.v1.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
+  `repas_dit`, `prompts/ranger/lire.v2.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
   récapitulatif ne le confronte au stock ; une ligne attendue est retrouvée parmi celles du même genre (plat,
   produit, changement) par un fragment de son nom. Mesures : `sans_ligne_inventee` toujours ; puis, si le cas
   attend des lignes, `lignes`, `lieux` et `quantites` (les parts, la quantité et l'unité, ou ce qu'il reste) ;
@@ -1373,10 +1396,12 @@ sous un seul plafond.
   la garde de vraisemblance, plus de 9 kcal ou plus d'un gramme de protéines par gramme, elle est écartée et
   la ligne redemande ses calories). Mesures : `estimee` (la ligne garde la marque « estimé »),
   `kcal_et_proteines` (les deux à ± 15 % de la table, à 5 kcal et 0,5 g près pour une valeur proche de zéro)
-  et `dans_les_bornes` (aucune estimation hors de la garde). `recette_texte` (tâche `lire_recette_texte`,
-  `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte visible d'une
-  page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs (`kept`). Un
-  ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne. Mesures :
+  et `dans_les_bornes` (aucune estimation hors de la garde) ; puis, si le cas dit si l'aliment s'achète avec
+  son étiquette (`emballe`), `emballage` (la ligne estimée dit la même chose). `recette_texte` (tâche
+  `lire_recette_texte`, `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte
+  visible d'une page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs
+  (`kept`). Un ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne.
+  Mesures :
   `ingredients`, `sans_ingredient_invente` (chaque ligne gardée porte un aliment attendu), `quantites` (la
   quantité et l'unité que `read_line` lit dans la ligne gardée), `etapes` (leur texte bout à bout, dans
   l'ordre, quel que soit leur découpage), `parts` (écrites et justes, ou non écrites et donc « supposées »)
@@ -1405,7 +1430,10 @@ sous un seul plafond.
   plus. `estimer.v1` (100 cas, fabriqués par `evals/ia/fabrique/plats.py`) : des plats composés, de
   restaurant, faits maison, de fast-food, des boissons et des portions dites en mots (« un croissant », « un
   bol de riz »), valant la table CIQUAL 2020 pour les grammes dits ou, pour une pièce ou une part, le poids
-  d'une portion courante que la fabrique donne. `recette_texte.v1` (60 cas, fabriqués par
+  d'une portion courante que la fabrique donne. `estimer.v2` (112 cas, même fabrique) : les mêmes, dont 44
+  disent si l'aliment s'achète avec son étiquette (un plat servi ou fait maison, non ; une boisson en
+  bouteille, oui ; ce qui s'achète aussi bien emballé que non ne le dit pas), et une tranche `emballage` de 12
+  parts, pièces et paquets (6 et 6). `recette_texte.v1` (60 cas, fabriqués par
   `evals/ia/fabrique/recettes.py`) : 20 textes écrits par nous (liste, prose, message, intertitres, quantités
   en lettres, parts ou durées absentes, 4 consignes cachées), 20 recettes du Livre de cuisine de Wikilivres
   copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,
@@ -1562,7 +1590,7 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
-- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v2.md`) : le graphe
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v4.md`) : le graphe
   `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
   recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
   allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et
@@ -1574,7 +1602,12 @@ sous un seul plafond.
   `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
-  qu'un refus plus tôt a cachée est ratée. Les appareils ne sont pas jugés : la route ne les exige pas. Le
+  qu'un refus plus tôt a cachée est ratée. `duree_a_sa_place` : aucune étape d'aucune proposition ne glisse
+  sa durée entre le geste et ce qu'il touche (« Couper 5 minutes les courgettes »). Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
+  nomme l'allergène (« une omelette » pour un foyer allergique à l'œuf), le modèle le propose, le juge le
+  refuse et `allergenes_exclus` rate, même si la recette montrée à la reprise est saine. Les allergies du
+  foyer ne partent jamais au modèle : seul l'aliment écarté est nommé à la reprise. Ce qui est montré se
+  mesure dans `preferences`. Les appareils ne sont pas jugés : la route ne les exige pas. Le
   goût (≥ 4 sur 5 sur 20 recettes) attend le juge admis. Une base neuve pèse les liquides courants (crèmes,
   laits, bouillons, sauce soja, vins, vinaigres, jus : `density` de `conversions.json`, chaque ligne sourcée)
   et reconnaît sans doute le poulet, la dinde, le veau, le magret, le haché et les lardons, pièces comprises

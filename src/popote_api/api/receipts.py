@@ -16,10 +16,10 @@ from fastapi import APIRouter, Path, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.api.assistant import CANNOT_READ, PHOTO_READER, not_served, require_popote_awake
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.receipt import Receipt
 from popote_api.domain.receipt_draft import DraftContent, draft_of
-from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.ia import routeur
 from popote_api.ia.assistant import Assistant
@@ -45,7 +45,6 @@ DRAFT_OF_PHOTO: Final[LiteralString] = (
     "select id, version, expires_at, receipt_id, content from public.receipt_draft"
     " where photo_fingerprint = %s and expires_at > public.maintenant()"
 )
-FOODS: Final[LiteralString] = "select id, name, state from public.food"
 SHOPPING_LIST: Final[LiteralString] = "select public.cuisiner_lit_la_liste() as list"
 KEEP: Final[LiteralString] = "select public.cuisiner_garde_un_ticket_lu(%s, %s, %s) as result"
 CORRECT: Final[LiteralString] = "select public.cuisiner_corrige_un_ticket(%s, %s, %s, %s) as result"
@@ -93,8 +92,7 @@ async def _read(cursor: Curseur, query: LiteralString, key: object) -> dict[str,
 
 async def _matched(cursor: Curseur, receipt: Receipt) -> DraftContent:
     """Le rapprochement, sous la RLS de la personne : le référentiel, et la liste de son foyer."""
-    await cursor.execute(FOODS)
-    index = FoodIndex(IndexedFood(row["id"], row["name"], row["state"]) for row in await cursor.fetchall())
+    index = await FOOD_INDEXES.current(cursor)
     await cursor.execute(SHOPPING_LIST)
     row = await cursor.fetchone()
     shopping_list = None if row is None else row["list"]
@@ -158,8 +156,9 @@ def _refused(result: dict[str, Any]) -> Probleme | RuntimeError:
         "`422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucun ticket "
         "lisible : `422 ticket_illisible`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les "
         "modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. "
-        "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne "
-        "répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer."
+        "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle admis pour les "
+        "tickets : `503 pas_encore_possible` ; aucun ne répond : `503 lecture_indisponible`. "
+        "`403 aucun_foyer` sans foyer."
     ),
     status_code=201,
     response_model=ReceiptDraft,

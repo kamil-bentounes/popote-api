@@ -472,6 +472,21 @@ async def test_a_model_that_declines_gives_the_invention_back(
     assert (await _draft(invention, kitchen.member, draft))["reason"] == "declined"
 
 
+async def test_an_invention_no_admitted_link_serves_is_not_yet_possible(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft = uuid4()
+    invention.inventor.outcomes = [Unavailable("inventer", UnavailableReason.IMPOSSIBLE, None)]
+
+    response = await _post(invention, kitchen.member, _body(draft, "plus3"))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "pas_encore_possible"
+    assert _used(fabrique, kitchen.member) == 0
+    assert (await _draft(invention, kitchen.member, draft))["reason"] == "not_yet"
+
+
 async def test_an_unavailable_model_gives_the_invention_back_and_a_new_attempt_invents(
     invention: Invention, fabrique: Fabrique, foods: Foods
 ) -> None:

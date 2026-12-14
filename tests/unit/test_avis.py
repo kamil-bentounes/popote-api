@@ -40,26 +40,26 @@ def avis(
         (
             GenreDAvis.connexion_par_code,
             "Nouvelle connexion à ton compte Popote",
-            "Une connexion vient d'avoir lieu sur ton compte Popote, avec un code reçu par mail.",
-            "C'est toi ? Tu n'as rien à faire.\n\n"
-            "Ce n'est pas toi ? Ouvre Popote, ferme tes sessions dans « Mes appareils », "
+            "Une connexion vient d’avoir lieu sur ton compte Popote, avec un code reçu par mail.",
+            "C’est toi ? Tu n’as rien à faire.\n\n"
+            "Ce n’est pas toi ? Ouvre Popote, ferme tes sessions dans « Mes appareils », "
             "puis change le mot de passe de ta boîte mail.",
         ),
         (
             GenreDAvis.cle_ajoutee,
-            "Une clé d'accès a été ajoutée à Popote",
-            "Une clé d'accès vient d'être ajoutée à ton compte Popote.",
-            "Si c'est toi, tu n'as rien à faire.\n\n"
-            "Si ce n'est pas toi : ouvre Popote, retire la clé que tu ne reconnais pas, "
+            "Une clé d’accès a été ajoutée à Popote",
+            "Une clé d’accès vient d’être ajoutée à ton compte Popote.",
+            "Si c’est toi, tu n’as rien à faire.\n\n"
+            "Si ce n’est pas toi : ouvre Popote, retire la clé que tu ne reconnais pas, "
             "puis ferme tes sessions dans « Mes appareils ».",
         ),
         (
             GenreDAvis.cle_supprimee,
-            "Une clé d'accès a été retirée de Popote",
-            "Une clé d'accès vient d'être retirée de ton compte Popote.",
-            "Si c'est toi, tu n'as rien à faire.\n\n"
-            "Si ce n'est pas toi : ouvre Popote, ferme tes sessions dans « Mes appareils » "
-            "et vérifie tes clés d'accès.",
+            "Une clé d’accès a été retirée de Popote",
+            "Une clé d’accès vient d’être retirée de ton compte Popote.",
+            "Si c’est toi, tu n’as rien à faire.\n\n"
+            "Si ce n’est pas toi : ouvre Popote, ferme tes sessions dans « Mes appareils » "
+            "et vérifie tes clés d’accès.",
         ),
     ],
 )

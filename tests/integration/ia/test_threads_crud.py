@@ -116,17 +116,26 @@ class State(TypedDict, total=False):
 
 
 def message(
-    role: str, text: str, block: tuple[UUID, int] | None = None, *, turn: UUID | None = None
+    role: str,
+    text: str,
+    block: tuple[UUID, int] | None = None,
+    action: dict[str, Any] | None = None,
+    *,
+    turn: UUID | None = None,
 ) -> dict[str, Any]:
-    """Un message tel que l'état le garde, avec une clé que le contrat ne connaît pas. Sans `turn`, un message
-    d'avant `turn_id` : l'état n'a pas la clé."""
-    return {
-        "role": role,
-        "at": datetime(2030, 3, 4, 12, 0, tzinfo=UTC).isoformat(),
-        "segments": [{"t": "txt", "v": text}, {"t": "gras", "v": "!"}],
-        "block_ref": None if block is None else {"id": str(block[0]), "version": block[1]},
-        "brut": PROVIDER_TEXT,
-    } | ({} if turn is None else {"turn_id": str(turn)})
+    """Un message tel que l'état le garde, avec une clé que le contrat ne connaît pas. Sans bouton ni tour, il
+    n'a pas la clé `action` ni `turn_id`, comme un message écrit avant elles."""
+    return (
+        {
+            "role": role,
+            "at": datetime(2030, 3, 4, 12, 0, tzinfo=UTC).isoformat(),
+            "segments": [{"t": "txt", "v": text}, {"t": "gras", "v": "!"}],
+            "block_ref": None if block is None else {"id": str(block[0]), "version": block[1]},
+            "brut": PROVIDER_TEXT,
+        }
+        | ({} if action is None else {"action": action})
+        | ({} if turn is None else {"turn_id": str(turn)})
+    )
 
 
 def published(stored: dict[str, Any]) -> dict[str, Any]:
@@ -134,6 +143,7 @@ def published(stored: dict[str, Any]) -> dict[str, Any]:
     return {key: stored[key] for key in ("role", "segments", "block_ref")} | {
         "at": "2030-03-04T12:00:00Z",
         "turn_id": stored.get("turn_id"),
+        "action": stored.get("action"),
     }
 
 
@@ -146,14 +156,16 @@ async def play(
     *,
     finish: bool = True,
     with_block: bool = False,
+    action: dict[str, Any] | None = None,
     before_turn_ids: bool = False,
 ) -> tuple[fil.Turn, list[dict[str, Any]]]:
-    """Joue un tour : la personne parle, l'assistant répond (et pose un bloc si on le demande) ; la réponse
-    porte son tour, sauf `before_turn_ids`."""
+    """Joue un tour : la personne parle, l'assistant répond (avec un bloc ou un bouton, sur demande) ; la
+    réponse porte son tour, sauf `before_turn_ids`."""
     opened = await open_turn(base, memory, person.foyer_id, person.id, thread, uuid4(), text)
     block = (create_block(person, thread, opened.token), 1) if with_block else None
     answer_turn = None if before_turn_ids else opened.turn
-    said = [message("person", text), message("assistant", f"réponse à {text}", block, turn=answer_turn)]
+    answer = message("assistant", f"réponse à {text}", block, action, turn=answer_turn)
+    said = [message("person", text), answer]
 
     async def reply(_state: State) -> State:
         return {"messages": said[1:], "resume": PROVIDER_TEXT}
@@ -174,27 +186,28 @@ async def play(
 
 
 # Un récapitulatif que la lecture d'un fil sait rendre : sans repas dit, une ligne.
+APPLE_LINE: Final = {
+    "id": str(uuid4()),
+    "mark": "compris",
+    "label": "Pomme",
+    "quantity": {"value": 150, "unit": "g"},
+    "kcal": 78,
+    "protein_g": 0.4,
+    "source": "dit",
+    "food_id": None,
+    "question": None,
+    "already_noted": False,
+}
 RECAP: Final = {
     "target": None,
-    "lines": [
-        {
-            "id": str(uuid4()),
-            "mark": "compris",
-            "label": "Pomme",
-            "quantity": {"value": 150, "unit": "g"},
-            "kcal": 78,
-            "protein_g": 0.4,
-            "source": "dit",
-            "food_id": None,
-            "question": None,
-            "already_noted": False,
-        }
-    ],
+    "lines": [APPLE_LINE],
     "total": {"kcal": 78, "protein_g": 0.4, "estimated": False},
     "missing": 0,
     "can_validate": True,
     "question": None,
 }
+# Relu par l'API : une ligne enregistrée sans `packaged` garde l'étiquette proposée.
+READ_RECAP: Final = {**RECAP, "lines": [{**APPLE_LINE, "packaged": True}]}
 
 
 def create_block(person: Personne, thread: UUID, token: UUID) -> UUID:
@@ -311,7 +324,8 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
 ) -> None:
     sam = world.person(world.sam)
     thread = await create(world.sam)
-    _, first = await play(base, memory, sam, thread, "Des pâtes ce soir", before_turn_ids=True)
+    fridge = {"type": "go", "screen": "/frigo", "title": "Frigo", "params": {}}
+    _, first = await play(base, memory, sam, thread, "Des pâtes ce soir", action=fridge, before_turn_ids=True)
     turn, second = await play(base, memory, sam, thread, "Avec du parmesan", with_block=True)
 
     response = await world.sam.lit(f"{THREADS}/{thread}")
@@ -320,6 +334,7 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
     assert PROVIDER_TEXT not in response.text
     body = response.json()
     assert body["messages"] == [published(stored) for stored in (*first, *second)]
+    assert [message["action"] for message in body["messages"]] == [None, fridge, None, None]
     # La réponse porte son tour (« Ce n'est pas ça ») ; un message d'avant ce champ se lit sans.
     assert [message["turn_id"] for message in body["messages"]] == [None, None, None, str(turn.turn)]
     block = second[1]["block_ref"]
@@ -329,7 +344,7 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
         "version": 1,
         "kind": "recapitulatif",
         "can_validate": True,
-        "content": RECAP,
+        "content": READ_RECAP,
     }
     assert (pending["state"], pending["recompose_reason"]) == ("pending", None)
     assert set(pending) == {
@@ -585,7 +600,7 @@ async def test_les_ecrans_ouverts_a_la_personne_avec_leurs_parametres(world: Wor
 
 
 async def test_les_ecrans_d_une_personne_sans_foyer(world: World) -> None:
-    assert set(await screens(world.orpheline)) == {"/compte", "/compte/supprimer"}
+    assert set(await screens(world.orpheline)) == {"/compte", "/compte/supprimer", "/reglages/aide/bug"}
 
 
 async def test_la_recherche_d_ecrans_filtre_par_nom(world: World) -> None:

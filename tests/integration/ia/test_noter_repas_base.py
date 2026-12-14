@@ -138,12 +138,17 @@ async def test_un_aliment_se_lit_dans_le_foyer_de_la_personne_sinon_dans_la_refe
 ) -> None:
     finder = DatabaseFoodFinder(base)
 
-    yogurt, apple, unknown = await finder.foods(homes.sam.id, ["yaourt DE LA ferme", "pomme", "zzqxw"])
+    yogurt, banana, chips, unknown = await finder.foods(
+        homes.sam.id, ["yaourt DE LA ferme", "bananes", "chips", "zzqxw"]
+    )
     (elsewhere,) = await finder.foods(homes.eve.id, [YOGURT])
 
     assert yogurt == Found(household=HouseholdFood(homes.yogurt, Decimal(60), Decimal(4), Decimal(125)))
-    assert apple.household is None and apple.reference is not None
-    assert apple.reference.kcal_100g < 80  # une pomme crue, pas une compote
+    assert banana.reference is not None and not banana.reference.averaged
+    assert (banana.reference.unit_grams, banana.reference.kcal_100g < 100) == (Decimal(120), True)
+    # Des chips sans marque : la moyenne des chips du référentiel, pas la plus courte (les chips de crevette).
+    assert chips.reference is not None and chips.reference.averaged
+    assert 500 < chips.reference.kcal_100g < 530
     assert unknown == Found()
     assert elsewhere.household is not None and elsewhere.household.kcal_100g == 450
 

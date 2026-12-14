@@ -38,7 +38,6 @@ from fake_storage import FakeStorage
 from fastapi import APIRouter, FastAPI
 from PIL import Image
 from psycopg.types.json import Jsonb
-from pydantic import SecretStr
 from test_routes_de_foyer import (
     DES_IMAGES,
     DU_BUDGET_OU_DES_INVITATIONS,
@@ -52,7 +51,6 @@ from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.infra.photos import PreparedPhoto
-from popote_api.infra.stockage import Stockage
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
@@ -1269,14 +1267,14 @@ def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : le refus précède toute réservation. Le périmètre est éprouvé
     # de bout en bout dans `tests/integration/test_budget_lecture_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _banque_absente(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : la liste et le départ s'arrêtent avant toute lecture du foyer.
     # Le périmètre est éprouvé de bout en bout dans `tests/integration/test_budget_banque_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _connexions_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1294,7 +1292,7 @@ def _choix_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : le donneur s'arrête avant le choix. Le choix est éprouvé de bout
     # en bout dans `tests/integration/test_budget_banque_choix_http.py`.
     assert reponse.status_code == 503
-    assert reponse.json()["code"] == "banque_indisponible"
+    assert reponse.json()["code"] == "banque_non_configuree"
 
 
 def _connexion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1634,6 +1632,12 @@ def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "remplacant_refuse"
     assert monde.ligne in reponse.text
+
+
+def _aucun_remplacant_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma ligne, ajoutée à la main, n'a pas d'aliment à remplacer : Popote n'est pas appelé.
+    assert reponse.status_code == 200
+    assert reponse.json()["proposal"] is None
 
 
 def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -3976,6 +3980,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/replacement-proposals"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/replacement-proposals",
+        _aucun_remplacant_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
     ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
         _ligne_pas_une_recette_chez_moi,
@@ -4569,7 +4579,7 @@ def _cas(methode: str, chemin: str) -> Cas:
 
 @pytest.fixture
 def stockage(fabrique: Fabrique, monde: Monde) -> FakeStorage:
-    """Le stockage simulé, qui garde l'image de la recette de `moi`."""
+    """Le stockage simulé, qui garde l'image de la recette de `moi` et sa photo de plat (`PHOTO`)."""
     chemin = f"{monde.moi.foyer_id}/{monde.recette}.png"
     with fabrique.admin.transaction():
         # La garde laisse écrire `image_path` à une personne du foyer, pas à l'administrateur des tests.
@@ -4577,8 +4587,13 @@ def stockage(fabrique: Fabrique, monde: Monde) -> FakeStorage:
         fabrique.admin.execute(
             "update public.recipe set image_path = %s where id = %s", (chemin, monde.recette)
         )
+    photo = fabrique.admin.execute(
+        "select bucket_id || '/' || name from storage.objects where id = %s", (monde.photo,)
+    ).fetchone()
+    assert photo is not None
     stockage = FakeStorage()
     stockage.objects[f"photos-des-plats/{chemin}"] = (IMAGE, "image/png")
+    stockage.objects[photo[0]] = (PHOTO, "image/jpeg")
     return stockage
 
 
@@ -4604,11 +4619,6 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch, stockage: FakeStorage) -
     )
     app.state.recipe_inventor = InventeurInterdit()
     app.state.recipe_fixer = CorrecteurInterdit()
-    app.state.stockage = Stockage(
-        "https://projet.supabase.co",
-        SecretStr("sb_secret_" + "k" * 30),
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=PHOTO)),
-    )
     return client_de(app)
 
 
@@ -4724,6 +4734,6 @@ async def test_le_retour_de_la_banque_ne_depend_d_aucune_session(
         reponse = await client.post(
             "/api/v1/budget/bank-authorizations/returns", json=corps, headers=entetes | ECRITURE
         )
-        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible"), acteur
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree"), acteur
         assert "set-cookie" not in reponse.headers, acteur
     assert (await client.get("/api/v1/me", headers=sessions["mon foyer"])).status_code == 200

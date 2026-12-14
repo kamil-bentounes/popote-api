@@ -14,6 +14,17 @@ PROVENANCE = (
     "`catalogue` : du catalogue partagé ; `added` : ajoutée par le foyer ; `invented` : inventée pour "
     "le foyer."
 )
+Appliance = Literal["four", "plaques"]
+
+
+def named_appliance(code: str | None) -> Appliance | None:
+    """Une recette ne nomme que le four et les plaques ; un autre appareil (blender, autocuiseur…) reste dans
+    le texte de son étape."""
+    match code:
+        case "four" | "plaques":
+            return code
+        case _:
+            return None
 
 
 class RecipeItem(Sortie):
@@ -22,7 +33,9 @@ class RecipeItem(Sortie):
     id: UUID
     title: str | None
     image_id: UUID | None = Field(description="L'identifiant de la photo du plat ; nul sans photo.")
-    active_min: int | None = Field(description="Le temps actif, en minutes ; nul s'il est inconnu.")
+    active_min: int | None = Field(
+        description="Le temps « pour toi » de la fiche, en minutes ; nul si on ne sait pas."
+    )
     kcal: int | None = Field(description="Par part ; nul si on ne sait pas.")
     protein_g: float | None = Field(description="Par part, au dixième ; nul si on ne sait pas.")
     freezable: bool | None = Field(description="Nul : on ne sait pas.")
@@ -43,7 +56,9 @@ class SheetIngredient(Sortie):
     quantity: float | None = Field(description="À l'échelle des parts choisies, au centième.")
     unit: str | None = Field(description="Nulle pour une pièce.")
     state: LineState
-    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul si la ligne ne l'est pas.")
+    food: IngredientFood | None = Field(
+        description="L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
+    )
 
 
 class RecipeStep(Sortie):
@@ -54,7 +69,7 @@ class RecipeStep(Sortie):
     )
     minutes: int | None = Field(description="À l'échelle des parts choisies, selon la règle de l'étape.")
     time_origin: TimeOrigin | None
-    appliance_type: Literal["four", "plaques"] | None
+    appliance_type: Appliance | None
     temperature_c: int | None
     needs_check: bool = Field(description="Une valeur de l'étape est à vérifier.")
     learned_from: int | None = Field(
@@ -148,4 +163,6 @@ class RecipeSheet(Sortie):
     ingredients: list[SheetIngredient]
     steps: list[RecipeStep]
     values: ServingValues | None
-    values_unknown: ValuesUnknown | None
+    values_unknown: ValuesUnknown | None = Field(
+        description="Nul avec `values` : rien à peser (aucun ingrédient, ou des assaisonnements seuls)."
+    )

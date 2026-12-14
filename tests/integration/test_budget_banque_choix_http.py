@@ -266,8 +266,11 @@ async def test_if_match_absent_428_mal_forme_400_perime_412(monde: Monde, banque
     chemin = f"{CONNEXIONS}/{connexion_id}/accounts"
     corps = {"account_ids": [compte], "confirmation": "confirm_joint"}
     assert refus(await monde.sam.ecrit("PUT", chemin, corps), 428, "precondition_requise")
-    mal_forme = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": '"abc"'})
+    mal_forme = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": "v1"})
     assert refus(mal_forme, 400, "requete_mal_formee")
+    autre_etiquette = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": '"abc"'})
+    assert refus(autre_etiquette, 412, "precondition_echouee")
+    assert autre_etiquette.headers["ETag"] == '"v1"'
     perime = await choisit(monde.sam, connexion_id, [compte], "confirm_joint", version=7)
     assert refus(perime, 412, "precondition_echouee")
     assert perime.headers["ETag"] == '"v1"'
@@ -476,13 +479,13 @@ async def test_un_compte_que_la_banque_n_ouvre_plus_rend_409(monde: Monde, banqu
     assert rien_n_est_choisi(monde, connexion_id)
 
 
-async def test_sans_coffre_le_choix_rend_503(monde: Monde, banque: Banque) -> None:
+async def test_sans_coffre_le_choix_dit_la_banque_pas_configuree(monde: Monde, banque: Banque) -> None:
     connexion_id = await propose(monde, banque, monde.sam)
     [compte] = await comptes_proposes(monde.sam, connexion_id, JOINT)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.banque_configuree = replace(application.state.banque_configuree, coffre=None)
     assert refus(
-        await choisit(monde.sam, connexion_id, [compte], "confirm_joint"), 503, "banque_indisponible"
+        await choisit(monde.sam, connexion_id, [compte], "confirm_joint"), 503, "banque_non_configuree"
     )
     assert rien_n_est_choisi(monde, connexion_id)
 

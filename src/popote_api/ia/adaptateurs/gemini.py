@@ -44,6 +44,7 @@ from popote_api.ia.adaptateurs.base import (
     TranscriptionCall,
     TransientError,
     Usage,
+    map_subschemas,
     parse_output,
 )
 from popote_api.ia.config import AiSettings, ProviderTier
@@ -72,6 +73,8 @@ _MALFORMED = frozenset(
 # transitoire.
 _DAILY_QUOTA_MARKER = "PerDay"
 _INVALID_KEY = "API_KEY_INVALID"
+# Google answers 400 to any announced deadline below this one.
+_MINIMUM_SERVER_TIMEOUT_SECONDS = 10
 # 32 jetons par seconde d'audio, d'après la documentation de Gemini sur l'audio.
 _AUDIO_TOKENS_PER_SECOND = 32
 # Le plafond d'une requête groupée d'empreintes.
@@ -197,7 +200,7 @@ class GeminiClient:
         config = request_config(call).model_copy(
             update={
                 "response_mime_type": "application/json",
-                "response_json_schema": schema.model_json_schema(),
+                "response_json_schema": _served_schema(schema.model_json_schema()),
             }
         )
         response = await self._generate(call, _contents(call.messages), config)
@@ -265,6 +268,14 @@ def gemini_clients(settings: AiSettings) -> dict[ProviderTier, GeminiClient]:
     return {tier: GeminiClient(tier, key) for tier, key in keys.items() if key is not None}
 
 
+def _served_schema(node: Any) -> Any:
+    """Le schéma sans borne de tableau : Google compile chacune en états et refuse un schéma de lecture à
+    200 lignes (« too many states for serving »). Pydantic tient la borne au retour."""
+    if not isinstance(node, dict):
+        return node
+    return {key: value for key, value in map_subschemas(node, _served_schema).items() if key != "maxItems"}
+
+
 def request_config(call: Call) -> types.GenerateContentConfig:
     # Jamais de `temperature` : le défaut est celui que Google recommande pour ses modèles à réflexion.
     config = _single_request(call.timeout_seconds)
@@ -287,7 +298,10 @@ def _single_request(timeout_seconds: float) -> types.GenerateContentConfig:
     """Une requête et une seule : le SDK ne relance pas une réponse à suivre (`CONTINUATION`), facturée à
     chaque fois, et n'exécute aucun outil."""
     return types.GenerateContentConfig(
-        http_options=types.HttpOptions(timeout=math.ceil(timeout_seconds * 1000)),
+        # The task's own, shorter deadline is enforced by the callers' asyncio timeouts.
+        http_options=types.HttpOptions(
+            timeout=math.ceil(max(timeout_seconds, _MINIMUM_SERVER_TIMEOUT_SECONDS) * 1000)
+        ),
         automatic_continuation=False,
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )

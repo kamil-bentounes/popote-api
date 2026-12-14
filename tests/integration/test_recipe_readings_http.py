@@ -402,6 +402,22 @@ async def test_an_unavailable_model_gives_the_reading_back_and_a_new_attempt_rea
     assert _used(fabrique, sam) == 1
 
 
+async def test_photos_without_an_admitted_reader_are_not_yet_possible(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = Unavailable("lire_recette_photo", UnavailableReason.IMPOSSIBLE, None)
+
+    response = await _post_photos(reading, sam, draft, _photo("white"))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "pas_encore_possible"
+    assert response.json()["detail"] == "Popote ne sait pas encore faire ça."
+    assert _used(fabrique, sam) == 0
+    assert (await _draft(reading, sam, draft))["reason"] == "not_yet"
+
+
 async def test_the_assistant_limit_says_when_it_comes_back(reading: Reading, fabrique: Fabrique) -> None:
     sam = _member(fabrique)
     draft = uuid4()

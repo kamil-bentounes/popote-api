@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from _reseau_simule import ClosingTransport, Transport
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
@@ -117,6 +117,15 @@ async def tout(client: GeminiClient, call: Call) -> list[TextDelta | Result]:
 
 
 # --- la requête émise -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("tache", "annonce"), [(5, "10"), (10, "10"), (20, "20")])
+async def test_le_delai_annonce_ne_descend_jamais_sous_le_minimum_de_google(tache: int, annonce: str) -> None:
+    transport = Transport(flux({"candidates": [candidat({"text": "Des pâtes."})], "usageMetadata": USAGE}))
+
+    await tout(client(transport), replace(appel(), timeout_seconds=tache))
+
+    assert transport.requests[0].headers["x-server-timeout"] == annonce
 
 
 async def test_la_requete_emise_porte_la_reflexion_les_outils_et_aucune_temperature() -> None:
@@ -346,6 +355,41 @@ async def test_une_sortie_coupee_par_le_plafond_est_hors_schema() -> None:
 
     with pytest.raises(InvalidOutputError):
         await client(transport).structure(appel(), Plat)
+
+
+class Article(BaseModel):
+    nom: str = Field(max_length=40)
+    rayons: list[str] = Field(max_length=2)
+
+
+class Courses(BaseModel):
+    articles: list[Article] = Field(max_length=200)
+    maxItems: int = Field(ge=1)  # une propriété qui porte le nom du mot-clé
+
+
+async def test_le_schema_envoye_n_a_aucune_borne_de_tableau_que_google_refuserait() -> None:
+    """Google compile chaque borne de tableau en états, et refuse un schéma de lecture à 200 lignes
+    (« too many states for serving ») : elle ne part pas, Pydantic la tient au retour."""
+    transport = Transport(reponse({"text": '{"articles": [], "maxItems": 1}'}))
+
+    await client(transport).structure(appel(), Courses)
+
+    envoye = transport.body["generationConfig"]["responseJsonSchema"]
+    article = envoye["$defs"]["Article"]["properties"]
+    assert "maxItems" not in envoye["properties"]["articles"]
+    assert "maxItems" not in article["rayons"]
+    assert envoye["properties"]["maxItems"] == Courses.model_json_schema()["properties"]["maxItems"]
+    assert article["nom"]["maxLength"] == 40
+
+
+async def test_un_tableau_plus_long_que_sa_borne_reste_refuse_au_retour() -> None:
+    article = {"nom": "Lait", "rayons": ["frais", "crèmerie", "bio"]}
+    transport = Transport(reponse({"text": json.dumps({"articles": [article], "maxItems": 1})}))
+
+    with pytest.raises(InvalidOutputError) as refus:
+        await client(transport).structure(appel(), Courses)
+
+    assert "rayons" in refus.value.feedback
 
 
 # --- les refus du modèle ----------------------------------------------------------------------------------

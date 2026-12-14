@@ -143,7 +143,7 @@ async def test_le_code_part_avec_la_charge_utile_exacte() -> None:
         "from": {"email": "bonjour@notre-popote.fr", "name": "Popote"},
         "to": [{"email": ADRESSE}],
         "subject": "Ton code de connexion Popote",
-        "text": "Ton code Popote est 482916. Il est valable 10 minutes. Si tu n'as rien\n"
+        "text": "Ton code Popote est 482916. Il est valable 10 minutes. Si tu n’as rien\n"
         "demandé, ignore ce message.",
         "html": mails_textes.enveloppe_du_code(message_code(), ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
@@ -160,7 +160,7 @@ async def test_l_invitation_part_avec_la_charge_utile_exacte_et_sans_send_before
     assert corps(requete) == {
         "from": {"email": "bonjour@notre-popote.fr", "name": "Popote"},
         "to": [{"email": ADRESSE}],
-        "subject": "Marc t'a gardé une place en cuisine",
+        "subject": "Marc t’a gardé une place en cuisine",
         "text": mails_textes.texte_de_l_invitation(message_invitation()),
         "html": mails_textes.enveloppe_de_l_invitation(message_invitation(), ORIGINES, ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
@@ -175,7 +175,7 @@ async def test_l_avis_part_avec_la_charge_utile_exacte_et_sans_send_before() -> 
     assert corps(requete) == {
         "from": {"email": "bonjour@notre-popote.fr", "name": "Popote"},
         "to": [{"email": ADRESSE}],
-        "subject": "Une clé d'accès a été ajoutée à Popote",
+        "subject": "Une clé d’accès a été ajoutée à Popote",
         "text": mails_textes.texte_de_l_avis(message),
         "html": mails_textes.enveloppe_de_l_avis(message, ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
@@ -283,7 +283,7 @@ async def test_le_sujet_envoye_est_celui_de_l_enveloppe(monkeypatch: pytest.Monk
     await boite.envoie_l_invitation(message_invitation())
     assert [corps(v)["subject"] for v in vues] == [
         mails_textes.OBJET_DU_CODE,
-        "Marc t'a gardé une place en cuisine",
+        "Marc t’a gardé une place en cuisine",
     ]
     assert CODE not in corps(vues[0])["subject"] and "Claire" not in corps(vues[1])["subject"]
 
@@ -294,7 +294,7 @@ async def test_le_prenom_refuse_de_l_hote_donne_l_objet_de_repli_dans_la_charge_
     )
     boite, vues = envoi(lambda _: ok())
     await boite.envoie_l_invitation(message)
-    assert corps(vues[0])["subject"] == "Une place t'attend en cuisine"
+    assert corps(vues[0])["subject"] == "Une place t’attend en cuisine"
 
 
 async def test_un_lien_hors_des_origines_de_l_environnement_n_est_pas_envoye() -> None:

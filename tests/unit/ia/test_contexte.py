@@ -46,7 +46,7 @@ def test_ce_que_popote_a_retenu_part_au_modele_et_la_page_le_dit() -> None:
     fact = {"category": "n_aime_pas", "food": "Champignon", "value": None, "scope": "mine"}
     context = household_context({**read([]), "facts": [fact], "facts_total": 1})
 
-    assert '"fact":"N\'aime pas : Champignon","scope":"moi"' in context.content
+    assert '"fact":"N\'aime pas : champignon","scope":"moi"' in context.content
     assert DataCategory.FACTS in READ_IN_APP
     assert DataCategory.FACTS in SENT
 

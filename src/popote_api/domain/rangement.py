@@ -7,8 +7,8 @@ congèle pas, ou dont on ne le sait pas, reste au frigo, et un avertissement le 
 que de repas pour les manger à temps.
 
 `pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
-la mesure du placard (grammes, ou pièces arrondies vers le bas sur la somme de la session) ; le reste
-est laissé et compté. `debits` en tire les retraits que la base borne sous verrou (T5).
+la mesure du placard (grammes arrondis au gramme, ou pièces arrondies vers le bas, sur la somme de la
+session) ; le reste est laissé et compté. `debits` en tire les retraits que la base borne sous verrou (T5).
 """
 
 import math
@@ -16,7 +16,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final, Literal
 from uuid import UUID
 
@@ -28,6 +28,7 @@ FRIDGE_WITHOUT_PLAN: Final = 2
 
 MASS_UNITS: Final = frozenset({"g", "ml"})
 PIECE_UNITS: Final = frozenset({None, "u"})
+_GRAM: Final = Decimal(1)
 
 Measure = Literal["mass", "count"]
 
@@ -196,7 +197,9 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
         return None
     (measure,) = measures
     if measure == "mass" and all(need.grams is not None for need in needs):
-        taken = sum((need.grams for need in needs if need.grams is not None), Decimal(0))
+        taken = sum((need.grams for need in needs if need.grams is not None), Decimal(0)).quantize(
+            _GRAM, ROUND_HALF_UP
+        )
     elif measure == "count" and all(need.pieces is not None for need in needs):
         taken = Decimal(
             math.floor(sum((need.pieces for need in needs if need.pieces is not None), Decimal(0)))

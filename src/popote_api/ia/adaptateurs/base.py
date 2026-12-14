@@ -8,7 +8,7 @@ gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur p
 import asyncio
 import logging
 import math
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, ClassVar, Protocol
@@ -247,6 +247,28 @@ class SpeechCutError(ModelError):
 class InputTooLongError(ModelError):
     code = "entree_trop_longue"
     message = "L'entrée dépasse le plafond de la tâche."
+
+
+_SUBSCHEMA_MAPS = frozenset({"properties", "$defs"})
+_SUBSCHEMAS = frozenset({"items", "additionalProperties", "not"})
+_SUBSCHEMA_LISTS = frozenset({"anyOf", "allOf", "oneOf", "prefixItems"})
+
+
+def map_subschemas(node: Mapping[str, Any], rewrite: Callable[[Any], Any]) -> dict[str, Any]:
+    """Le nœud d'un schéma JSON, chaque sous-schéma passé par `rewrite`, le reste copié. Seuls les mots-clés
+    qui portent des sous-schémas sont parcourus : une valeur par défaut, un exemple ou le nom d'une propriété
+    ne sont pas des schémas."""
+    mapped: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in _SUBSCHEMA_MAPS and isinstance(value, dict):
+            mapped[key] = {name: rewrite(schema) for name, schema in value.items()}
+        elif key in _SUBSCHEMA_LISTS and isinstance(value, list):
+            mapped[key] = [rewrite(schema) for schema in value]
+        elif key in _SUBSCHEMAS:
+            mapped[key] = rewrite(value)
+        else:
+            mapped[key] = value
+    return mapped
 
 
 def parse_output[T: BaseModel](schema: type[T], raw: str) -> T:

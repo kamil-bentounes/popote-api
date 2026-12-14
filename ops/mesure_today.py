@@ -15,6 +15,11 @@ les statistiques de `analyze`.
    planification plus exécution, sans le trajet réseau.
 3. La sortie : p50, p95 et p99 (rang le plus proche), puis le plan de l'appel le plus lent. Ce plan ne
    montre que l'appel (durée et pages lues) : une fonction `security definer` ne se déplie pas.
+`mesure(..., voisins=n)` ajoute n autres foyers dont les lignes remplissent les tables lues : le test
+compte, table par table, les lignes qu'un appel lit parmi peu et parmi plus de voisins (une lecture qui
+parcourt toute une table grandit avec eux). Des lignes et non des pages : le compte des pages suit le plan
+choisi (un parcours d'index et un bitmap sur les mêmes lignes du foyer vont de 17 à 368 accès), celui des
+lignes suit ce qui est lu.
 
 Usage :
     uv run python ops/mesure_today.py      # la base locale
@@ -158,6 +163,42 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
     "analyze public.portion, public.meal_slot, public.meal_extra, public.meal_entry, public.meal_entry_line",
 )
 
+# Un voisin : un autre foyer, dont les cases, les extras et les barquettes remplissent les tables que
+# l'écran lit. Une lecture qui parcourt une table entière grandit avec eux, quand celle qui suit un index ne
+# bouge pas. Paramètres : voisin (le foyer), voisine (sa personne), graine_voisine, jour, lignes_voisines.
+# Le chargement, joué après, en refait les statistiques.
+VOISINAGE: Final[tuple[LiteralString, ...]] = (
+    "insert into public.household (id, name) values (%(voisin)s, 'Mesure, les voisins')",
+    """
+    insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at)
+    values ('00000000-0000-0000-0000-000000000000', %(voisine)s, 'authenticated', 'authenticated',
+            'mesure-' || replace(%(voisine)s::text, '-', '') || '@example.com', now(), now(), now())
+    """,
+    """
+    insert into public.user_profile (id, household_id, display_name)
+    values (%(voisine)s, %(voisin)s, 'Voisine')
+    """,
+    """
+    insert into public.meal_slot (id, household_id, user_profile_id, day, meal, state)
+    select md5(%(graine_voisine)s || ':case:' || jour)::uuid, %(voisin)s, %(voisine)s, %(jour)s::date - jour,
+           'diner', 'saute'
+      from generate_series(1, 365) as jour
+    """,
+    """
+    insert into public.meal_extra (household_id, meal_slot_id, label, kcal, planifie)
+    select %(voisin)s, md5(%(graine_voisine)s || ':case:' || 1 + n %% 365)::uuid, 'Pain', 90, n %% 2 = 0
+      from generate_series(1, %(lignes_voisines)s) as n
+    """,
+    """
+    insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, state,
+                                prepared_at, expires_at)
+    select %(voisin)s, 'Plat voisin', 340, 480, 31, 5, 40, 15, 'jetee', %(jour)s::date - n %% 365,
+           %(jour)s::date - n %% 365 + 4
+      from generate_series(1, %(lignes_voisines)s) as n
+    """,
+)
+LIGNES_VOISINES: Final = 2000
+
 COMPTE_LE_VOLUME: Final[LiteralString] = """
     select (select count(*) from public.meal_slot where household_id = %(foyer)s),
            (select count(*) from public.meal_extra where household_id = %(foyer)s),
@@ -166,6 +207,12 @@ COMPTE_LE_VOLUME: Final[LiteralString] = """
 """
 REVENDIQUE: Final[LiteralString] = "select set_config('request.jwt.claims', %s, true)"
 LIT_L_ECRAN: Final[LiteralString] = "select public.aujourdhui_etat(%s, %s)"
+# Les compteurs de la transaction en cours, lus sans attendre leur envoi aux statistiques communes.
+LIGNES_LUES_PAR_TABLE: Final[LiteralString] = """
+    select relname, seq_tup_read + coalesce(idx_tup_fetch, 0)
+      from pg_stat_xact_user_tables
+     where schemaname = 'public'
+"""
 EXPLIQUE_L_ECRAN: Final[LiteralString] = "explain (analyze, buffers) select public.aujourdhui_etat(%s, %s)"
 
 
@@ -187,6 +234,7 @@ class Resultat:
     volume: Volume
     ecran: Mapping[str, Any]
     durees_ms: tuple[float, ...]
+    lignes_lues: Mapping[str, int]
     plan_le_plus_lent: str
 
     def centile(self, rang: int) -> float:
@@ -195,8 +243,11 @@ class Resultat:
         return triees[math.ceil(rang / 100 * len(triees)) - 1]
 
 
-def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat:
-    """Charge le foyer, mesure, puis annule tout : la base ressort telle qu'elle était entrée."""
+def mesure(
+    connexion: psycopg.Connection[Any], maintenant: datetime, *, voisins: int = 0, appels: int = APPELS
+) -> Resultat:
+    """Charge le foyer (parmi `voisins` autres), mesure, puis annule tout : la base ressort telle qu'elle
+    était entrée."""
     moment = moment_de(maintenant)
     repas = REPAS_BASE[moment.meal]
     foyer, sam, lea = uuid4(), uuid4(), uuid4()
@@ -211,6 +262,17 @@ def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat
     }
     with connexion.transaction(force_rollback=True):
         connexion.execute("set local statement_timeout = '30s'; set local lock_timeout = '5s'")
+        for _ in range(voisins):
+            voisin = uuid4()
+            du_voisin = {
+                "voisin": voisin,
+                "voisine": uuid4(),
+                "graine_voisine": str(voisin),
+                "jour": moment.day,
+                "lignes_voisines": LIGNES_VOISINES,
+            }
+            for instruction in VOISINAGE:
+                connexion.execute(instruction, du_voisin)
         for instruction in CHARGEMENT:
             connexion.execute(instruction, parametres)
         compte = connexion.execute(COMPTE_LE_VOLUME, parametres).fetchone()
@@ -221,15 +283,23 @@ def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat
         ligne = connexion.execute(LIT_L_ECRAN, (moment.day, repas)).fetchone()
         if ligne is None or ligne[0] is None:
             raise EcranVide("l'écran de Sam est vide : la mesure ne mesurerait rien")
-        plans = [_explique(connexion, moment.day, repas) for _ in range(APPELS)]
+        avant = _lignes_lues(connexion)
+        connexion.execute(LIT_L_ECRAN, (moment.day, repas))
+        apres = _lignes_lues(connexion)
+        plans = [_explique(connexion, moment.day, repas) for _ in range(appels)]
     _, plan_le_plus_lent = max(plans, key=lambda plan: plan[0])
     return Resultat(
         foyer=foyer,
         volume=volume,
         ecran=ligne[0],
         durees_ms=tuple(duree for duree, _ in plans),
+        lignes_lues={table: lues - avant.get(table, 0) for table, lues in apres.items()},
         plan_le_plus_lent=plan_le_plus_lent,
     )
+
+
+def _lignes_lues(connexion: psycopg.Connection[Any]) -> dict[str, int]:
+    return {table: int(lues) for table, lues in connexion.execute(LIGNES_LUES_PAR_TABLE)}
 
 
 def _explique(connexion: psycopg.Connection[Any], jour: object, repas: str) -> tuple[float, str]:

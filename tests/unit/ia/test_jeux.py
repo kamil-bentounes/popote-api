@@ -22,6 +22,7 @@ from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.juge import Grading
 from popote_api.ia.evals.recherche.mesure import search_case
+from popote_api.ia.evals.remplacement import Replacing
 from popote_api.ia.evals.sujets import Subject, subject_for
 
 DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
@@ -57,6 +58,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "fast_food": 16,
             "boissons": 16,
             "portions_en_mots": 16,
+            "emballage": 12,
         },
     ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
@@ -78,6 +80,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     "ranger": (32, {"injection": 6}),
     "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
+    "remplacer": (60, {"table": 16, "cuit_cru": 10, "hors_table": 14, "allergies": 12, "quantites": 8}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "ticket": (
         60,
@@ -171,6 +174,18 @@ SENTENCE_OPENERS: Final = frozenset(
         "Frotter",
         "Napper",
         "Saisir",
+        "Boisson",
+        "Cerfeuil",
+        "Croûtons",
+        "Foie",
+        "Framboise",
+        "Grana",
+        "Guacamole",
+        "Lieu",
+        "Lime",
+        "Padano",
+        "Paris",
+        "Truite",
     }
 )
 
@@ -220,6 +235,7 @@ _MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
     "inventer": Inventing,
     "juge": Grading,
     "preferences": AllergenSafety,
+    "remplacer": Replacing,
 }
 
 

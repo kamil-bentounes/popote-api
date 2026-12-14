@@ -23,7 +23,10 @@ from psycopg.types.json import Jsonb
 from popote_api.domain.budget import catalogue
 from popote_api.domain.budget.commercants import COMMERCANTS
 
-pytestmark = [pytest.mark.integration, pytest.mark.serie("compte une table entière")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("pose un déclencheur sur budget_operation : verrou exclusif"),
+]
 
 PROPOSE = "select public.budget_propose_une_charge_perso(%s, %s)"
 VALIDE = "select public.budget_valide_une_suggestion(%s, %s, %s, %s, %s, %s)"
@@ -173,7 +176,9 @@ def test_seul_un_debit_pas_prevu_de_son_perso_se_suggere(perso: Perso) -> None:
     assert propose(perso, f.sam, joint) == {"status": "introuvable"}
     assert propose(perso, f.sam, de_lea) == {"status": "compte_d_un_autre"}
     assert propose(perso, f.sam, uuid4()) == {"status": "introuvable"}
-    assert perso.scene.un("select count(*) from public.budget_personal_charge_suggestion") == (0,)
+    assert perso.scene.un(
+        "select count(*) from public.budget_personal_charge_suggestion where household_id = %s", f.a
+    ) == (0,)
 
 
 def test_valider_pose_la_charge_monte_le_prevu_et_range_l_operation_et_la_suivante(perso: Perso) -> None:
@@ -190,8 +195,8 @@ def test_valider_pose_la_charge_monte_le_prevu_et_range_l_operation_et_la_suivan
     charge = UUID(resultat["charge"]["id"])
     assert resultat["charge"] | {"id": None, "version": None} == {
         "id": None, "scope": "seat", "owner_seat_id": str(f.place_sam), "label": "Pharmacie",
-        "code": "pharmacy", "theme": 6, "amount_cents": 3000, "period": "month", "due_month": None,
-        "nature": "post", "version": None,
+        "code": "pharmacy", "theme": 6, "amount_cents": 3000, "monthly_cents": 3000, "period": "month",
+        "due_month": None, "nature": "post", "version": None,
     }  # fmt: skip
     assert theme_6_prevu(perso) == prevu_avant + 3000
     assert suggestion_de(perso, suggestion) == ("validated", 6, "pharmacy", charge)

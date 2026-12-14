@@ -376,13 +376,15 @@ async def test_une_panne_a_l_echange_rend_503_et_ne_branche_rien(
     assert introuvable(await revient(monde, corps))
 
 
-async def test_sans_coffre_le_retour_rend_503_sans_rien_toucher(monde: Monde, banque: Banque) -> None:
+async def test_sans_coffre_le_retour_dit_la_banque_pas_configuree_sans_rien_toucher(
+    monde: Monde, banque: Banque
+) -> None:
     depart = await part(monde, monde.sam)
     corps = await accorde(banque, depart)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.banque_configuree = replace(application.state.banque_configuree, coffre=None)
     reponse = await revient(monde, corps)
-    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible")
+    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree")
     assert etat_de(monde, depart.demande) == "pending"
 
 

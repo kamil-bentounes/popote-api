@@ -55,6 +55,7 @@ from popote_api.schemas.recipes import (
     SheetIngredient,
     StalePreference,
     ValuesUnknown,
+    named_appliance,
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
@@ -273,7 +274,10 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
         quantity=None if quantity is None else float(scaled_quantity(quantity, factor)),
         unit=row["unit"],
         state=state,
-        food=None if row["food_id"] is None else IngredientFood(id=row["food_id"], name=row["food_name"]),
+        # Un aliment supposé ne se nomme pas : la ligne écrite le dit mieux qu'un aliment peut-être faux.
+        food=None
+        if row["food_id"] is None or state is LineState.TO_CONFIRM
+        else IngredientFood(id=row["food_id"], name=row["food_name"]),
     )
 
 
@@ -310,10 +314,24 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
         time_origin=(
             time_origin_from_duration_source(row["duration_source"]) if origin is None else TimeOrigin(origin)
         ),
-        appliance_type=row["appliance_type"],
+        appliance_type=named_appliance(row["appliance_type"]),
         temperature_c=row["temperature_c"],
         needs_check=row["needs_check"],
         learned_from=row["learned_from"],
+    )
+
+
+def serving_values(
+    weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], servings: int
+) -> nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh:
+    """Les valeurs par part des lignes lues par `INGREDIENTS` et de leurs poids : celles de la fiche, que
+    `recipe_nutrition` recopie pour la liste (`ops/recalcule_les_valeurs_des_recettes.py`)."""
+    return nutrition.values_per_serving(
+        [
+            (weight, None if row["nutrients"] is None else nutrition.per_100g(row["nutrients"]))
+            for weight, row in zip(weights, rows, strict=True)
+        ],
+        servings,
     )
 
 
@@ -322,15 +340,12 @@ def _values(
 ) -> tuple[ServingValues | None, ValuesUnknown | None]:
     if written is None:
         return None, ValuesUnknown(reason="no_servings", count=0)
-    computed = nutrition.values_per_serving(
-        [
-            (weight, None if row["nutrients"] is None else nutrition.per_100g(row["nutrients"]))
-            for weight, row in zip(weights, rows, strict=True)
-        ],
-        written,
-    )
-    if isinstance(computed, nutrition.UnknownValues):
-        return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+    computed = serving_values(weights, rows, written)
+    match computed:
+        case nutrition.UnknownValues():
+            return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+        case nutrition.NothingToWeigh():
+            return None, None
     return ServingValues.of(computed), None
 
 

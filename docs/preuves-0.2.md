@@ -415,6 +415,57 @@ scripts k6 de `ops/charge/`.
   - la course : 10 acceptés, 15 refusés, 26 reprises après un `503` ; la base garde 10 saisies et aucune part ;
   - le Budget : 1 000 lectures, p95 184 ms, aucun refus : tenu.
 
+### La cause du dépassement, et sa correction (0607)
+
+Le pool n'était qu'un symptôme : il saturait parce que chaque lecture le gardait trop longtemps. La cause est en
+base. `auto_explain` (avec `log_nested_statements`) montre que `private.repas_effectifs`, qu'« Aujourd'hui » et
+« Semaine » appellent plusieurs fois par lecture, parcourait deux tables entières, tous foyers confondus :
+- `meal_extra`, une fois par case et par sous-requête, car l'extra prévu se cherchait par `meal_slot_id` et le
+  seul index de la table commence par `household_id` ;
+- `portion`, hachée en entier, car le planificateur compte 1 000 lignes pour un `generate_series` à bornes
+  variables.
+
+Une base qui ne porte qu'un foyer ne le voit pas : la mesure du 11/12 (p95 16,3 ms) tournait sur une base vide.
+Avec 50 foyers chargés, un appel lisait 71 408 pages au lieu de 2 003. La migration 0607 ajoute l'index
+`meal_extra (meal_slot_id)` et lit la barquette d'une case par sa clé.
+
+Restait un parcours de toutes les cases, par intermittence, que `auto_explain` situe aussi dans
+`private.repas_effectifs` : la case d'un jour s'y joint par `s.day = p_from + n`, et le planificateur, qui
+compte 1 000 jours au `generate_series`, la joint par hachage après avoir lu toutes les cases du foyer (738 sur
+un an), voire toute la table. La migration 0608 borne la jointure aux jours demandés (`s.day between p_from
+and p_to`), que l'index `meal_slot (household_id, day, …)` sert directement ; elle estime aussi à 20 lignes les
+parts d'un foyer (`private.parts_*`, 0272), que les tâches du jour joignent à `meal_slot` et que le
+planificateur comptait 1 000 lignes comme toute fonction qui rend une table.
+
+`tests/integration/test_today_perf.py` compte, table par table, les lignes lues par l'écran parmi 3 foyers
+voisins, puis parmi 6 (chacun 365 cases, 2 000 extras et 2 000 barquettes) ; il tolère 100 lignes de plus.
+Jamais seul : sur une base de CI qui ne porte que le foyer mesuré, parcourir `meal_slot` est le bon plan, et la
+comparaison avec un seul voisin mesurait une bascule de plan (+1 102 lignes en CI). Le
+compte des pages, mesuré d'abord, suivait les bascules de plan sur les seules lignes du foyer (de 1 977 à 6 327
+pages à données égales) ; celui des lignes ne bouge que de 6 entre deux plans. Comparer deux voisinages ne
+suffit pas : un plan qui suit l'index du foyer sans borner les jours ne lit aucun voisin mais relit toute
+l'année du foyer. Le test vérifie donc aussi que l'écran lit moins de cases que le foyer n'en a : 443 avec
+0608, 2 645 à 5 932 sans la borne, selon le plan. Il échoue sans l'index (+618 000 lignes de `meal_extra`) et
+sans la borne (3 passages sur 3) ; avec les deux, il passe à chaque passage (9 sur 9 le 14/12).
+
+Avant et après (14/12/2026), sur la même pile locale et avec le même banc : 25 foyers « Aujourd'hui » et 25
+foyers Budget chargés comme ci-dessus, 50 lecteurs, une lecture toutes les 6 s pendant 2 minutes, k6 2.4.0,
+une instance uvicorn. La machine est partagée (22 cœurs, charge entre 13 et 47) : chaque passage porte sa
+charge.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| `ops/mesure_today.py`, côté base, 300 appels | p95 856 ms (p50 649) | p95 46,5 ms (p50 37,2) |
+| `GET /me/today`, charge 28 à 42 | p95 2 185 ms, 68 refus sur 834 | p95 168 ms, aucun refus sur 1 000 (charge 30 à 40) |
+| `GET /me/today`, charge 46 | p95 3 868 ms, 135 refus sur 708 | p95 500 ms, aucun refus sur 1 000 (charge 43 à 47) |
+| `GET /me/week` | p95 2 160 ms (charge 46) | p95 200 ms (charge 13 à 26) |
+| `GET /me/budget` | p95 803 ms (charge 46) | p95 133 et 194 ms ; un passage à 6,2 s |
+
+Le Budget n'appelle pas `private.repas_effectifs` : 0607 ne le change pas. Sur les quatre passages faits, l'un
+a donné p95 6,2 s (médiane 90 ms, sans aucun refus). Le passage suivant, échantillonné en base toutes les 2 s, n'a
+montré aucune requête de l'API de plus de 300 ms, et chaque lecture faite seule prend de 47 à 88 ms. Ce passage
+isolé dit la charge de la machine plus que le Budget. Il reste à mesurer sur l'essai.
+
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
 Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en

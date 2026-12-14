@@ -361,7 +361,7 @@ def _values(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> nutri
         ],
         servings=1,
     )
-    return None if isinstance(computed, nutrition.UnknownValues) else computed
+    return computed if isinstance(computed, nutrition.ServingValues) else None
 
 
 def _nutrients(values: nutrition.ServingValues) -> dressing.Nutrients:

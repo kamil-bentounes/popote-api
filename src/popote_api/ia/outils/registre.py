@@ -142,7 +142,10 @@ class Registry:
     async def run(self, graph: Graph, call: ToolCall, context: ToolContext) -> Outcome:
         entry = self.file.tools.get(call.name)
         if entry is None or graph not in entry.graphs:
-            return refuse("Cet outil n'existe pas ici.")
+            # Nos noms seulement, jamais celui que le modèle a écrit : il se reprend sur un vrai.
+            names = [name for name, declared in self.file.tools.items() if graph in declared.graphs]
+            listed = f" Ceux qui existent : {', '.join(names)}." if names else ""
+            return refuse(f"Cet outil n'existe pas ici.{listed}")
         implementation = self.implementations[call.name]
         try:
             arguments = implementation.arguments.model_validate(call.arguments)

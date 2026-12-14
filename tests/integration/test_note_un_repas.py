@@ -346,6 +346,43 @@ async def test_le_plat_change_entre_la_lecture_et_l_appui_rend_409_avec_l_etat_a
     assert [repas.etat(part) for part in parts] == ["au_frais", "au_frais"]
 
 
+async def test_la_part_prevue_que_lea_vient_de_manger_rend_409_part_plus_disponible_et_son_prenom(
+    repas: Repas,
+) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    (derniere,) = repas.parts(LASAGNES, 1)
+    repas.case("diner", "prevu", derniere)
+    prise = await repas.note(
+        lea, saisie(repas.jour, "dinner", part_choisie(derniere, repas.version(derniere)))
+    )
+    assert prise.status_code == 201, prise.text
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(derniere)))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_plus_disponible")
+    rangee = reponse.json()["today"]["meal_row"]
+    assert (rangee["state"], rangee["dish"]) == ("nothing_planned", None)
+    assert rangee["other_ate_planned"] == {"first_name": f"personne-{lea.hex[:6]}"}
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_le_repas_vide_ailleurs_rend_409_repas_change_avec_l_etat_a_jour(repas: Repas) -> None:
+    (prevue,) = repas.parts(LASAGNES, 1)
+    repas.case("diner", "prevu", prevue)
+    # « Vider » (`change_un_repas`) laisse la case prévue, sans part.
+    repas.fabrique.admin.execute(
+        "update public.meal_slot set portion_id = null where portion_id = %s", (prevue,)
+    )
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(prevue)))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "repas_change")
+    rangee = reponse.json()["today"]["meal_row"]
+    assert (rangee["state"], rangee["other_ate_planned"]) == ("nothing_planned", None)
+    assert repas.saisies(repas.sam) == 0
+    assert repas.etat(prevue) == "au_frais"
+
+
 async def test_un_refus_n_est_jamais_garde_comme_reponse_de_la_cle(repas: Repas) -> None:
     parts = repas.parts(LASAGNES, 2)
     repas.case("diner", "prevu", parts[1])

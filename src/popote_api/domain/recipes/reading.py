@@ -34,7 +34,7 @@ from popote_api.domain.recipes.food_recognition import (
     named_in_text,
     recognize,
 )
-from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, ParsedLine, read_line
 from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.step_reading import StepReader
@@ -270,7 +270,7 @@ def read_recipe(
     """
     lines = {
         rank: line
-        for rank, line in enumerate(_line(text, foods, learned) for text in written.lines)
+        for rank, line in enumerate(read_ingredient(text, foods, learned) for text in written.lines)
         if line is not None
     }
     read_steps = {
@@ -380,7 +380,8 @@ def _read_parts(
     return kept if len(kept) >= 2 else ()
 
 
-def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:
+def read_ingredient(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:
+    """Une ligne d'ingrédient : sa quantité, son nom et l'aliment reconnu ; `None` pour un titre de partie."""
     parsed = read_line(text)
     if parsed.shape is LineShape.SECTION:
         return None
@@ -389,16 +390,18 @@ def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> Read
         quantity=parsed.quantity,
         unit=parsed.unit,
         name=parsed.name or None,
-        recognition=_recognition(parsed.name, foods, learned),
+        recognition=_recognition(parsed, foods, learned),
     )
 
 
-def _recognition(name: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> Recognition | None:
-    if not name:
+def _recognition(
+    parsed: ParsedLine, foods: FoodIndex, learned: Mapping[str, Candidate]
+) -> Recognition | None:
+    if not parsed.name:
         return None
-    if (chosen := learned.get(name)) is not None:
+    if (chosen := learned.get(parsed.name)) is not None:
         return Recognition((chosen,))
-    return recognize(name, foods)
+    return recognize(parsed.name, foods, parsed.forms)
 
 
 def _step(text: str, reader: StepReader) -> ReadRecipeStep | None:

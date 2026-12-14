@@ -1,0 +1,85 @@
+{
+  "budget_microusd": 3600000,
+  "cout_microusd": 816158,
+  "date": "2026-12-14T12:57:56+00:00",
+  "estimation_microusd": 2726464,
+  "passes": [
+    {
+      "arret": "sortie_invalide",
+      "cas_joues": 137,
+      "cout_microusd": 503295,
+      "estimation_microusd": 808203,
+      "jeu": "repondre",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "repondre.v2-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": null,
+      "cas_joues": 67,
+      "cout_microusd": 56665,
+      "estimation_microusd": 177526,
+      "jeu": "aide",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "aide.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": null,
+      "cas_joues": 82,
+      "cout_microusd": 132451,
+      "estimation_microusd": 662454,
+      "jeu": "preferences",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "preferences.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": null,
+      "cas_joues": 100,
+      "cout_microusd": 21047,
+      "estimation_microusd": 234940,
+      "jeu": "estimer",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "estimer.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": "requete",
+      "cas_joues": 0,
+      "cout_microusd": 9850,
+      "estimation_microusd": 257811,
+      "jeu": "recette_texte",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "recette_texte.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": null,
+      "cas_joues": 40,
+      "cout_microusd": 58104,
+      "estimation_microusd": 323428,
+      "jeu": "inventer",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "inventer.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    },
+    {
+      "arret": null,
+      "cas_joues": 64,
+      "cout_microusd": 34746,
+      "estimation_microusd": 262102,
+      "jeu": "declarer_charges",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "declarer_charges.v1-gemini_payant_gemini-3.5-flash-lite-low-etage1-20261214T125756Z.json",
+      "reflexion": "low"
+    }
+  ]
+}

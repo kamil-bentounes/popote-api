@@ -13,7 +13,7 @@ from _budget_http import Acteur, Monde, monde  # noqa: F401
 
 from popote_api.infra.banque_fabrique import DispositifBancaire
 
-pytestmark = [pytest.mark.integration, pytest.mark.serie("recule toutes les lectures bancaires de la base")]
+pytestmark = pytest.mark.integration
 
 LECTURES = "/api/v1/budget/bank-readings"
 SANS_EN_TETES = {"User-Agent": ""}
@@ -100,11 +100,11 @@ def commence_le_suivi(monde: Monde, acteur: Acteur, il_y_a: timedelta) -> None:
     )
 
 
-def recule_la_derniere_lecture(monde: Monde, minutes: int) -> None:
+def recule_la_derniere_lecture(monde: Monde, branchement: Branchement, minutes: int) -> None:
     monde.fabrique.admin.execute(
         "update public.budget_bank_read set finished_at = finished_at - make_interval(mins => %s),"
-        " started_at = started_at - make_interval(mins => %s)",
-        (minutes, minutes),
+        " started_at = started_at - make_interval(mins => %s) where connection_id = %s",
+        (minutes, minutes, branchement.connexion),
     )
 
 
@@ -118,15 +118,17 @@ async def test_une_lecture_du_joint_range_les_operations_et_le_solde(monde: Mond
     assert lue["with_person"] is True
     admin = monde.fabrique.admin
     assert admin.execute(
-        "select count(*), count(distinct dedupe_key) from public.budget_operation"
-    ).fetchone() == (
-        20,
-        20,
-    )
-    assert admin.execute("select balance_kind from public.budget_balance").fetchone() == ("CLBD",)
+        "select count(*), count(distinct dedupe_key) from public.budget_operation where account_id = any(%s)",
+        (branchement.comptes,),
+    ).fetchone() == (20, 20)
+    assert admin.execute(
+        "select balance_kind from public.budget_balance where account_id = any(%s)", (branchement.comptes,)
+    ).fetchall() == [("CLBD",)]
     assert admin.execute(
         "select request_count, fetch_count, pages, with_psu, outcome from public.budget_bank_read"
-    ).fetchone() == (4, 1, 3, True, "ok")
+        " where connection_id = %s",
+        (branchement.connexion,),
+    ).fetchall() == [(4, 1, 3, True, "ok")]
     assert admin.execute(
         "select state from public.budget_bank_connection where id = %s", (branchement.connexion,)
     ).fetchone() == ("connected",)
@@ -139,10 +141,12 @@ async def test_relire_ne_range_rien_de_plus_et_une_opération_neuve_est_seule_ra
     commence_le_suivi(monde, monde.sam, timedelta(days=60))
     branchement = await branche(monde, banque, monde.sam)
     assert (await monde.sam.ecrit("POST", LECTURES, corps(branchement))).json()["new_operations"] == 20
-    recule_la_derniere_lecture(monde, 11)
+    recule_la_derniere_lecture(monde, branchement, 11)
     seconde = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
     assert seconde.status_code == 201 and seconde.json()["new_operations"] == 0
-    assert monde.fabrique.admin.execute("select count(*) from public.budget_operation").fetchone() == (20,)
+    assert monde.fabrique.admin.execute(
+        "select count(*) from public.budget_operation where account_id = any(%s)", (branchement.comptes,)
+    ).fetchone() == (20,)
 
 
 @pytest.mark.parametrize("suivi", [timedelta(days=9), None], ids=["commence", "pas_commence"])
@@ -155,7 +159,8 @@ async def test_les_nouvelles_operations_ne_comptent_que_celles_du_suivi(
     branchement = await branche(monde, banque, monde.sam)
     lue = (await monde.sam.ecrit("POST", LECTURES, corps(branchement))).json()
     ligne = monde.fabrique.admin.execute(
-        "select count(*) from public.budget_operation where state <> 'history'"
+        "select count(*) from public.budget_operation where account_id = any(%s) and state <> 'history'",
+        (branchement.comptes,),
     ).fetchone()
     assert ligne is not None
     visibles = ligne[0]
@@ -173,7 +178,9 @@ async def test_rejouer_le_meme_identifiant_rend_la_meme_lecture(monde: Monde, ba
     assert (
         rejouee.status_code == 201 and rejouee.json()["new_operations"] == premiere.json()["new_operations"]
     )
-    assert monde.fabrique.admin.execute("select count(*) from public.budget_bank_read").fetchone() == (1,)
+    assert monde.fabrique.admin.execute(
+        "select count(*) from public.budget_bank_read where connection_id = %s", (branchement.connexion,)
+    ).fetchone() == (1,)
     lue = await monde.sam.lit(f"{LECTURES}/{demande['id']}")
     assert lue.status_code == 200 and lue.json()["outcome"] == "ok"
     assert (await monde.eve.lit(f"{LECTURES}/{demande['id']}")).status_code == 404
@@ -194,9 +201,9 @@ async def test_sans_les_en_tetes_de_la_personne_la_lecture_est_bornee_et_compte_
     premiere = (await monde.sam.ecrit("POST", LECTURES, corps(branchement), **SANS_EN_TETES)).json()
     # Une page et un solde : la banque compte deux requêtes, la lecture s'arrête là.
     assert (premiere["with_person"], premiere["outcome"], premiere["pages"]) == (False, "partial", 1)
-    recule_la_derniere_lecture(monde, 11)
+    recule_la_derniere_lecture(monde, branchement, 11)
     assert (await monde.sam.ecrit("POST", LECTURES, corps(branchement), **SANS_EN_TETES)).status_code == 201
-    recule_la_derniere_lecture(monde, 11)
+    recule_la_derniere_lecture(monde, branchement, 11)
     plafond = await monde.sam.ecrit("POST", LECTURES, corps(branchement), **SANS_EN_TETES)
     assert plafond.status_code == 429 and plafond.json()["code"] == "lecture_hors_quota"
     avec = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
@@ -226,12 +233,12 @@ async def test_les_refus_de_perimetre(monde: Monde, banque: Banque) -> None:
     assert (await monde.sam.ecrit("POST", LECTURES, corps(perso))).status_code == 201
 
 
-async def test_une_lecture_sans_banque_configuree_est_indisponible(monde: Monde, banque: Banque) -> None:
+async def test_une_lecture_sans_banque_configuree_le_dit(monde: Monde, banque: Banque) -> None:
     branchement = await branche(monde, banque, monde.sam)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.banque_configuree = DispositifBancaire(banque.client, None, None)
     reponse = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
-    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_indisponible"
+    assert reponse.status_code == 503 and reponse.json()["code"] == "banque_non_configuree"
 
 
 async def test_une_panne_de_la_banque_garde_les_chiffres_et_marque_le_consentement(
@@ -243,7 +250,9 @@ async def test_une_panne_de_la_banque_garde_les_chiffres_et_marque_le_consenteme
     lue = (await monde.sam.ecrit("POST", LECTURES, corps(branchement))).json()
     assert lue["outcome"] == "unreachable" and lue["new_operations"] == 0
     admin = monde.fabrique.admin
-    assert admin.execute("select count(*) from public.budget_operation").fetchone() == (0,)
+    assert admin.execute(
+        "select count(*) from public.budget_operation where account_id = any(%s)", (branchement.comptes,)
+    ).fetchone() == (0,)
     assert admin.execute(
         "select state, unreachable_since is not null from public.budget_bank_connection where id = %s",
         (branchement.connexion,),
@@ -263,7 +272,9 @@ async def test_une_session_expiree_arrete_le_consentement_et_efface_la_session(
     assert admin.execute(
         "select state from public.budget_bank_connection where id = %s", (branchement.connexion,)
     ).fetchone() == ("expired",)
-    assert admin.execute("select count(*) from public.budget_bank_secret").fetchone() == (0,)
+    assert admin.execute(
+        "select count(*) from public.budget_bank_secret where connection_id = %s", (branchement.connexion,)
+    ).fetchone() == (0,)
     reprise = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
     assert reprise.status_code == 409 and reprise.json()["code"] == "acces_arrete"
 

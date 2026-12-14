@@ -1,0 +1,19 @@
+{
+  "budget_microusd": 50000,
+  "cout_microusd": 3646,
+  "date": "2026-12-14T14:18:24+00:00",
+  "estimation_microusd": 7232,
+  "passes": [
+    {
+      "arret": null,
+      "cas_joues": 13,
+      "cout_microusd": 3646,
+      "estimation_microusd": 7232,
+      "jeu": "filtres",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "filtres.v1-gemini_payant_gemini-3.5-flash-lite-minimal-etage3-20261214T141824Z.json",
+      "reflexion": "minimal"
+    }
+  ]
+}

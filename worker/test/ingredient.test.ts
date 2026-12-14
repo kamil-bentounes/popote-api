@@ -88,4 +88,8 @@ describe('analyse des lignes d\'ingrédients', () => {
   it('garde le nom entier quand il contient un mot inconnu', () => {
     expect(a('400 g de tomates concassées').aliment).toMatch(/tomates/)
   })
+
+  it('ne lit pas l’unité « bouquet » dans un bouquet garni', () => {
+    expect(a('1 Bouquet garni')).toMatchObject({ qte: 1, unite: null, aliment: 'Bouquet garni' })
+  })
 })

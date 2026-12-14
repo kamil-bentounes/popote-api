@@ -261,6 +261,11 @@ async def test_une_cuisine_a_ranger_depuis_plus_d_une_heure_fait_la_tuile_et_la_
         ecran.fabrique.admin.execute(
             "update public.cook_session set state = %s where id = %s", (etat, session)
         )
+    # « C'est cuit ! » pose le dressage : une barquette par part cuisinée, ce qui reste à ranger.
+    ecran.fabrique.admin.execute(
+        "update public.cook_session_recipe set cooked = true where session_id = %s", (session,)
+    )
+    ecran.fabrique.admin.execute("select private.cuisiner_prepare_le_dressage(%s)", (session,))
     fin = ecran.fabrique.admin.execute(
         "update public.cook_session set ended_at = now() - interval '90 minutes' where id = %s"
         " returning ended_at",

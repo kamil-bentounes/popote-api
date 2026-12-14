@@ -1,5 +1,5 @@
-"""Ce que les tests de l'assistant contre la base partagent : les réglages de l'instance qu'ils posent, et le
-miroir des chaînes, d'où se lit la disponibilité de Popote."""
+"""Ce que les tests de l'assistant contre la base partagent : les réglages de l'instance qu'ils posent, le
+miroir des chaînes, d'où se lit la disponibilité de Popote, et une tâche qu'aucun maillon admis ne sert."""
 
 import json
 from collections.abc import Iterator
@@ -13,6 +13,8 @@ from _fabrique import Fabrique
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from popote_api.ia.llm_config import LlmConfig
+
 DAY_CAP = 1_000_000
 SETTINGS = (
     "assistant_actif",
@@ -24,6 +26,12 @@ SETTINGS = (
     "ia_seuil_jaune_pct",
 )
 MIRROR_TABLES = ("ia_config_miroir", "ia_chaine_maillon", "ia_maillon_limite")
+
+
+def closed(config: LlmConfig, task: str) -> LlmConfig:
+    """`config` sans aucun maillon admis pour `task` : une tâche que Popote ne sait pas encore faire."""
+    chain = tuple(entry.model_copy(update={"admission": None}) for entry in config.chains[task])
+    return config.model_copy(update={"chains": {**config.chains, task: chain}})
 
 
 @contextmanager

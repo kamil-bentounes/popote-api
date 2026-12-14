@@ -24,14 +24,17 @@ def _recipe(recipe_id: str, title: str, foods: list[str | None], **overrides: An
         "title": title,
         "pictured": False,
         "servings": 4,
+        "plannable": True,
         "appliances": [],
         "freezable": None,
         "minutes": 20,
+        "ready": 45,
         "protein_g": None,
         "kcal": None,
         "liked": False,
         "last_cooked": None,
         "foods": foods,
+        "doubtful": [False] * len(foods),
         "main_food": None,
         "stock": [],
         "flesh": False,
@@ -73,6 +76,13 @@ def test_unknown_allergies_filter_nothing() -> None:
     assert _offered(_inputs()) == {GRATIN, CURRY, SOUP}
 
 
+def test_a_recipe_the_session_retained_without_being_plannable_is_not_offered() -> None:
+    inputs = _inputs(
+        recipes=[*_inputs()["recipes"][:2], _recipe(SOUP, "Velouté de lentilles", [LENTILS], plannable=False)]
+    )
+    assert _offered(inputs) == {GRATIN, CURRY}
+
+
 def test_a_known_allergy_leaves_out_what_contains_it_and_what_cannot_be_checked() -> None:
     inputs = _inputs(
         allergies=["milk"],
@@ -87,6 +97,14 @@ def test_an_ingredient_without_food_or_whose_food_was_never_read_cannot_be_check
     foods = _inputs()["foods"] | {SAUCE: {"name": "Sauce curry", "contains": None, "unverifiable": None}}
 
     assert _offered(_inputs(allergies=["gluten"], foods=foods)) == {GRATIN}
+
+
+def test_a_food_popote_is_unsure_it_recognized_cannot_be_checked() -> None:
+    unsure = _recipe(SOUP, "Velouté de lentilles", [LENTILS], doubtful=[True])
+    inputs = _inputs(recipes=[*_inputs()["recipes"][:2], unsure])
+
+    assert _offered(inputs) == {GRATIN, CURRY, SOUP}
+    assert _offered(inputs | {"allergies": ["gluten"]}) == {GRATIN, CURRY}
 
 
 def test_a_vegetarian_household_is_not_offered_a_recipe_the_base_found_meat_or_fish_in() -> None:
@@ -105,6 +123,14 @@ def test_the_daily_targets_of_the_household_become_those_of_a_meal() -> None:
     context = read_inputs(_inputs(targets={"kcal": 2000, "protein_g": 100})).context
 
     assert (context.energy_target, context.protein_target) == (700, 35)
+
+
+def test_a_candidate_carries_its_time_for_you_and_its_time_in_all() -> None:
+    (candidate,) = read_inputs(
+        _inputs(recipes=[_recipe(SOUP, "Terrine", [], minutes=4, ready=196)])
+    ).candidates
+
+    assert (candidate.minutes, candidate.ready_minutes) == (4, 196)
 
 
 def test_a_candidate_carries_its_dish_type_its_stock_and_its_freshness() -> None:

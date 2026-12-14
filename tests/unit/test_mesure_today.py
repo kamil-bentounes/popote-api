@@ -38,6 +38,7 @@ def test_le_centile_est_celui_du_rang_le_plus_proche() -> None:
         volume=mesure_today.Volume(cases=0, extras=0, parts=0, saisies=0),
         ecran={},
         durees_ms=tuple(float(n) for n in range(100, 0, -1)),
+        lignes_lues={},
         plan_le_plus_lent="",
     )
 

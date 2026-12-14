@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 import math
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -34,9 +34,10 @@ from fastapi.exceptions import RequestValidationError
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter, ValidationError
 
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.contrat import MODELE_DE_REFERENCE
 from popote_api.domain.recipes.durations import nature_from_load_type
-from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, IndexedFood
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.reading import (
     Failure,
@@ -50,12 +51,19 @@ from popote_api.domain.recipes.reading import (
 )
 from popote_api.domain.recipes.step_reading import DurationRow, StepReader
 from popote_api.domain.recipes.web_page import read_web_page
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
+    NOT_YET_POSSIBLE,
+    Probleme,
+    not_yet_possible,
+    reponses_erreur,
+)
 from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.quota_cuisiner import CookKind
 from popote_api.ia.routeur import Unavailable, UnavailableReason
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, Curseur
 from popote_api.infra.link_reading import LinkRefused
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_FIELD, PreparedPhoto, read_photo_form
 from popote_api.limites import FORM_TYPE
@@ -70,7 +78,6 @@ from popote_api.schemas.recipe_drafts import (
     STEPS_MAX,
     TEMPERATURE_MAX,
     TITLE_MAX,
-    Appliance,
     DraftContent,
     FailedContent,
     ReadingFailure,
@@ -85,6 +92,7 @@ from popote_api.schemas.recipe_readings import (
     RecipeReading,
     TextReading,
 )
+from popote_api.schemas.recipes import named_appliance
 from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
 
 router = APIRouter(prefix="/recipe-readings", tags=["cuisiner"], route_class=RouteSansTransaction)
@@ -103,7 +111,6 @@ DURATIONS: Final[LiteralString] = (
 )
 ALIASES: Final[LiteralString] = "select depuis, vers from public.verbe_alias"
 NON_ACTIONS: Final[LiteralString] = "select pattern from public.non_action_pattern"
-FOODS: Final[LiteralString] = "select id, name, state from public.food"
 LEARNED: Final[LiteralString] = """
 select n.name, t.food_id, f.name as food_name
   from unnest(%s::text[]) as n(name)
@@ -149,6 +156,7 @@ FAILURES: Final[Mapping[str, ReadingFailure]] = {
     LINK_REFUSED.code: "link_refused",
     "quota_cuisiner_epuise": "quota_exhausted",
     "limite_assistant": "assistant_limited",
+    NOT_YET_POSSIBLE: "not_yet",
 }
 
 
@@ -219,7 +227,7 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     ):
         return Failure.TOO_LARGE
     servings_known = reading.servings is not None and 1 <= reading.servings <= SERVINGS_MAX
-    ingredients = [_ingredient(line) for line in reading.lines]
+    ingredients = [stored_ingredient(line, uuid4()) for line in reading.lines]
     steps = [_step(step) for step in reading.steps]
     return DraftContent(
         title=reading.title,
@@ -238,11 +246,12 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     )
 
 
-def _ingredient(line: ReadLine) -> StoredIngredient:
+def stored_ingredient(line: ReadLine, line_id: UUID) -> StoredIngredient:
+    """La ligne lue dans les bornes du brouillon : une quantité hors bornes sera demandée."""
     measured = line.quantity is not None and 0 < line.quantity <= QUANTITY_MAX
     candidates = () if line.recognition is None else line.recognition.candidates
     return StoredIngredient(
-        id=uuid4(),
+        id=line_id,
         text=line.text,
         quantity=float(line.quantity) if measured and line.quantity is not None else None,
         unit=line.unit if measured else None,
@@ -261,21 +270,12 @@ def _step(step: ReadRecipeStep) -> StoredStep:
         nature=step.nature,
         minutes=step.minutes if timed else None,
         time_origin=step.time_origin if timed else None,
-        appliance_type=_appliance(step.appliance),
+        appliance_type=named_appliance(step.appliance),
         temperature_c=step.temperature_c
         if step.temperature_c is not None and 0 <= step.temperature_c <= TEMPERATURE_MAX
         else None,
         cooks=step.cooks,
     )
-
-
-def _appliance(code: str | None) -> Appliance | None:
-    """Le brouillon ne nomme que le four et les plaques ; un autre appareil reste dans le texte de l'étape."""
-    match code:
-        case "four" | "plaques":
-            return code
-        case _:
-            return None
 
 
 def _status(row: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -373,19 +373,34 @@ class Household:
             aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
             await cursor.execute(NON_ACTIONS)
             non_actions = [row["pattern"] for row in await cursor.fetchall()]
-            await cursor.execute(FOODS)
-            foods = [IndexedFood(row["id"], row["name"], row["state"]) for row in await cursor.fetchall()]
-            await cursor.execute(LEARNED, (list(ingredient_names(written)),))
-            learned = {
-                row["name"]: Candidate(row["food_id"], row["food_name"], Decimal(1))
-                for row in await cursor.fetchall()
-            }
-        return FoodIndex(foods), StepReader(durations, aliases, non_actions), learned
+            foods, learned = await recognition_references(cursor, ingredient_names(written))
+        return foods, StepReader(durations, aliases, non_actions), learned
+
+
+async def recognition_references(
+    cursor: Curseur, names: Iterable[str]
+) -> tuple[FoodIndex, dict[str, Candidate]]:
+    """Le référentiel des aliments, et l'aliment que le foyer a choisi pour chacun de `names` (des noms de
+    ligne) : ce qui reconnaît une ligne d'ingrédient."""
+    foods = await FOOD_INDEXES.current(cursor)
+    await cursor.execute(LEARNED, (list(names),))
+    learned = {
+        row["name"]: Candidate(row["food_id"], row["food_name"], Decimal(1))
+        for row in await cursor.fetchall()
+    }
+    return foods, learned
 
 
 def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
-    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, sinon `assistant_indisponible`."""
-    return _limited(outcome.back_at, now) if outcome.reason is UnavailableReason.LIMIT else UNAVAILABLE
+    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, `pas_encore_possible` sans maillon
+    admis, sinon `assistant_indisponible`."""
+    match outcome.reason:
+        case UnavailableReason.LIMIT:
+            return _limited(outcome.back_at, now)
+        case UnavailableReason.IMPOSSIBLE:
+            return not_yet_possible()
+        case _:
+            return UNAVAILABLE
 
 
 def _limited(back_at: datetime | None, now: datetime) -> Probleme:
@@ -474,7 +489,8 @@ class _Reading:
         "ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une "
         "lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, "
         "`422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à "
-        "`back_at`, `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de "
+        "`back_at`, `503 pas_encore_possible` (aucun modèle admis pour cette lecture), "
+        "`503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de "
         "3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon "
         "n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos "
         "ne sont gardés."

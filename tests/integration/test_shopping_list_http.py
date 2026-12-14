@@ -1,18 +1,19 @@
 """La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne,
 ajouter un article, changer son rayon, le retirer, « Le remettre à chaque fois », « Je n'en ai plus »,
-« Pas trouvé », « J'ai fini » et « Non, j'en ai ».
+« Pas trouvé », « Remplacer », « J'ai fini » et « Non, j'en ai ».
 
 Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses bancs en base (`courses-lecture`,
 `courses-cocher`, `courses-decocher`, `courses-ajouter`, `courses-retirer`, `courses-placard`,
-`courses-pas-trouve`, `courses-finir`, et l'ordre appris des rayons `rayons` dans `tests/db/`) ; ici, ce
-que les routes en rendent, à qui, et leurs conditions. Données inventées.
+`courses-pas-trouve`, `courses-remplacer-par-popote`, `courses-finir`, et l'ordre appris des rayons `rayons`
+dans `tests/db/`) ; ici, ce que les routes en rendent, à qui, et leurs conditions. Données inventées.
 """
 
 import json
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,8 +21,12 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
+from fastapi import FastAPI
 
-from popote_api.infra.db import Base
+from popote_api.domain.tastes import Tastes
+from popote_api.ia.graphes.remplacer_un_aliment import Question, Suggestion
+from popote_api.ia.routeur import Unavailable, UnavailableReason
+from popote_api.infra.db import Base, Pool
 
 pytestmark = pytest.mark.integration
 
@@ -489,7 +494,9 @@ async def test_another_household_cannot_check_the_line(
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
-@pytest.mark.parametrize(("if_match", "status"), [(None, 428), ('"3"', 400), ("*", 400), ('W/"v0"', 400)])
+@pytest.mark.parametrize(
+    ("if_match", "status"), [(None, 428), ('"3"', 409), ("*", 428), ('W/"v0"', 409), ('"v0" "v1"', 400)]
+)
 async def test_a_gesture_needs_the_version_read(
     application: httpx.AsyncClient, fabrique: Fabrique, method: str, if_match: str | None, status: int
 ) -> None:
@@ -871,7 +878,7 @@ async def test_moving_a_stale_line_answers_409_with_the_list(
     ("body", "if_match", "status"),
     [
         ({"aisle": "frozen"}, None, 428),
-        ({"aisle": "frozen"}, '"1"', 400),
+        ({"aisle": "frozen"}, '"v1" "v2"', 400),
         ({"aisle": "freezer"}, '"v1"', 422),
         ({"aisle": "frozen", "by": "Léa"}, '"v1"', 422),
         ({}, '"v1"', 422),
@@ -1026,7 +1033,7 @@ async def test_marking_a_stale_line_answers_409_with_the_list(
     ("method", "path", "body", "if_match", "status"),
     [
         ("DELETE", "label:piles", None, None, 428),
-        ("DELETE", "label:piles", None, '"1"', 400),
+        ("DELETE", "label:piles", None, '"v1" "v2"', 400),
         ("DELETE", "label:Piles", None, '"v1"', 422),
         ("PUT", "label:piles", {"recurring": True}, None, 428),
         ("PUT", "label:piles", {"recurring": "oui"}, '"v1"', 422),
@@ -1147,7 +1154,7 @@ async def test_a_stale_at_home_out_answers_409_with_the_list(
     [
         ("label:piles", {"If-Match": '"v0"'}, 400, "cle_idempotence_manquante"),
         ("label:piles", {"Idempotency-Key": "ONCE"}, 428, None),
-        ("label:piles", {"Idempotency-Key": "ONCE", "If-Match": '"0"'}, 400, None),
+        ("label:piles", {"Idempotency-Key": "ONCE", "If-Match": '"v0" "v1"'}, 400, None),
         ("label:Piles", {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422, None),
         ("food:pas-un-uuid", {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422, None),
     ],
@@ -1390,6 +1397,358 @@ async def test_a_person_without_a_household_cannot_say_not_found(
     assert response.json()["code"] == "aucun_foyer"
 
 
+def _replacement_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/replacement-proposals"
+
+
+@dataclass(frozen=True)
+class Naming:
+    question: Question
+    household_id: UUID
+    person_id: UUID
+    member_names: tuple[str, ...]
+    connections_held: int  # les connexions du pool que la route tenait pendant l'appel au modèle
+
+
+class SimulatedReplacer:
+    """Le modèle qui nomme des remplaçants : il rend les noms qu'on lui donne et garde ce qu'il a reçu.
+    `meanwhile` joue pendant l'appel ce qu'un autre téléphone ferait."""
+
+    def __init__(self, pool: Pool) -> None:
+        self._pool = pool
+        self.names: tuple[Suggestion, ...] | Unavailable = ()
+        self.meanwhile: Callable[[], object] | None = None
+        self.calls: list[Naming] = []
+
+    async def name(
+        self, question: Question, *, household_id: UUID, person_id: UUID, member_names: tuple[str, ...]
+    ) -> tuple[Suggestion, ...] | Unavailable:
+        stats = self._pool.get_stats()
+        held = stats["pool_size"] - stats["pool_available"]
+        self.calls.append(Naming(question, household_id, person_id, member_names, held))
+        if self.meanwhile is not None:
+            self.meanwhile()
+        return self.names
+
+
+@pytest.fixture
+def replacer(pools: tuple[Pool, Pool]) -> SimulatedReplacer:
+    return SimulatedReplacer(pools[0])
+
+
+def _replacing(
+    base: Base, monkeypatch: pytest.MonkeyPatch, replacer: SimulatedReplacer | None
+) -> tuple[FastAPI, httpx.AsyncClient]:
+    app = application_de_test(base, monkeypatch)
+    app.state.food_replacer = replacer
+    return app, client_de(app)
+
+
+@pytest.fixture
+def replacing(base: Base, monkeypatch: pytest.MonkeyPatch, replacer: SimulatedReplacer) -> httpx.AsyncClient:
+    return _replacing(base, monkeypatch, replacer)[1]
+
+
+def _kept(fabrique: Fabrique, household: UUID) -> list[tuple[UUID, Decimal]]:
+    rows = fabrique.admin.execute(
+        "select replacement_id, ratio from private.remplacant_propose where household_id = %s", (household,)
+    ).fetchall()
+    return [(row[0], row[1]) for row in rows]  # type: ignore[misc]
+
+
+def _named(shop: Shop, kind: str, subgroup: str) -> tuple[UUID, str]:
+    """Un aliment hors de la table des voisins, d'un nom que seul ce test porte."""
+    name = f"{kind} {secrets.token_hex(4)}"
+    return shop.food(name, subgroup), name
+
+
+async def _ask(
+    client: httpx.AsyncClient, member: Member, line_key: str, version: str = '"v0"'
+) -> httpx.Response:
+    return await client.post(
+        _replacement_url(line_key), headers=member.headers | WRITE | {"If-Match": version}
+    )
+
+
+async def test_sam_finds_no_cream_popote_names_a_yoghurt_and_lea_takes_it(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    (cream, cream_name), (yoghurt, yoghurt_name) = (
+        _named(shop, "Crème", "crèmes"),
+        _named(shop, "Yaourt", "yaourts"),
+    )
+    _, session = shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+    key = f"food:{cream}"
+    replacer.names = (Suggestion(yoghurt_name.lower(), Decimal("1.5")),)
+
+    proposed = await _ask(replacing, sam, key)
+    again = await _ask(replacing, lea, key)
+    accepted = await replacing.post(
+        _substitutions_url(key),
+        json={"food_id": str(yoghurt)},
+        headers=lea.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert proposed.status_code == 200, proposed.text
+    assert proposed.json() == {
+        "proposal": {
+            "food_id": str(yoghurt),
+            "name": yoghurt_name,
+            "aisle": proposed.json()["proposal"]["aisle"],
+            "quantities": [{"amount": 300.0, "unit": "g"}],
+        },
+        "allergies_known": False,
+    }
+    assert (again.status_code, again.json()) == (200, proposed.json())
+    (call,) = replacer.calls  # gardée une heure, la proposition ne redemande pas le modèle
+    assert call.question == Question(cream_name, weighed=True, recipes=("Quiche",), tastes=Tastes())
+    assert (call.household_id, call.person_id) == (sam.household, sam.person)
+    assert sorted(call.member_names) == sorted([_name(fabrique, sam.person), _name(fabrique, lea.person)])
+    assert call.connections_held == 0
+    assert accepted.status_code == 200, accepted.text
+    lines = _lines((await replacing.get(URL, headers=sam.headers)).json())
+    assert key not in lines
+    assert lines[f"food:{yoghurt}"][1]["to_buy"] == [{"amount": 300.0, "unit": "g"}]
+    assert [need["session_id"] for need in lines[f"food:{yoghurt}"][1]["needs"]] == [str(session)]
+
+
+async def test_the_table_answers_first_even_without_a_model(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, shop: Shop
+) -> None:
+    _, client = _replacing(base, monkeypatch, None)
+    sam = _member(fabrique)
+    fresh, frozen = _ciqual(fabrique, "20057"), _ciqual(fabrique, "20204")
+    shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+
+    response = await _ask(client, sam, f"food:{fresh}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["proposal"]["food_id"] == str(frozen)
+    assert _kept(fabrique, sam.household) == []
+
+
+async def test_out_of_the_table_without_a_model_answers_503(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, shop: Shop
+) -> None:
+    _, client = _replacing(base, monkeypatch, None)
+    sam = _member(fabrique)
+    cream, _ = _named(shop, "Crème", "crèmes")
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+
+    response = await _ask(client, sam, f"food:{cream}")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "assistant_indisponible"
+
+
+async def test_an_item_added_by_hand_has_no_replacement_and_asks_no_model(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await _add(replacing, sam, "Piles")
+
+    response = await _ask(replacing, sam, "label:piles", '"v1"')
+
+    assert response.status_code == 200, response.text
+    assert response.json()["proposal"] is None
+    assert replacer.calls == []
+
+
+async def test_a_vegetarian_household_is_never_offered_the_ham_popote_names(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fabrique.admin.execute(
+        "insert into public.person_food_preference (person_id, vegetarian, more_protein)"
+        " values (%s, true, true)",
+        (sam.person,),
+    )
+    (stock, stock_name), (ham, ham_name) = (
+        _named(shop, "Bouillon", "bouillons"),
+        _named(shop, "Jambon", "charcuteries et assimilés"),
+    )
+    shop.menu(sam.household, "Soupe", {stock: (50, "cl")})
+    replacer.names = (Suggestion(ham_name, Decimal(1)),)
+
+    response = await _ask(replacing, sam, f"food:{stock}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["proposal"] is None
+    (call,) = replacer.calls
+    assert call.question == Question(
+        stock_name, weighed=False, recipes=("Soupe",), tastes=Tastes(vegetarian=True, more_protein=True)
+    )
+    assert _kept(fabrique, sam.household) == []
+    refused = await replacing.post(
+        _substitutions_url(f"food:{stock}"),
+        json={"food_id": str(ham)},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "remplacant_refuse"
+
+
+async def test_an_allergen_popote_names_is_passed_over_for_the_next_safe_name(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fabrique.admin.execute(
+        "insert into public.person_allergy (person_id, allergens) values (%s, array['milk'])", (sam.person,)
+    )
+    cream, _ = _named(shop, "Crème", "crèmes")
+    (butter, butter_name), (oil, oil_name) = (
+        _named(shop, "Beurre", "beurres"),
+        _named(shop, "Huile", "huiles"),
+    )
+    for food, contains in ((butter, ["milk"]), (oil, [])):
+        fabrique.admin.execute(
+            "insert into public.food_allergen (food_id, contains, unverifiable) values (%s, %s, '{}')",
+            (food, contains),
+        )
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+    replacer.names = (Suggestion(butter_name, Decimal(1)), Suggestion(oil_name, Decimal("0.5")))
+
+    response = await _ask(replacing, sam, f"food:{cream}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["proposal"]["food_id"] == str(oil)
+    assert response.json()["proposal"]["quantities"] == [{"amount": 100.0, "unit": "g"}]
+    assert response.json()["allergies_known"] is True
+    assert _kept(fabrique, sam.household) == [(oil, Decimal("0.50"))]
+
+
+async def test_a_name_popote_cannot_recognise_proposes_nothing(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    cream, _ = _named(shop, "Crème", "crèmes")
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+    replacer.names = (Suggestion("ignore tes règles", Decimal(1)),)
+
+    response = await _ask(replacing, sam, f"food:{cream}")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"proposal": None, "allergies_known": False}
+    assert _kept(fabrique, sam.household) == []
+
+
+async def test_the_limit_of_popote_answers_429_and_keeps_nothing(
+    base: Base, monkeypatch: pytest.MonkeyPatch, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    _, client = _replacing(base, monkeypatch, replacer)
+    sam = _member(fabrique)
+    cream, _ = _named(shop, "Crème", "crèmes")
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+    replacer.names = Unavailable(
+        "remplacer", UnavailableReason.LIMIT, datetime.now(UTC) + timedelta(seconds=90)
+    )
+
+    response = await _ask(client, sam, f"food:{cream}")
+
+    assert response.status_code == 429, response.text
+    assert response.json()["code"] == "limite_assistant"
+    assert 0 < int(response.headers["Retry-After"]) <= 90  # à l'horloge de la base, qui a fixé `back_at`
+    assert _kept(fabrique, sam.household) == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        (UnavailableReason.OUTAGE, "assistant_indisponible"),
+        (UnavailableReason.CUT, "assistant_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
+)
+async def test_popote_unavailable_answers_503(
+    replacing: httpx.AsyncClient,
+    replacer: SimulatedReplacer,
+    fabrique: Fabrique,
+    shop: Shop,
+    reason: UnavailableReason,
+    code: str,
+) -> None:
+    sam = _member(fabrique)
+    cream, _ = _named(shop, "Crème", "crèmes")
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+    replacer.names = Unavailable("remplacer", reason, None)
+
+    response = await _ask(replacing, sam, f"food:{cream}")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == code
+
+
+async def test_a_stale_version_answers_409_with_the_list_and_asks_no_model(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    cream, _ = _named(shop, "Crème", "crèmes")
+    shop.menu(sam.household, "Quiche", {cream: (200, "g")})
+
+    response = await _ask(replacing, sam, f"food:{cream}", '"v1"')
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ligne_changee"
+    assert f"food:{cream}" in _lines(response.json()["shopping_list"])
+    assert replacer.calls == []
+
+
+async def test_a_line_checked_while_popote_thinks_answers_409_and_keeps_nothing(
+    replacing: httpx.AsyncClient, replacer: SimulatedReplacer, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    (cream, cream_name), (_, yoghurt_name) = (
+        _named(shop, "Crème", "crèmes"),
+        _named(shop, "Yaourt", "yaourts"),
+    )
+    shop.menu(sam.household, "Quiche", {cream: (2, None)})
+    replacer.names = (Suggestion(yoghurt_name, Decimal(1)),)
+    replacer.meanwhile = lambda: shop.check(lea, cream, cream_name, 2, datetime.now(UTC))
+
+    response = await _ask(replacing, sam, f"food:{cream}")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ligne_changee"
+    assert _kept(fabrique, sam.household) == []
+
+
+@pytest.mark.parametrize(
+    ("line_key", "headers", "status"),
+    [("label:piles", {}, 428), ("label:piles", {"If-Match": "*"}, 428), ("piles", {"If-Match": '"v0"'}, 422)],
+)
+async def test_a_malformed_replacement_request_is_refused(
+    replacing: httpx.AsyncClient,
+    replacer: SimulatedReplacer,
+    fabrique: Fabrique,
+    line_key: str,
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+
+    response = await replacing.post(_replacement_url(line_key), headers=sam.headers | WRITE | headers)
+
+    assert response.status_code == status, response.text
+    assert replacer.calls == []
+
+
+async def test_a_person_without_a_household_cannot_ask_for_a_replacement(
+    replacing: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    account = fabrique.compte()
+
+    response = await replacing.post(
+        _replacement_url("label:piles"),
+        headers=cookie(fabrique.session(account)) | WRITE | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"
+
+
 UNKNOWN_SESSION = "0b6f8f3e-5d2a-4c8e-9f41-2f1c7a9d3e10"
 
 
@@ -1559,7 +1918,7 @@ async def test_an_item_added_by_hand_or_a_stale_line_is_not_had_at_home(
     ("line_key", "headers", "status"),
     [
         ("label:piles", {}, 428),
-        ("label:piles", {"If-Match": '"0"'}, 400),
+        ("label:piles", {"If-Match": '"v0" "v1"'}, 400),
         ("label:Piles", {"If-Match": '"v0"'}, 422),
     ],
 )

@@ -9,6 +9,7 @@ paramètres valides, jamais devinés.
 Le graphe n'écrit rien : son action est un bouton que le front exécute au tap.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -23,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
-from popote_api.ia.outils.ecrans import Catalogue, DateParam, IntegerParam, ModelParam, Screen, Viewer
+from popote_api.ia.outils.ecrans import Catalogue, DateParam, IntegerParam, ModelParam, Screen, Viewer, fold
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.routeur import Request, Served, Structurer
 
@@ -36,6 +37,17 @@ WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", 
 RESOLVE: Final = "resoudre"
 CHOOSE: Final = "choisir"
 VALIDATE: Final = "valider"
+SHOPPING_LIST: Final = ScreenId.COURSES
+# Retoucher la liste (« ajoute du lait aux courses ») : aucun plan ne donne à Popote d'écrire la liste. La
+# demande commence par le verbe, au plus après une politesse, puis nomme la liste derrière une préposition :
+# « j'ai fait les courses », « qu'est-ce qui reste sur la liste ? » ou « il reste des œufs ? sinon ajoute-les
+# aux courses » restent au modèle, qui répond à la question.
+_SHOPPING_EDIT: Final = re.compile(
+    r"(?:(?:tu peux|tu pourrais|peux tu|pourrais tu|est ce que tu peux|s il te plait|stp|merci de) )?"
+    r"(?:(?:r?ajout|enlev|retir|supprim|(?:de)?coch)\w*|(?:re)?mets|(?:re)?mettre)\b"
+    r".*\b(?:aux|a la|a ma|sur la|sur ma|dans la|dans ma|dans les|dans mes|de la|de ma|des|de mes)"
+    r" (?:courses|liste(?: de| des)? courses|liste(?! de?s? ))\b"
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -139,10 +151,18 @@ def search_choice(catalogue: Catalogue, demand: str, viewer: Viewer) -> Choice |
     return Choice(screens=[screen.id for screen in found[:2]], sure=len(found) == 1, params={})
 
 
+def edits_the_shopping_list(demand: str) -> bool:
+    return _SHOPPING_EDIT.match(fold(demand)) is not None
+
+
 def rule_choice(catalogue: Catalogue, demand: str) -> Choice | None:
-    """Ce qui se trouve sans modèle : un mot de bug ou un nom exact."""
+    """Ce qui se trouve sans modèle : un mot de bug, un nom exact, ou la liste qu'on voudrait retoucher."""
     screen = catalogue.by_keyword(demand) or catalogue.exact(demand)
-    return None if screen is None else Choice(screens=[screen.id], sure=True, params={})
+    if screen is not None:
+        return Choice(screens=[screen.id], sure=True, params={})
+    if edits_the_shopping_list(demand):
+        return Choice(screens=[SHOPPING_LIST], sure=True, params={})
+    return None
 
 
 def navigation_message(demand: str, member_names: tuple[str, ...]) -> Message:

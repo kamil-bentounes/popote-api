@@ -10,6 +10,11 @@ from typing import Final, Literal, TypedDict
 BOLD_MARK: Final = "**"
 
 
+def thousands(value: int) -> str:
+    """Les milliers séparés d'une espace fine insécable : « 2 200 »."""
+    return f"{value:,}".replace(",", "\u202f")
+
+
 class Segment(TypedDict):
     t: Literal["txt", "gras"]
     v: str

@@ -133,8 +133,14 @@ def test_la_dictee_les_reponses_et_le_repas_dit_ne_gardent_jamais_leur_lecture(
     } <= gardees
 
 
-def test_aucun_maillon_n_est_admis_avant_les_rapports(configuration: LlmConfig) -> None:
-    assert all(configuration.admitted_chain(tache) == () for tache in TACHES_DU_ROUTEUR)
+def test_ce_que_l_ecran_montre_d_un_palier_a_ses_apostrophes_courbes(configuration: LlmConfig) -> None:
+    shown = [
+        text
+        for provider in configuration.providers.values()
+        for text in (provider.label, provider.location, provider.keeps)
+    ]
+
+    assert [text for text in shown if "'" in text] == []
 
 
 def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) -> None:
@@ -151,6 +157,7 @@ def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig)
         "cuisiner_corriger": "inventer",
         "cuisiner_filtres": "extraire_filtres",
         "cuisiner_ticket": "lire_ticket",
+        "cuisiner_remplacer": "remplacer",
     }
 
 

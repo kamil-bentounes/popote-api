@@ -281,3 +281,48 @@ class TestWhenTheirStepsAreDone:
 
         start_timers(fabrique, second, AT)
         assert list(timers(fabrique, second)) == ["oven:180:heat"]
+
+
+class TestOnAnApplianceOutOfOrder:
+    async def test_a_step_on_an_appliance_out_of_order_gets_no_timer_and_the_cooking_can_finish_without_it(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        recipe = baked(fabrique, session)
+        await cooking(application, fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_session_appliance set available = false"
+            " where session_id = %s and appliance_code = 'four'",
+            (session,),
+        )
+        done(fabrique, session, "oven:180:light", AT)
+        done(fabrique, session, f"{recipe}:1", AT)
+
+        start_timers(fabrique, session, AT)
+
+        assert timers(fabrique, session) == {}
+        left = one(
+            fabrique,
+            "select private.cuisiner_reste_a_finir(%s, %s) as left",
+            session,
+            AT + timedelta(minutes=1),
+        )["left"]
+        assert left is not None, "« Terminer quand même » est offert"
+        assert {"oven:180:heat", f"{recipe}:2"} <= {step["step_id"] for step in left["steps"]}
+
+    async def test_an_appliance_still_on_keeps_its_timers(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        baked(fabrique, session)
+        await cooking(application, fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_session_appliance set available = false"
+            " where session_id = %s and appliance_code = 'plaques'",
+            (session,),
+        )
+        done(fabrique, session, "oven:180:light", AT)
+
+        start_timers(fabrique, session, AT)
+
+        assert list(timers(fabrique, session)) == ["oven:180:heat"]

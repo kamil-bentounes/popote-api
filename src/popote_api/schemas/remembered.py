@@ -81,7 +81,7 @@ class _RememberedFact(Sortie):
     category: Category
     food_id: UUID | None = Field(description="L'aliment de référence d'un goût ; `null` sinon.")
     value: Value | None = Field(description="La valeur d'une habitude, du matériel ou du rythme.")
-    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : champignon de Paris »).")
     review_at: datetime = Field(description="L'écran demande alors « Toujours vrai ? ».")
 
 
@@ -92,7 +92,7 @@ class HouseholdFact(_RememberedFact):
 
 
 class PersonalFact(_RememberedFact):
-    """Un fait que l'assistant a retenu de la personne seule (« N'aime pas : Champignon de Paris »)."""
+    """Un fait que l'assistant a retenu de la personne seule (« N'aime pas : champignon de Paris »)."""
 
     genre: Literal["fact"]
 

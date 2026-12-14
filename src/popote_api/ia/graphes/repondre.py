@@ -1,6 +1,6 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v6.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v12.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
@@ -50,6 +50,7 @@ from popote_api.ia.graphes.etat import (
     AnswerMode,
     BlockRef,
     Difficulty,
+    NeededData,
     ThreadState,
     TurnContext,
     plain_text,
@@ -57,10 +58,11 @@ from popote_api.ia.graphes.etat import (
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
 from popote_api.ia.mode_reduit import ReducedReader, announcement, rest_notice
+from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
 from popote_api.ia.outils.sante import load_health_lexicon
-from popote_api.ia.precharge import prefetch
+from popote_api.ia.precharge import READINGS, prefetch
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import (
     DEADLINE_SECONDS,
@@ -82,7 +84,14 @@ TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
-PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait", "proposer_reglage", "proposer_avance"})
+NAVIGATION: Final = "proposer_navigation"
+PROPOSALS: Final = frozenset({NAVIGATION, "proposer_fait", "proposer_reglage", "proposer_avance"})
+# Une réponse qui cite le stock du frigo ou la liste de courses offre l'écran où on les touche (critère
+# Aujourd'hui 9), quand le modèle n'en propose pas un.
+READING_SCREENS: Final[Mapping[str, ScreenId]] = {
+    "lire_le_frigo": ScreenId.FRIGO,
+    "lire_les_courses": ScreenId.COURSES,
+}
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
 # Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
@@ -94,7 +103,7 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v6.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v12.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
@@ -210,10 +219,22 @@ def turn_opening(
             messages.append(Message(Role.USER, (mine(text),)))
         else:
             messages.append(Message(Role.MODEL, (Text(pseudonyms.mask(text)),)))
-    demands = [*filter(None, [state.get("resumed")]), state["demand"]]
+    demands = [mine(demand) for demand in [*filter(None, [state.get("resumed")]), state["demand"]]]
     situation = Text(f"Nous sommes le {WEEKDAYS[today.weekday()]} {today.isoformat()}.")
-    messages.append(Message(Role.USER, (*read_ahead, *map(mine, demands), situation)))
+    messages.append(Message(Role.USER, (*read_ahead, *demands, *_other_member(pseudonyms), situation)))
     return _alternate(messages)
+
+
+def _other_member(pseudonyms: Pseudonyms) -> tuple[Text, ...]:
+    """Un prénom masqué ne dit pas qui il est : sans cela, « ⟦n1⟧ a mangé quoi ? » se lit comme une question
+    sur soi."""
+    markers = pseudonyms.other_member_markers()
+    if not markers:
+        return ()
+    verb = "est" if len(markers) == 1 else "désignent"
+    return (
+        Text(f"{' et '.join(markers)} {verb} l'autre membre du foyer : lis ses données avec qui = l_autre."),
+    )
 
 
 def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
@@ -278,6 +299,16 @@ def _guarded_texts(state: ThreadState, fact: ProposedFact) -> Iterator[str]:
     person = [message for message in thread if message["role"] == "person"]
     yield from (plain_text(message["segments"]) for message in person[-GUARDED_MESSAGES:])
     yield from filter(None, [state.get("resumed"), state.get("summary"), fact.food_name])
+
+
+def _screen_read(needed: Sequence[NeededData], exchanges: Sequence[Message]) -> ScreenId | None:
+    """L'écran de la seule lecture qui en a un, faite d'avance ou par le modèle ; deux lectures n'en
+    désignent aucun."""
+    read = {READINGS[kind] for kind in needed if kind in READINGS} | {
+        block.name for message in exchanges for block in message.blocks if isinstance(block, ToolCall)
+    }
+    screens = {READING_SCREENS[name] for name in read if name in READING_SCREENS}
+    return screens.pop() if len(screens) == 1 else None
 
 
 def _fact_segments(said: str, fact: ProposedFact) -> list[Segment]:
@@ -551,6 +582,11 @@ def build_answer_branch(
             answer = await _answer(_fact_segments(said, fact), None, result, turn, read_reduced)
             return {"answer": answer, "pending_block": block}
         destination = result.get("destination")
+        if destination is None and issue == "ok":
+            screen = _screen_read(state.get("data_needed", []), result.get("exchanges", []))
+            if screen is not None:
+                offer = ToolCall(NAVIGATION, {"ecran": screen.value})
+                destination = (await registry.run(GRAPH, offer, tool_context)).destination
         action = (
             None
             if destination is None

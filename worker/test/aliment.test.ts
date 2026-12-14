@@ -71,6 +71,19 @@ describe('rattachement à CIQUAL', () => {
     const r = rattacher('lentille verte', index)
     expect(r!.foodId).toMatch(/^\d+$/)
   })
+
+  // Essai du 14/12/2026 : « viande » en tête choisissait « Viande des Grisons ».
+  it('lit la viande d’un animal comme cet animal', () => {
+    expect(nom('Viande de boeuf')).toMatch(/^Boeuf, /)
+    expect(nom('viande de porc')).toMatch(/^Porc, /)
+    expect(nom('Viande d’agneau')).toMatch(/^Agneau, /)
+    expect(nom('Viande de boeuf hachée')).toMatch(/^Boeuf, steak haché /)
+    expect(nom('viande des Grisons')).toBe('Viande des Grisons')
+  })
+
+  it('lit un bouquet garni comme son herbe, pas comme une brick garnie', () => {
+    expect(nom('Bouquet garni')).toBe('Thym, frais')
+  })
 })
 
 describe('la table des synonymes', () => {

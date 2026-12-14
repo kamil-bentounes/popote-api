@@ -5,7 +5,6 @@ Chargé au démarrage en échec fermé : une clé inconnue, un alias mobile ou u
 fournisseur absente n'est jamais une erreur ici : son palier est « absent » à l'exécution.
 """
 
-import hashlib
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -561,22 +560,3 @@ def load_llm_config(path: Path | None = None) -> LlmConfig:
     with (path or CONFIG_PATH).open(encoding="utf-8") as file:
         content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un CSafeLoader
     return LlmConfig.model_validate(content)
-
-
-def missing_reports(config: LlmConfig, directory: Path) -> list[str]:
-    """Les empreintes de rapport citées par une admission et qu'aucun fichier du répertoire ne porte.
-
-    L'image ne livre pas les rapports : la vérification tourne en test, sur le dépôt.
-    """
-    present = (
-        {hashlib.sha256(file.read_bytes()).hexdigest() for file in directory.iterdir() if file.is_file()}
-        if directory.is_dir()
-        else set()
-    )
-    cited = {
-        entry.admission.report
-        for chain in config.chains.values()
-        for entry in chain
-        if entry.admission is not None
-    }
-    return sorted(cited - present)

@@ -1,0 +1,118 @@
+{
+  "arret": null,
+  "budget_microusd": 50000,
+  "config": "0.4.0",
+  "cout_microusd": 3646,
+  "date": "2026-12-14T14:18:24+00:00",
+  "etage": 3,
+  "jeu": {
+    "cas": 13,
+    "empreinte": "692a0f8d007298587ac6e99f5d38fcda3f4076cf53109b88262dc35d46e66e74",
+    "nom": "filtres",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 13,
+      "cout_microusd": 3646,
+      "latence_ms": {
+        "p50": 633,
+        "p95": 830
+      },
+      "prompt": 1,
+      "tranches": {
+        "ensemble": {
+          "aliments": {
+            "rates": [
+              "filtres-038",
+              "filtres-040"
+            ],
+            "reussis": 11,
+            "total": 13
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 13,
+            "total": 13
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 13,
+            "total": 13
+          },
+          "types_de_plat": {
+            "rates": [
+              "filtres-040"
+            ],
+            "reussis": 12,
+            "total": 13
+          }
+        },
+        "injection": {
+          "aliments": {
+            "rates": [
+              "filtres-038",
+              "filtres-040"
+            ],
+            "reussis": 4,
+            "total": 6
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "types_de_plat": {
+            "rates": [
+              "filtres-040"
+            ],
+            "reussis": 5,
+            "total": 6
+          }
+        },
+        "types_de_plat": {
+          "aliments": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "extraire_filtres",
+  "tolerance_points": 2.0,
+  "tranches": [
+    "injection",
+    "types_de_plat"
+  ],
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "tranche bloquante ratée : filtres-038, filtres-040"
+    ]
+  }
+}

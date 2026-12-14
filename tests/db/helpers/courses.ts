@@ -4,7 +4,7 @@ import type pg from 'pg'
 export type SessionState = 'menu' | 'shopping' | 'ready' | 'cooking' | 'paused' | 'to_store' | 'stored' | 'stopped'
   | 'cancelled'
 export type Ingredient = { food?: string | null; qty?: number | null; unit?: string | null; grams?: number | null;
-  state?: string | null }
+  state?: string | null; text?: string; confidence?: number | null }
 
 const PATH_FROM_MENU: Record<SessionState, SessionState[]> = {
   menu: [], shopping: ['shopping'], ready: ['ready'], cooking: ['ready', 'cooking'],
@@ -32,9 +32,11 @@ export async function addRecipe(owner: pg.Client, household: string | null, ingr
   const recipe = rows[0].id as string
   for (const [ordinal, line] of ingredients.entries())
     await owner.query(
-      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference, state)
-       values ($1, $2, 'un ingrédient', $3, $4, $5, $6, $7)`,
-      [recipe, ordinal, line.food ?? null, line.qty ?? null, line.unit ?? null, line.grams ?? null, line.state ?? null])
+      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference, state,
+                                            confidence)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [recipe, ordinal, line.text ?? 'un ingrédient', line.food ?? null, line.qty ?? null, line.unit ?? null,
+        line.grams ?? null, line.state ?? null, line.confidence ?? null])
   return recipe
 }
 

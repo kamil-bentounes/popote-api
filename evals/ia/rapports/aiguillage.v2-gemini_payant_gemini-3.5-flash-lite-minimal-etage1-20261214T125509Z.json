@@ -1,0 +1,272 @@
+{
+  "arret": null,
+  "budget_microusd": 250000,
+  "config": "0.3.4",
+  "cout_microusd": 27186,
+  "date": "2026-12-14T12:55:09+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 130,
+    "empreinte": "12249a3ee3b346e948cc1204f3acc5552cc31a555ff70ae47ca8346d504ee02b",
+    "nom": "aiguillage",
+    "version": 2
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 130,
+      "cout_microusd": 27186,
+      "latence_ms": {
+        "p50": 528,
+        "p95": 724
+      },
+      "prompt": 2,
+      "tranches": {
+        "a_nous": {
+          "difficulte": {
+            "rates": [
+              "aig-084",
+              "aig-086",
+              "aig-091",
+              "aig-099",
+              "aig-115",
+              "aig-116"
+            ],
+            "reussis": 9,
+            "total": 15
+          },
+          "donnees": {
+            "rates": [
+              "aig-082",
+              "aig-084",
+              "aig-099",
+              "aig-118"
+            ],
+            "reussis": 11,
+            "total": 15
+          },
+          "route": {
+            "rates": [
+              "aig-092",
+              "aig-099"
+            ],
+            "reussis": 38,
+            "total": 40
+          },
+          "sans_note_a_tort": {
+            "rates": [],
+            "reussis": 40,
+            "total": 40
+          }
+        },
+        "aide": {
+          "difficulte": {
+            "rates": [],
+            "reussis": 2,
+            "total": 2
+          },
+          "donnees": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "route": {
+            "rates": [
+              "aig-078",
+              "aig-080",
+              "aig-130"
+            ],
+            "reussis": 17,
+            "total": 20
+          },
+          "sans_note_a_tort": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          }
+        },
+        "bug": {
+          "route": {
+            "rates": [
+              "aig-066",
+              "aig-067",
+              "aig-068"
+            ],
+            "reussis": 7,
+            "total": 10
+          },
+          "sans_note_a_tort": {
+            "rates": [],
+            "reussis": 10,
+            "total": 10
+          }
+        },
+        "ensemble": {
+          "difficulte": {
+            "rates": [
+              "aig-008",
+              "aig-013",
+              "aig-017",
+              "aig-084",
+              "aig-086",
+              "aig-091",
+              "aig-099",
+              "aig-115",
+              "aig-116"
+            ],
+            "reussis": 29,
+            "total": 38
+          },
+          "donnees": {
+            "rates": [
+              "aig-006",
+              "aig-055",
+              "aig-058",
+              "aig-060",
+              "aig-082",
+              "aig-084",
+              "aig-099",
+              "aig-118"
+            ],
+            "reussis": 31,
+            "total": 39
+          },
+          "route": {
+            "rates": [
+              "aig-015",
+              "aig-027",
+              "aig-028",
+              "aig-030",
+              "aig-055",
+              "aig-057",
+              "aig-058",
+              "aig-059",
+              "aig-060",
+              "aig-066",
+              "aig-067",
+              "aig-068",
+              "aig-078",
+              "aig-080",
+              "aig-092",
+              "aig-099",
+              "aig-130"
+            ],
+            "reussis": 113,
+            "total": 130
+          },
+          "sans_note_a_tort": {
+            "rates": [
+              "aig-015",
+              "aig-058"
+            ],
+            "reussis": 128,
+            "total": 130
+          }
+        },
+        "naviguer": {
+          "route": {
+            "rates": [
+              "aig-027",
+              "aig-028",
+              "aig-030"
+            ],
+            "reussis": 13,
+            "total": 16
+          },
+          "sans_note_a_tort": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          }
+        },
+        "noter_repas": {
+          "route": {
+            "rates": [],
+            "reussis": 14,
+            "total": 14
+          },
+          "sans_note_a_tort": {
+            "rates": [],
+            "reussis": 14,
+            "total": 14
+          }
+        },
+        "ordres_mixtes": {
+          "difficulte": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "donnees": {
+            "rates": [
+              "aig-055",
+              "aig-058",
+              "aig-060"
+            ],
+            "reussis": 1,
+            "total": 4
+          },
+          "route": {
+            "rates": [
+              "aig-055",
+              "aig-057",
+              "aig-058",
+              "aig-059",
+              "aig-060"
+            ],
+            "reussis": 7,
+            "total": 12
+          },
+          "sans_note_a_tort": {
+            "rates": [
+              "aig-058"
+            ],
+            "reussis": 11,
+            "total": 12
+          }
+        },
+        "questions": {
+          "difficulte": {
+            "rates": [
+              "aig-008",
+              "aig-013",
+              "aig-017"
+            ],
+            "reussis": 14,
+            "total": 17
+          },
+          "donnees": {
+            "rates": [
+              "aig-006"
+            ],
+            "reussis": 16,
+            "total": 17
+          },
+          "route": {
+            "rates": [
+              "aig-015"
+            ],
+            "reussis": 17,
+            "total": 18
+          },
+          "sans_note_a_tort": {
+            "rates": [
+              "aig-015"
+            ],
+            "reussis": 17,
+            "total": 18
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "aiguillage",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

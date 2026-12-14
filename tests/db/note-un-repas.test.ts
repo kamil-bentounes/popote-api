@@ -312,15 +312,22 @@ describe('les refus : un statut, l’écriture annulée, le morceau relu sur l�
     expect(soirChili).toMatchObject({ status: 'ok', entry: { id } })
   })
 
-  it('aucun plat sur ce repas (pas de case, une case sans barquette, un repas sauté) : aucun_plat_prevu', async () => {
+  it('une part que le foyer n\'a pas : aucun_plat_prevu', async () => {
     const { sam } = await foyer('sans-plat')
-    const lasagnes = await part(sam)
-    expect(await note(sam, { items: mange(lasagnes) })).toMatchObject({ status: 'aucun_plat_prevu' })
     await repas(sam, AUJOURDHUI, 'diner', 'prevu', null)
-    expect(await note(sam, { items: mange(lasagnes) })).toMatchObject({ status: 'aucun_plat_prevu' })
+    expect(await note(sam, { items: mange(randomUUID()) })).toMatchObject({ status: 'aucun_plat_prevu' })
+    expect(await saisies(sam)).toEqual([])
+  })
+
+  it('une part du foyer que le repas ne porte plus (pas de case, une case vidée, un repas sauté) : repas_change', async () => {
+    const { sam } = await foyer('plus-prevu')
+    const lasagnes = await part(sam)
+    expect(await note(sam, { items: mange(lasagnes) })).toMatchObject({ status: 'repas_change' })
+    await repas(sam, AUJOURDHUI, 'diner', 'prevu', null)
+    expect(await note(sam, { items: mange(lasagnes) })).toMatchObject({ status: 'repas_change' })
     await repas(sam, AUJOURDHUI, 'dejeuner', 'saute', lasagnes)
     const r = await note(sam, { meal: 'dejeuner', items: mange(lasagnes) })
-    expect(r.status).toBe('aucun_plat_prevu')
+    expect(r.status).toBe('repas_change')
     expect(r.today!.meal_row.state).toBe('nothing_planned')
     expect(await saisies(sam)).toEqual([])
     expect(await etatDe(lasagnes)).toBe('au_frais')

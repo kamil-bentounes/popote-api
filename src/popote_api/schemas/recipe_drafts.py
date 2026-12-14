@@ -28,7 +28,7 @@ from popote_api.domain.recipes.quantity import Container, LineState
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.household_learning import Grams
-from popote_api.schemas.recipes import IngredientFood, ServingValues, ValuesUnknown
+from popote_api.schemas.recipes import Appliance, IngredientFood, ServingValues, ValuesUnknown
 
 TITLE_MAX: Final = 120
 LINE_MAX: Final = 200
@@ -49,7 +49,6 @@ TEMPERATURE_MAX: Final = 1000
 # et le saut de ligne d'un texte collé passent.
 TEXT: Final = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"
 
-Appliance = Literal["four", "plaques"]
 Source = Literal["text", "link", "dictation", "photo", "manual", "invented", "correction"]
 SOURCE = (
     "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; "
@@ -174,6 +173,7 @@ ReadingFailure = Literal[
     "declined",
     "quota_exhausted",
     "assistant_limited",
+    "not_yet",
     "unavailable",
 ]
 
@@ -359,7 +359,7 @@ class ConfirmFoodQuestion(Sortie):
     kind: Literal["confirm_food"] = "confirm_food"
     ingredient_id: UUID
     choices: list[IngredientFood] = Field(
-        description="Les aliments les plus proches ; « Autre » : une recherche."
+        description="L'aliment de la ligne, puis les plus proches lus ; « Autre » : une recherche."
     )
 
 
@@ -495,7 +495,8 @@ class FailedDraft(_DraftHead):
         description="`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : "
         "la page ne se lit pas ; `not_held` : aucune invention n'a tenu ; `declined` : le modèle a refusé "
         "l'envie ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se "
-        "repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée."
+        "repose ; `not_yet` : Popote ne sait pas encore faire cette lecture (aucun modèle admis) ; "
+        "`unavailable` : l'assistant est en pause, ou la lecture a été coupée."
     )
 
 
@@ -519,7 +520,8 @@ class ReadyDraft(_DraftHead):
     steps: list[DraftStep]
     values: ServingValues | None
     values_unknown: ValuesUnknown | None = Field(
-        description="`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres."
+        description="`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres. "
+        "Nul avec `values` : rien à peser encore (aucun ingrédient, ou des assaisonnements seuls)."
     )
     questions: list[DraftQuestion] = Field(
         description="Ce qui manque, dans l'ordre où le demander ; une réponse ne vaut que pour la première."

@@ -741,7 +741,7 @@ recettes ».
 | API5 Autorisation au niveau fonction | Routes `/internal/*` signées à part, contexte service en liste fermée (§ 5.1) |
 | API6 Flux métier sensibles | Connexion, demande de code, invitations et appels au modèle freinés |
 | API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés (§ 6.3) |
-| API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` tant que la session n'est pas validée (`normes-api.md` § 3.10) |
+| API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` à qui n'a pas de session ouverte (`normes-api.md` § 3.10) |
 | API9 Inventaire | Le contrat OpenAPI est l'inventaire ; essai et prod séparés ; Edge Functions et clés historiques supprimées à la bascule |
 | API10 Consommation d'API tierces | Réponses des modèles et des fournisseurs validées par schéma, délais, coupe-circuit ; une sortie de modèle ne décide jamais d'un droit ni d'une requête |
 
@@ -808,7 +808,8 @@ l'administration exige les deux : sinon l'application démarre avec un avertisse
 #### Secrets de la banque (`src/popote_api/infra/jwt_banque.py`, `secrets_banque.py`)
 
 Lecture des comptes par Enable Banking : l'application ne lit que les trois secrets ci-dessous (et l'identifiant de l'application, qui n'est pas un secret), posés par
-`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque). Sans eux, `POPOTE_BANK_PROVIDER`
+`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque ; avec `--cle`, la clé privée est
+celle que le propriétaire garde sur son poste dans un fichier à lui seul, `chmod 600` exigé). Sans eux, `POPOTE_BANK_PROVIDER`
 vaut `aucun` et l'application démarre sans banque. `enable_banking` exige les trois et l'identifiant : tout ou rien ; une
 valeur non résolue (`@Microsoft.KeyVault(`) ou de longueur fausse refuse le démarrage en nommant la variable,
 jamais sa valeur ; `faux` (le prestataire des tests) est refusé hors local.
@@ -1111,8 +1112,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   `enveloppe_du_code`, `enveloppe_de_l_invitation` et `enveloppe_de_l_avis` la fabriquent (cachet privé au module ; tests d'architecture : aucun autre appel,
   aucun autre fichier ne nomme le cachet, et un fichier `infra/mail_*.py` ne lit ni `.code`, ni `.lien`, ni un prénom, ni `MessageCode`), l'objet est vérifié contre
   les gabarits d'objet (`objet_admis`) et doit être un `str` exact. Les objets sont fixes, sauf un : celui de l'invitation, « {Hôte}
-  t'a gardé une place en cuisine », où l'hôte est le **seul** prénom admis (jamais celui de l'invité), filtré par `prenom_valide`, 30 caractères
-  au plus ; refusé, l'objet de repli « Une place t'attend en cuisine » s'applique. Jamais de code ni de lien dans un objet. `envoie_sans_remonter(envoyer,
+  t’a gardé une place en cuisine », où l'hôte est le **seul** prénom admis (jamais celui de l'invité), filtré par `prenom_valide`, 30 caractères
+  au plus ; refusé, l'objet de repli « Une place t’attend en cuisine » s'applique. Jamais de code ni de lien dans un objet. `envoie_sans_remonter(envoyer,
   message, quoi)` est l'enveloppe de la tâche d'arrière-plan : `quoi` est un `TypeDeMail` (`code`, `invitation`, `avis`, ou ces trois littéraux ; liste fermée,
   vérifiée à l'exécution, appariée au type exact du message : aucune adresse ni aucun code ne peut entrer dans le journal par là) ; elle
   journalise le type de l'erreur seul et borne l'envoi par son propre délai (20 s, sous les 25 s de la requête et au-dessus des 15 s de
@@ -2134,7 +2135,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
   (l'avis est la seule différence avec l'ancienne `delete_my_account`).
 
-### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/stockage.py`)
+### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/storage.py`)
 
 - **Ce qui sort** : ce que la base garde de la personne, ni plus ni moins. Ses données (avec un profil,
   `export_de_la_personne` de § 4.29 ; sans profil, la copie faite au départ, jamais relue des tables : elle doublerait
@@ -2181,8 +2182,9 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   - **Le stockage** : l'API lit `/storage/v1/object/authenticated/<seau>/<nom>` avec la clé secrète (`apikey`, comme
     l'admin d'Auth), sans suivre de redirection ni lire le proxy de l'environnement, `Accept-Encoding: identity` (une
     réponse compressée est un `503`) ; délais de 3 s à la connexion et de 10 s par lecture, 12 s pour l'ouverture.
-    Un objet absent du stockage rend `404` ; tout autre écart, `503 stockage_indisponible` (le journal porte le statut
-    ou le type d'erreur, jamais l'adresse ni la clé). Sans clé configurée, `503`.
+    Un objet absent du stockage (`404`, ou `400` et `NoSuchKey` selon sa version) rend `404` ; tout autre écart,
+    `503 stockage_indisponible` (le journal porte le statut ou le type d'erreur, jamais l'adresse ni la clé). Sans clé
+    configurée, `503`. Un seul client pour l'image d'une recette et pour l'export (`infra/storage.py`).
   - **En flux** : des morceaux de 64 Kio au plus, jamais le fichier entier en mémoire ; `Content-Length` repris du
     stockage ; la connexion au stockage se rend même si le client part avant la fin (`_PhotoEnFlux`). La connexion à
     la base revient au pool avant la première lecture du stockage (`RouteSansTransaction`).

@@ -27,7 +27,10 @@ class MenuFilterChoice(Entree):
         description="Le code d'un appareil du catalogue : au moins un plat du menu s'en sert.",
     )
     max_minutes: int | None = Field(
-        default=None, ge=1, le=MAX_MINUTES, description="Chaque recette proposée tient dans ce temps."
+        default=None,
+        ge=1,
+        le=MAX_MINUTES,
+        description="Chaque recette proposée est prête dans ce temps, en tout.",
     )
 
 
@@ -117,7 +120,7 @@ class LikedReason(Sortie):
 
 
 class QuickReason(Sortie):
-    """« Prête en N min »."""
+    """« Prête en N min » : son temps en tout, du premier geste à la fin de la dernière étape."""
 
     code: Literal["quick"]
     minutes: int
@@ -171,7 +174,7 @@ class MenuFilterSet(Sortie):
     exclude_dish_types: list[DishType] = Field(description="Rangés par code.")
     exclude_foods: list[UUID] = Field(description="Rangés.")
     want_appliance: str | None = Field(description="Un code d'appareil : au moins un plat du menu s'en sert.")
-    max_minutes: int | None = Field(description="Chaque recette proposée tient dans ce temps.")
+    max_minutes: int | None = Field(description="Chaque recette proposée est prête dans ce temps, en tout.")
 
 
 class ExcludedFood(Sortie):
@@ -216,7 +219,11 @@ class MenuProposal(Sortie):
 
 class MenuConfirmation(Entree):
     key: UUID = Field(description="L'identifiant du geste, créé par l'écran ; le même rejoue la validation.")
-    menu_hash: str = Field(pattern="^[0-9a-f]{64}$", description="L'empreinte du menu proposé.")
+    menu_hash: str | None = Field(
+        None,
+        pattern="^[0-9a-f]{64}$",
+        description="L'empreinte du menu proposé ; absente, le menu retenu à la main est validé tel quel.",
+    )
 
 
 class ConfirmedMenu(Sortie):

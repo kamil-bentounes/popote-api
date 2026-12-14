@@ -150,7 +150,7 @@ Deno.serve(async (req) => {
 
   const ingredients = (r.valeur.ingredients ?? []).slice(0, 60).map((brut, i) => {
     const ligne = analyser(brut)
-    const corr = ligne.forme === 'section' ? null : rattacher(ligne.aliment, index)
+    const corr = ligne.forme === 'section' ? null : rattacher(ligne.aliment, index, { etats: ligne.etats })
     return {
       ordinal: i + 1,
       raw_text: brut,

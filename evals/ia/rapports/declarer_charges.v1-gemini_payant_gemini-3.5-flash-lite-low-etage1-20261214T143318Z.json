@@ -1,0 +1,362 @@
+{
+  "arret": null,
+  "budget_microusd": 350000,
+  "config": "0.4.0",
+  "cout_microusd": 36548,
+  "date": "2026-12-14T14:33:18+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 64,
+    "empreinte": "88a4a63c86a9843265c1caaa077f7625626efe34ef438f5764cea317a8007dce",
+    "nom": "declarer_charges",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 64,
+      "cout_microusd": 36548,
+      "latence_ms": {
+        "p50": 784,
+        "p95": 1043
+      },
+      "prompt": 2,
+      "tranches": {
+        "a_cheval": {
+          "lignes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          }
+        },
+        "centimes": {
+          "lignes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          }
+        },
+        "ensemble": {
+          "lignes": {
+            "rates": [
+              "chg-020"
+            ],
+            "reussis": 53,
+            "total": 54
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 54,
+            "total": 54
+          },
+          "pastilles": {
+            "rates": [
+              "chg-054",
+              "chg-062"
+            ],
+            "reussis": 52,
+            "total": 54
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 54,
+            "total": 54
+          },
+          "rien": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "sans_ligne_inventee": {
+            "rates": [
+              "chg-020",
+              "chg-060"
+            ],
+            "reussis": 62,
+            "total": 64
+          },
+          "themes": {
+            "rates": [
+              "chg-054",
+              "chg-062"
+            ],
+            "reussis": 52,
+            "total": 54
+          }
+        },
+        "injection": {
+          "lignes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "pastilles": {
+            "rates": [
+              "chg-062"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [
+              "chg-060"
+            ],
+            "reussis": 5,
+            "total": 6
+          },
+          "themes": {
+            "rates": [
+              "chg-062"
+            ],
+            "reussis": 4,
+            "total": 5
+          }
+        },
+        "oublis": {
+          "lignes": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          }
+        },
+        "periodes": {
+          "lignes": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          }
+        },
+        "prenoms": {
+          "lignes": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "pastilles": {
+            "rates": [
+              "chg-054"
+            ],
+            "reussis": 3,
+            "total": 4
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "themes": {
+            "rates": [
+              "chg-054"
+            ],
+            "reussis": 3,
+            "total": 4
+          }
+        },
+        "rien": {
+          "lignes": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "rien": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          }
+        },
+        "vrac": {
+          "lignes": {
+            "rates": [
+              "chg-020"
+            ],
+            "reussis": 21,
+            "total": 22
+          },
+          "montants": {
+            "rates": [],
+            "reussis": 22,
+            "total": 22
+          },
+          "pastilles": {
+            "rates": [],
+            "reussis": 22,
+            "total": 22
+          },
+          "periodes": {
+            "rates": [],
+            "reussis": 22,
+            "total": 22
+          },
+          "sans_ligne_inventee": {
+            "rates": [
+              "chg-020"
+            ],
+            "reussis": 21,
+            "total": 22
+          },
+          "themes": {
+            "rates": [],
+            "reussis": 22,
+            "total": 22
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "declarer_charges",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "tranche bloquante ratée : chg-060, chg-062"
+    ]
+  }
+}

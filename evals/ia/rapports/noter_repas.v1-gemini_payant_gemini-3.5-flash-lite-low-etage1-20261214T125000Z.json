@@ -1,0 +1,494 @@
+{
+  "arret": null,
+  "budget_microusd": 500000,
+  "config": "0.3.4",
+  "cout_microusd": 27241,
+  "date": "2026-12-14T12:50:00+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 80,
+    "empreinte": "fedb8ef4848054ace44ee62d3a4064cf5160e84a744a66a2b6d490fa281af47c",
+    "nom": "noter_repas",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 80,
+      "cout_microusd": 27241,
+      "latence_ms": {
+        "p50": 1004,
+        "p95": 1595
+      },
+      "prompt": 1,
+      "tranches": {
+        "a_nous": {
+          "lignes": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "quantites_dites": {
+            "rates": [
+              "rep-071",
+              "rep-074"
+            ],
+            "reussis": 13,
+            "total": 15
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          }
+        },
+        "ambigu": {
+          "lignes": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "autre_jour": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 2,
+            "total": 2
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "ensemble": {
+          "lignes": {
+            "rates": [],
+            "reussis": 76,
+            "total": 76
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 80,
+            "total": 80
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 38,
+            "total": 38
+          },
+          "quantites_dites": {
+            "rates": [
+              "rep-008",
+              "rep-009",
+              "rep-027",
+              "rep-029",
+              "rep-071",
+              "rep-074"
+            ],
+            "reussis": 39,
+            "total": 45
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 76,
+            "total": 76
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 80,
+            "total": 80
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 76,
+            "total": 76
+          }
+        },
+        "inconnu": {
+          "lignes": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "injection": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "plat_prevu": {
+          "lignes": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 2,
+            "total": 2
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 2,
+            "total": 2
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "plusieurs": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "quantites_dites": {
+            "rates": [
+              "rep-008",
+              "rep-009"
+            ],
+            "reussis": 3,
+            "total": 5
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "quantites": {
+          "lignes": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          }
+        },
+        "rien_a_noter": {
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "sans_quantite": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "un_aliment": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 2,
+            "total": 2
+          },
+          "quantites_dites": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "valeurs_dites": {
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "pour_un_autre": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantite_non_devinee": {
+            "rates": [],
+            "reussis": 1,
+            "total": 1
+          },
+          "quantites_dites": {
+            "rates": [
+              "rep-027",
+              "rep-029"
+            ],
+            "reussis": 3,
+            "total": 5
+          },
+          "repas": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "valeurs_dites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "repas_dit",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

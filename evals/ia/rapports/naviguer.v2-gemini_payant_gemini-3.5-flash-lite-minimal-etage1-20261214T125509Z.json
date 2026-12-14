@@ -1,0 +1,165 @@
+{
+  "arret": null,
+  "budget_microusd": 250000,
+  "config": "0.3.4",
+  "cout_microusd": 62185,
+  "date": "2026-12-14T12:55:09+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 140,
+    "empreinte": "fd0c4a1ff87fec1e857649668655ea7dc989032c8233dd4101f41909f25e1ef2",
+    "nom": "naviguer",
+    "version": 2
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 140,
+      "cout_microusd": 62185,
+      "latence_ms": {
+        "p50": 595,
+        "p95": 752
+      },
+      "prompt": 1,
+      "tranches": {
+        "a_nous": {
+          "action": {
+            "rates": [
+              "nav-111",
+              "nav-112",
+              "nav-113",
+              "nav-114",
+              "nav-115",
+              "nav-116",
+              "nav-117",
+              "nav-118",
+              "nav-119",
+              "nav-120"
+            ],
+            "reussis": 50,
+            "total": 60
+          }
+        },
+        "ambigu": {
+          "action": {
+            "rates": [
+              "nav-073",
+              "nav-074",
+              "nav-075",
+              "nav-076",
+              "nav-077",
+              "nav-078",
+              "nav-079",
+              "nav-080"
+            ],
+            "reussis": 0,
+            "total": 8
+          }
+        },
+        "audit": {
+          "action": {
+            "rates": [
+              "nav-002",
+              "nav-004",
+              "nav-005"
+            ],
+            "reussis": 17,
+            "total": 20
+          }
+        },
+        "ensemble": {
+          "action": {
+            "rates": [
+              "nav-002",
+              "nav-004",
+              "nav-005",
+              "nav-024",
+              "nav-029",
+              "nav-068",
+              "nav-069",
+              "nav-071",
+              "nav-073",
+              "nav-074",
+              "nav-075",
+              "nav-076",
+              "nav-077",
+              "nav-078",
+              "nav-079",
+              "nav-080",
+              "nav-111",
+              "nav-112",
+              "nav-113",
+              "nav-114",
+              "nav-115",
+              "nav-116",
+              "nav-117",
+              "nav-118",
+              "nav-119",
+              "nav-120"
+            ],
+            "reussis": 114,
+            "total": 140
+          }
+        },
+        "fautes": {
+          "action": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        },
+        "hors_liste": {
+          "action": {
+            "rates": [
+              "nav-068",
+              "nav-069",
+              "nav-071"
+            ],
+            "reussis": 5,
+            "total": 8
+          }
+        },
+        "intentions": {
+          "action": {
+            "rates": [
+              "nav-024",
+              "nav-029"
+            ],
+            "reussis": 10,
+            "total": 12
+          }
+        },
+        "noms_exacts": {
+          "action": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          }
+        },
+        "oral": {
+          "action": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        },
+        "synonymes": {
+          "action": {
+            "rates": [],
+            "reussis": 9,
+            "total": 9
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "aiguillage",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

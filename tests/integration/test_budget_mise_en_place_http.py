@@ -307,9 +307,16 @@ async def test_une_ecriture_du_plan_exige_sa_version(monde: Monde) -> None:
     moi = await monde.sam.ma_place()
     chemin = f"{SEATS}/{moi}/income"
     assert (await monde.sam.ecrit("PUT", chemin, revenu(100))).status_code == 428
-    for mauvais in ("*", 'W/"v1"', '"3"', '"v1", "v2"', '"v99999999999"'):
+    for mauvais, statut in (
+        ("*", 428),
+        ('W/"v1"', 409),  # aucune version : le plan répond comme à une version périmée, `plan_perime`
+        ('"3"', 409),
+        ('"v99999999999"', 409),
+        ('"v1", "v2"', 400),
+        ('"v1" "v2"', 400),
+    ):
         reponse = await monde.sam.ecrit("PUT", chemin, revenu(100), **{"If-Match": mauvais})
-        assert reponse.status_code == 400, mauvais
+        assert reponse.status_code == statut, mauvais
 
 
 @pytest.mark.parametrize("centimes", [-1, 10_000_000])
@@ -415,6 +422,25 @@ async def test_une_charge_qui_ne_tombe_pas_chaque_mois_dit_son_echeance(monde: M
     avec = await monde.sam.pose(charge(code="water", label="Eau", period="quarter", due_month=3))
     assert avec.status_code == 201
     assert avec.json()["due_month"] == 3
+
+
+async def test_chaque_charge_dit_sa_part_d_un_mois_arrondie_au_centime_superieur(monde: Monde) -> None:
+    copro = await monde.sam.pose(
+        charge(code="condo", label="Copropriété", period="quarter", due_month=1,
+               amount={"amount_cents": 24100, "currency": "EUR"})
+    )  # fmt: skip
+    assert copro.json()["monthly"] == {"amount_cents": 8034, "currency": "EUR"}
+    corrigee = await monde.lea.ecrit(
+        "PATCH",
+        f"{CHARGES}/{copro.json()['id']}",
+        {"period": "year", "amount": {"amount_cents": 10000, "currency": "EUR"}},
+        **{"If-Match": '"v1"'},
+    )
+    assert corrigee.json()["monthly"] == {"amount_cents": 834, "currency": "EUR"}
+    await monde.sam.pose(charge(amount={"amount_cents": 6500, "currency": "EUR"}))
+    mensuels = {"amount_cents": 834, "currency": "EUR"}, {"amount_cents": 6500, "currency": "EUR"}
+    assert tuple(c["monthly"] for c in (await monde.lea.lit(SETUP)).json()["charges"]) == mensuels
+    assert tuple(c["monthly"] for c in (await monde.lea.lit(CHARGES)).json()["items"]) == mensuels
 
 
 @pytest.mark.parametrize(

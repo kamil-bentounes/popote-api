@@ -39,19 +39,19 @@ if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le
 OBJET_DU_CODE: Final = "Ton code de connexion Popote"
 OBJET_DU_CODE_DE_REAUTH: Final = "Confirme ton geste sur Popote"
 OBJET_DU_CODE_D_INVITATION: Final = "Ton code pour rejoindre Popote"
-OBJET_DE_L_INVITATION_DE_REPLI: Final = "Une place t'attend en cuisine"
+OBJET_DE_L_INVITATION_DE_REPLI: Final = "Une place t’attend en cuisine"
 # Le seul objet qui porte une variable : le prénom de l'HÔTE (jamais celui de l'invité), par `prenom_valide`.
-SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t'a gardé une place en cuisine"
+SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t’a gardé une place en cuisine"
 OBJET_DE_LA_CONNEXION_PAR_CODE: Final = "Nouvelle connexion à ton compte Popote"
-OBJET_DE_LA_CLE_AJOUTEE: Final = "Une clé d'accès a été ajoutée à Popote"
-OBJET_DE_LA_CLE_SUPPRIMEE: Final = "Une clé d'accès a été retirée de Popote"
+OBJET_DE_LA_CLE_AJOUTEE: Final = "Une clé d’accès a été ajoutée à Popote"
+OBJET_DE_LA_CLE_SUPPRIMEE: Final = "Une clé d’accès a été retirée de Popote"
 OBJET_DE_LA_DEMANDE_DE_LIEN: Final = "Une demande de nouveau lien"
-OBJET_DU_RETRAIT_DE_REPLI: Final = "Tu n'es plus dans ton foyer Popote"
+OBJET_DU_RETRAIT_DE_REPLI: Final = "Tu n’es plus dans ton foyer Popote"
 # Comme l'invitation : le prénom de la personne restée dans le foyer, le seul prénom admis dans cet objet.
-DEBUT_DE_L_OBJET_DU_RETRAIT: Final = "Tu n'es plus dans le foyer de "
+DEBUT_DE_L_OBJET_DU_RETRAIT: Final = "Tu n’es plus dans le foyer de "
 OBJET_DU_DEPART_DE_L_AUTRE: Final = "Un départ dans ton foyer"
-OBJET_DU_RAPPEL_D_EFFACEMENT: Final = "Ton compte Popote s'efface dans 7 jours"
-REPLI_DU_PRENOM: Final = "Quelqu'un"
+OBJET_DU_RAPPEL_D_EFFACEMENT: Final = "Ton compte Popote s’efface dans 7 jours"
+REPLI_DU_PRENOM: Final = "Quelqu’un"
 LONGUEUR_MAX_DU_PRENOM: Final = 30
 _SEPARATEURS_DU_PRENOM: Final = frozenset(" -'\u2019")  # espace, tiret, apostrophes droite et typographique
 MARQUES_DE_SUITE_MAX: Final = (
@@ -134,19 +134,19 @@ def texte_du_code(message: "MessageCode") -> str:
     minutes = f"{message.validite_min} minute{'s' if message.validite_min > 1 else ''}"
     if message.but == "reauth":
         return enroule(
-            f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d'accès, "
+            f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d’accès, "
             f"suppression du compte) demandé depuis une session déjà ouverte. Il est valable {minutes}. "
-            "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
+            "Ne le donne à personne. Si ce n’est pas toi, ferme tes sessions dans « Mes appareils »."
         )
     if message.but == "invitation":
         return enroule(
             f"Ton code Popote est {message.code}. Il confirme que cette adresse est bien la tienne, pour "
             f"rejoindre un foyer sur Popote. Il est valable {minutes}. Ne le donne à personne. "
-            "Si tu n'attendais pas cette invitation, ignore ce message."
+            "Si tu n’attendais pas cette invitation, ignore ce message."
         )
     return enroule(
         f"Ton code Popote est {message.code}. Il est valable {minutes}. "
-        "Si tu n'as rien demandé, ignore ce message."
+        "Si tu n’as rien demandé, ignore ce message."
     )
 
 
@@ -160,10 +160,10 @@ def texte_de_l_invitation(message: "MessageInvitation") -> str:
     return "\n\n".join(
         [
             f"Bonjour {invite}," if invite else "Bonjour,",
-            enroule(f"{hote} t'invite à rejoindre son foyer sur Popote."),
+            enroule(f"{hote} t’invite à rejoindre son foyer sur Popote."),
             enroule(f"Pour accepter, ouvre ce lien : {message.lien}"),
             enroule(
-                f"Ce lien est valable jusqu'au {_date(message.expire_le)}. Si tu en as reçu un autre avant, "
+                f"Ce lien est valable jusqu’au {_date(message.expire_le)}. Si tu en as reçu un autre avant, "
                 "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
             ),
         ]
@@ -185,29 +185,29 @@ _SYSTEMES: Final = {
 }
 _CE_QUI_S_EST_PASSE: Final = {
     "connexion_par_code": (
-        "Une connexion vient d'avoir lieu sur ton compte Popote, avec un code reçu par mail."
+        "Une connexion vient d’avoir lieu sur ton compte Popote, avec un code reçu par mail."
     ),
-    "cle_ajoutee": "Une clé d'accès vient d'être ajoutée à ton compte Popote.",
-    "cle_supprimee": "Une clé d'accès vient d'être retirée de ton compte Popote.",
+    "cle_ajoutee": "Une clé d’accès vient d’être ajoutée à ton compte Popote.",
+    "cle_supprimee": "Une clé d’accès vient d’être retirée de ton compte Popote.",
 }
 _SI_C_EST_TOI: Final = {
-    "connexion_par_code": "C'est toi ? Tu n'as rien à faire.",
-    "cle_ajoutee": "Si c'est toi, tu n'as rien à faire.",
-    "cle_supprimee": "Si c'est toi, tu n'as rien à faire.",
+    "connexion_par_code": "C’est toi ? Tu n’as rien à faire.",
+    "cle_ajoutee": "Si c’est toi, tu n’as rien à faire.",
+    "cle_supprimee": "Si c’est toi, tu n’as rien à faire.",
 }
 # La clé d'un voleur survit à la fermeture des sessions : l'avis d'un ajout dit de la retirer d'abord.
 _SI_CE_N_EST_PAS_TOI: Final = {
     "connexion_par_code": (
-        "Ce n'est pas toi ? Ouvre Popote, ferme tes sessions dans « Mes appareils », "
+        "Ce n’est pas toi ? Ouvre Popote, ferme tes sessions dans « Mes appareils », "
         "puis change le mot de passe de ta boîte mail."
     ),
     "cle_ajoutee": (
-        "Si ce n'est pas toi : ouvre Popote, retire la clé que tu ne reconnais pas, "
+        "Si ce n’est pas toi : ouvre Popote, retire la clé que tu ne reconnais pas, "
         "puis ferme tes sessions dans « Mes appareils »."
     ),
     "cle_supprimee": (
-        "Si ce n'est pas toi : ouvre Popote, ferme tes sessions dans « Mes appareils » "
-        "et vérifie tes clés d'accès."
+        "Si ce n’est pas toi : ouvre Popote, ferme tes sessions dans « Mes appareils » "
+        "et vérifie tes clés d’accès."
     ),
 }
 _OBJET_DE_L_AVIS: Final = {
@@ -351,9 +351,9 @@ def contenu_du_code(message: "MessageCode") -> Contenu:
             "rose",
             "Confirme ton geste",
             (
-                "Voici ton code. Il confirme un geste sensible (clé d'accès, suppression du compte) demandé "
+                "Voici ton code. Il confirme un geste sensible (clé d’accès, suppression du compte) demandé "
                 f"depuis une session déjà ouverte. Il est valable {minutes}.",
-                "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils ».",
+                "Ne le donne à personne. Si ce n’est pas toi, ferme tes sessions dans « Mes appareils ».",
             ),
             message.code,
         )
@@ -364,7 +364,7 @@ def contenu_du_code(message: "MessageCode") -> Contenu:
             (
                 "Voici ton code. Il confirme que cette adresse est bien la tienne, pour rejoindre un foyer "
                 f"sur Popote. Il est valable {minutes}.",
-                "Ne le donne à personne. Si tu n'attendais pas cette invitation, ignore ce message.",
+                "Ne le donne à personne. Si tu n’attendais pas cette invitation, ignore ce message.",
             ),
             message.code,
         )
@@ -373,7 +373,7 @@ def contenu_du_code(message: "MessageCode") -> Contenu:
         "Ton code de connexion",
         (
             f"Voici ton code. Il est valable {minutes}.",
-            "Tu n'as rien demandé ? Ne fais rien : personne n'entre sans ce code.",
+            "Tu n’as rien demandé ? Ne fais rien : personne n’entre sans ce code.",
         ),
         message.code,
     )
@@ -424,18 +424,18 @@ def lien_d_invitation_admis(lien: str, origines: frozenset[str]) -> bool:
 def contenu_de_l_invitation(message: "MessageInvitation") -> Contenu:
     invite = prenom_valide(message.prenom_invite)
     hote = prenom_affichable(message.prenom_hote)
-    titre = f"{invite}, {hote} t'a gardé une place !" if invite else f"{hote} t'a gardé une place !"
+    titre = f"{invite}, {hote} t’a gardé une place !" if invite else f"{hote} t’a gardé une place !"
     return Contenu(
         "soleil",
         titre,
         (
             "Vous cuisinez une fois, vous vous régalez toute la semaine. Je pèse tes barquettes rien que "
             "pour toi.",
-            f"{hote} t'invite à rejoindre son foyer sur Popote. Si tu ne connais pas cette personne, "
+            f"{hote} t’invite à rejoindre son foyer sur Popote. Si tu ne connais pas cette personne, "
             "ignore ce message.",
         ),
         bouton=Bouton(f"Rejoindre {hote}", message.lien),
-        note=f"Ce lien marche jusqu'au {_date(message.expire_le)}, et rien que pour toi.",
+        note=f"Ce lien marche jusqu’au {_date(message.expire_le)}, et rien que pour toi.",
     )
 
 
@@ -451,9 +451,9 @@ def enveloppe_de_l_invitation(
 
 
 _TITRE_DE_L_AVIS: Final = {
-    "connexion_par_code": "C'était bien toi ?",
-    "cle_ajoutee": "Une clé d'accès a été ajoutée",
-    "cle_supprimee": "Une clé d'accès a été retirée",
+    "connexion_par_code": "C’était bien toi ?",
+    "cle_ajoutee": "Une clé d’accès a été ajoutée",
+    "cle_supprimee": "Une clé d’accès a été retirée",
 }
 
 
@@ -496,8 +496,8 @@ def enveloppe_de_la_demande_de_lien(message: "MessageDemandeDeLien", origine: st
     contenu = Contenu(
         "soleil",
         "Une demande de nouveau lien",
-        (f"{demandeur} demande un nouveau lien. Son lien d'invitation ne marche plus.",),
-        bouton=_avec_bouton("Renvoyer l'invitation", origine, "/foyer"),
+        (f"{demandeur} demande un nouveau lien. Son lien d’invitation ne marche plus.",),
+        bouton=_avec_bouton("Renvoyer l’invitation", origine, "/foyer"),
     )
     return _enveloppe_composee(message.destinataire, OBJET_DE_LA_DEMANDE_DE_LIEN, contenu, origine)
 
@@ -507,7 +507,7 @@ def enveloppe_du_retrait(message: "MessageRetrait", origine: str | None = None) 
     reste = prenom_affichable(message.prenom_reste)
     contenu = Contenu(
         "ciel",
-        f"Tu n'es plus dans le foyer de {reste}",
+        f"Tu n’es plus dans le foyer de {reste}",
         ("Tu as 30 jours pour télécharger ce qui est à toi.",),
         bouton=_avec_bouton("Télécharger mes données", origine, "/sans-foyer"),
     )
@@ -534,9 +534,9 @@ def enveloppe_du_rappel_d_effacement(
 ) -> Enveloppe:
     contenu = Contenu(
         "ciel",
-        "Ton compte s'efface bientôt",
+        "Ton compte s’efface bientôt",
         (
-            f"Ton compte s'efface le {_jour(message.efface_le)}. Télécharge tes données, ou rejoins un "
+            f"Ton compte s’efface le {_jour(message.efface_le)}. Télécharge tes données, ou rejoins un "
             "foyer avec une nouvelle invitation.",
         ),
         bouton=_avec_bouton("Télécharger mes données", origine, "/sans-foyer"),

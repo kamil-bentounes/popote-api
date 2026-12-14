@@ -305,6 +305,20 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
     assert reponse.headers["cache-control"] == "no-store"
 
 
+async def test_la_fiche_ne_donne_pas_de_poids_a_une_part_achetee_sans_poids(frigo: Frigo) -> None:
+    sans_poids, pesee = frigo.parts(LASAGNES, 2)
+    # Acheté sans poids, une part garde `grams` à 1 (0270) : la fiche ne doit pas en faire « 1 g ».
+    frigo.fabrique.admin.execute(
+        "update public.portion set grams = 1, weight_known = false where id = %s", (sans_poids,)
+    )
+
+    reponse = await frigo.lit(plat(frigo.plat_de(sans_poids)), frigo.sam)
+
+    assert reponse.status_code == 200
+    poids = {p["portion_id"]: p["grams"] for p in reponse.json()["portions"]}
+    assert poids == {str(sans_poids): None, str(pesee): 340}
+
+
 async def test_la_fiche_rend_304_sur_la_meme_etiquette_puis_200_apres_un_changement(frigo: Frigo) -> None:
     (part,) = frigo.parts(LASAGNES, 1)
     dish = frigo.plat_de(part)

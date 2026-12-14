@@ -7,21 +7,30 @@ n'appartient qu'à lui, ou par le filtre `mine` d'un foyer neuf.
 import json
 import secrets
 import string
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
+from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 
 from popote_api.infra.db import Base
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+
+import recalcule_les_valeurs_des_recettes
+
 pytestmark = pytest.mark.integration
 
 WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+OWNER = {"POPOTE_ADMIN_DSN": DSN_ADMIN}
 
 
 @pytest.fixture
@@ -70,7 +79,7 @@ class Kitchen:
         catalogue = household is None
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings,"
-            " active_time_min, freezable, visibility, source_url)"
+            " for_you_min, freezable, visibility, source_url)"
             " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 recipe,
@@ -116,12 +125,13 @@ class Kitchen:
         quantity: float | None = None,
         unit: str | None = None,
         grams: float | None = None,
+        confidence: float | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_ingredient"
-            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference)"
-            " values (%s, %s, %s, %s, %s, %s, %s)",
-            (recipe, ordinal, text, food, quantity, unit, grams),
+            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference, confidence)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, food, quantity, unit, grams, confidence),
         )
 
     def step(
@@ -130,16 +140,32 @@ class Kitchen:
         ordinal: int,
         text: str,
         *,
-        minutes: int,
+        minutes: Decimal | int,
         load_type: str,
         appliance: str | None = None,
         temperature: int | None = None,
+        gestures: int | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, appliance_type, temperature_c) values (%s, %s, %s, %s, 'declaree', %s, %s, %s)",
-            (recipe, ordinal, text, minutes, load_type, appliance, temperature),
+            " load_type, appliance_type, temperature_c, gesture_min)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s)",
+            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures),
         )
+
+    def dependency(self, recipe: UUID, before: int, after: int) -> None:
+        self._admin.execute(
+            "insert into public.recipe_step_dependency (before_id, after_id)"
+            " select b.id, a.id from public.recipe_step b, public.recipe_step a"
+            " where b.recipe_id = %(recipe)s and b.ordinal = %(before)s"
+            " and a.recipe_id = %(recipe)s and a.ordinal = %(after)s",
+            {"recipe": recipe, "before": before, "after": after},
+        )
+
+    def in_all(self, recipe: UUID) -> Decimal | None:
+        row = self._admin.execute("select in_all_min from public.recipe where id = %s", (recipe,)).fetchone()
+        assert row is not None
+        return row[0]  # type: ignore[return-value]
 
     def nutrition(self, recipe: UUID, *, kcal: float, protein: float) -> None:
         self._admin.execute(
@@ -219,6 +245,22 @@ async def test_search_ignores_accents_and_ranks_by_the_words_found_in_the_title(
     assert page["next_cursor"] is None
 
 
+async def test_a_shared_recipe_without_servings_leaves_the_list_but_its_sheet_still_opens(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    token = _token()
+    written = kitchen.recipe(f"Wings {token}")
+    unwritten = kitchen.recipe(f"Wings {token} au four", servings=None)
+    own = kitchen.recipe(f"Wings {token} maison", household=member.household, servings=None)
+
+    page = await _page(application, member, q=token)
+    sheet = await _sheet(application, member, unwritten)
+
+    assert _ids(page) == [str(written), str(own)]
+    assert sheet.status_code == 200, sheet.text
+
+
 async def test_two_filters_combine(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
@@ -289,7 +331,7 @@ async def test_eleven_pages_follow_one_total_order_while_a_recipe_arrives(
         return (recipe != liked, minutes is None, minutes or 0, title, recipe)
 
     pages = [await _page(application, member, filters="mine")]
-    before = kitchen.recipe("aaa", household=member.household, minutes=0)
+    before = kitchen.recipe("aaa", household=member.household, minutes=1)
     after = kitchen.recipe("zut", household=member.household)
     while (cursor := pages[-1]["next_cursor"]) is not None:
         pages.append(await _page(application, member, filters="mine", cursor=cursor))
@@ -398,11 +440,11 @@ EGG_NUTRIENTS = {"energie_kcal": 140, "proteines_g": 12.5, "glucides_g": 0.5, "l
 FLOUR_NUTRIENTS = {"energie_kcal": 350, "proteines_g": 10, "glucides_g": 72, "lipides_g": 1, "fibres_g": 4}
 
 
-def _quiche(kitchen: Kitchen, household: UUID) -> UUID:
+def _quiche(kitchen: Kitchen, household: UUID | None, title: str = "Quiche") -> UUID:
     flour = kitchen.food("Farine", FLOUR_NUTRIENTS)
     egg = kitchen.food("Oeuf", EGG_NUTRIENTS)
     salt = kitchen.food("Sel", subgroup="sels")
-    recipe = kitchen.recipe("Quiche", household=household, servings=4)
+    recipe = kitchen.recipe(title, household=household, servings=4)
     kitchen.ingredient(recipe, 0, "200 g de farine", food=flour, quantity=200, unit="g", grams=200)
     kitchen.ingredient(recipe, 1, "3 oeufs", food=egg, quantity=3, grams=165)
     kitchen.ingredient(recipe, 2, "du sel", food=salt)
@@ -415,6 +457,43 @@ async def _sheet(
     application: httpx.AsyncClient, member: Member, recipe: UUID, **params: Any
 ) -> httpx.Response:
     return await application.get(f"/api/v1/recipes/{recipe}", params=params, headers=member.headers)
+
+
+async def test_once_recomputed_the_tile_and_protein_say_what_the_sheet_says(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    word = _token()
+    # Des valeurs écrites par l'ancienne appli, qui comptait une recette couverte aux trois quarts.
+    weighed = _quiche(kitchen, None, title=f"Quiche {word}")
+    kitchen.nutrition(weighed, kcal=512.5, protein=12.5)
+    doubtful = kitchen.recipe(f"Caviar {word}")
+    eggplant = kitchen.food("Aubergine", {"energie_kcal": 25, "proteines_g": 1})
+    kitchen.ingredient(doubtful, 0, "2 aubergines", food=eggplant, quantity=2, grams=500, confidence=0.5)
+    kitchen.nutrition(doubtful, kcal=60, protein=40)
+    recipes = ["--recette", str(weighed), "--recette", str(doubtful)]
+    said: list[str] = []
+
+    assert recalcule_les_valeurs_des_recettes.main(recipes, OWNER, said.append) == 0
+    assert _ids(await _page(application, member, q=word, filters="protein")) == [str(doubtful)]
+    assert recalcule_les_valeurs_des_recettes.main([*recipes, "--applique"], OWNER, said.append) == 0
+    assert recalcule_les_valeurs_des_recettes.main([*recipes, "--applique"], OWNER, said.append) == 1
+
+    tiles = {
+        item["id"]: (item["kcal"], item["protein_g"])
+        for item in (await _page(application, member, q=word))["items"]
+    }
+    sheets = {}
+    for recipe in (weighed, doubtful):
+        values = (await _sheet(application, member, recipe)).json()["values"]
+        sheets[str(recipe)] = (
+            (None, None) if values is None else (values["kcal"]["value"], values["protein_g"]["value"])
+        )
+    assert tiles == sheets == {str(weighed): (233, 10.2), str(doubtful): (None, None)}
+    assert _ids(await _page(application, member, q=word, filters="protein")) == []
+    assert (
+        "2 recettes lues : 1 valeur à écrire, 1 à effacer (la fiche les dit inconnues), 0 déjà juste." in said
+    )
 
 
 async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_a_half(
@@ -443,6 +522,69 @@ async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_
     assert sheet["values_unknown"] is None
     # Par part de la recette, quelles que soient les parts choisies : (700 + 231) / 4, l'oeuf à 10 % près.
     assert sheet["values"]["kcal"] == {"value": 233, "low": 227, "high": 239}
+
+
+async def test_the_tile_and_the_sheet_give_the_same_time_for_you(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    word = _token()
+    # Les gestes mesurés d'une étape (`gesture_min`, 0092) ne comptent pas : « pour toi », ce sont les étapes
+    # « tes gestes » et « à surveiller », chacune arrondie à la minute (spec Cuisiner § 4.3).
+    timed = kitchen.recipe(f"Mijoté {word}", household=member.household)
+    kitchen.step(timed, 0, "Émincer.", minutes=Decimal("4.5"), load_type="actif", gestures=6)
+    kitchen.step(timed, 1, "Saisir en remuant.", minutes=6, load_type="bloquant", appliance="plaques")
+    kitchen.step(timed, 2, "Laisser mijoter.", minutes=30, load_type="passif", gestures=3)
+    alone = kitchen.recipe(f"Caviar {word}", household=member.household)
+    kitchen.step(alone, 0, "Rôtir.", minutes=60, load_type="passif", appliance="four", gestures=2)
+
+    page = await _page(application, member, q=word)
+    tiles = {item["id"]: item["active_min"] for item in page["items"]}
+    sheets = {}
+    for recipe in (timed, alone):
+        response = await _sheet(application, member, recipe)
+        assert response.status_code == 200, response.text
+        sheets[str(recipe)] = response.json()["times"]["for_you"]
+
+    assert tiles == sheets == {str(timed): 11, str(alone): None}
+
+
+async def test_the_base_keeps_the_time_in_all_the_sheet_gives(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    # Râper attend l'émincé, pas le mijoté : on râpe pendant que ça mijote (47 min l'une après l'autre).
+    recipe = kitchen.recipe("Mijoté", household=member.household)
+    kitchen.step(recipe, 0, "Émincer.", minutes=Decimal("9.5"), load_type="actif")
+    kitchen.step(recipe, 1, "Laisser mijoter.", minutes=30, load_type="passif")
+    kitchen.step(recipe, 2, "Râper le fromage.", minutes=5, load_type="actif")
+    kitchen.step(recipe, 3, "Servir.", minutes=2, load_type="actif")
+    kitchen.dependency(recipe, 0, 2)
+    kitchen.dependency(recipe, 1, 3)
+    kitchen.dependency(recipe, 2, 3)
+
+    sheet = await _sheet(application, member, recipe)
+
+    assert sheet.status_code == 200, sheet.text
+    assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 42
+
+
+async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """Le catalogue repris de l'ancienne appli a aussi des blenders, des autocuiseurs… : la fiche se lit."""
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Velouté {_token()}", servings=4)
+    kitchen.step(recipe, 0, "Cuire les légumes.", minutes=20, load_type="passif", appliance="plaques")
+    kitchen.step(recipe, 1, "Mixer au blender.", minutes=2, load_type="actif", appliance="blender")
+
+    response = await _sheet(application, member, recipe)
+
+    assert response.status_code == 200, response.text
+    assert [(step["text"], step["appliance_type"]) for step in response.json()["steps"]] == [
+        ("Cuire les légumes.", "plaques"),
+        ("Mixer au blender.", None),
+    ]
 
 
 async def test_the_sheet_scales_the_duration_its_household_learned_or_said(
@@ -503,6 +645,17 @@ async def test_servings_go_from_one_to_twenty(
     assert (await _sheet(application, member, recipe, servings=20)).status_code == 200
 
 
+async def test_a_recipe_with_nothing_to_weigh_shows_no_values_rather_than_zero(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Soupe", household=member.household)
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert (sheet["ingredients"], sheet["values"], sheet["values_unknown"]) == ([], None, None)
+
+
 async def test_a_recipe_without_written_servings_reads_as_written_only(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
@@ -534,6 +687,30 @@ async def test_unknown_values_name_the_most_frequent_reason(
 
     assert (sheet["values"], sheet["values_unknown"]) == (None, {"reason": "not_recognized", "count": 2})
     assert [line["food"] for line in sheet["ingredients"][1:]] == [None, None]
+
+
+async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    chickpea = kitchen.food("Pois chiche, sec", subgroup="légumineuses")
+    recipe = kitchen.recipe("Houmous", household=member.household)
+    kitchen.ingredient(
+        recipe,
+        0,
+        "100 g Pois chiches (cuits)",
+        food=chickpea,
+        quantity=100,
+        unit="g",
+        grams=100,
+        confidence=0.5,
+    )
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert [(line["text"], line["state"], line["food"]) for line in sheet["ingredients"]] == [
+        ("100 g Pois chiches (cuits)", "to_confirm", None)
+    ]
 
 
 async def test_the_sheet_carries_the_preference_and_answers_304_to_its_etag(
@@ -648,8 +825,8 @@ async def test_a_preference_needs_a_version_and_a_known_kind(
     path = f"/api/v1/recipes/{recipe}/preference"
 
     missing = await _prefer(application, member, recipe, "like", None)
-    malformed = [
-        await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"')
+    not_a_version = [
+        await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"', "v0")
     ]
     invalid = [
         await application.put(
@@ -661,7 +838,7 @@ async def test_a_preference_needs_a_version_and_a_known_kind(
     ]
 
     assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
-    assert [response.status_code for response in malformed] == [400, 400, 400]
+    assert [response.status_code for response in not_a_version] == [428, 412, 412, 400]
     assert [response.status_code for response in invalid] == [422, 422, 422]
     assert (await _sheet(application, member, recipe)).json()["preference"] == {"kind": None, "version": 0}
 

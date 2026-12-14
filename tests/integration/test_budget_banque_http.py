@@ -26,7 +26,7 @@ from _banque_http import (  # noqa: F401
 )
 from _budget_http import SETUP, Acteur, Monde, monde  # noqa: F401
 
-from popote_api.infra.banque import BanqueDeLaListe, Demarrage
+from popote_api.infra.banque import AucuneBanque, BanqueDeLaListe, Demarrage
 from popote_api.infra.banque_fabrique import DispositifBancaire
 
 pytestmark = pytest.mark.integration
@@ -91,14 +91,33 @@ async def test_la_liste_lue_sert_encore_quand_la_banque_tombe(monde: Monde, banq
     assert (await monde.lea.lit(BANQUES)).status_code == 200
 
 
-async def test_une_banque_en_panne_ou_absente_rend_503(monde: Monde, banque: Banque) -> None:
+async def test_une_banque_en_panne_rend_503_a_reessayer(monde: Monde, banque: Banque) -> None:
     await appuie(banque, "/_test/panne")
     reponse = await monde.sam.lit(BANQUES)
     assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible")
+
+
+async def test_une_banque_pas_configuree_le_dit_a_part(monde: Monde, banque: Banque) -> None:
+    # Réessayer n'y change rien : le front annonce le branchement pour plus tard, sans « Réessayer ».
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
-    application.state.banque_configuree = DispositifBancaire(banque.client, None, None)
-    reponse = await monde.sam.lit(BANQUES)
-    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible")
+    application.state.banque_configuree = DispositifBancaire(AucuneBanque(), None, None)
+    for _ in range(2):
+        reponse = await monde.sam.lit(BANQUES)
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree")
+        assert "retry-after" not in reponse.headers
+    reponse = await monde.sam.ecrit("POST", ACCORDS, nouvel_accord())
+    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree")
+    assert banque.faux.etat.autorisations == {}
+
+
+async def test_sans_coffre_le_depart_dit_la_banque_pas_configuree(monde: Monde, banque: Banque) -> None:
+    await avec_un_budget(monde.sam)
+    application = monde.sam.client._transport.app  # type: ignore[attr-defined]
+    application.state.banque_configuree = replace(application.state.banque_configuree, coffre=None)
+    assert (await monde.sam.lit(BANQUES)).status_code == 200
+    reponse = await monde.sam.ecrit("POST", ACCORDS, nouvel_accord())
+    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree")
+    assert banque.faux.etat.autorisations == {}
 
 
 async def test_la_recherche_et_le_groupe_sont_bornes(monde: Monde, banque: Banque) -> None:
@@ -321,12 +340,14 @@ async def test_une_banque_trop_lente_rend_503_avant_que_la_transaction_ne_s_endo
         assert (liste.status_code, liste.json()["code"]) == (503, "banque_indisponible")
 
 
-async def test_sans_origine_du_front_le_depart_est_indisponible(monde: Monde, banque: Banque) -> None:
+async def test_sans_origine_du_front_le_depart_dit_la_banque_pas_configuree(
+    monde: Monde, banque: Banque
+) -> None:
     await avec_un_budget(monde.sam)
     application = monde.sam.client._transport.app  # type: ignore[attr-defined]
     application.state.settings = application.state.settings.model_copy(update={"public_base_url": None})
     reponse = await monde.sam.ecrit("POST", ACCORDS, nouvel_accord())
-    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible")
+    assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_non_configuree")
     assert banque.faux.etat.autorisations == {}
 
 

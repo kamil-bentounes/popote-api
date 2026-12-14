@@ -64,6 +64,7 @@ def recipe(number: int, **changes: object) -> Candidate:
         main_food=None,
         stock=(),
         minutes=30,
+        ready_minutes=30,
         protein_grams=None,
         energy_kcal=None,
         liked=False,
@@ -132,8 +133,13 @@ class TestExcluded:
         candidates = [recipe(1, ingredients=with_spinach), recipe(2, ingredients=(Ingredient(RICE, None),))]
         assert first_choices(candidates, context) == [2]
 
-    def test_a_recipe_longer_than_the_time_limit_never_is_offered(self) -> None:
-        candidates = [recipe(1, minutes=31), recipe(2, minutes=30), recipe(3, minutes=5)]
+    def test_a_recipe_not_ready_within_the_time_limit_never_is_offered(self) -> None:
+        # Une terrine : 4 min pour toi, mais 3 h 16 en tout (bain-marie, puis au frais).
+        candidates = [
+            recipe(1, minutes=4, ready_minutes=196),
+            recipe(2, minutes=10, ready_minutes=30),
+            recipe(3, minutes=5, ready_minutes=5),
+        ]
         assert first_choices(candidates, filtered(max_minutes=30)) == [3, 2]
 
     def test_without_known_allergies_nothing_is_filtered(self) -> None:
@@ -323,8 +329,8 @@ class TestReasons:
     def test_freezes_well(self) -> None:
         assert self.reason(recipe(1, freezable=True)) == FreezesWell()
 
-    def test_otherwise_its_minutes(self) -> None:
-        assert self.reason(recipe(1, minutes=45, freezable=False)) == Quick(45)
+    def test_otherwise_the_time_it_is_ready_in(self) -> None:
+        assert self.reason(recipe(1, minutes=4, ready_minutes=196, freezable=False)) == Quick(196)
 
 
 class TestAllFreeze:
@@ -400,9 +406,14 @@ class TestCompletion:
     def test_nothing_missing_gives_no_menu(self) -> None:
         assert rank_menus([recipe(1), recipe(2)], CONTEXT, 6, kept((1, 6))) == []
 
-    @pytest.mark.parametrize("changes", [{"never_again": True}, {"plannable": False}, {"servings": None}])
-    def test_a_kept_recipe_that_cannot_be_proposed_gives_no_menu(self, changes: dict[str, object]) -> None:
+    @pytest.mark.parametrize("changes", [{"never_again": True}, {"servings": None}])
+    def test_a_kept_recipe_no_longer_allowed_in_a_menu_gives_none(self, changes: dict[str, object]) -> None:
         assert rank_menus([recipe(1, **changes), recipe(2)], CONTEXT, 8, kept((1, 4))) == []
+
+    def test_a_kept_recipe_popote_would_not_offer_is_completed_all_the_same(self) -> None:
+        candidates = [recipe(1, plannable=False, servings=8), recipe(2), recipe(3)]
+        menus = rank_menus(candidates, CONTEXT, 6, kept((1, 2), (2, 2)))
+        assert [lines(menu) for menu in menus] == [[(1, 2), (2, 2), (3, 2)]]
 
     def test_a_kept_recipe_missing_from_the_candidates_gives_no_menu(self) -> None:
         assert rank_menus([recipe(2)], CONTEXT, 8, kept((1, 4))) == []
@@ -469,6 +480,12 @@ class TestChange:
         assert menu is not None
         assert lines(menu) == [(1, 4), (2, 4)]
 
+    def test_a_rest_of_the_menu_popote_would_not_offer_stays(self) -> None:
+        candidates = [recipe(1, plannable=False), recipe(2), recipe(3)]
+        menu = change_recipe(candidates, CONTEXT, 8, kept((1, 4), (2, 4)), UUID(int=2))
+        assert menu is not None
+        assert lines(menu) == [(1, 4), (3, 4)]
+
     def test_a_rest_of_the_menu_that_cannot_be_proposed_gives_nothing(self) -> None:
         candidates = [recipe(1, never_again=True), recipe(2), recipe(3)]
         assert change_recipe(candidates, CONTEXT, 8, kept((1, 4), (2, 4)), UUID(int=2)) is None
@@ -525,6 +542,12 @@ class TestResize:
         assert menu is not None
         assert menu.all_freeze
         assert menu.recipes[0].reason == Liked()
+
+    def test_a_recipe_popote_would_not_offer_is_resized_all_the_same(self) -> None:
+        candidates = [recipe(1, plannable=False), recipe(2)]
+        menu = resize_recipe(candidates, CONTEXT, kept((1, 4), (2, 4)), UUID(int=1), 6)
+        assert menu is not None
+        assert lines(menu) == [(1, 6), (2, 4)]
 
     def test_a_menu_with_a_recipe_that_can_no_longer_be_proposed_gives_nothing(self) -> None:
         candidates = [recipe(1, never_again=True), recipe(2)]

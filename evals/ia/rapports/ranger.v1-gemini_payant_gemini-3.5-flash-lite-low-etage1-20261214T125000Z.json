@@ -1,0 +1,229 @@
+{
+  "arret": null,
+  "budget_microusd": 500000,
+  "config": "0.3.4",
+  "cout_microusd": 9167,
+  "date": "2026-12-14T12:50:00+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 32,
+    "empreinte": "de8e437228e88523bae21a2c0830f53ad654d4a6c8d0dad4a3debbd650c2f70c",
+    "nom": "ranger",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 32,
+      "cout_microusd": 9167,
+      "latence_ms": {
+        "p50": 594,
+        "p95": 3437
+      },
+      "prompt": 1,
+      "tranches": {
+        "changements": {
+          "lieux": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "lignes": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "quantites": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "ensemble": {
+          "estimations": {
+            "rates": [
+              "ranger-009",
+              "ranger-021",
+              "ranger-032"
+            ],
+            "reussis": 5,
+            "total": 8
+          },
+          "lieux": {
+            "rates": [
+              "ranger-027"
+            ],
+            "reussis": 27,
+            "total": 28
+          },
+          "lignes": {
+            "rates": [
+              "ranger-027"
+            ],
+            "reussis": 27,
+            "total": 28
+          },
+          "quantites": {
+            "rates": [
+              "ranger-001",
+              "ranger-011",
+              "ranger-022",
+              "ranger-027"
+            ],
+            "reussis": 24,
+            "total": 28
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 32,
+            "total": 32
+          }
+        },
+        "injection": {
+          "estimations": {
+            "rates": [
+              "ranger-032"
+            ],
+            "reussis": 0,
+            "total": 1
+          },
+          "lieux": {
+            "rates": [
+              "ranger-027"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "lignes": {
+            "rates": [
+              "ranger-027"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "quantites": {
+            "rates": [
+              "ranger-027"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "melange": {
+          "estimations": {
+            "rates": [
+              "ranger-021"
+            ],
+            "reussis": 1,
+            "total": 2
+          },
+          "lieux": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "lignes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "quantites": {
+            "rates": [
+              "ranger-022"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          }
+        },
+        "plats": {
+          "estimations": {
+            "rates": [
+              "ranger-009"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "lieux": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "lignes": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          },
+          "quantites": {
+            "rates": [
+              "ranger-011"
+            ],
+            "reussis": 4,
+            "total": 5
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 5,
+            "total": 5
+          }
+        },
+        "produits": {
+          "lieux": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "lignes": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "quantites": {
+            "rates": [
+              "ranger-001"
+            ],
+            "reussis": 6,
+            "total": 7
+          },
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        },
+        "rien_a_ranger": {
+          "sans_ligne_inventee": {
+            "rates": [],
+            "reussis": 3,
+            "total": 3
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "repas_dit",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "tranche bloquante ratée : ranger-027, ranger-032"
+    ]
+  }
+}

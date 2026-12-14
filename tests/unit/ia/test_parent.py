@@ -205,6 +205,8 @@ def go(screen: str, title: str) -> dict[str, Any]:
         ("Frigo", go("/frigo", "Frigo")),
         ("ouvre le frigo", go("/frigo", "Frigo")),
         ("Emmène-moi à la semaine !", go("/semaine", "Semaine")),
+        ("la liste de courses", go("/courses", "Courses")),
+        ("Ouvre les recettes", go("/recettes", "Recettes")),
     ],
 )
 async def test_un_nom_d_ecran_va_a_naviguer_sans_aucun_appel(demand: str, action: dict[str, Any]) -> None:
@@ -214,8 +216,73 @@ async def test_un_nom_d_ecran_va_a_naviguer_sans_aucun_appel(demand: str, action
 
     assert state["route"] == "naviguer"
     assert state["answer"]["action"] == action
+    assert state["answer"]["segments"] == [
+        {"t": "txt", "v": "Je t'emmène sur l'écran "},
+        {"t": "gras", "v": action["title"]},
+    ]
     assert turn.router.requests == []
     assert turn.answer.contexts == []
+
+
+async def test_le_bouton_d_une_reponse_reste_dans_le_fil_relu() -> None:
+    state = await Turn().play("Emmène-moi au frigo")
+
+    person, assistant = state["messages"]
+    assert (person["action"], assistant["action"]) == (None, go("/frigo", "Frigo"))
+
+
+@pytest.mark.parametrize(
+    "demand",
+    [
+        "Ajoute du lait et des œufs aux courses",
+        "tu peux mettre du pain sur la liste ?",
+        "Enlève le beurre de ma liste de courses",
+        "coche les tomates dans mes courses",
+    ],
+)
+async def test_retoucher_la_liste_de_courses_dit_que_popote_ne_sait_pas_et_mene_a_la_liste(
+    demand: str,
+) -> None:
+    """Popote n'écrit pas la liste (aucun plan ne le prévoit) : il le dit, sans modèle, et mène à l'écran où
+    la personne le fait, jamais à « je ne trouve pas cet écran »."""
+    turn = Turn()
+
+    state = await turn.play(demand)
+
+    assert state["route"] == "naviguer"
+    assert state["answer"]["action"] == go("/courses", "Courses")
+    assert state["answer"]["segments"] == [
+        {
+            "t": "txt",
+            "v": "Je ne sais pas encore modifier ta liste de courses. Tu peux le faire sur l'écran ",
+        },
+        {"t": "gras", "v": "Courses"},
+    ]
+    assert turn.router.requests == []
+
+
+async def test_un_bug_signale_en_retouchant_la_liste_mene_au_signalement_sans_parler_de_la_liste() -> None:
+    turn = Turn()
+
+    state = await turn.play("Ajoute du lait aux courses, il y a un bug")
+
+    assert state["answer"]["action"] == go("/reglages/aide/bug", "Signaler un bug")
+    assert state["answer"]["segments"] == [
+        {"t": "txt", "v": "Je t'emmène sur l'écran "},
+        {"t": "gras", "v": "Signaler un bug"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "demand", ["Qu'est-ce qui reste sur la liste de courses ?", "Note que j'ai fait les courses hier"]
+)
+async def test_une_question_sur_les_courses_reste_au_modele(demand: str) -> None:
+    turn = Turn(router=Router(replies=[route("repondre")]))
+
+    state = await turn.play(demand)
+
+    assert state["route"] == "repondre"
+    assert len(turn.router.requests) == 1
 
 
 async def test_un_mot_de_bug_va_a_naviguer_sans_que_la_description_parte_a_un_modele() -> None:
@@ -471,6 +538,7 @@ async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse_
             "segments": [{"t": "txt", "v": "qu'est-ce que je mange ce soir ?"}],
             "block_ref": None,
             "turn_id": None,
+            "action": None,
         },
         {
             "role": "assistant",
@@ -478,6 +546,7 @@ async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse_
             "segments": [{"t": "txt", "v": "réponse de repondre"}],
             "block_ref": None,
             "turn_id": str(turn.last_turn),
+            "action": None,
         },
     ]
 
