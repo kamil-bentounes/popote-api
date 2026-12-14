@@ -16,6 +16,9 @@ from _fabrique import Fabrique
 
 from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, Pool, cree_pool
 
+# Le projet de la pile locale. `Base` pose `iss` comme PostgREST : `tg_recipe_photo` en tire l'adresse
+# publique des photos de plats.
+PROJET_LOCAL = "http://127.0.0.1:54321"
 ATTENTE_SOUS_CHARGE_S = 10.0
 
 
@@ -64,6 +67,6 @@ async def base(pools: tuple[Pool, Pool]) -> AsyncIterator[Base]:
     graph = cree_pool(DSN_API, TAILLE_MAX_GRAPHE, attente_s=ATTENTE_SOUS_CHARGE_S)
     await graph.open(wait=False)
     try:
-        yield Base(*pools, graphe=graph)
+        yield Base(*pools, emetteur=f"{PROJET_LOCAL}/auth/v1", graphe=graph)
     finally:
         await graph.close()

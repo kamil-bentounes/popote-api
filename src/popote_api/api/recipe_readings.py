@@ -16,7 +16,7 @@ fin du bail (`409 requete_en_cours`) pour reprendre.
 import asyncio
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, LiteralString
@@ -215,7 +215,48 @@ async def _write(
         return _status(await cursor.fetchone())
 
 
-class _Household:
+async def open_draft(
+    base: Base, person: UUID, opening: LiteralString, parameters: tuple[object, ...]
+) -> int | None:
+    """La version du brouillon ouvert par `opening` (`OPEN`, ou une ouverture qui l'appelle), ou `None`
+    s'il est déjà lu (`ready` ou `kept`)."""
+    async with base.personne(person) as cursor:
+        await cursor.execute(opening, parameters)
+        opened = _status(await cursor.fetchone())
+    if opened["status"] == "deja_lu":
+        return None
+    if opened["status"] != "ouvert":
+        raise _refused(OPEN_REFUSALS, opened)
+    version: int = opened["version"]
+    return version
+
+
+async def write_ready(base: Base, person: UUID, draft: UUID, version: int, content: DraftContent) -> None:
+    written = await asyncio.shield(_write(base, person, draft, version, content))
+    if written["status"] != "ok":
+        raise _refused(WRITE_REFUSALS, written)
+
+
+async def settle[T](
+    base: Base,
+    person: UUID,
+    draft: UUID,
+    version: int,
+    failures: Mapping[str, ReadingFailure],
+    work: Callable[[], Awaitable[T]],
+) -> T:
+    """Mène `work` sur le brouillon ouvert ; ce qui l'arrête l'écrit `failed` avec sa raison (`failures`,
+    selon le code de l'erreur ; toute autre : `unavailable`)."""
+    try:
+        return await work()
+    except BaseException as error:
+        reason = failures.get(error.code, "unavailable") if isinstance(error, Probleme) else "unavailable"
+        # Même annulée par le délai de la requête : sinon la même demande attendrait la fin du bail.
+        await asyncio.shield(_write(base, person, draft, version, FailedContent(reason=reason)))
+        raise
+
+
+class Household:
     """Ce que la lecture sait du foyer de la session et ce qu'elle lit des référentiels."""
 
     def __init__(self, base: Base, person: UUID) -> None:
@@ -256,6 +297,11 @@ class _Household:
         return FoodIndex(foods), StepReader(durations, aliases, non_actions), learned
 
 
+def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
+    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, sinon `assistant_indisponible`."""
+    return _limited(outcome.back_at, now) if outcome.reason is UnavailableReason.LIMIT else UNAVAILABLE
+
+
 def _limited(back_at: datetime | None, now: datetime) -> Probleme:
     """`Retry-After` en secondes entières (RFC 9110 § 10.2.3), arrondi au-dessus et d'une au moins."""
     headers = (
@@ -285,7 +331,7 @@ class _Reading:
 
     async def content(self) -> DraftContent:
         written = await self._written()
-        foods, steps, learned = await _Household(self._state.base, self._person).references(written)
+        foods, steps, learned = await Household(self._state.base, self._person).references(written)
         reading = await asyncio.to_thread(read_recipe, written, foods, steps, learned)
         content = Failure.ILLEGIBLE if isinstance(reading, Failure) else draft_content(reading)
         if isinstance(content, Failure):
@@ -315,9 +361,7 @@ class _Reading:
         if isinstance(outcome, Failure):
             raise _failure(outcome)
         if isinstance(outcome, Unavailable):
-            if outcome.reason is UnavailableReason.LIMIT:
-                raise _limited(outcome.back_at, self._state.horloge())
-            raise UNAVAILABLE
+            raise unavailable(outcome, self._state.horloge())
         return outcome
 
 
@@ -350,25 +394,17 @@ async def read_a_recipe(
     if state.recipe_reader is None and not isinstance(body, LinkReading):
         raise UNAVAILABLE
     base: Base = state.base
-    async with base.personne(person.id) as cursor:
-        await cursor.execute(OPEN, (body.id, body.kind))
-        opened = _status(await cursor.fetchone())
-    if opened["status"] == "deja_lu":
+    version = await open_draft(base, person.id, OPEN, (body.id, body.kind))
+    if version is None:
         response.status_code = 200
         return ReadingResult(draft_id=body.id)
-    if opened["status"] != "ouvert":
-        raise _refused(OPEN_REFUSALS, opened)
-    version: int = opened["version"]
 
-    try:
-        household, names = await _Household(base, person.id).members()
+    async def work() -> None:
+        household, names = await Household(base, person.id).members()
         reading = _Reading(request, body, person.id, household, names)
 
         async def attempt() -> None:
-            content = await reading.content()
-            written = await asyncio.shield(_write(base, person.id, body.id, version, content))
-            if written["status"] != "ok":
-                raise _refused(WRITE_REFUSALS, written)
+            await write_ready(base, person.id, body.id, version, await reading.content())
 
         await quota_cuisiner.spend(
             base,
@@ -378,11 +414,6 @@ async def read_a_recipe(
             state.horloge(),
             attempt,
         )
-    except BaseException as error:
-        reason: ReadingFailure = (
-            FAILURES.get(error.code, "unavailable") if isinstance(error, Probleme) else "unavailable"
-        )
-        # Même annulée par le délai de la requête : sinon la même demande attendrait la fin du bail.
-        await asyncio.shield(_write(base, person.id, body.id, version, FailedContent(reason=reason)))
-        raise
+
+    await settle(base, person.id, body.id, version, FAILURES, work)
     return ReadingResult(draft_id=body.id)
