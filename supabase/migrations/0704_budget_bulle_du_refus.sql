@@ -8,10 +8,12 @@
 --  - `public.budget_lit_le_refus(id)` (route `POST /budget/proposals/{id}/acknowledgements`) : l'auteur seul, une
 --    proposition refusée seulement ; rejouée, elle le redit.
 --  - La situation `proposal_refused`, avec `proposal_id`, se lit tant que la dernière proposition de budget répondue
---    ou retirée du foyer (genres `plan` et `review`, celle que `GET /budget/proposals/current` rend dans
---    `last_answered` pour le détail) est un refus de la proposition de l'appelant qu'il n'a pas encore lu, et
---    qu'aucune n'est ouverte. Une nouvelle proposition, de l'un ou de l'autre, le rend caduc. Le refus d'une
---    proposition du reste (§ 10) ne s'y lit pas : la question du reste revient pour les deux, avec `last_refusal`.
+--    ou retirée du foyer (genres `plan` et `review`) est un refus de la proposition de l'appelant qu'il n'a pas
+--    encore lu, et qu'aucune n'est ouverte. C'est celle que `GET /budget/proposals/current` rend dans `last_answered`
+--    pour le détail, aux mêmes conditions (0609) : un budget posé et une réponse d'après sa pose ; ainsi le refus
+--    qu'un départ écrit (0225) ne se dit pas au retour. Une nouvelle proposition, de l'un ou de l'autre, le rend
+--    caduc. Le refus d'une proposition du reste (§ 10) ne s'y lit pas : la question du reste revient pour les deux,
+--    avec `last_refusal`.
 --  - Rang : juste après `plan_change_to_answer`, l'autre proposition qui attend une lecture. La spec ne le range pas
 --    dans le § 6 : c'est un choix, révisable.
 --
@@ -54,15 +56,18 @@ begin
   return new;
 end $$;
 
--- Le refus que la personne n'a pas encore lu : sa proposition de budget, la dernière répondue ou retirée du foyer,
--- quand aucune n'est ouverte.
+-- Le refus que la personne n'a pas encore lu : sa proposition de budget, celle que `last_answered` redit (0609 : la
+-- dernière répondue ou retirée, sur un budget posé, depuis la pose en cours), quand aucune n'est ouverte.
 create function private.budget_refus_a_lire(p_foyer uuid, p_personne uuid) returns uuid
 language sql stable set search_path = '' as $$
   select d.id
     from (select p.id, p.state, p.author_seat_id, p.answer_seen_at
             from public.budget_proposal p
            where p.household_id = p_foyer and p.kind in ('plan', 'review') and p.state <> 'open'
-           order by p.answered_at desc, p.id desc
+             and exists (select 1 from public.budget_plan b where b.household_id = p_foyer and b.state = 'posed')
+             and p.answered_at >= coalesce((select min(s.share_accepted_at) from public.budget_seat s
+                                             where s.household_id = p_foyer), '-infinity')
+           order by p.answered_at desc, p.created_at desc
            limit 1) as d
    where d.state = 'refused' and d.answer_seen_at is null
      and d.author_seat_id = private.budget_ma_place(p_foyer, p_personne)

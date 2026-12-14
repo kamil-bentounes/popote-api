@@ -475,6 +475,40 @@ def test_accepter_la_proposition_d_un_auteur_parti_ne_donne_aucun_accord_a_sa_pl
     assert ligne == (True, True)
 
 
+def test_la_bulle_ne_dit_le_refus_que_tant_que_last_answered_le_redit(duo: Foyers) -> None:
+    """Comme `last_answered` (0609) : en pause, puis sur le budget reposé, un refus d'avant la pose ne se dit
+    plus dans la bulle de son auteur (le départ d'un membre refuse la proposition qui l'attendait, 0225)."""
+    pose_et_accepte(duo)
+    charge, version = une_charge(duo, "Charge 2")
+    proposee = appelle_a(
+        duo.sam, "2026-11-20 10:00:00+01", CORRIGE, charge, version, '{"amount_cents": 6500}'
+    )
+    appelle_a(duo.lea, "2026-11-20 11:00:00+01", REPOND, proposee["proposal_id"], "refuse")
+
+    def refus_a_lire() -> UUID | None:
+        ligne = duo.admin.execute("select private.budget_refus_a_lire(%s, %s)", (duo.a, duo.sam)).fetchone()
+        assert ligne is not None
+        refus: UUID | None = ligne[0]
+        return refus
+
+    def partage_accepte_le(moment: str) -> None:
+        with comme(duo.admin, None, accord=True, garde=True) as curseur:
+            curseur.execute(
+                "update public.budget_seat set share_accepted_at = %s::timestamptz where household_id = %s",
+                (moment, duo.a),
+            )
+
+    assert str(refus_a_lire()) == proposee["proposal_id"]
+    partage_accepte_le("2027-02-10 10:00:00+01")
+    assert appelle_a(duo.sam, "2027-02-10 11:00:00+01", COURANTE)["last_answered"] is None
+    assert refus_a_lire() is None
+
+    partage_accepte_le("2026-11-01 10:00:00+01")
+    assert str(refus_a_lire()) == proposee["proposal_id"]
+    duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
+    assert refus_a_lire() is None
+
+
 def test_le_depart_efface_les_revenus_dans_les_propositions(duo: Foyers) -> None:
     pose_et_accepte(duo)
     lea_passe_a_zero(duo)
