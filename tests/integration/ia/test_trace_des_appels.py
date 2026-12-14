@@ -32,6 +32,7 @@ def graph(fabrique: Fabrique) -> Iterator[str]:
 def served(graph: str, person: Personne | None = None) -> CallTrace:
     return CallTrace(
         person_id=None if person is None else person.id,
+        turn_id=uuid4(),
         graph=graph,
         node="repondre",
         task="repondre_directe",
@@ -61,12 +62,14 @@ async def test_un_appel_ecrit_une_ligne_qui_dit_ce_que_le_routeur_a_vu(
     base: Base, fabrique: Fabrique, graph: str
 ) -> None:
     sam = fabrique.personne(fabrique.foyer())
+    call = served(graph, sam)
 
-    await trace.record(base, served(graph, sam))
+    await trace.record(base, call)
 
     [row] = rows(fabrique, graph)
     assert {key: value for key, value in row.items() if key not in {"id", "cree_le"}} == {
         "person_id": sam.id,
+        "tour_id": call.turn_id,
         "graphe": graph,
         "noeud": "repondre",
         "tache": "repondre_directe",

@@ -41,6 +41,7 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
+from popote_api.ia.chemin import WITHDRAWN
 from popote_api.ia.faits import AVOIDANCE, SCOPE_LABELS, FactContent, ProposedFact
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import (
@@ -308,7 +309,8 @@ def build_answer_branch(
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
 
-    def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
+    def served(state: AnswerState, runtime: Runtime[AnswerContext], result: Result, link: str) -> AnswerState:
+        turn = runtime.context
         message = result.as_message()
         requested = [block for block in message.blocks if isinstance(block, ToolCall)]
         guard = NumberGuard(allowed_numbers(number_sources(turn.opening, state["exchanges"])))
@@ -318,6 +320,7 @@ def build_answer_branch(
                 "Nombre sans source retiré de la réponse",
                 extra={"ia_task": state["task"], "ia_outcome": NUMBER_WITHDRAWN},
             )
+            runtime.stream_writer({"event": WITHDRAWN, "count": guard.withdrawn})
         withdrawn = state.get("withdrawn", 0) + guard.withdrawn
         light = state["task"] == TASKS["directe"]
         if light and (
@@ -382,7 +385,7 @@ def build_answer_branch(
         model_calls += 1
         match outcome:
             case Served(value=result, link=link, mode=mode):
-                return served(state, turn, result, link) | {
+                return served(state, runtime, result, link) | {
                     "model_calls": model_calls,
                     "mode": mode.value,
                     "served_task": state["task"],

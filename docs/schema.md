@@ -882,7 +882,9 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **La file d'envoi** (0190, plan push N3a) : `push_outbox` : une ligne par abonné et par notification, écrite par `private.met_en_file_push` DANS la transaction de l'effet (une annulation n'en laisse aucune), sans aucun contenu (`kind`, `dedupe_key`, `state`, des instants, `attempts` : le texte est rédigé par le code à l'envoi). La clé étrangère composite `(subscription_id, person_id)` interdit d'appliquer les réglages d'une personne à l'adresse d'une autre ; supprimer l'abonnement emporte ses lignes. Une ligne par abonné actif (session non échue) ; durée de vie 60 s à 24 h ; la même `(abonné, type, clé)` ne s'écrit qu'une fois. `private.cle_du_jour()` est la clé d'un jour **de Paris** (« une notification par jour au plus ») et `private.push_deja_du_jour` dit si c'est déjà fait. `push_essai` garde les essais (5 par heure glissante, `met_en_file_mon_essai_push`, `introuvable`, `quota` + `retry_after_s`) hors de la file : se désabonner puis se réabonner ne remet pas le compteur à zéro. `met_en_file_une_notification` est la porte de `popote_api` seul ; `private.met_en_file_push` n'est ouverte à aucun rôle d'API. `private.efface_les_donnees_push` efface aussi les essais. La prise, le classement et la purge : voir ci-dessous.
 
-**La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul, **seule fonction qui rend une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
+**La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul ; avec `prend_la_demonstration_budget`, **seules fonctions qui rendent une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
+
+**La démonstration du Budget** (0525, Budget cœur C14, le faux déclencheur de l'essai) : `prend_la_demonstration_budget(personne, démonstration)` (`popote_api` seul) écrit, pour chaque abonnement en service de la personne (session ni fermée ni échue) et chaque type `budget_*` du registre, une ligne déjà prise (`sending`, premier essai, deux minutes, échéance dans une heure, `dedupe_key` `demonstration:<uuid>`), et la rend comme `prend_les_pushs` (adresse, clés, `ttl_restant_s`). Rejouée avec la même démonstration, elle ne rend rien. Une ligne que la route n'a pas classée est reprise par la passe, qui relit sa condition (fausse) et l'écarte.
 
 **L'écran Notifications** (0296, Foyer et réglages G11) : deux lectures `security definer` cadrées sur `auth.uid()`, à `authenticated` seul. `public.mon_etat_d_appareil(p_session)` rend `activated` (les abonnements de la personne dont la session est active : une session échue garde le sien jusqu'à la purge sans plus rien recevoir) et `subscription_id`, celui de la session donnée (nul sinon). `public.mes_derniers_envois(p_subscription)` rend, pour un abonnement de la personne, les lignes `sent` des trois derniers jours (`[{sent_at, kind}]`, le plus récent d'abord, 50 au plus) et `null` pour un abonnement inconnu ou d'une autre personne. Ni adresse, ni clé, ni texte. Retour arrière : en tête de la migration.
 
@@ -1022,6 +1024,42 @@ vide refuse elle aussi un contexte sans personne. Un fil sort avec ses tours et 
 dernier point complet et sa génération, d'où l'API lit les messages et le résumé ; un fait « moi » avec le nom de son
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
+
+## « Ce n'est pas ça » (migration 0561, plan des évaluations de l'IA I14c)
+
+`ia_retour` (un retour par tour : cause, accord, nœud et maillon retrouvés dans le chemin du tour, sans texte ni
+clé vers le tour, qu'il survit) et `ia_retour_phrase` (la phrase et la réponse masquées, avec l'accord seulement ;
+clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forcée, aucun droit.
+`private.ia_note_un_retour` à `popote_api` seul ; `private.ia_purge_les_retours()` (cron `ia-retours-purge`,
+04:27 UTC : la phrase à 30 jours, le retour à 90) à personne ; `efface_l_ia_de` efface aussi ses retours.
+`mon_export_assistant_retours` (clé `(cree_le, id)`) et la colonne `assistant_retours` de
+`mon_export_assistant_index()`, aux règles de 0325. Tables et fonctions neuves, une colonne de plus à l'index :
+compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
+[ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les phrases gardées sortent vers le jeu privé (migration 0562, plan des évaluations de l'IA I14c)
+
+`ia_phrase_sortie` : le registre, sans texte, des phrases que `ops/ia_exporte_les_retours.py` a sorties vers le
+dossier du jeu privé (le fil, le tour, la personne, mise à null avec son profil, `sortie_le`, `a_retirer_le`) ;
+sans clé vers le tour ni le retour, auxquels elle survit. RLS forcée, aucun droit. `private.ia_sort_les_phrases`
+(inscrit et efface, rend les phrases au script) et `private.ia_retire_les_phrases()` (oublie ce qui doit quitter
+le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popote.ia_jeu_prive`.
+`private.ia_retire_mon_accord` (`DELETE /assistant/retours/phrases`) à `popote_api` seul ; `ia_note_un_retour` et
+`efface_l_ia_de` inscrivent la ligne à retirer. `mon_export_assistant_phrases` (clé `(sortie_le, tour_id)`) et la
+colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les alertes du rapport de la semaine (migration 0563, plan des évaluations de l'IA I14c)
+
+`ia_alerte` gagne `noeud` (un nom de nœud, l'objet de `retours_eleves` et de lui seul) et trois types que seul
+le rapport de la semaine ouvre : `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part` (sans objet) et
+`retours_eleves`. La contrainte de l'objet (`ia_alerte_objet_check`, qui remplace `ia_alerte_check1`) et l'index
+unique partiel `ia_alerte_ouverte` comptent le nœud ; `private.ia_alerte_leve` est récrite sur la nouvelle clé
+(même signature, mêmes droits). `private.ia_alertes_de_la_semaine(p_cout, p_fort, p_noeuds)` résout celles des
+trois types que la semaine ne justifie plus, ouvre les autres et rend `(ouverte, objet)` pour celles qui viennent
+de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_hebdo.py`). Compatible avec
+l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
+semaine ».
 
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 

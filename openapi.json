@@ -4513,7 +4513,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4529,6 +4531,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -4567,7 +4575,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4583,6 +4593,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -9310,6 +9326,7 @@
               "budget",
               "household",
               "kitchen",
+              "assistant",
               "test"
             ],
             "title": "Subject",
@@ -10451,6 +10468,78 @@
           "choice"
         ],
         "title": "FailedStep",
+        "type": "object"
+      },
+      "Feedback": {
+        "properties": {
+          "cause": {
+            "description": "« Mauvais chiffre », « Mauvais écran », « Pas ce que j'ai dit » ou « Autre » : `mauvais_chiffre`, `mauvais_ecran`, `pas_ce_que_j_ai_dit`, `autre`.",
+            "enum": [
+              "mauvais_chiffre",
+              "mauvais_ecran",
+              "pas_ce_que_j_ai_dit",
+              "autre"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "keep_phrase": {
+            "description": "La réponse à « Je garde cette phrase pour apprendre ? » ; non par défaut.",
+            "title": "Keep Phrase",
+            "type": "boolean"
+          },
+          "phrase_kept": {
+            "description": "Une phrase est gardée. Avec l'accord, `false` quand le message du tour, gardé deux jours, n'est plus là.",
+            "title": "Phrase Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cause",
+          "keep_phrase",
+          "phrase_kept"
+        ],
+        "title": "Feedback",
+        "type": "object"
+      },
+      "FeedbackRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "description": "« Mauvais chiffre », « Mauvais écran », « Pas ce que j'ai dit » ou « Autre » : `mauvais_chiffre`, `mauvais_ecran`, `pas_ce_que_j_ai_dit`, `autre`.",
+            "enum": [
+              "mauvais_chiffre",
+              "mauvais_ecran",
+              "pas_ce_que_j_ai_dit",
+              "autre"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "keep_phrase": {
+            "default": false,
+            "description": "La réponse à « Je garde cette phrase pour apprendre ? » ; non par défaut.",
+            "title": "Keep Phrase",
+            "type": "boolean"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "Un tour répondu du fil : celui de la réponse.",
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "turn_id",
+          "cause"
+        ],
+        "title": "FeedbackRequest",
         "type": "object"
       },
       "FillMeals": {
@@ -13374,37 +13463,6 @@
         "title": "KeptRecipe",
         "type": "object"
       },
-      "Kitchen": {
-        "properties": {
-          "highlight": {
-            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
-            "title": "Highlight",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "new_session",
-              "suggest",
-              "in_progress"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "suggested_day": {
-            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
-            "format": "date",
-            "title": "Suggested Day",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "highlight",
-          "suggested_day"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
       "KitchenCard": {
         "description": "La carte « Cuisine ».",
         "properties": {
@@ -13443,6 +13501,166 @@
           "supplement"
         ],
         "title": "KitchenCard",
+        "type": "object"
+      },
+      "KitchenCooking": {
+        "properties": {
+          "done": {
+            "description": "Les étapes faites ou passées.",
+            "minimum": 0.0,
+            "title": "Done",
+            "type": "integer"
+          },
+          "state": {
+            "const": "cooking",
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "description": "Les étapes non retirées.",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "done",
+          "total"
+        ],
+        "title": "KitchenCooking",
+        "type": "object"
+      },
+      "KitchenMenu": {
+        "properties": {
+          "servings": {
+            "description": "Les parts retenues.",
+            "minimum": 0.0,
+            "title": "Servings",
+            "type": "integer"
+          },
+          "state": {
+            "const": "menu",
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "description": "Les parts voulues.",
+            "minimum": 1.0,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "servings",
+          "target"
+        ],
+        "title": "KitchenMenu",
+        "type": "object"
+      },
+      "KitchenNewSession": {
+        "properties": {
+          "highlight": {
+            "description": "Vrai quand rien n'est prévu pour la personne, à ce repas ni dans la semaine : la seule tuile mise en avant.",
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "new_session",
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_day": {
+            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
+            "format": "date",
+            "title": "Suggested Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "highlight",
+          "suggested_day"
+        ],
+        "title": "KitchenNewSession",
+        "type": "object"
+      },
+      "KitchenPaused": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le début de la pause ; nul s'il n'a pas été noté.",
+            "title": "Since"
+          },
+          "state": {
+            "const": "paused",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "since"
+        ],
+        "title": "KitchenPaused",
+        "type": "object"
+      },
+      "KitchenReady": {
+        "properties": {
+          "state": {
+            "const": "ready",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenReady",
+        "type": "object"
+      },
+      "KitchenRinging": {
+        "properties": {
+          "state": {
+            "const": "ringing",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenRinging",
+        "type": "object"
+      },
+      "KitchenShopping": {
+        "properties": {
+          "state": {
+            "const": "shopping",
+            "title": "State",
+            "type": "string"
+          },
+          "to_buy": {
+            "description": "Les articles à prendre.",
+            "minimum": 0.0,
+            "title": "To Buy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "to_buy"
+        ],
+        "title": "KitchenShopping",
         "type": "object"
       },
       "KitchenTimer": {
@@ -13519,6 +13737,41 @@
           "state"
         ],
         "title": "KitchenTimer",
+        "type": "object"
+      },
+      "KitchenToStore": {
+        "properties": {
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "since_minutes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes passées depuis la fin de la cuisine ; nul si elle n'a pas été notée.",
+            "title": "Since Minutes"
+          },
+          "state": {
+            "const": "to_store",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "portions",
+          "since_minutes"
+        ],
+        "title": "KitchenToStore",
         "type": "object"
       },
       "LabelReading": {
@@ -15018,7 +15271,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -15034,6 +15289,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -15083,7 +15344,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -15099,6 +15362,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -19695,6 +19964,34 @@
           "since"
         ],
         "title": "PausedBubble",
+        "type": "object"
+      },
+      "PausedChore": {
+        "description": "Une session de Cuisiner en pause depuis plus de 24 heures ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "paused",
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "Le début de la pause.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "since"
+        ],
+        "title": "PausedChore",
         "type": "object"
       },
       "PendingGoals": {
@@ -27846,6 +28143,9 @@
           "sent_notifications",
           "abandoned_notifications",
           "model_call_log",
+          "popote_feedback",
+          "kept_phrases",
+          "private_set_phrases",
           "account_after_departure",
           "forgotten_snapshot"
         ],
@@ -32980,6 +33280,41 @@
         "title": "ToStoreBubble",
         "type": "object"
       },
+      "ToStoreChore": {
+        "description": "Une session de Cuisiner à ranger depuis plus d'une heure ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "to_store",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "La fin de la cuisine.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "portions",
+          "since"
+        ],
+        "title": "ToStoreChore",
+        "type": "object"
+      },
       "Today": {
         "properties": {
           "chore": {
@@ -32990,7 +33325,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -33006,6 +33343,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -34692,7 +35035,47 @@
             "$ref": "#/components/schemas/Fridge"
           },
           "kitchen": {
-            "$ref": "#/components/schemas/Kitchen"
+            "description": "La bulle du monde Cuisiner, dans son ordre : un minuteur qui sonne d'abord, `new_session` quand aucune session n'est ouverte.",
+            "discriminator": {
+              "mapping": {
+                "cooking": "#/components/schemas/KitchenCooking",
+                "menu": "#/components/schemas/KitchenMenu",
+                "new_session": "#/components/schemas/KitchenNewSession",
+                "paused": "#/components/schemas/KitchenPaused",
+                "ready": "#/components/schemas/KitchenReady",
+                "ringing": "#/components/schemas/KitchenRinging",
+                "shopping": "#/components/schemas/KitchenShopping",
+                "to_store": "#/components/schemas/KitchenToStore"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KitchenRinging"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenCooking"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenToStore"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenPaused"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenReady"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenShopping"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenMenu"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenNewSession"
+              }
+            ],
+            "title": "Kitchen"
           },
           "week": {
             "discriminator": {
@@ -37688,6 +38071,459 @@
           }
         ],
         "summary": "Choisir le modèle en tête d'une tâche",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/retours": {
+      "post": {
+        "description": "Sous une réponse de Popote : une cause parmi quatre, et l'accord de garder la phrase pour apprendre. Le retour se garde sans texte, 90 jours. Avec l'accord, la phrase et la réponse sont gardées, les prénoms du foyer masqués, les adresses et les identifiants retirés : 30 jours au plus en base, puis dans le jeu privé d'évaluation, hors de la base ; le renvoyer sans accord les efface. Le même tour renvoyé change la cause et l'accord. Un tour de l'autre membre, en cours ou inconnu : `404 reponse_introuvable`.",
+        "operationId": "post_assistant_feedback",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Feedback"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "« Ce n'est pas ça »",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/retours/phrases": {
+      "delete": {
+        "description": "D'un geste, pour toutes ses phrases gardées : l'accord passe à non sur chaque retour, les phrases encore en base sont effacées, et celles déjà sorties vers le jeu privé d'évaluation en sont retirées au prochain ménage, le lendemain au plus tard. Les retours restent, sans texte.",
+        "operationId": "delete_assistant_kept_phrases",
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Retirer l'accord de garder ses phrases",
         "tags": [
           "assistant"
         ]
@@ -82526,12 +83362,12 @@
         "operationId": "get_my_export_section",
         "parameters": [
           {
-            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, photos, assistant_fils, assistant_faits, assistant_usage, ou `foyer.<table>` pour une table du foyer.",
+            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, photos, assistant_fils, assistant_faits, assistant_usage, assistant_retours, assistant_phrases, ou `foyer.<table>` pour une table du foyer.",
             "in": "path",
             "name": "section",
             "required": true,
             "schema": {
-              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, photos, assistant_fils, assistant_faits, assistant_usage, ou `foyer.<table>` pour une table du foyer.",
+              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, photos, assistant_fils, assistant_faits, assistant_usage, assistant_retours, assistant_phrases, ou `foyer.<table>` pour une table du foyer.",
               "title": "Section",
               "type": "string"
             }
