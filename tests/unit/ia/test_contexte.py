@@ -16,7 +16,12 @@ TODAY = {
 }
 
 
-def read(allergies: list[str], today: dict[str, Any] = TODAY) -> dict[str, Any]:
+NO_TASTE = {"vegetarian": False, "more_protein": False}
+
+
+def read(
+    allergies: list[str], today: dict[str, Any] = TODAY, tastes: dict[str, bool] = NO_TASTE
+) -> dict[str, Any]:
     return {
         "today": today,
         "expiring": [],
@@ -24,6 +29,7 @@ def read(allergies: list[str], today: dict[str, Any] = TODAY) -> dict[str, Any]:
         "facts": [],
         "facts_total": 0,
         "allergies": allergies,
+        "tastes": tastes,
         "habits": [],
         "habits_total": 0,
     }
@@ -95,3 +101,35 @@ def test_les_allergies_restent_quand_le_reste_du_contexte_ne_tient_pas() -> None
         '<donnee origine="systeme">{"refused":"Le résultat est trop long, même raccourci."}</donnee>',
         carries_health_data=True,
     )
+
+
+def test_les_gouts_du_foyer_se_lisent_en_francais_hors_du_budget_sans_passer_en_sante() -> None:
+    meal = {
+        "meal": "lunch",
+        "state": "eaten",
+        "dish": {"name": "gratin " * 1000, "energy": 500, "protein": 20},
+        "extras": [],
+        "extras_total": 0,
+    }
+    tastes = {"vegetarian": True, "more_protein": True}
+    context = household_context(read(["sesame"], {**TODAY, "meals": [meal]}, tastes))
+
+    assert context == HouseholdContext(
+        '<donnee origine="foyer">{"allergies":["sésame"]}</donnee>\n'
+        '<donnee origine="foyer">{"tastes":["végétarien","plus protéiné"]}</donnee>\n'
+        '<donnee origine="systeme">{"refused":"Le résultat est trop long, même raccourci."}</donnee>',
+        carries_health_data=True,
+    )
+    assert DataCategory.TASTES in READ_IN_APP
+    assert DataCategory.TASTES in SENT
+
+
+def test_un_seul_gout_se_lit_seul_et_ne_passe_pas_le_tour_en_sante() -> None:
+    context = household_context(read([], tastes={"vegetarian": False, "more_protein": True}))
+
+    assert '<donnee origine="foyer">{"tastes":["plus protéiné"]}</donnee>' in context.content
+    assert not context.carries_health_data
+
+
+def test_sans_gout_rien_n_en_part() -> None:
+    assert "tastes" not in household_context(read([])).content

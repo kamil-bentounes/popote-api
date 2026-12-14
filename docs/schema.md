@@ -1103,6 +1103,19 @@ bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_chang
 passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
 fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
+## Avancer en parlant (migration 0604, spec Budget § 9)
+
+Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,
+sous `demande`, la place, le jour et les lignes résolues que `public.budget_note_une_avance` (0212) écrira.
+`public.ia_recapitule_une_avance(demande)` (`execute` à `authenticated` seul) résout pour `auth.uid()` le payeur
+(`me` ou `other`, jamais une place) et chaque libellé en une seule charge à deux du foyer de la nature du genre,
+puis note l'avance pour essai et l'annule : le refus, l'état et le virement d'après sont ceux que la validation
+rendrait. `private.ia_virement_de_la_place` (à personne) lit ce virement. `ia_valide_le_bloc` note ces deux genres
+avec l'identifiant du bloc, en retrait (`valider`) ou en remboursement (`rembourser`, `action_hors_liste` sur un
+autre genre) ; un refus du Budget rend `avance_refusee` avec son motif et sa ligne, sans rien écrire. Compatible
+avec l'appli en ligne (deux genres neufs, des fonctions neuves, la validation des autres genres inchangée).
+Retour arrière : en tête de la migration.
+
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
 `ia_voix_du_jour (household_id, debut_jour, dites)` : les réponses dites par la voix de Popote, par foyer et

@@ -1119,6 +1119,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_aliment(text)": {"authenticated"},
     # 0581 : le budget que lit l'assistant, une projection des lectures du Budget pour Popote (0226).
     "public.ia_lit_le_budget()": {"authenticated"},
+    # 0620 : les goûts du foyer que lit l'assistant, et la chair qu'un foyer végétarien refuse.
+    "private.aliment_avec_chair(text, text)": {"authenticated"},
+    "private.gouts_du_foyer(uuid)": set(),
+    "private.ia_gouts_du_contexte()": {"authenticated"},
     # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
     "private.tg_household_version()": set(),
     "private.premiere_couleur_libre(uuid, uuid)": set(),
@@ -1217,6 +1221,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.applique_un_reglage(uuid, jsonb, jsonb)": set(),
     # 0542 (régler en parlant) : l'outil `proposer_reglage` récapitule sous la RLS de la personne.
     "public.ia_recapitule_un_reglage(jsonb)": {"authenticated"},
+    # 0604 (avancer en parlant) : l'outil `proposer_avance` récapitule sous la personne de la session.
+    "public.ia_recapitule_une_avance(jsonb)": {"authenticated"},
+    "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
