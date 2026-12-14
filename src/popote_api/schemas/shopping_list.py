@@ -314,8 +314,18 @@ class NotFoundLine(Sortie):
     )
 
 
+class ReplacementProposal(Sortie):
+    proposal: Proposal | None = Field(
+        description="Le remplaçant sûr ; nul sans remplaçant sûr (« Je n'ai pas de remplaçant sûr »)."
+    )
+    allergies_known: bool = Field(
+        description="`false` tant que le foyer n'a pas dit ses allergies : le remplaçant n'a pas pu en tenir "
+        "compte."
+    )
+
+
 class SubstitutionChoice(Entree):
-    food_id: UUID = Field(description="Le remplaçant proposé par `not-found`.")
+    food_id: UUID = Field(description="Le remplaçant proposé par `not-found` ou `replacement-proposals`.")
 
 
 class SubstitutedLine(Sortie):

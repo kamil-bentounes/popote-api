@@ -20,16 +20,32 @@ retirer du menu ou, sinon, dit « Non, j'en ai » par `PUT …/at-home` (`public
 `public.cuisiner_pas_trouve`, 0379), qui propose un remplaçant sans rien écrire, marque la ligne « à
 reprendre » ou fait sans un ingrédient mineur, et `POST …/substitutions` (« D'accord » :
 `public.cuisiner_remplace`, 0379).
+
+`POST …/replacement-proposals` (« Remplacer ») rend d'abord la proposition de la table, sans modèle ; pour un
+aliment hors de la table, il demande des noms au modèle (`app.state.food_replacer` : le routeur,
+`ia.graphes.remplacer_un_aliment`) hors de toute transaction (`RouteSansTransaction`), les rattache au
+référentiel et laisse la base garder le premier qui respecte les allergies, le régime et la quantité
+(`public.cuisiner_retient_un_remplacant`, 0623). Sans réponse gardée : la proposition, gardée une heure, est
+son effet.
 """
 
-from typing import Annotated, Any, Final, LiteralString
+from decimal import Decimal
+from typing import Annotated, Any, Final, LiteralString, Protocol
+from uuid import UUID
 
 from fastapi import APIRouter, Path, Request, Response
 from psycopg.types.json import Jsonb
 
-from popote_api.api.shopping_list import read_shopping_list
+from popote_api.api.assistant import not_served
+from popote_api.api.shopping_list import read_shopping_list, shopping_list_in
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
+from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
+from popote_api.domain.tastes import Tastes
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.ia.graphes.remplacer_un_aliment import Question, Suggestion
+from popote_api.ia.routeur import Unavailable
+from popote_api.infra.db import Base, Curseur
+from popote_api.schemas.menu import AssistantLimited
 from popote_api.schemas.shopping_list import (
     LINE_KEY_PATTERN,
     AddedLine,
@@ -46,6 +62,7 @@ from popote_api.schemas.shopping_list import (
     RecurringLine,
     Removal,
     RemovedLine,
+    ReplacementProposal,
     StaleLine,
     SubstitutedLine,
     SubstitutionChoice,
@@ -53,9 +70,16 @@ from popote_api.schemas.shopping_list import (
     UncheckedLine,
 )
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
+from popote_api.security.session import (
+    MembreDuFoyer,
+    PersonneDeLaSession,
+    PersonneDuFoyer,
+    RouteSansTransaction,
+)
 
 router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=RouteIdempotente)
+# « Remplacer » peut attendre le modèle : aucune connexion du pool tenue pendant ce temps.
+replacement_router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=RouteSansTransaction)
 
 ADD: Final[LiteralString] = "select public.cuisiner_ajoute_un_article(%s, %s, %s) as result"
 CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as result"
@@ -67,6 +91,15 @@ MARK_RECURRING: Final[LiteralString] = "select public.cuisiner_remet_a_chaque_fo
 TAKE_OUT: Final[LiteralString] = "select public.cuisiner_sort_du_placard(%s, %s) as result"
 NOT_FOUND: Final[LiteralString] = "select public.cuisiner_pas_trouve(%s, %s, %s) as result"
 SUBSTITUTE: Final[LiteralString] = "select public.cuisiner_remplace(%s, %s, %s) as result"
+QUESTION: Final[LiteralString] = "select public.cuisiner_question_de_remplacement(%s, %s) as result"
+RETAIN: Final[LiteralString] = "select public.cuisiner_retient_un_remplacant(%s, %s, %s, %s) as result"
+FOODS: Final[LiteralString] = "select id, name, state from public.food"
+# Sous la sécurité des lignes : la personne ne voit que les profils de son foyer.
+HOUSEHOLD: Final[LiteralString] = (
+    "select p.household_id, array(select o.display_name from public.user_profile o"
+    " where o.household_id = p.household_id order by o.display_name) as member_names"
+    " from public.user_profile p where p.id = auth.uid()"
+)
 REMOVAL_OUTCOMES: Final[dict[str, Removal]] = {
     "ok": "removed",
     "already_done": "already_done",
@@ -86,6 +119,8 @@ REFUSALS: Final = {
     "remplacant_refuse": "Ce remplaçant ne convient plus : voici la liste à jour.",
     "pas_une_recette": "Aucune recette ne demande cet article : voici la liste à jour.",
 }
+CANNOT_REPLACE: Final = "Popote ne peut pas chercher de remplaçant pour le moment : réessaie plus tard."
+UNAVAILABLE: Final = Probleme(503, "assistant_indisponible", CANNOT_REPLACE)
 VERSION_HEADER: Final = {"ETag": {"description": "La version de la ligne.", "schema": {"type": "string"}}}
 
 LineKey = Annotated[str, Path(pattern=LINE_KEY_PATTERN, description="La `line_key` lue sur la liste.")]
@@ -427,11 +462,121 @@ async def substitute_shopping_line(
     )
 
 
+class FoodReplacer(Protocol):
+    async def name(
+        self, question: Question, *, household_id: UUID, person_id: UUID, member_names: tuple[str, ...]
+    ) -> tuple[Suggestion, ...] | Unavailable:
+        """Les remplaçants que le modèle nomme, le meilleur d'abord, ou ce qui l'empêche de les nommer.
+        `member_names` : les prénoms du foyer, qui ne partent jamais au modèle. Le remplaceur tient son
+        échéance sous le délai de la requête."""
+        ...
+
+
+@replacement_router.post(
+    "/{line_key}/replacement-proposals",
+    operation_id="propose_shopping_line_replacement",
+    summary="« Remplacer » une ligne pas trouvée",
+    description=(
+        "Le remplaçant de « Pas trouvé » → « Remplacer », pour les sessions que la ligne ne couvre pas "
+        "encore. La table des voisins décide d'abord, sans modèle, comme `not-found` avec `replace`. Pour un "
+        "aliment qu'elle ne connaît pas, Popote nomme des remplaçants (sans les allergies du foyer, qui ne "
+        "lui partent jamais) ; le serveur ne propose que le premier qu'il reconnaît et qui respecte les "
+        "allergies du foyer quand elles sont connues, son régime végétarien et une seule unité, à une "
+        "quantité qui ne change qu'en grammes. Il le garde une heure : redemander rend la même proposition "
+        "sans redemander Popote, et `POST …/substitutions` l'accepte (« D'accord »). Sans remplaçant sûr, "
+        "`proposal` est nul. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Une version périmée ou une ligne qui n'est plus à acheter, avant ou pendant la recherche : `409 "
+        "ligne_changee` avec la liste à jour. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand "
+        "la limite de Popote est atteinte ; `503 assistant_indisponible` quand Popote ne peut pas chercher. "
+        "Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande rend la même proposition."
+    ),
+    response_model=ReplacementProposal,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        409: {"model": StaleLine, "description": "La ligne a changé (`shopping_list`)."},
+        429: {
+            "model": AssistantLimited,
+            "description": "La limite de Popote est atteinte (`limite_assistant`).",
+            "headers": {
+                "Retry-After": {
+                    "description": "Secondes jusqu'au retour de Popote.",
+                    "schema": {"type": "integer"},
+                }
+            },
+        },
+        **reponses_erreur(400, 403, 422, 428, 503),
+    },
+)
+async def propose_shopping_line_replacement(
+    request: Request, person: PersonneDeLaSession, line_key: LineKey
+) -> ReplacementProposal:
+    version = exige_une_version(request)
+    base: Base = request.app.state.base
+    async with base.personne(person.id) as curseur:
+        shown = await _played(curseur, NOT_FOUND, (line_key, "replace", version))
+        if shown["proposal"] is not None:
+            return _replacement(shown)
+        asked = (await _played(curseur, QUESTION, (line_key, version)))["question"]
+        if asked is None:
+            return _replacement(shown)
+        household_id, member_names = await _household(curseur)
+        await curseur.execute(FOODS)
+        index = FoodIndex(
+            IndexedFood(row["id"], row["name"], row["state"]) for row in await curseur.fetchall()
+        )
+    replacer: FoodReplacer | None = request.app.state.food_replacer
+    if replacer is None:
+        raise UNAVAILABLE
+    question = Question(
+        food=asked["food"],
+        weighed=asked["weighed"],
+        recipes=tuple(asked["recipes"]),
+        tastes=Tastes(vegetarian=asked["vegetarian"], more_protein=asked["more_protein"]),
+    )
+    named = await replacer.name(
+        question, household_id=household_id, person_id=person.id, member_names=member_names
+    )
+    async with base.personne(person.id) as curseur:
+        if isinstance(named, Unavailable):
+            raise await not_served(curseur, named, "assistant_indisponible", CANNOT_REPLACE)
+        recognised = _recognised(named, index)
+        if not recognised:
+            return _replacement(shown)
+        foods, ratios = zip(*recognised, strict=True)
+        return _replacement(await _played(curseur, RETAIN, (line_key, version, list(foods), list(ratios))))
+
+
+async def _household(curseur: Curseur) -> tuple[UUID, tuple[str, ...]]:
+    await curseur.execute(HOUSEHOLD)
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # `cuisiner_pas_trouve` a déjà refusé une personne sans foyer
+    return row["household_id"], tuple(row["member_names"])
+
+
+def _recognised(named: tuple[Suggestion, ...], index: FoodIndex) -> list[tuple[UUID, Decimal]]:
+    """Chaque nom rattaché à l'aliment du référentiel qui lui ressemble le plus, une fois, dans l'ordre ; un
+    nom que le référentiel ne reconnaît pas est passé."""
+    recognised: dict[UUID, Decimal] = {}
+    for suggestion in named:
+        recognition = recognize(suggestion.name, index)
+        if recognition is not None:
+            recognised.setdefault(recognition.food_id, suggestion.ratio)
+    return list(recognised.items())
+
+
+def _replacement(result: dict[str, Any]) -> ReplacementProposal:
+    return ReplacementProposal(proposal=result["proposal"], allergies_known=result["allergies_known"])
+
+
 async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[object, ...]) -> dict[str, Any]:
+    return await _played(member.personne.curseur, query, params)
+
+
+async def _played(curseur: Curseur, query: LiteralString, params: tuple[object, ...]) -> dict[str, Any]:
     """Joue le geste en base ; rend son résultat s'il a eu lieu (`ok`, ou `replay` : le même geste renvoyé),
     l'était déjà (`already_done`) ou revient à retirer des recettes (`remove_recipe`).
     """
-    curseur = member.personne.curseur
     await curseur.execute(query, params)
     row = await curseur.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
@@ -440,7 +585,7 @@ async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[ob
         case "ok" | "replay" | "already_done" | "remove_recipe":
             return result
         case "ligne_changee" | "pas_a_la_main" | "remplacant_refuse" | "pas_une_recette" as refusal:
-            shopping_list = await read_shopping_list(member)
+            shopping_list = await shopping_list_in(curseur)
             raise Probleme(
                 409,
                 refusal,
