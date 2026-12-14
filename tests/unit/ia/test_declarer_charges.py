@@ -150,8 +150,12 @@ class Conversation:
     def remember(self, demand: str, answer: str, block: BlockRef | None = None) -> None:
         at = "2026-11-20T20:00:00+00:00"
         messages = [
-            ThreadMessage(role="person", at=at, segments=[Segment(t="txt", v=demand)], block_ref=None),
-            ThreadMessage(role="assistant", at=at, segments=[Segment(t="txt", v=answer)], block_ref=block),
+            ThreadMessage(
+                role="person", at=at, segments=[Segment(t="txt", v=demand)], block_ref=None, turn_id=None
+            ),
+            ThreadMessage(
+                role="assistant", at=at, segments=[Segment(t="txt", v=answer)], block_ref=block, turn_id=None
+            ),
         ]
         self.state = {**self.state, "messages": keep_latest(self.state.get("messages", []), messages)}
 

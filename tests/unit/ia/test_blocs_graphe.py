@@ -290,6 +290,8 @@ async def test_abandonner_conclut_sans_rien_lire() -> None:
     assert texts(state) == "D'accord, je ne note rien."
     assert thread.effects.reads == []
     assert (state["pending_block"], state["effect"], state["issue"]) == (None, None, "repondu")
+    # Une conclusion n'est pas la réponse d'un tour : « Ce n'est pas ça » ne s'y pose pas.
+    assert state["messages"][-1]["turn_id"] is None
 
 
 @pytest.mark.parametrize(

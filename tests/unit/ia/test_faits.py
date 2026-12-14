@@ -70,13 +70,21 @@ def dislike(food: str = "champignon", scope: str = "moi", text: str = "") -> Rep
 
 def person_says(text: str) -> ThreadMessage:
     return ThreadMessage(
-        role="person", at="2026-11-20T11:00:00Z", segments=[{"t": "txt", "v": text}], block_ref=None
+        role="person",
+        at="2026-11-20T11:00:00Z",
+        segments=[{"t": "txt", "v": text}],
+        block_ref=None,
+        turn_id=None,
     )
 
 
 def assistant_says(text: str) -> ThreadMessage:
     return ThreadMessage(
-        role="assistant", at="2026-11-20T11:00:01Z", segments=[{"t": "txt", "v": text}], block_ref=None
+        role="assistant",
+        at="2026-11-20T11:00:01Z",
+        segments=[{"t": "txt", "v": text}],
+        block_ref=None,
+        turn_id=None,
     )
 
 

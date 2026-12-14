@@ -482,10 +482,16 @@ def build_thread_graph(
         block = state.get("pending_block")
         messages = [
             *(
-                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None)
+                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None, turn_id=None)
                 for text in [*said, state["demand"]]
             ),
-            ThreadMessage(role="assistant", at=at, segments=answer["segments"], block_ref=block),
+            ThreadMessage(
+                role="assistant",
+                at=at,
+                segments=answer["segments"],
+                block_ref=block,
+                turn_id=str(runtime.context.turn),
+            ),
         ]
         return _appended(state, messages) | {"issue": "repondu"}
 
@@ -517,7 +523,7 @@ def build_thread_graph(
         effect = state.get("effect")
         segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today)
         message = ThreadMessage(
-            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
+            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None, turn_id=None
         )
         answer = Answer(
             segments=segments,

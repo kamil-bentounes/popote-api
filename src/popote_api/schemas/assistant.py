@@ -223,6 +223,13 @@ class ThreadMessage(Sortie):
     at: datetime
     segments: list[Segment]
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+    # Un message gardé avant ce champ n'a pas la clé : il se lit sans tour.
+    turn_id: UUID | None = Field(
+        default=None,
+        description="Le tour dont le message est la réponse : celui que « Ce n'est pas ça » envoie "
+        "(`POST /assistant/retours`). Nul pour un message de la personne, pour la conclusion d'un bloc, qui "
+        "n'est pas un tour, et pour une réponse gardée avant ce champ.",
+    )
 
 
 BlockState = Literal["pending", "validated", "abandoned", "expired"]
