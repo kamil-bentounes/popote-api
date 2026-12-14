@@ -1062,8 +1062,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
-    "public.ia_lit_ma_journee(date)": {"authenticated"},
-    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date, text)": {"authenticated"},
+    "public.ia_lit_la_semaine(date, text)": {"authenticated"},
+    "private.ia_personne_lue(text)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
     "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
     "public.l_image_d_un_signalement(uuid)": {"authenticated"},

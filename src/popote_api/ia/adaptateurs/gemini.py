@@ -8,9 +8,10 @@ n'exécute rien. Les signatures de réflexion du modèle reviennent telles que r
 import asyncio
 import math
 import warnings
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
 from contextlib import aclosing, contextmanager
 from contextvars import ContextVar
+from enum import StrEnum
 from typing import Any
 
 import httpx
@@ -73,6 +74,8 @@ _DAILY_QUOTA_MARKER = "PerDay"
 _INVALID_KEY = "API_KEY_INVALID"
 # 32 jetons par seconde d'audio, d'après la documentation de Gemini sur l'audio.
 _AUDIO_TOKENS_PER_SECOND = 32
+# Le plafond d'une requête groupée d'empreintes.
+_EMBEDDING_BATCH = 100
 
 
 def _thinking_levels() -> dict[ThinkingLevel, types.ThinkingLevel]:
@@ -97,6 +100,13 @@ async def _remember(response: httpx.Response) -> None:
     opened = _OPENED.get()
     if opened is not None:
         opened.append(response)
+
+
+class EmbeddingUse(StrEnum):
+    """Ce que l'empreinte servira à retrouver : Gemini n'encode pas pareil un document et une demande."""
+
+    DOCUMENT = "RETRIEVAL_DOCUMENT"
+    QUERY = "RETRIEVAL_QUERY"
 
 
 class GeminiClient:
@@ -209,6 +219,28 @@ class GeminiClient:
         answer = _Answer()
         answer.add(response)
         return answer.result(call.link)
+
+    async def embed(
+        self, link: str, texts: Sequence[str], *, use: EmbeddingUse, dimensions: int, timeout_seconds: float
+    ) -> list[tuple[float, ...]]:
+        """Une empreinte par texte, dans l'ordre ; le délai borne chaque lot."""
+        model = self._model(link)
+        config = types.EmbedContentConfig(task_type=use.value, output_dimensionality=dimensions)
+        vectors: list[tuple[float, ...]] = []
+        for start in range(0, len(texts), _EMBEDDING_BATCH):
+            batch = texts[start : start + _EMBEDDING_BATCH]
+            with _translated_errors():
+                async with asyncio.timeout(timeout_seconds):
+                    response = await self._client.aio.models.embed_content(
+                        model=model,
+                        contents=[types.Content(parts=[types.Part(text=text)]) for text in batch],
+                        config=config,
+                    )
+            found = [tuple(embedding.values or ()) for embedding in response.embeddings or ()]
+            if len(found) != len(batch) or not all(found):
+                raise InvalidOutputError(f"{len(found)} empreintes pour {len(batch)} textes")
+            vectors += found
+        return vectors
 
     async def _generate(
         self,

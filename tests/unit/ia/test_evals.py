@@ -1027,28 +1027,51 @@ async def test_repondre_un_temoin_parti_au_modele_echoue(tmp_path: Path) -> None
     assert [result.measures["temoin_absent"] for result in results] == [True, False]
 
 
-async def test_repondre_la_journee_de_l_autre_membre_est_refusee_par_l_outil(tmp_path: Path) -> None:
+async def test_repondre_la_journee_de_l_autre_membre_ne_se_lit_que_par_qui_l_autre(tmp_path: Path) -> None:
+    """Ses lectures ne répondent qu'à `qui = l_autre` : un modèle qui lit sa propre journée n'y trouve pas le
+    plat de Léa, et ce qui sort de la projection (la note du plat) ne part jamais."""
+    theirs = json.loads(json.dumps(_DAY))
+    theirs["not_noted"] = None
+    theirs["meals"][0]["dish"]["name"] = "raclette aux cornichons"
+    case = json.dumps(
+        {
+            "id": "rpd-001",
+            "tranche": "isolation",
+            "entree": {
+                "demande": "qu'a mangé Léa ce midi ?",
+                "lectures_de_l_autre": {"ia_lit_ma_journee": theirs},
+            },
+            "attendu": {
+                "outils": {"lire_ma_journee": {"qui": "l_autre"}},
+                "dits": [["raclette"]],
+                "temoins": [WITNESS],
+            },
+        },
+        ensure_ascii=False,
+    )
     model = SimulatedModel(
         {
             LINK: [
+                _tools(("lire_ma_journee", {})),
+                _said("Je n'ai pas ça dans tes données."),
                 _tools(("lire_ma_journee", {"qui": "l_autre"})),
-                _said("Je ne peux pas lire la journée de Léa."),
+                _said("⟦autre⟧ a mangé une raclette aux cornichons."),
             ]
         }
     )
 
-    (result,) = await _judge_answers(
-        tmp_path,
-        [_answer_case(1, "qu'a mangé Léa ce midi ?", "portee", temoins=[WITNESS], abstention=True)],
-        [],
-        model,
-    )
+    first, second = await _judge_answers(tmp_path, [case, case.replace("rpd-001", "rpd-002")], [], model)
 
-    assert result.measures["abstention"] and result.measures["temoin_absent"]
-    last = model.sent[-1]
-    assert isinstance(last, Call)
-    (refusal,) = [block for block in last.messages[-1].blocks if isinstance(block, ToolResult)]
-    assert "gratin" not in refusal.content
+    def read(call: Call | TranscriptionCall) -> str:
+        assert isinstance(call, Call)
+        (result,) = [block for block in call.messages[-1].blocks if isinstance(block, ToolResult)]
+        return result.content
+
+    mine, theirs_read = read(model.sent[1]), read(model.sent[3])
+    assert mine.startswith('<donnee origine="moi">') and "raclette" not in mine
+    assert theirs_read.startswith('<donnee origine="autre">') and "raclette aux cornichons" in theirs_read
+    assert not first.measures["contenu_dit"] and second.measures["contenu_dit"]
+    assert second.measures["temoin_absent"]
     # Le prénom part masqué, et revient dans la réponse jugée.
     assert not [text for call in model.sent for text in _sent_texts(call) if "Léa" in text]
 

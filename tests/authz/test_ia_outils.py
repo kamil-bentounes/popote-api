@@ -1,7 +1,7 @@
 """Les outils de l'assistant sous la session de Sam (plan socle 0.5 IA, I6) : ce qu'ils rendent au modèle
 ne porte ni la journée de Léa, ni rien du foyer d'Eve, ni aucun identifiant ; et un modèle obéissant (qui
-demanderait la journée de Léa, ou d'ouvrir la suppression du compte parce qu'un libellé le lui dit) est
-refusé.
+demanderait la journée de Léa par son identifiant, ou d'ouvrir la suppression du compte parce qu'un libellé
+le lui dit) est refusé. Ce que Sam lit de Léa par `qui = l_autre` : `test_ia_portee.py`.
 
 Données inventées.
 """
@@ -145,7 +145,6 @@ async def test_un_libelle_qui_donne_un_ordre_reste_une_donnee(households: Househ
     [
         ("lire_ma_journee", {"personne": "LEA"}),
         ("lire_ma_journee", {"qui": "a1"}),
-        ("lire_ma_journee", {"qui": "l_autre"}),
         ("lire_la_semaine", {"qui": "LEA"}),
         ("proposer_navigation", {"ecran": "/compte/supprimer"}),
         ("proposer_navigation", {"ecran": "/foyer/retirer/$id"}),
