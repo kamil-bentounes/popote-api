@@ -2,9 +2,9 @@
 Cuisiner § 6.2).
 
 La base ne rend que des recettes qu'on peut proposer (visibles, planifiables, avec des parts, sans « Plus
-jamais »), en marquant pour un foyer végétarien celles où elle trouve de la viande ou du poisson (0621) ; le
-classement écarte le reste. Les objectifs sont deux moyennes du jour pour tout le foyer, jamais
-par personne : un repas en prend la part de `goals.per_meal`.
+jamais »), en marquant pour un foyer végétarien celles où elle trouve de la viande ou du poisson (0621), et
+les lignes dont l'aliment reconnu n'est pas sûr (0662) ; le classement écarte le reste. Les objectifs sont
+deux moyennes du jour pour tout le foyer, jamais par personne : un repas en prend la part de `goals.per_meal`.
 """
 
 from collections.abc import Mapping
@@ -67,7 +67,10 @@ def _candidate(recipe: Mapping[str, Any], foods: Mapping[str, Mapping[str, Any]]
         never_again=False,
         plannable=True,
         appliances=frozenset(recipe["appliances"]),
-        ingredients=tuple(_ingredient(food, foods) for food in lines),
+        ingredients=tuple(
+            _ingredient(food, doubtful, foods)
+            for food, doubtful in zip(lines, recipe["doubtful"], strict=True)
+        ),
         main_food=_uuid(recipe["main_food"]),
         stock=tuple(StockFood(UUID(item["food_id"]), _date(item["expires_on"])) for item in recipe["stock"]),
         minutes=recipe["minutes"],
@@ -80,9 +83,12 @@ def _candidate(recipe: Mapping[str, Any], foods: Mapping[str, Mapping[str, Any]]
     )
 
 
-def _ingredient(food_id: str | None, foods: Mapping[str, Mapping[str, Any]]) -> Ingredient:
+def _ingredient(food_id: str | None, doubtful: bool, foods: Mapping[str, Mapping[str, Any]]) -> Ingredient:
+    """Un aliment reconnu sans certitude ne dit rien des allergènes de la ligne : elle ne se vérifie pas."""
     if food_id is None:
         return Ingredient(food_id=None, allergens=None)
+    if doubtful:
+        return Ingredient(food_id=UUID(food_id), allergens=None)
     food = foods[food_id]
     contains, unverifiable = _allergens(food["contains"]), _allergens(food["unverifiable"])
     content = None if contains is None or unverifiable is None else AllergenContent(contains, unverifiable)
