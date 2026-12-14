@@ -1028,7 +1028,9 @@ en contient.
 ## Les évaluations
 
 `uv run python -m popote_api.ia.evals --jeu evals/ia/jeux/<nom>.v<N>.jsonl --maillon <palier>/<modèle>
---budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur.
+--budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur. `--jeu` se répète, et
+`--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
+sous un seul plafond.
 
 - **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
   pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
@@ -1127,9 +1129,51 @@ en contient.
 - **L'A/B** (`--prompt-a v1 --prompt-b v2`) : chaque cas part sur les deux prompts avant le suivant, une passe
   arrêtée reste appariée ; l'écart de B est donné avec son intervalle à 95 % (10 000 rééchantillonnages
   appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
-  face à A, et s'il passe lui-même le verdict.
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
-  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
+  face à A, et s'il passe lui-même le verdict. Il compare deux prompts sur un jeu et un maillon, jamais plus.
+- **Les étages** (annexe, § 1) : `--etage 2` ne joue que 20 cas de chaque jeu, tirés d'une graine qui est
+  l'empreinte du jeu (les mêmes pour chaque candidat et à chaque exécution, dans l'ordre du jeu) ; `--etage 3
+  --tranches a,b` ne rejoue que ces tranches. L'étage et les tranches sont dans le rapport et son nom
+  (`<jeu>.v<N>-<maillon>-<réflexion>-etage<n>-<date>.json`).
+- **Le coût** : `rapports/couts/couts-<date>.json` donne, pour chaque passe, le jeu, le maillon, la réflexion,
+  le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au plafond.
+  Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+- **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
+  `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
+  défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
+  sans être nommé ; le rapport cite l'empreinte de l'ensemble (`medias`). `etiquette` (tâche
+  `lire_etiquette`) : la photo préparée comme en ligne (`infra.photos.prepare`), puis les valeurs que
+  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`.
+  Mesures `valeurs` (la base et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la
+  photo, dans sa colonne ; une valeur tue n'est pas inventée). `dictee` (tâche `transcrire`) : le son, la
+  durée bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment,
+  quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
+  (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
+  hésitations, nombres et unités écrits en chiffres ou en lettres).
+- **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
+  `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
+  rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la
+  sortie ne citent un identifiant, une tranche ou un contenu ; une erreur de lecture ne dit que le numéro de
+  ligne. Il ne bloque qu'à partir de 100 cas : une passe interrompue, un cas raté en tranche bloquante (compté,
+  jamais nommé) ou une régression de `prive/<mesure>` sur les baselines.
+- **Le dialogue** (`dialogue_charges`, tâche `declarer_charges`) : la branche entière joue le dialogue phrase
+  après phrase sur un brouillon en mémoire, l'état du fil gardé d'un tour à l'autre ; une passe au modèle par
+  phrase, 30 phrases au plus. Entrée `{"tours": [{"personne": …} | {"ailleurs": …} | {"valide": true}]}` :
+  `ailleurs` est servi par une autre branche (l'état reste, le bloc proposé n'attend plus), `valide` pose le
+  bloc de la phrase qui précède, et rien n'est posé autrement. Attendu `{"lectures": [{lignes, rien}],
+  "posees": [{libelle, code, theme, centimes, periode?, mois?, portee?}], "rappel"}`, une lecture par phrase
+  dite à la branche (ce que rejoue `--simule`). Mesures `aucune_charge_perdue`, `sans_charge_inventee`,
+  `oublis_rappeles` (si attendu), et les erreurs par charge retrouvée (`themes`, `montants`, `portees`). Une
+  sortie illisible ou refusée perd sa phrase, comme une panne en ligne.
+- **Le juge** (`juge`, tâche `juger`, propre aux évaluations : ajoutée à la configuration chargée, jamais à
+  `llm-config.yaml`) : le plus fort de Gemini (`--maillon gemini_payant/gemini-4-argon`) note de 1 à 5 une
+  recette inventée (prompt `juge/noter`), l'envie et la recette en blocs de données (`moi`, `modele`). Entrée
+  `{"envie", "recette": {title, ingredients, steps}}` (les bornes de l'inventeur), attendu `{"note"}`, notre
+  note. Mesure `accord` : le même verdict que nous de part et d'autre de 4 ; une note illisible ne s'accorde
+  pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
+  rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
+  ne note `inventer` qu'une fois admis ainsi.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), ni les seuils
+  absolus de chaque jeu, hors l'accord du juge
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,

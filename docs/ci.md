@@ -10,7 +10,7 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 |---|---|---|
 | `python` : ruff, mypy, tests unitaires (`-n auto`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
-| `base` : deux piles Supabase, Vitest sur l'une pendant les tests d'intégration sur l'autre (quatre processus, puis ceux marqués `serie`) | non | oui |
+| `base` : réussi quand ses trois parts ont réussi, chacune sur sa pile Supabase : Vitest, et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
 | `analyse` (CodeQL : actions, JavaScript et TypeScript, Python ; aussi chaque lundi) | non | oui |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
@@ -124,6 +124,14 @@ un port que Docker doit lier.
 | `base` en entier | 25 à 43 | 11 à 18 (selon le runner) |
 
 Le délai de `base` repasse de 60 à 30 minutes.
+
+### `base` en trois parts (14/12)
+
+Dans la nuit du 13 au 14/12, `base` dure de 27 à plus de 30 minutes (10 102 tests en parallèle en 20 minutes, 4 en
+série, 5 de démarrage) et le délai coupe des demandes saines (#973, #1005). Il joue maintenant en trois parts, sur
+trois runners : Vitest, puis deux moitiés des fichiers de tests, un fichier sur deux dans l'ordre des noms. Chaque
+part n'a qu'une pile Supabase ; `ops/pile-vitest.sh` ne sert plus qu'en local. Le job `base`, seul requis par la
+protection, attend les trois et échoue si l'une d'elles n'a pas réussi.
 
 Le run de `main` du 13/12 qui a tenu plus d'une heure (124 minutes) n'a travaillé que 31 minutes, dans `base` :
 27 minutes d'attente derrière le run précédent de `main` (`concurrency`), 34 minutes de file avant `base`, puis
