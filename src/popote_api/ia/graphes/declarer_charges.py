@@ -265,9 +265,14 @@ def _answer(text: str, mode: AnswerMode = "normal", back_at: str | None = None) 
 
 
 def build_charges_branch(
-    router: Structurer, drafts: Drafts, blocks: ChargesWriter, catalogue: Catalogue
+    router: Structurer,
+    drafts: Drafts,
+    blocks: ChargesWriter,
+    catalogue: Catalogue,
+    prompt: Path = PROMPT_PATH,
 ) -> Branch:
-    system = Template(PROMPT_PATH.read_text(encoding="utf-8")).substitute(themes=themes_prompt())
+    """`prompt` : une autre version de la consigne, que l'exécuteur des évaluations compare."""
+    system = Template(prompt.read_text(encoding="utf-8")).substitute(themes=themes_prompt())
 
     async def declare_charges(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context

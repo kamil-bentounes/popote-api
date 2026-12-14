@@ -128,6 +128,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     remembered.router,
     remembered.writing_router,
     export.router,
+    export.routeur_des_photos,
     data_contents.router,
     retention.router,
     reglages.router,
