@@ -114,6 +114,21 @@ def _problemes_en_problem_json(contrat: dict[str, Any]) -> None:
     schemas.pop("ValidationError", None)
 
 
+def _definitions_des_corps_en_composants(contrat: dict[str, Any]) -> None:
+    """Range dans `components.schemas` les `$defs` d'un corps décrit par la route (`openapi_extra`).
+
+    Une route qui lit son corps elle-même (JSON ou formulaire) le décrit par un schéma de Pydantic, dont
+    les modèles référencés restent dans ses `$defs` : le contrat n'en garde qu'une définition, partagée.
+    """
+    schemas = contrat.setdefault("components", {}).setdefault("schemas", {})
+    for operations in contrat.get("paths", {}).values():
+        for operation in operations.values():
+            for contenu in operation.get("requestBody", {}).get("content", {}).values():
+                for nom, definition in contenu.get("schema", {}).pop("$defs", {}).items():
+                    if schemas.setdefault(nom, definition) != definition:
+                        raise ValueError(f"Deux définitions différentes de {nom} dans le contrat.")
+
+
 def installe(app: FastAPI) -> None:
     """Remplace la génération du contrat de `app` par la nôtre (mise en cache comme celle de FastAPI)."""
     generer = app.openapi
@@ -123,6 +138,7 @@ def installe(app: FastAPI) -> None:
             contrat = generer()
             _declare_les_erreurs_communes(contrat)
             _problemes_en_problem_json(contrat)
+            _definitions_des_corps_en_composants(contrat)
         assert app.openapi_schema is not None  # noqa: S101 - posé par `generer()`
         return app.openapi_schema
 

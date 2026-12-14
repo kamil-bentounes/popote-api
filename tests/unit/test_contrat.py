@@ -2,11 +2,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from _commun import ECRITURE_LOCALE, reglages
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
-from popote_api.contrat import contrat_publie, serialise
+from popote_api.contrat import MODELE_DE_REFERENCE, contrat_publie, serialise
 from popote_api.errors import MEDIA, ProblemDetails, reponses_erreur
 from popote_api.main import create_app
 from popote_api.security.debit import NON_LIMITEES
@@ -212,3 +213,46 @@ def test_un_probleme_qui_prolonge_problem_details_est_servi_en_problem_json() ->
     reponse = app.openapi()["paths"]["/api/_test/prolonge"]["put"]["responses"]["409"]
     assert list(reponse["content"]) == [MEDIA]
     assert reponse["content"][MEDIA]["schema"]["$ref"].endswith("/ProblemeAvecBrouillon")
+
+
+class Collee(BaseModel):
+    texte: str
+
+
+class Lien(BaseModel):
+    url: str
+
+
+def _application_avec_un_corps_ecrit(schema: dict[str, Any]) -> FastAPI:
+    app = create_app(reglages("local"))
+
+    @app.post(
+        "/api/_test/corps",
+        openapi_extra={"requestBody": {"content": {"application/json": {"schema": schema}}}},
+    )
+    async def corps() -> dict[str, str]:
+        return {}
+
+    return app
+
+
+def test_les_definitions_d_un_corps_ecrit_a_la_main_rejoignent_les_composants() -> None:
+    schema = TypeAdapter(Collee | Lien).json_schema(ref_template=MODELE_DE_REFERENCE)
+    contrat = _application_avec_un_corps_ecrit(schema).openapi()
+    corps = contrat["paths"]["/api/_test/corps"]["post"]["requestBody"]["content"]["application/json"][
+        "schema"
+    ]
+    assert "$defs" not in corps
+    assert {r["$ref"] for r in corps["anyOf"]} == {
+        MODELE_DE_REFERENCE.format(model=m) for m in ("Collee", "Lien")
+    }
+    assert contrat["components"]["schemas"]["Collee"] == Collee.model_json_schema()
+
+
+def test_une_definition_qui_contredit_un_composant_du_meme_nom_est_refusee() -> None:
+    schema = {
+        "$ref": MODELE_DE_REFERENCE.format(model="ProblemDetails"),
+        "$defs": {"ProblemDetails": {"type": "string"}},
+    }
+    with pytest.raises(ValueError, match="ProblemDetails"):
+        _application_avec_un_corps_ecrit(schema).openapi()
