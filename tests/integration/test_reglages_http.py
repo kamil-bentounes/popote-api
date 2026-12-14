@@ -94,8 +94,11 @@ async def test_depuis_un_autre_appareil_l_abonnement_est_ailleurs(
 
 
 async def test_le_meme_etag_rend_304_sans_corps_et_un_changement_le_change(
-    client: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+    client: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, popote_available: str
 ) -> None:
+    # La carte Popote lit l'instance et ses chaînes, que les tests voisins changent : sans leur verrou, les
+    # deux lectures verraient deux états.
+    del popote_available
     session = fabrique.session(foyer.sam)
     premiere = await client.get(REGLAGES, headers=cookie(session))
     etag = premiere.headers["etag"]
