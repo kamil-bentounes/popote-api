@@ -321,6 +321,13 @@ def _numbers(text: str, final: bool) -> tuple[list[_Number], int]:
     return numbers, len(text)
 
 
+def spoken_numbers(text: str) -> list[tuple[int, int, Fraction]]:
+    """Les nombres d'un texte achevé, quelle que soit leur écriture : (début, fin, valeur) ; la fin couvre
+    l'unité qui suit le nombre."""
+    numbers, _ = _numbers(text, final=True)
+    return [(number.start, number.end, number.value) for number in numbers]
+
+
 def allowed_numbers(sources: Iterable[str]) -> frozenset[Fraction]:
     """Les nombres que le tour a donnés au modèle, sous toutes leurs lectures : « 1 980 » compte pour 1 980,
     1 et 980, « 2026-11-20 » pour 2026, 11 et 20."""

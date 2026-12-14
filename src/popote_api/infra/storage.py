@@ -5,10 +5,11 @@ Deux seaux, choisis par le chemin, jamais par l'appelant :
   encore par son adresse publique (`image_url`) jusqu'à la fermeture ;
 - `catalogue/<fichier>` dans `images-des-sites` (privé, 0269) : l'image d'un site, copiée par le relais.
 
-Calqué sur `infra/auth_admin.py` : la clé secrète dans `apikey` seul, délais finis, aucune reprise,
-redirections refusées (la clé ne suit pas un `Location`), mandataires du poste ignorés, réponse bornée. Un
-objet absent se lit `None` et se retire sans erreur ; toute autre réponse lève `StorageUnavailable`, dont
-le texte ne porte que le statut.
+Une image se lit entière, bornée à 2 Mio ; `infra/stockage.py`, lui, lit en flux un objet de l'export, de
+n'importe quel seau. Calqué sur `infra/auth_admin.py` : la clé secrète dans `apikey` seul, délais finis,
+aucune reprise, redirections refusées (la clé ne suit pas un `Location`), mandataires du poste ignorés,
+réponse bornée. Un objet absent se lit `None` et se retire sans erreur ; toute autre réponse lève
+`StorageUnavailable`, dont le texte ne porte que le statut.
 """
 
 import asyncio
