@@ -679,7 +679,7 @@ def refuse_unless_ready(state: str) -> None:
         raise NON_LU
 
 
-def _single_recipe(row: Mapping[str, Any]) -> DraftContent:
+def single_recipe(row: Mapping[str, Any]) -> DraftContent:
     """Le contenu d'un brouillon prêt à corriger, à répondre ou à garder : pas avant que ses parties soient
     gardées ensemble ou séparées."""
     content = DraftContent.model_validate(row["content"])
@@ -701,15 +701,15 @@ async def _open(cursor: Curseur, draft: UUID, source_kind: str) -> int:
 
 
 async def _write(
-    cursor: Curseur, draft: UUID, version: int, content: DraftContent, *, on_stale: Probleme | None = None
+    cursor: Curseur, draft: UUID, version: int, content: DraftContent, *, if_stale: Probleme | None = None
 ) -> int:
-    """`on_stale` : le refus d'une version périmée, quand la personne n'a pas donné de version à tenir."""
+    """`if_stale` : le refus d'une version périmée, quand la personne n'a pas donné de version à tenir."""
     result = await _result(cursor, WRITE, (draft, version, Jsonb(content.model_dump(mode="json"))))
     match result["status"]:
         case "ok":
             return int(result["version"])
         case "version_perimee":
-            raise stale(result["version"]) if on_stale is None else on_stale
+            raise stale(result["version"]) if if_stale is None else if_stale
         case "transition_refusee":
             refuse_unless_ready(result["state"])
         case "brouillon_introuvable":
@@ -771,7 +771,7 @@ async def put_recipe_draft(
         refuse_unless_ready(row["state"])
         if row["version"] != expected:
             raise stale(row["version"])
-        version, content = expected, apply_edit(_single_recipe(row), edit)
+        version, content = expected, apply_edit(single_recipe(row), edit)
     else:
         version, content = await _open(cursor, draft_id, "manual"), apply_edit(DraftContent(), edit)
         response.status_code = 201
@@ -803,7 +803,7 @@ async def answer_recipe_draft(
     if row is None:
         raise INTROUVABLE
     refuse_unless_ready(row["state"])
-    content = _single_recipe(row)
+    content = single_recipe(row)
     asked = assess_content(content, await load_references(cursor, member.foyer, content)).questions
     if not asked or asked[0].id != body.question_id:
         raise CHANGED
@@ -811,7 +811,7 @@ async def answer_recipe_draft(
     await _teach(cursor, content, asked[0], body.answer)
     version: int = row["version"]
     if answered != content:
-        version = await _write(cursor, draft_id, version, answered, on_stale=CHANGED)
+        version = await _write(cursor, draft_id, version, answered, if_stale=CHANGED)
     response.headers["ETag"] = etag_de_version(version)
     return DraftVersion(id=draft_id, version=version)
 
@@ -857,7 +857,7 @@ async def keep_recipe_draft(
     refuse_unless_ready(row["state"])
     if row["version"] != expected:
         raise stale(row["version"])
-    content = _single_recipe(row)
+    content = single_recipe(row)
     references = await load_references(cursor, member.foyer, content)
     recipe = recipe_to_keep(
         content,

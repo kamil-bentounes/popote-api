@@ -44,6 +44,7 @@ class Fabrique:
         self._foyers: list[UUID] = []
         self._utilisateurs: list[UUID] = []
         self._recettes: list[UUID] = []
+        self._photos: list[UUID] = []
 
     @property
     def admin(self) -> psycopg.Connection[tuple[object, ...]]:
@@ -166,6 +167,21 @@ class Fabrique:
         assert ligne is not None
         return ligne[0]  # type: ignore[no-any-return]
 
+    def photo(
+        self, auteur: UUID, foyer_id: UUID, *, taille: int = 1024, type_declare: str | None = "image/jpeg"
+    ) -> UUID:
+        """Un objet du seau des photos de plats, tel que l'envoi de son autrice l'aurait laissé : son nom,
+        sa taille et son type déclaré ; le fichier lui-même n'existe pas (le stockage des tests est faux)."""
+        metadonnees = {"size": taille} | ({"mimetype": type_declare} if type_declare else {})
+        ligne = self._admin.execute(
+            "insert into storage.objects (bucket_id, name, owner, owner_id, metadata)"
+            " values ('photos-des-plats', %s, %s, %s, %s::jsonb) returning id",
+            (f"{foyer_id}/plat-{uuid4().hex[:8]}.jpg", auteur, str(auteur), json.dumps(metadonnees)),
+        ).fetchone()
+        assert ligne is not None
+        self._photos.append(ligne[0])  # type: ignore[arg-type]
+        return ligne[0]  # type: ignore[no-any-return]
+
     def fil_et_son_bloc(
         self, personne: Personne, genre: str = "recapitulatif", charge: Mapping[str, Any] | None = None
     ) -> tuple[UUID, UUID]:
@@ -214,7 +230,22 @@ class Fabrique:
         )
         return fil[0], UUID(str(bloc[0]))  # type: ignore[arg-type]
 
+    def tour_fini(self, personne: Personne, fil: UUID, texte: str | None, reponse: str = "Noté.") -> UUID:
+        """Un tour répondu du fil : le message de la personne (`None` passé ses deux jours) et la réponse."""
+        tour = uuid4()
+        self._admin.execute(
+            "insert into public.ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte,"
+            " cree_le, fini_le)"
+            " values (%s, %s, %s, repeat('0', 64), 'fini', 'repondu', %s::jsonb, %s, now(), now())",
+            (fil, tour, personne.id, json.dumps({"segments": [{"t": "txt", "v": reponse}]}), texte),
+        )
+        return tour
+
     def nettoie(self) -> None:
+        # Le stockage refuse qu'on retire un objet en SQL, sauf à le dire pour la transaction.
+        with self._admin.transaction():
+            self._admin.execute("set local storage.allow_delete_query = 'true'")
+            self._admin.execute("delete from storage.objects where id = any(%s)", (self._photos,))
         # Pas de clé étrangère de la recette vers le foyer : la suppression du foyer ne l'emporte pas.
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recettes,))
         # Le foyer ensuite : la suppression emporte les profils et tout ce qui en dépend.

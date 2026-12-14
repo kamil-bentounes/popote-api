@@ -1,4 +1,4 @@
-"""0.4bis S7c (migration 0151) : le blocage vise le couple (compte, IP) ; le compte entier, à 20 refus.
+"""0.4bis S7c (migrations 0151 et 0523) : le blocage vise le couple (compte, IP) ; le compte entier, 20 refus.
 
 Le temps est injecté par la variante à horloge de `private` ; chaque test tire des clés neuves.
 """
@@ -64,7 +64,7 @@ def test_l_ip_d_un_attaquant_ne_bloque_pas_la_victime_sur_une_autre_ip(
     assert prend(admin, neuve(cles), compte, neuve(cles)) == (0, None)  # la victime entre, de chez elle
 
 
-def test_un_couple_bloque_ne_compte_ni_sur_le_compte_entier_ni_ne_prolonge_son_blocage(
+def test_un_couple_bloque_ne_compte_rien_pendant_son_blocage_puis_compte_de_nouveau_sur_le_compte_entier(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:
     couple, compte, ip = neuve(cles), neuve(cles), neuve(cles)
@@ -75,6 +75,8 @@ def test_un_couple_bloque_ne_compte_ni_sur_le_compte_entier_ni_ne_prolonge_son_b
     for _ in range(10):  # l'attaquant insiste depuis la même IP (sous la limite de l'IP) : rien ne bouge
         assert prend(admin, couple, compte, ip, T0 + 5 * MIN) == (600, None)
     assert (ligne_de(admin, "couple", couple), ligne_de(admin, "compte_entier", compte)) == avant
+    assert prend(admin, couple, compte, ip, T0 + 15 * MIN) == (0, None)
+    assert ligne_de(admin, "compte_entier", compte)["attempts"] == 6
 
 
 def test_une_ip_bloquee_n_use_ni_le_couple_ni_le_compte(
@@ -108,20 +110,49 @@ def test_le_blocage_du_compte_entier_dure_soixante_minutes_pour_toutes_les_ip(
     assert prend(admin, victime, compte, ip_victime, T0 + 60 * MIN) == (0, None)
 
 
-def test_une_ip_seule_ne_pese_que_cinq_refus_sur_le_compte_entier(
+def test_une_ip_seule_qui_insiste_bloque_le_compte_entier_a_son_vingt_et_unieme_essai(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:
+    """Revue adverse de S17 : un couple bloqué ne comptait plus : chaque IP pesait cinq essais au plus."""
     couple, compte, ip = neuve(cles), neuve(cles), neuve(cles)
     quand = T0
     for attente in (900, 1800, 3600, 7200):  # les blocages successifs du même couple : 15, 30, 60, 120 min
         assert [prend(admin, couple, compte, ip, quand)[0] for _ in range(5)] == [0] * 5
         assert prend(admin, couple, compte, ip, quand)[0] == attente
         quand += timedelta(seconds=attente)
-    assert prend(admin, couple, compte, ip, quand) == (
-        0,
-        None,
-    )  # le 21e essai de l'IP : pas de blocage
-    assert ligne_de(admin, "compte_entier", compte)["attempts"] == 5
+    assert prend(admin, couple, compte, ip, quand) == (3600, "account")
+
+
+def test_le_blocage_du_compte_entier_double_a_chaque_recidive_jusqu_a_vingt_quatre_heures(
+    admin: psycopg.Connection[Ligne], cles: list[bytes]
+) -> None:
+    """Revue adverse de S17 : un blocage fixe de 60 min remettait le compteur à zéro, soit 20 essais de plus à
+    chaque heure et environ 300 par jour sur le même compte."""
+    compte = neuve(cles)
+    quand = T0
+    attentes = []
+    for _ in range(7):
+        assert refus_depuis(admin, cles, compte, 20, quand) == [(0, None)] * 20
+        attente, cle = prend(admin, neuve(cles), compte, neuve(cles), quand)
+        assert cle == "account"
+        attentes.append(attente)
+        quand += timedelta(seconds=attente)
+    assert attentes == [3600, 7200, 14400, 28800, 57600, 86400, 86400]
+
+
+@pytest.mark.parametrize(
+    ("apres", "attente"),
+    [(timedelta(hours=25) - timedelta(seconds=1), 7200), (timedelta(hours=25), 3600)],
+    ids=["un_cran_a_24_h_moins_1_s_de_la_fin", "aucun_cran_a_24_h_de_la_fin"],
+)
+def test_les_crans_du_compte_entier_retombent_vingt_quatre_heures_apres_la_fin_du_blocage(
+    apres: timedelta, attente: int, admin: psycopg.Connection[Ligne], cles: list[bytes]
+) -> None:
+    compte = neuve(cles)
+    refus_depuis(admin, cles, compte, 20)
+    prend(admin, neuve(cles), compte, neuve(cles))  # 60 min : jusqu'à T0 + 1 h
+    refus_depuis(admin, cles, compte, 20, T0 + apres)
+    assert prend(admin, neuve(cles), compte, neuve(cles), T0 + apres) == (attente, "account")
 
 
 def test_un_compte_entier_bloque_ne_consomme_pas_le_creneau_du_couple(
@@ -138,20 +169,20 @@ def test_un_compte_entier_bloque_ne_consomme_pas_le_creneau_du_couple(
     ).fetchone() == (0,)
 
 
-def test_le_creneau_fixe_deja_bloque_rend_l_attente_sans_compter(
+def test_le_creneau_du_compte_entier_deja_bloque_rend_l_attente_sans_compter(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:
     """Le préfiltre sans verrou lit « libre » pendant qu'un essai concurrent pose le blocage : relu ici."""
     compte = neuve(cles)
-    fixe = (
+    creneau = (
         "select attente_s, nouveau_blocage"
-        " from private.prend_un_creneau_fixe('compte_entier', %s, 20, 86400, 3600, %s)"
+        " from private.prend_un_creneau_du_compte_entier(%s, 20, 86400, 3600, 86400, %s)"
     )
     for _ in range(20):
-        admin.execute(fixe, (compte, T0))
-    assert admin.execute(fixe, (compte, T0)).fetchone() == (3600, True)
+        admin.execute(creneau, (compte, T0))
+    assert admin.execute(creneau, (compte, T0)).fetchone() == (3600, True)
     avant = ligne_de(admin, "compte_entier", compte)
-    assert admin.execute(fixe, (compte, T0 + 10 * MIN)).fetchone() == (3000, False)
+    assert admin.execute(creneau, (compte, T0 + 10 * MIN)).fetchone() == (3000, False)
     assert ligne_de(admin, "compte_entier", compte) == avant
 
 
@@ -181,13 +212,13 @@ def test_un_succes_remet_le_couple_a_zero_rend_un_essai_au_compte_et_ne_touche_p
     assert ligne_de(admin, "ip", ip)["attempts"] == 4
 
 
-def test_un_succes_efface_les_crans_du_couple_et_ne_rend_rien_si_son_essai_n_a_pas_compte(
+def test_un_succes_efface_les_crans_du_couple_et_rend_au_compte_l_essai_d_un_couple_deja_bloque(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:
     couple, compte, ip = neuve(cles), neuve(cles), neuve(cles)
     for _ in range(6):
         prend(admin, couple, compte, ip)  # cinq comptés, puis le blocage du couple
-    prend(admin, couple, compte, ip, T0 + 15 * MIN)  # un essai passé, mais pas compté sur le compte entier
+    prend(admin, couple, compte, ip, T0 + 15 * MIN)  # après le blocage, l'essai compte de nouveau : six
     admin.execute("select public.libere_le_couple(%s, %s)", (couple, compte))
     assert ligne_de(admin, "compte_entier", compte)["attempts"] == 5
     assert ligne_de(admin, "couple", couple) == {

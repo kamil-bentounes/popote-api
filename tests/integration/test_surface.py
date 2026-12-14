@@ -46,6 +46,13 @@ TABLES = [
     "public.ia_reglage_journal",
     # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
     "public.ia_alerte",
+    # Le chemin d'un tour (0560, I14c) : écrit par sa fonction, lu par la vue sous la connexion de l'admin.
+    "public.ia_trace",
+    # « Ce n'est pas ça » (0561, I14c) : écrit par sa fonction, sous la connexion de l'API.
+    "public.ia_retour",
+    "public.ia_retour_phrase",
+    # Le registre du jeu privé (0562, I14c) : écrit par ses fonctions, sous l'API ou l'admin.
+    "public.ia_phrase_sortie",
     "public.person_setting",
     # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
     "public.person_food_preference",
@@ -94,7 +101,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     f"public.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7})": {"popote_api", "service_role"},
     "public.libere_le_couple(bytea, bytea)": {"popote_api", "service_role"},
     f"private.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7}, timestamptz)": set(),
-    "private.prend_un_creneau_fixe(text, bytea, integer, integer, integer, timestamptz)": set(),
+    f"private.prend_un_creneau_du_compte_entier(bytea{', integer' * 4}, timestamptz)": set(),
     "private.prend_les_creneaux(bytea, bytea, integer, integer, integer, integer, timestamptz)": set(),
     "private.prend_un_creneau(text, bytea, integer, integer, integer, boolean, timestamptz)": set(),
     "private.purge_login_throttle(timestamptz, integer)": set(),
@@ -115,6 +122,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.met_en_file_mon_essai_push(uuid)": {"authenticated"},
     "public.met_en_file_une_notification(text, uuid, text, timestamptz, integer)": {"popote_api"},
     "public.prend_les_pushs(integer)": {"popote_api"},
+    "public.prend_la_demonstration_budget(uuid, uuid)": {"popote_api"},
     "public.classe_le_push(uuid, smallint, text, smallint, integer)": {"popote_api"},
     "public.rend_le_push(uuid, smallint)": {"popote_api"},
     "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},
@@ -226,6 +234,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_assistant_fils(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_faits(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_usage(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_retours(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_phrases(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_index()": {"authenticated"},
     "private.inscrit_a_export(regclass, text, name[], text)": set(),
     "private.requete_d_export(text, integer)": {"authenticated"},
@@ -281,6 +291,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.verrouille_la_personne(uuid, bytea, timestamptz)": set(),
     "public.lit_la_session(bytea)": {"popote_api", "service_role"},
     "private.lit_la_session(bytea, timestamptz)": set(),
+    "public.la_session_est_fermee(bytea)": {"popote_api"},
     "public.note_l_activite_de_la_session(bytea)": {"popote_api"},
     "private.note_l_activite_de_la_session(bytea, timestamptz)": set(),
     "public.ouvre_la_session(uuid, bytea, text, text, bytea, text)": {"popote_api"},
@@ -601,6 +612,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
     "private.efface_ia_appel(uuid)": set(),
     "private.ia_appel_purge()": set(),
+    # Le chemin d'un tour (0560, I14c) : la trace qui nomme son tour et chaque pas, à `popote_api` seul.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)": {"popote_api"},
+    "private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)": {"popote_api"},
+    # « Ce n'est pas ça » (0561, I14c) : noter à `popote_api` seul ; la purge, à personne.
+    "private.ia_note_un_retour(uuid, uuid, uuid, uuid, text, boolean, text, text)": {"popote_api"},
+    "private.ia_purge_les_retours()": set(),
+    # Le jeu privé (0562, I14c) : retirer son accord à `popote_api` seul ; la sortie et le ménage, à personne.
+    "private.ia_retire_mon_accord(uuid, uuid)": {"popote_api"},
+    "private.ia_verrouille_le_jeu_prive()": set(),
+    "private.ia_sort_les_phrases(integer)": set(),
+    "private.ia_retire_les_phrases()": set(),
+    "private.ia_phrase_gardee(uuid, uuid)": set(),
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
@@ -640,6 +664,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_cout_evalue(text)": set(),
     "private.ia_recharge(bigint)": set(),
     "private.ia_remet_le_maillon(text)": set(),
+    # Le rapport de la semaine (0563, I14c) : le compte administrateur seul ouvre et résout ses alertes.
+    "private.ia_alertes_de_la_semaine(boolean, boolean, text[])": set(),
     # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
     # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
     "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),
@@ -707,12 +733,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.regle_le_complement(uuid, integer)": {"authenticated"},
     "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
     "public.retire_un_produit(uuid, integer)": {"authenticated"},
-    "private.declare_un_genre_retenu(text, boolean, integer)": set(),
+    "private.declare_un_genre_retenu(text, boolean, integer, text)": set(),
     "private.contenants()": set(),
     "private.unite_est_un_contenant(text)": set(),
     **{
         signature: set()
-        for genre in ("unit_weight", "step_duration", "aisle_order")
+        # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
+        for genre in (
+            "unit_weight",
+            "step_duration",
+            "aisle_order",
+            "les_faits",
+            "household_fact",
+            "fact",
+            "habit",
+        )
         for signature in (
             f"private.retenu_lit_{genre}(uuid, uuid, text, integer)",
             f"private.retenu_oublie_{genre}(uuid, uuid, uuid)",
@@ -725,6 +760,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_page(text, text, integer)": {"authenticated"},
     "public.retenu_oublie(uuid, text, uuid, boolean)": {"authenticated"},
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
+    "private.retenu_compte_tout_de_moi(jsonb)": set(),
+    "private.retenu_restaure_tout_de_moi(uuid, uuid, jsonb)": set(),
+    "public.retenu_oublie_tout_de_moi(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     "private.allergenes()": set(),
@@ -851,6 +889,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_remplace(text, uuid, integer)": {"authenticated"},
     "public.cuisiner_finit_les_courses(uuid, text)": {"authenticated"},
     "public.cuisiner_en_ai(text, integer)": {"authenticated"},
+    "public.cuisiner_ajuste_un_brouillon(uuid, integer, uuid, jsonb, jsonb)": {"authenticated"},
+    "private.cuisiner_oublie_l_ajustement()": set(),
     "private.operations_de_courses_candidates(uuid, timestamp with time zone, integer)": set(),
     "private.operation_de_courses_existe(uuid, uuid)": set(),
     "private.cuisiner_aliments_de_la_session(uuid)": set(),
@@ -911,6 +951,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_allergies_du_foyer()": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
     "private.cuisiner_purge_la_cuisine()": set(),
+    # Le ticket lu (0352, C8c) : la purge nocturne des brouillons échus, à personne.
+    "private.cuisiner_purge_les_tickets_lus()": set(),
     "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
     "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
     "public.cuisiner_garde_une_recette(uuid, integer, jsonb)": {"authenticated"},
@@ -938,6 +980,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
     "private.etats_de_session_en_cours()": set(),
     "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.cuisiner_choses_a_faire(uuid, timestamptz)": set(),
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
@@ -1050,8 +1093,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
-    "public.ia_lit_ma_journee(date)": {"authenticated"},
-    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date, text)": {"authenticated"},
+    "public.ia_lit_la_semaine(date, text)": {"authenticated"},
+    "private.ia_personne_lue(text)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
     "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
     "public.l_image_d_un_signalement(uuid)": {"authenticated"},
@@ -1160,6 +1204,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.apprend_le_rayon(uuid, text, integer)": set(),
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
+    # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
+    "private.reglage_bien_forme(jsonb)": set(),
+    "private.recapitule_un_reglage(uuid, jsonb)": set(),
+    "private.applique_un_reglage(uuid, jsonb, jsonb)": set(),
+    # 0542 (régler en parlant) : l'outil `proposer_reglage` récapitule sous la RLS de la personne.
+    "public.ia_recapitule_un_reglage(jsonb)": {"authenticated"},
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

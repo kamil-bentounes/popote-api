@@ -116,7 +116,7 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "ia/blocs.py",
     # Corriger et oublier un fait de l'assistant : `ia_corrige_un_fait` et `ia_supprime_un_fait` sont
     # réservées à `popote_api` et ne touchent qu'un fait de la personne ou de son foyer ; la lecture passe par
-    # la RLS (I11d).
+    # la RLS (I11d). Noter un retour : `ia_note_un_retour` aussi, sur un tour de la personne seulement (I14c).
     "api/assistant.py",
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
@@ -133,6 +133,10 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
     # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
     "api/kitchen_stop.py",
+    # Garder, corriger et enregistrer un ticket lu sont réservés à `popote_api` (C8c) : le contenu est nettoyé
+    # et rapproché ici, jamais repris du client ; la personne vient de la session, seuls un statut, un
+    # identifiant et une version en sortent.
+    "api/receipts.py",
 }
 
 # Le pool des points de contrôle n'emprunte aucune identité : seule la mémoire de l'assistant le prend.

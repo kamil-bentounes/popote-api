@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import psycopg
 import pytest
 import yaml
 from _budget_http import Acteur
@@ -26,7 +27,7 @@ from psycopg import sql
 from pydantic import BaseModel
 from starlette.types import Message
 
-from popote_api.ia import fil, maillons, sse
+from popote_api.ia import fil, maillons, sse, trace
 from popote_api.ia.adaptateurs.base import (
     Call,
     Reply,
@@ -605,7 +606,132 @@ async def test_un_client_qui_coupe_le_flux_interrompt_le_tour(world: World) -> N
         + [(b"host", b"test"), (b"content-length", str(len(payload)).encode())],
     }
 
-    async with asyncio.timeout(3):
+    # Le délai ne garde que d'un blocage : l'état du tour prouve la coupure (sans elle, la réponse lente
+    # finirait le tour). Sous la charge de la CI, attendre une connexion du pool prend parfois plus de 3 s.
+    async with asyncio.timeout(30):
         await world.app(scope, receive, send_message)
 
     assert world.turns(thread) == [("interrompu", "coupure")]
+
+
+# ── Le chemin du tour ─────────────────────────────────────────────────────────────────────────────
+
+
+def path(world: World, turn: UUID) -> list[dict[str, Any]]:
+    """Le chemin du tour lu par sa vue (migration 0560), pas par pas."""
+    cursor = world.fabrique.admin.execute(
+        "select rang, graphe, noeud, duree_ms, premier_mot_ms, chiffres_retires, appels"
+        " from public.ia_chemin_du_tour where tour_id = %s order by rang",
+        (turn,),
+    )
+    columns = [column.name for column in cursor.description or ()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+
+
+def served_links(step: dict[str, Any]) -> list[str]:
+    return [call["maillon_servi"] for call in step["appels"]]
+
+
+async def test_un_tour_trace_son_chemin_pas_par_pas_avec_les_appels_de_chaque_noeud(world: World) -> None:
+    world.answers(reply("Ce soir, un gratin."))
+    turn = uuid4()
+
+    events(await send(world.sam, world.thread(), body("Qu'est-ce que je mange ce soir ?", turn)))
+
+    steps = path(world, turn)
+    assert [(step["rang"], step["graphe"], step["noeud"]) for step in steps] == [
+        (1, "fil", "ouvrir_tour"),
+        (2, "fil", "contexte"),
+        (3, "fil", "aiguillage"),
+        (4, "fil", "brancher"),
+        (5, "repondre", "appeler_modele"),
+        (6, "fil", "repondre"),
+        (7, "fil", "conclure_tour"),
+    ]
+    by_node = {step["noeud"]: step for step in steps}
+    assert served_links(by_node["aiguillage"]) == [world.links.routing]
+    assert served_links(by_node["appeler_modele"]) == [world.links.answer]
+    assert all(
+        step["appels"] == [] for step in steps if step["noeud"] not in {"aiguillage", "appeler_modele"}
+    )
+    assert [step["noeud"] for step in steps if step["premier_mot_ms"] is not None] == ["repondre"]
+    assert by_node["repondre"]["premier_mot_ms"] >= by_node["repondre"]["duree_ms"]
+
+
+async def test_un_noeud_qui_joue_deux_fois_garde_chacun_son_appel(world: World) -> None:
+    world.answers(
+        Reply((Text("Je regarde ta journée."), ToolCall("lire_ma_journee", {}))),
+        reply("Rien de noté aujourd'hui."),
+        routing=WITH_TOOLS,
+    )
+    turn = uuid4()
+
+    events(await send(world.sam, world.thread(), body("Qu'est-ce que je mange ce midi ?", turn)))
+
+    branch = [step for step in path(world, turn) if step["graphe"] == "repondre"]
+    assert [step["noeud"] for step in branch] == ["appeler_modele", "executer_outils", "appeler_modele"]
+    assert [served_links(step) for step in branch] == [[world.links.answer], [], [world.links.answer]]
+
+
+async def test_un_chiffre_sans_source_retire_se_compte_au_pas_qui_l_a_retire(world: World) -> None:
+    world.answers(reply("Il te reste 42 portions de gratin."), reply("Il te reste du gratin."))
+    turn = uuid4()
+
+    events(await send(world.sam, world.thread(), body("Il me reste quoi ?", turn)))
+
+    calls = [step for step in path(world, turn) if step["noeud"] == "appeler_modele"]
+    assert [step["chiffres_retires"] for step in calls] == [1, 0]
+    assert [call["motif"] for step in calls for call in step["appels"]] == [None, "chiffre_retire"]
+
+
+async def test_un_tour_rejoue_n_ecrit_aucun_pas_de_plus(world: World) -> None:
+    world.answers(reply("Un gratin."))
+    thread, turn = world.thread(), uuid4()
+    events(await send(world.sam, thread, body("Une idée ?", turn)))
+    written = path(world, turn)
+
+    replay = await send(world.sam, thread, body("Une idée ?", turn))
+
+    assert replay.status_code == 200
+    assert path(world, turn) == written
+
+
+async def test_reessayer_un_tour_coupe_continue_son_chemin(world: World) -> None:
+    world.serve({world.links.routing: [reply(TO_ANSWER)]})
+    thread, turn = world.thread(), uuid4()
+    assert events(await send(world.sam, thread, body("Une idée ?", turn)))[-1] == (
+        "erreur",
+        {"issue": "panne"},
+    )
+    cut = path(world, turn)
+    world.answers(reply("Un gratin."))
+
+    events(await send(world.sam, thread, body("Une idée ?", turn)))
+
+    steps = path(world, turn)
+    assert steps[: len(cut)] == cut
+    assert [step["rang"] for step in steps] == list(range(1, len(steps) + 1))
+    assert [step["noeud"] for step in steps].count("ouvrir_tour") == 2
+    assert steps[-1]["noeud"] == "conclure_tour"
+
+
+async def test_une_trace_en_panne_ne_coupe_pas_le_tour_et_n_est_plus_tentee(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    attempts: list[trace.Step] = []
+
+    async def broken(base: Base, turn_id: UUID, step: trace.Step) -> None:
+        attempts.append(step)
+        raise psycopg.OperationalError("la base ne répond plus")
+
+    monkeypatch.setattr(trace, "record_step", broken)
+    world.answers(reply("Un gratin."))
+    thread, turn = world.thread(), uuid4()
+
+    stream = events(await send(world.sam, thread, body("Une idée ?", turn)))
+
+    assert [name for name, _ in stream] == ["fil", "etat", "texte", "fin"]
+    assert world.turns(thread) == [("fini", "repondu")]
+    assert len(attempts) == 1
+    assert "Le chemin du tour n'est plus tracé : OperationalError" in caplog.text
+    assert path(world, turn) == []

@@ -12,17 +12,19 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne, SessionDeTest
-from _retenu import Admin, Aliments, durees, magasin, pese
+from _retenu import Admin, Aliments, durees, fait, habitude, magasin, pese, produit
 from _suppression import en_tant_que, nombre, seme_foyer
 from psycopg import sql
 
 from popote_api.infra.db import Base
+from popote_api.schemas.remembered import SCOPE_BY_GENRE
 
 pytestmark = pytest.mark.integration
 
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 RETENU = "/api/v1/me/remembered"
 OUBLIS = "/api/v1/me/forgettings"
+DE_MOI = f"{OUBLIS}/about-me"
 
 
 @pytest.fixture
@@ -72,6 +74,20 @@ async def oublie(
 ) -> httpx.Response:
     corps = {"id": str(oubli or uuid4()), "genre": genre, "item_id": None if item is None else str(item)}
     return await client.post(OUBLIS, json=corps, headers=cookie(session) | ECRITURE | (idempotence or cle()))
+
+
+async def oublie_tout_de_moi(
+    client: httpx.AsyncClient,
+    session: SessionDeTest,
+    *,
+    oubli: UUID | None = None,
+    idempotence: dict[str, str] | None = None,
+) -> httpx.Response:
+    return await client.post(
+        DE_MOI,
+        json={"id": str(oubli or uuid4())},
+        headers=cookie(session) | ECRITURE | (idempotence or cle()),
+    )
 
 
 async def annule(client: httpx.AsyncClient, session: SessionDeTest, oubli: UUID | str) -> httpx.Response:
@@ -198,8 +214,11 @@ async def test_un_genre_inconnu_est_introuvable(
     client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
 ) -> None:
     session = fabrique.session(sam.id)
-    assert refus(await client.get(f"{RETENU}/fact", headers=cookie(session))) == (404, "genre_inconnu")
-    assert refus(await oublie(client, session, "fact", None)) == (404, "genre_inconnu")
+    assert refus(await client.get(f"{RETENU}/pantry_level", headers=cookie(session))) == (
+        404,
+        "genre_inconnu",
+    )
+    assert refus(await oublie(client, session, "pantry_level", None)) == (404, "genre_inconnu")
     assert (await client.get(f"{RETENU}/Fact", headers=cookie(session))).status_code == 422
 
 
@@ -432,5 +451,152 @@ async def test_lea_partie_n_a_plus_rien_de_retenu(client: httpx.AsyncClient, fab
         await client.get(f"{RETENU}/aisle_order", headers=cookie(session)),
         await oublie(client, session, "aisle_order", marche),
         await annule(client, session, uuid4()),
+        await oublie_tout_de_moi(client, session),
     ):
         assert refus(reponse) == (403, "aucun_foyer")
+
+
+# ── De toi : les faits et les habitudes de la personne (G9b) ────────────────
+
+
+async def test_le_resume_dit_a_qui_chaque_genre_a_ete_appris(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, lea: Personne
+) -> None:
+    fait(fabrique.admin, sam.foyer_id, None, "materiel", valeur="four")
+    fait(fabrique.admin, sam.foyer_id, sam.id, "rythme", valeur="cuisine_le_week_end")
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    fait(fabrique.admin, sam.foyer_id, lea.id, "materiel", valeur="mixeur")
+    habitude(fabrique.admin, sam.foyer_id, lea.id, "Son goûter")
+    assert await lis(client, fabrique.session(sam.id)) == {
+        "total": 3,
+        "genres": [
+            {"genre": "household_fact", "scope": "household", "count": 1, "can_forget_all": False},
+            {"genre": "fact", "scope": "person", "count": 1, "can_forget_all": True},
+            {"genre": "habit", "scope": "person", "count": 1, "can_forget_all": True},
+        ],
+    }
+
+
+async def test_un_fait_et_une_habitude_rendent_ce_que_le_front_affiche(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    session = fabrique.session(sam.id)
+    champignon = aliment("<b>Champignon</b> de Paris")
+    gout = fait(fabrique.admin, sam.foyer_id, sam.id, "n_aime_pas", aliment=champignon)
+    four = fait(fabrique.admin, sam.foyer_id, None, "materiel", valeur="micro_ondes")
+    yaourt = produit(fabrique.admin, sam.foyer_id, "Yaourt nature")
+    gouter = habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter", yaourt, None)
+    (item,) = (await lis(client, session, "fact"))["items"]
+    assert item == {
+        "id": str(gout),
+        "genre": "fact",
+        "scope": "person",
+        "version": 1,
+        "category": "n_aime_pas",
+        "food_id": str(champignon),
+        "value": None,
+        "label": "N'aime pas : <b>Champignon</b> de Paris",
+        "review_at": item["review_at"],
+    }
+    (item,) = (await lis(client, session, "household_fact"))["items"]
+    assert (item["id"], item["scope"], item["label"]) == (str(four), "household", "Matériel : micro-ondes")
+    assert (await lis(client, session, "habit"))["items"] == [
+        {
+            "id": str(gouter),
+            "genre": "habit",
+            "scope": "person",
+            "version": 1,
+            "name": "Mon goûter",
+            "foods": ["Produit 1", "Produit 2"],
+        }
+    ]
+
+
+async def test_lea_ne_voit_ni_n_oublie_ce_que_popote_sait_de_sam(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, lea: Personne
+) -> None:
+    gout = fait(fabrique.admin, sam.foyer_id, sam.id, "materiel", valeur="four")
+    gouter = habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    session = fabrique.session(lea.id)
+    for genre, item in (("fact", gout), ("habit", gouter)):
+        assert (await lis(client, session, genre))["items"] == []
+        assert refus(await oublie(client, session, genre, item)) == (404, "element_introuvable")
+    assert (await oublie_tout_de_moi(client, session)).json()["count"] == 0
+    assert [g["count"] for g in (await lis(client, fabrique.session(sam.id)))["genres"]] == [1, 1]
+
+
+async def test_tout_oublier_de_moi_puis_annuler_remet_tout(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
+) -> None:
+    """Critère 47 : « Tout oublier de moi » efface d'un coup les faits de Sam et ses habitudes."""
+    session = fabrique.session(sam.id)
+    fait(fabrique.admin, sam.foyer_id, None, "materiel", valeur="four")
+    fait(fabrique.admin, sam.foyer_id, sam.id, "rythme", valeur="cuisine_le_week_end")
+    fait(fabrique.admin, sam.foyer_id, sam.id, "materiel", valeur="mixeur")
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    avant = await lis(client, session)
+    oubli = uuid4()
+    reponse = await oublie_tout_de_moi(client, session, oubli=oubli)
+    assert reponse.status_code == 201, reponse.text
+    assert reponse.headers["location"] == f"{OUBLIS}/{oubli}"
+    assert reponse.json() == {"id": str(oubli), "count": 3, "undo_until": reponse.json()["undo_until"]}
+    assert [g["genre"] for g in (await lis(client, session))["genres"]] == ["household_fact"]
+    assert (await annule(client, session, oubli)).status_code == 204
+    assert await lis(client, session) == avant
+
+
+async def test_un_double_appui_sur_tout_oublier_de_moi_n_oublie_qu_une_fois(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
+) -> None:
+    session = fabrique.session(sam.id)
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    oubli, idempotence = uuid4(), cle()
+    premier = await oublie_tout_de_moi(client, session, oubli=oubli, idempotence=idempotence)
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon dîner")
+    second = await oublie_tout_de_moi(client, session, oubli=oubli, idempotence=idempotence)
+    assert (premier.status_code, second.status_code) == (201, 201)
+    assert second.json() == premier.json() == {**premier.json(), "count": 1}
+    assert [i["name"] for i in (await lis(client, session, "habit"))["items"]] == ["Mon dîner"]
+
+
+async def test_tout_oublier_de_moi_refuse_l_identifiant_d_un_autre_oubli(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
+) -> None:
+    session = fabrique.session(sam.id)
+    marche = magasin(fabrique.admin, sam.foyer_id, "Le marché", "Frais")
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    oubli = uuid4()
+    assert (await oublie(client, session, "aisle_order", marche, oubli=oubli)).status_code == 201
+    assert refus(await oublie_tout_de_moi(client, session, oubli=oubli)) == (409, "identifiant_pris")
+    assert len((await lis(client, session, "habit"))["items"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("corps", "idempotence"),
+    [
+        ({"id": str(uuid4()), "genre": "fact"}, True),
+        ({}, True),
+        ({"id": str(uuid4())}, False),
+    ],
+    ids=["champ en trop", "sans id", "sans cle"],
+)
+async def test_tout_oublier_de_moi_exige_un_corps_exact_et_une_cle(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, corps: dict[str, Any], idempotence: bool
+) -> None:
+    habitude(fabrique.admin, sam.foyer_id, sam.id, "Mon goûter")
+    reponse = await client.post(
+        DE_MOI,
+        json=corps,
+        headers=cookie(fabrique.session(sam.id)) | ECRITURE | (cle() if idempotence else {}),
+    )
+    assert reponse.status_code == (422 if idempotence else 400)
+    assert (
+        nombre(fabrique.admin, "select count(*) from private.retenu_oubli where person_id = %s", sam.id) == 0
+    )
+
+
+def test_l_api_dit_la_portee_que_la_base_declare(fabrique: Fabrique) -> None:
+    portees = fabrique.admin.execute("select genre, portee from private.retenu_genre").fetchall()
+    assert {genre: {"foyer": "household", "personne": "person"}[portee] for genre, portee in portees} == (
+        SCOPE_BY_GENRE
+    )

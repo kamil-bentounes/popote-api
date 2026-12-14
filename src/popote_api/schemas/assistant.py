@@ -1,8 +1,8 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
 (I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), les faits que
-l'assistant retient (I11d), la dictée et la voix (socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout
-ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+l'assistant retient (I11d), « Ce n'est pas ça » (I14c), la dictée et la voix (socle 0.6, J1 et J2), la lecture
+d'une étiquette (J7). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -23,9 +23,12 @@ from popote_api.ia.blocs import (
     MealRecap,
     Unit,
 )
+from popote_api.ia.charge import DataCategory
 from popote_api.ia.faits import Category, FactContent, Scope, Value
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.ia.suivi import Cause
 from popote_api.ia.trace import LimitCause
 from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
@@ -104,6 +107,25 @@ class DataService(Sortie):
 
 class DataServices(Sortie):
     services: list[DataService]
+
+
+class SentToProvider(Sortie):
+    data: list[DataCategory] = Field(description="Les données de l'appli qui peuvent partir au fournisseur.")
+    free_text: Literal[True] = Field(
+        description="Toute phrase écrite ou dite à Popote part au fournisseur, les prénoms du foyer masqués."
+    )
+    never: list[DataCategory] = Field(
+        description=(
+            "Ce qui ne part jamais : le pare-feu de charge refuse tout appel qui porte un prénom ou une "
+            "adresse ; le reste, aucune donnée envoyée ne le porte."
+        )
+    )
+
+
+class PopoteKnows(Sortie):
+    read_in_app: list[DataCategory] = Field(description="Ce que Popote lit dans l'appli pour répondre.")
+    sent_to_provider: SentToProvider
+    services: list[DataService] = Field(description="Les mêmes que `GET /assistant/services`.")
 
 
 class ScreenOffer(Sortie):
@@ -215,6 +237,8 @@ RecomposeReason = Literal[
     "aucun_plat_prevu",
     "part_non_eligible",
     "repas_deja_note",
+    "reglage_change",
+    "couleur_prise",
 ]
 
 
@@ -226,8 +250,8 @@ class _Block(Sortie):
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
     can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
     recompose_reason: RecomposeReason | None = Field(
-        description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
-        "bloc ne se valide pas d'ici là. `null` sinon."
+        description="Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le "
+        "serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon."
     )
 
 
@@ -246,13 +270,18 @@ class ChargesBlock(_Block):
     content: DeclaredCharges
 
 
+class SettingBlock(_Block):
+    kind: Literal["reglage"]
+    content: SettingContent
+
+
 # Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
 # ajoutera `dosage` avec ce qui le produit.
-Block = Annotated[RecapBlock | FactBlock | ChargesBlock, Field(discriminator="kind")]
-_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock](Block)
+Block = Annotated[RecapBlock | FactBlock | ChargesBlock | SettingBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock | SettingBlock](Block)
 
 
-def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock:
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock | SettingBlock:
     """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
     est une erreur du serveur."""
     return _BLOCK.validate_python(
@@ -459,6 +488,29 @@ class ProblemeDuFait(ProblemDetails, Sortie):
     """Le `412` d'un fait : il est dans `current`, à sa version courante."""
 
     current: Fact | None = Field(None, description="Le fait à jour.")
+
+
+CAUSE_DESCRIPTION = (
+    "« Mauvais chiffre », « Mauvais écran », « Pas ce que j'ai dit » ou « Autre » : `mauvais_chiffre`, "
+    "`mauvais_ecran`, `pas_ce_que_j_ai_dit`, `autre`."
+)
+KEEP_PHRASE_DESCRIPTION = "La réponse à « Je garde cette phrase pour apprendre ? » ; non par défaut."
+
+
+class FeedbackRequest(Entree):
+    thread_id: UUID
+    turn_id: UUID = Field(description="Un tour répondu du fil : celui de la réponse.")
+    cause: Cause = Field(description=CAUSE_DESCRIPTION)
+    keep_phrase: bool = Field(False, description=KEEP_PHRASE_DESCRIPTION)
+
+
+class Feedback(Sortie):
+    cause: Cause = Field(description=CAUSE_DESCRIPTION)
+    keep_phrase: bool = Field(description=KEEP_PHRASE_DESCRIPTION)
+    phrase_kept: bool = Field(
+        description="Une phrase est gardée. Avec l'accord, `false` quand le message du tour, gardé deux "
+        "jours, n'est plus là."
+    )
 
 
 class TranscriptionUsage(Sortie):

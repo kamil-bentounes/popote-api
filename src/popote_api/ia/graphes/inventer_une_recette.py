@@ -147,7 +147,7 @@ def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
     if brief.adjusting is None:
         parts.append(f"L'envie : {said(Provenance.MINE, brief.wish)}")
     else:
-        parts.append(f"La recette à ajuster : {said(Provenance.HOUSEHOLD, _recipe(brief.adjusting))}")
+        parts.append(f"La recette à ajuster : {said(Provenance.HOUSEHOLD, recipe_text(brief.adjusting))}")
         parts.append(f"L'ajustement : {said(Provenance.MINE, brief.wish)}")
     if brief.excluded_titles:
         parts.append(f"Déjà proposées : {said(Provenance.MINE, '\n'.join(brief.excluded_titles))}")
@@ -156,10 +156,12 @@ def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
     return "\n".join(parts)
 
 
-def _recipe(written: Written) -> str:
+def recipe_text(written: Written) -> str:
+    """La recette telle que le modèle la lit : ses étapes numérotées, pour qu'on puisse dire « l'étape 3 »."""
     ingredients = "\n".join(f"- {line}" for line in written.lines)
     steps = "\n".join(f"{number}. {step}" for number, step in enumerate(written.steps, start=1))
-    return f"{written.title}\n\nIngrédients :\n{ingredients}\n\nÉtapes :\n{steps}"
+    title = "" if written.title is None else f"{written.title}\n\n"
+    return f"{title}Ingrédients :\n{ingredients}\n\nÉtapes :\n{steps}"
 
 
 def _correction(correction: Correction, scope: Scope) -> str:

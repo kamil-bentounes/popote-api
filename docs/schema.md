@@ -149,6 +149,9 @@ perd ses durées apprises, ses mesures et ses rallonges. Une recette inventée (
 son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
 l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
 réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
+Depuis 0504, tout brouillon prêt s'ajuste par `cuisiner_ajuste_un_brouillon`, qui écrit
+aussi ce qui a changé (`adjusted_changes`), rendu tel quel au rejeu ; un brouillon rouvert
+(`created_at` neuf) oublie l'un et l'autre (`private.cuisiner_oublie_l_ajustement`).
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
@@ -299,8 +302,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `is_service_role()` | `session_user = 'popote_internal'`, ou `session_user = 'authenticator'` avec le claim JWT `role = service_role` (branche retirée à J+2). Voir `docs/securite.md` § 5.1. |
 | `mon_email()` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `authenticated` seul (0134). L'adresse de `auth.uid()`, ou `NULL` : `user_profile` n'a pas d'e-mail et `authenticated` ne lit pas `auth.users`. Aucun paramètre : on ne peut demander que la sienne. Sert `GET /api/v1/me`. |
 | `session_personne(p_hash bytea)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul** (0133). La personne d'une session de connexion valide, ou `NULL` ; repousse l'échéance au plus une fois toutes les 5 minutes. Table `login_session` : hors des trois classes, RLS activée sans politique, aucun droit à aucun rôle de l'application (seuls les rôles de maintenance de Supabase, qui contournent la RLS, la lisent : elle ne garde que des empreintes SHA-256). Voir `docs/securite.md` § 4. |
+| `la_session_est_fermee(p_hash bytea)` | 0524, `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul**, lecture. Vrai si la session de ce jeton a été fermée (`revoked_at`) et que sa personne n'est ni bannie ni supprimée. L'API ne l'appelle que pour une session refusée : `401 session_fermee` au lieu de `401 pas_de_session`. Voir `docs/securite.md` § 4.4. |
 | `private.purge_invite_link(p_now, p_lot)` | Efface les liens dont la fin de vie (la première de l'échéance, de la révocation, de l'acceptation) date de plus de 30 jours ; par lots ; `pg_cron` `invite-link-purge` à 03 h 29 UTC, gardé comme 0126. |
-| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151 et 0152 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, 60 min fixes). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
+| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151, 0152 et 0523 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, puis 60 min qui doublent jusqu'à 24 h : 0523, `private.prend_un_creneau_du_compte_entier`). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
 | `consomme_invitation(p_hash)`, `rend_invitation(p_id)`, `termine_invitation(p_id, p_person)`, `reserve_reprise(p_key)`, `libere_reprise(p_key)`, `prend_un_creneau_invitation(p_scope, p_key, p_limit, p_window_s)` | 0144, `SECURITY DEFINER`, `search_path = ''`. Acceptation d'un lien (T13) : `prend_un_creneau_invitation` pour `popote_api` et `service_role`, les autres pour `service_role` seul (`etat_invitation` et `compte_pour_email` sont retirées par 0521). `consomme_invitation` : un seul `update` atomique. Table `reprise_en_cours` (réservation de 60 s par clé HMAC d'adresse), RLS forcée, sans droit. Scopes `invitation_ip` et `invitation_link` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.10. |
 | `journalise(p_kind, p_person, p_session, p_invitation, p_account_key, p_ip_hash, p_request_id)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` et `service_role` (le rôle courant, pas `popote_internal`), jamais par `authenticated` (0136). Écrit une ligne de `security_event` (liste fermée de types ; clés HMAC de 32 octets, jamais d'e-mail ni d'IP). La table : RLS forcée, sans politique, aucun droit. Aide interne `private.ecrit_evenement` et purge `private.purge_journal_securite(p_now, p_lot)` dans le schéma `private`, fermé à tout rôle applicatif ; purge quotidienne par `pg_cron` (échecs de connexion 90 jours, le reste 1 an). Voir `docs/securite.md` § 4.2. |
 | `tg_class_b_guard` | `BEFORE UPDATE` sur les 4 tables de classe B. Pose la traçabilité, refuse les lignes sûres d'une recette du catalogue (celles d'une recette du foyer se corrigent, 0502). Générique via `to_jsonb(old) ? 'confidence'`. |
@@ -474,7 +478,8 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `cuisiner_garde_une_recette(draft, version, recipe)` | 0268, `security definer`, `authenticated`. Écrit d'un bloc la recette que l'API a construite d'un brouillon lu : `recipe` privée du foyer (`generee` pour une invention, `manuelle` sinon), ses lignes, ses étapes, les arcs `defaut` qui les enchaînent dans l'ordre et ses valeurs par part si elles sont connues ; puis le brouillon passe `kept`, avec sa recette, et son échéance à 24 h au plus. Rend `ok` (la recette et la version suivante), `deja_gardee` (la recette déjà gardée, quelle que soit la version : un second appui), `version_perimee` ou `transition_refusee` (avec l'état et la version courants ; une correction ne se garde pas ici), `brouillon_introuvable`, `parametre_invalide` ou `aucun_foyer`. Verrouille la ligne du brouillon. |
 | `cuisiner_allergies_du_foyer()` | 0500, `stable`, `security definer`, `authenticated`. Les allergènes que le foyer de l'appelant a dits (l'union, dans l'ordre du règlement) et s'ils sont connus, lus par `private.allergies_du_foyer` et `private.allergies_connues` : `{status: ok, known, allergens}` ou `aucun_foyer`. Lue par l'invention d'une recette. |
 | `cuisiner_ouvre_une_invention(draft, scope)` | 0501, `security definer`, `authenticated`. L'ouverture d'un brouillon (`cuisiner_ouvre_un_brouillon`, source `invented`) qui retient le périmètre (`fridge`, `plus3`, `free`) ; rouvert, le brouillon oublie son dernier ajustement. Mêmes statuts, plus `parametre_invalide`. |
-| `cuisiner_ajuste_une_invention(draft, version, adjustment, content)` | 0501, `security definer`, `authenticated`. Remplace le contenu d'une invention lue à `version`, sous le verrou de la ligne. Statuts : `ok` (la version), `deja_ajuste` (le même ajustement, avant tout autre contrôle : la réponse perdue se rejoue), `brouillon_introuvable` (inconnu, échu, d'une autre personne ou d'un autre foyer), `pas_une_invention`, `transition_refusee`, `version_perimee`, `parametre_invalide`, `aucun_foyer`. |
+| `cuisiner_ajuste_une_invention(draft, version, adjustment, content)` | 0501, `security definer`, `authenticated`. Remplace le contenu d'une invention lue à `version`, sous le verrou de la ligne. Statuts : `ok` (la version), `deja_ajuste` (le même ajustement, avant tout autre contrôle : la réponse perdue se rejoue), `brouillon_introuvable` (inconnu, échu, d'une autre personne ou d'un autre foyer), `pas_une_invention`, `transition_refusee`, `version_perimee`, `parametre_invalide`, `aucun_foyer`. Remplacée par `cuisiner_ajuste_un_brouillon` (0504), retirée une version plus tard. |
+| `cuisiner_ajuste_un_brouillon(draft, version, adjustment, content, changes)` | 0504, `security definer`, `authenticated`. La même écriture pour tout brouillon prêt (lu, écrit, corrigé ou inventé), qui garde aussi ce que l'ajustement a changé (`adjusted_changes`) pour le rejeu. Statuts : `ok`, `deja_ajuste`, `brouillon_introuvable`, `transition_refusee`, `version_perimee`, `parametre_invalide`, `aucun_foyer`. |
 | `cuisiner_ouvre_une_correction(draft, recipe, version, content)` | 0502, `security definer`, `authenticated`. Ouvre le brouillon d'une correction, prérempli par l'API de la recette lue à `version`. Statuts : `ouvert`, `deja_ouvert` (le même brouillon pour la même recette), `identifiant_pris`, `recette_introuvable` (inconnue ou d'un autre foyer), `version_perimee`, `deja_remplacee` (la copie du foyer), `parametre_invalide`, `aucun_foyer`. |
 | `cuisiner_garde_une_correction(draft, version, recipe)` | 0502, `security definer`, `authenticated`. La forme de `cuisiner_garde_une_recette`, plus l'identifiant de chaque ligne et de chaque étape : met à jour en place une recette du foyer (`corrigee`) ou crée la copie du foyer d'une recette du catalogue (`ok`). Refus : `recette_modifiee`, `recette_en_cuisine`, `deja_remplacee`, `deja_gardee`, `version_perimee`, `transition_refusee`, `brouillon_introuvable`, `parametre_invalide`, `aucun_foyer`. |
 | `private.cuisiner_purge_les_brouillons()` | 0262. Efface les brouillons échus par lots de 1000 et rend leur nombre ; `pg_cron` chaque nuit. Exécutable par aucun rôle de l'application. |
@@ -799,6 +804,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0350 (amendement n° 14) : ce que je mange.** `public.person_food_preference (person_id pk → auth.users on delete cascade, vegetarian, more_protein boolean default false, updated_at)` et `public.person_allergy (person_id pk → auth.users on delete cascade, allergens text[] contenu dans private.allergenes(), consented_at, updated_at)` : RLS forcée, aucun droit, inscrites au registre de l'effacement. Une ligne d'allergies n'existe qu'avec l'accord explicite de la personne ; la liste vide dit « aucune allergie ». `public.ce_que_mange_le_foyer()`, `public.ce_que_je_mange()` (`member_id, first_name, is_me, vegetarian, more_protein, consented, allergens`), `public.regle_mon_gout(p_session, p_key, p_enabled)`, `public.enregistre_mes_allergies(p_session, p_allergens, p_consent)` et `public.retire_mes_allergies(p_session)` : `security definer`, `auth.uid()`, statut `ok` ou `session_inconnue`, `execute` à `authenticated` seul. Les corps de `private.allergies_du_foyer()` (l'union des membres) et `private.allergies_connues()` (tous ont répondu, ou un allergène est dit) remplacent ceux de 0265 ; `food_allergen` dit ce que contient chaque aliment. `mon_export_reglages` ajoute les deux tables. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.65.
 
+**0540 (Foyer et réglages G9b, GM5c) : ce que Popote a retenu de la personne, et « Tout oublier de moi ».** `private.retenu_genre.portee` (`foyer` par défaut, ou `personne` ; un genre de la personne permet toujours « tout oublier »), posée par le quatrième paramètre de `private.declare_un_genre_retenu`. Genres neufs : `household_fact` (rang 70, les faits `ia_fait` sans personne, un à un), `fact` (110, les faits de portée `moi`) et `habit` (120, les habitudes `habit` et leurs lignes), ces deux derniers de portée `personne` : leurs fonctions ne lisent et n'oublient que ce qui est à `p_person`. Une chose restaurée revient avec sa version ; l'habitude avec ses usages et ses lignes, sans le produit retiré entre-temps. `retenu_oubli.genre` devient nul pour « Tout oublier de moi » (`payload` : `[{genre, items}]`). `public.retenu_oublie_tout_de_moi(p_id)` (`etat, count, undo_until` ; `ok`, `aucun_foyer`, `identifiant_pris`) : `security definer`, `authenticated` seul ; `public.retenu_annule_l_oubli` le remet tout ou rien. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.58.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et
@@ -883,7 +890,9 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **La file d'envoi** (0190, plan push N3a) : `push_outbox` : une ligne par abonné et par notification, écrite par `private.met_en_file_push` DANS la transaction de l'effet (une annulation n'en laisse aucune), sans aucun contenu (`kind`, `dedupe_key`, `state`, des instants, `attempts` : le texte est rédigé par le code à l'envoi). La clé étrangère composite `(subscription_id, person_id)` interdit d'appliquer les réglages d'une personne à l'adresse d'une autre ; supprimer l'abonnement emporte ses lignes. Une ligne par abonné actif (session non échue) ; durée de vie 60 s à 24 h ; la même `(abonné, type, clé)` ne s'écrit qu'une fois. `private.cle_du_jour()` est la clé d'un jour **de Paris** (« une notification par jour au plus ») et `private.push_deja_du_jour` dit si c'est déjà fait. `push_essai` garde les essais (5 par heure glissante, `met_en_file_mon_essai_push`, `introuvable`, `quota` + `retry_after_s`) hors de la file : se désabonner puis se réabonner ne remet pas le compteur à zéro. `met_en_file_une_notification` est la porte de `popote_api` seul ; `private.met_en_file_push` n'est ouverte à aucun rôle d'API. `private.efface_les_donnees_push` efface aussi les essais. La prise, le classement et la purge : voir ci-dessous.
 
-**La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul, **seule fonction qui rend une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
+**La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul ; avec `prend_la_demonstration_budget`, **seules fonctions qui rendent une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
+
+**La démonstration du Budget** (0525, Budget cœur C14, le faux déclencheur de l'essai) : `prend_la_demonstration_budget(personne, démonstration)` (`popote_api` seul) écrit, pour chaque abonnement en service de la personne (session ni fermée ni échue) et chaque type `budget_*` du registre, une ligne déjà prise (`sending`, premier essai, deux minutes, échéance dans une heure, `dedupe_key` `demonstration:<uuid>`), et la rend comme `prend_les_pushs` (adresse, clés, `ttl_restant_s`). Rejouée avec la même démonstration, elle ne rend rien. Une ligne que la route n'a pas classée est reprise par la passe, qui relit sa condition (fausse) et l'écarte.
 
 **L'écran Notifications** (0296, Foyer et réglages G11) : deux lectures `security definer` cadrées sur `auth.uid()`, à `authenticated` seul. `public.mon_etat_d_appareil(p_session)` rend `activated` (les abonnements de la personne dont la session est active : une session échue garde le sien jusqu'à la purge sans plus rien recevoir) et `subscription_id`, celui de la session donnée (nul sinon). `public.mes_derniers_envois(p_subscription)` rend, pour un abonnement de la personne, les lignes `sent` des trois derniers jours (`[{sent_at, kind}]`, le plus récent d'abord, 50 au plus) et `null` pour un abonnement inconnu ou d'une autre personne. Ni adresse, ni clé, ni texte. Retour arrière : en tête de la migration.
 
@@ -1024,6 +1033,42 @@ dernier point complet et sa génération, d'où l'API lit les messages et le ré
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
 
+## « Ce n'est pas ça » (migration 0561, plan des évaluations de l'IA I14c)
+
+`ia_retour` (un retour par tour : cause, accord, nœud et maillon retrouvés dans le chemin du tour, sans texte ni
+clé vers le tour, qu'il survit) et `ia_retour_phrase` (la phrase et la réponse masquées, avec l'accord seulement ;
+clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forcée, aucun droit.
+`private.ia_note_un_retour` à `popote_api` seul ; `private.ia_purge_les_retours()` (cron `ia-retours-purge`,
+04:27 UTC : la phrase à 30 jours, le retour à 90) à personne ; `efface_l_ia_de` efface aussi ses retours.
+`mon_export_assistant_retours` (clé `(cree_le, id)`) et la colonne `assistant_retours` de
+`mon_export_assistant_index()`, aux règles de 0325. Tables et fonctions neuves, une colonne de plus à l'index :
+compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
+[ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les phrases gardées sortent vers le jeu privé (migration 0562, plan des évaluations de l'IA I14c)
+
+`ia_phrase_sortie` : le registre, sans texte, des phrases que `ops/ia_exporte_les_retours.py` a sorties vers le
+dossier du jeu privé (le fil, le tour, la personne, mise à null avec son profil, `sortie_le`, `a_retirer_le`) ;
+sans clé vers le tour ni le retour, auxquels elle survit. RLS forcée, aucun droit. `private.ia_sort_les_phrases`
+(inscrit et efface, rend les phrases au script) et `private.ia_retire_les_phrases()` (oublie ce qui doit quitter
+le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popote.ia_jeu_prive`.
+`private.ia_retire_mon_accord` (`DELETE /assistant/retours/phrases`) à `popote_api` seul ; `ia_note_un_retour` et
+`efface_l_ia_de` inscrivent la ligne à retirer. `mon_export_assistant_phrases` (clé `(sortie_le, tour_id)`) et la
+colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les alertes du rapport de la semaine (migration 0563, plan des évaluations de l'IA I14c)
+
+`ia_alerte` gagne `noeud` (un nom de nœud, l'objet de `retours_eleves` et de lui seul) et trois types que seul
+le rapport de la semaine ouvre : `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part` (sans objet) et
+`retours_eleves`. La contrainte de l'objet (`ia_alerte_objet_check`, qui remplace `ia_alerte_check1`) et l'index
+unique partiel `ia_alerte_ouverte` comptent le nœud ; `private.ia_alerte_leve` est récrite sur la nouvelle clé
+(même signature, mêmes droits). `private.ia_alertes_de_la_semaine(p_cout, p_fort, p_noeuds)` résout celles des
+trois types que la semaine ne justifie plus, ouvre les autres et rend `(ouverte, objet)` pour celles qui viennent
+de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_hebdo.py`). Compatible avec
+l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
+semaine ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
@@ -1034,6 +1079,18 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
+## Régler en parlant (migration 0542, plan Foyer et réglages G22)
+
+Le genre de bloc `reglage` (`ia_bloc_genre_check`) : sa charge porte l'une des quatre actions de 0541, et `de`,
+`a`, `effet` tels que la base les a rendus. `public.ia_recapitule_un_reglage(demande)` (`security definer`,
+`execute` à `authenticated` seul) rend, pour `auth.uid()`, l'action complète avec `de`, `a` et `effet` : une
+valeur que la personne n'a pas dite (un objectif, un repas) et le jour d'effet sont repris du réglage du moment ;
+nul pour un objectif dont une valeur manque ou serait reprise hors des bornes ; `22023` pour une demande mal
+formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un_reglage` avec l'identifiant du
+bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
+passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
+fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
@@ -1621,8 +1678,8 @@ courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni mon
 
 | Fonction | Ce qu'elle rend |
 |---|---|
-| `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
-| `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
+| `ia_lit_ma_journee(p_day, p_qui)` | La journée de `p_qui` : `moi` (par défaut) ou `l_autre`, l'autre membre du foyer courant (`private.ia_personne_lue`, 0471 ; `ia_pas_d_autre_membre` s'il n'y en a pas, `ia_qui_invalide` pour toute autre valeur). `day` (aujourd'hui si nul), `not_noted` (nul pour l'autre : son jour « pas noté » reste à lui), `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
+| `ia_lit_la_semaine(p_from, p_qui)` | `p_qui` comme `ia_lit_ma_journee`. `from` (aujourd'hui si nul) et sept `days` : `mine` (les repas de la personne lue : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
 | `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324). |
 
 Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
@@ -1791,6 +1848,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.72.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 

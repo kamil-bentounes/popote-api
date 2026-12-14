@@ -1,9 +1,10 @@
 """Ce que contient le téléchargement de ses données, table par table (amendement E-A2, arbitrage I4).
 
 Une seule source pour `GET /me/data-contents`, qui en tire ses trois listes, et pour l'export qui les sert.
-Chaque table de `public` y est rangée : à la personne (l'export n'en prend que ses lignes), au foyer
-(l'export prend tout le foyer : ce que la personne lit dans l'appli, y compris les repas et les objectifs
-de l'autre), ou une exception qui dit pourquoi elle ne sort pas.
+Chaque table de `public` y est rangée, et celles d'autres schémas qui gardent des données de la personne
+(son adresse, ses photos) : à la personne (l'export n'en prend que ses lignes), au foyer (l'export prend tout
+le foyer : ce que la personne lit dans l'appli, y compris les repas et les objectifs de l'autre), ou une
+exception qui dit pourquoi elle ne sort pas.
 `tests/integration/test_export_registry_tables.py` compare ce registre aux tables de la base : une table
 neuve n'y échappe pas.
 """
@@ -30,6 +31,7 @@ class PersonalContent(StrEnum):
     SECURITY_EVENTS = "security_events"
     DEPARTURE = "departure"
     ASSISTANT = "assistant"
+    PHOTOS = "photos"
 
 
 class HouseholdContent(StrEnum):
@@ -115,6 +117,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.login_session": PersonalContent.SIGN_IN_SESSIONS,
     "public.webauthn_credential": PersonalContent.PASSKEYS,
     "public.security_event": PersonalContent.SECURITY_EVENTS,
+    # Les objets du stockage qu'elle a envoyés (`owner_id`), tous seaux confondus.
+    "storage.objects": PersonalContent.PHOTOS,
     "public.account_departure": PersonalContent.DEPARTURE,
     # La copie faite au départ : l'export la sert à la place des tables quand la personne n'a plus de foyer.
     "public.account_departure_archive": PersonalContent.DEPARTURE,
@@ -242,6 +246,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_draft": NotExported(
         "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
     ),
+    "public.receipt_draft": NotExported(
+        "ticket lu à relire, purgé au bout de sept jours : `export_my_data` le sert à qui l'a lu ;"
+        " le ticket enregistré sort dans `receipt`"
+    ),
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
@@ -291,6 +299,12 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_bloc": PersonalContent.ASSISTANT,
     "public.ia_fait": PersonalContent.ASSISTANT,
     "public.ia_appel": PersonalContent.ASSISTANT,
+    "public.ia_retour": PersonalContent.ASSISTANT,
+    "public.ia_retour_phrase": NotExported(
+        "phrase et réponse masquées que la personne a laissé garder pour le jeu privé, en attente de sortie :"
+        " le tour d'origine sort avec son fil, et sa section `assistant_retours` dit si une phrase est gardée"
+    ),
+    "public.ia_phrase_sortie": PersonalContent.ASSISTANT,
     "public.ia_reglage_modele": _ASSISTANT_SETTING,
     "public.ia_reglage_journal": _ASSISTANT_SETTING,
     "public.ia_quota": NotExported(
@@ -301,6 +315,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     ),
     "public.ia_voix_du_jour": NotExported(
         "réponses dites par la voix de Popote ce jour, effacées le lendemain : un nombre, sans contenu"
+    ),
+    "public.ia_trace": NotExported(
+        "chemin d'un tour, sans contenu ni personne : des noms de nœud et des durées, sous le seul"
+        " identifiant du tour"
     ),
     "public.ia_cache_resultat": NotExported(
         "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"
@@ -336,7 +354,10 @@ HOUSEHOLD_TABLES: Final = tuple(
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
 # Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
+# La photo d'un plat est l'image de la recette du foyer.
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset(
+    {PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES, PersonalContent.PHOTOS}
+)
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

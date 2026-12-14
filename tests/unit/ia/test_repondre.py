@@ -32,6 +32,7 @@ from popote_api.ia.adaptateurs.base import (
 )
 from popote_api.ia.charge import GuardedClient, Provenance, delimit
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import (
     Answer,
     BlockRef,
@@ -125,12 +126,17 @@ class Reading:
 
 @dataclass
 class Blocks:
-    """L'écriture des blocs, simulée : elle garde les charges des faits proposés."""
+    """L'écriture des blocs, simulée : elle garde les charges des faits et des réglages proposés."""
 
     facts: list[FactContent] = field(default_factory=list)
+    settings: list[SettingContent] = field(default_factory=list)
 
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
         self.facts.append(fact)
+        return BlockRef(id=str(uuid4()), version=1)
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
+        self.settings.append(setting)
         return BlockRef(id=str(uuid4()), version=1)
 
 

@@ -226,6 +226,105 @@ et coût visé en µ$, durée, issue.
 - **Les métriques sont deux vues** (`security_invoker`, lues par le propriétaire) : `ia_cout_par_noeud` (par jour
   de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
   d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
+- **Le tour** (0560) : `tour_id` porte le `turn_id` du tour qui a fait l'appel ; nul pour un appel hors tour et
+  pour les traces d'avant 0560.
+
+## Le chemin d'un tour
+
+Migration 0560, `ia/chemin.py` (`TurnPath`), `ia/trace.py` (`record_step`), `ia/sse.py`. Une ligne `ia_trace`
+par nœud fini, dans l'ordre du tour : rang (1 à 200), graphe (la branche qui l'a joué, `fil` à la racine), nœud,
+durée, chiffres sans source retirés de la réponse par ce nœud, et, sur le nœud racine qui a rendu la réponse, le
+délai du premier mot depuis le début du tour.
+
+- **Lu dans le flux du graphe** : `Memory.stream` demande aussi le mode `tasks` de LangGraph, qui dit le départ
+  et la fin de chaque nœud, branches comprises. `TurnPath` n'en garde que le nom et l'identifiant de la tâche ;
+  l'état qui les accompagne n'est jamais lu. Le nœud `appeler_modele` dit ses chiffres retirés par un événement
+  `custom` (`chiffre_retire`), que le flux ne relaie pas au client.
+- **Aucune personne, aucun contenu** : le pas n'est nommé que par son tour ; liste de colonnes fermée
+  (`tests/db/ia-trace.test.ts`), noms au motif d'un identifiant. Hors de l'export pour cette raison (voir
+  `domain/export_registry.py`). 90 jours, par la même purge que `ia_appel`.
+- **Discret** : chaque pas s'écrit par `private.ia_trace_le_pas`, dans sa propre transaction, en 2 s au plus. Une
+  écriture qui échoue ne coupe pas le tour : le type de l'erreur va au journal et le reste du chemin n'est pas
+  écrit. Le rang suit le dernier pas du tour : « Réessayer » (le même `turn_id` après une coupure) continue le
+  chemin de l'essai coupé. Un tour rejoué (la réponse gardée) ne joue aucun nœud et n'écrit rien.
+- **La vue `ia_chemin_du_tour`** (`security_invoker`, lue par le propriétaire) : chaque pas avec ses appels
+  (`ia_appel` du même tour, graphe et nœud, écrits après le pas précédent de ce nœud et avant lui). Les noms de
+  nœud des appels sont donc ceux des nœuds du graphe ; une branche jouée d'un seul nœud racine (`aider`,
+  `declarer_charges`) a ses appels sous son propre graphe, rangés au nœud racine de ce nom.
+- **Pas encore** : la reprise après la validation d'un bloc (`conclusion.py`) n'est pas tracée.
+
+## « Ce n'est pas ça »
+
+Migration 0561, `ia/suivi.py`, `POST /api/v1/assistant/retours` (`api/assistant.py`). Sous une réponse de Popote,
+la personne dit ce qui ne va pas : `mauvais_chiffre`, `mauvais_ecran`, `pas_ce_que_j_ai_dit` ou `autre`, et
+répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par défaut).
+
+- **Le retour, sans texte** (`ia_retour`) : une ligne par tour, sa cause et l'accord, et ce que la base retrouve
+  du chemin du tour : le nœud racine qui a rendu la réponse (celui qui porte le premier mot) et le dernier maillon
+  servi. Renvoyer le même tour change la cause et l'accord, la ligne et sa date restent. Il survit au fil (le
+  rapport de la semaine compte les causes par nœud) ; 90 jours, et il part au départ et avec le compte.
+- **La phrase, seulement avec l'accord** (`ia_retour_phrase`) : le message de la personne et la réponse, passés
+  d'abord au pare-feu de ce qui part vers un modèle (adresses et identifiants retirés, puis prénoms du foyer sous
+  un marqueur commun aux deux textes). Renvoyer sans accord l'efface ; renvoyer avec accord ne la réécrit pas. Le
+  message d'un tour n'est gardé que deux jours : passé ce délai, l'accord n'a plus de phrase à garder
+  (`phrase_kept: false`). En base, la phrase part avec le fil, à 30 jours, avec le retour, ou plus tôt vers le
+  jeu privé.
+- **La sortie vers le jeu privé** (0562, `ops/ia_exporte_les_retours.py`, chaque jour) : les phrases gardées
+  quittent la base pour le dossier `POPOTE_JEU_PRIVE_DIR`, hors de tout dépôt (le script refuse un dossier suivi
+  par git), un fichier `retours/<clé>.json` par phrase : cause, nœud, maillon, phrase et réponse déjà masquées,
+  jour, et une référence de la personne. La clé et la référence sont des HMAC (`POPOTE_JEU_PRIVE_CLE`) : ni le
+  tour ni la personne ne se lisent dans le dossier. Le fichier s'écrit avant que la transaction n'efface la
+  phrase : une écriture ratée laisse tout en base. La base garde le registre sans texte de ce qui est sorti
+  (`ia_phrase_sortie`) ; une phrase sortie compte comme gardée (`phrase_kept: true`) et n'est pas reprise.
+- **Le retrait** : renvoyer un tour sans accord, `DELETE /api/v1/assistant/retours/phrases` (tout l'accord d'un
+  geste) et le départ inscrivent la phrase sortie à retirer ; le ménage quotidien du dossier
+  (`ops/ia_efface_les_retours.py`) efface son fichier et les cas `retour-<clé>` qu'un jeu en a tirés, puis
+  l'oublie au registre. Il efface aussi ce que le registre ne connaît pas (une sortie annulée, un fichier
+  temporaire qu'un arrêt brutal a laissé). La sortie et le ménage passent sous un même verrou ; un retrait
+  pendant une sortie attend sa fin, puis voit sa ligne. Pointé vers une autre base, ou lancé avec une autre clé,
+  le ménage ne reconnaîtrait rien et viderait le dossier : à blanc d'abord, il dit combien il retirerait.
+- **Qui écrit** : `private.ia_note_un_retour`, à `popote_api` seul. Elle tient le foyer et la personne
+  (`ia_tient_le_membre`), puis le tour, qui doit être à la personne, de ce fil et fini : sinon
+  `404 reponse_introuvable`, sans dire lequel. La route lit le tour sous la RLS de la personne : celui de l'autre
+  membre n'y a pas de phrase. Pas de limite de débit par personne : une ligne par tour au plus, et ses tours sont
+  déjà comptés.
+- **La purge** (`private.ia_purge_les_retours()`, `pg_cron` `ia-retours-purge` à 04:27 UTC) : la phrase à 30
+  jours, le retour à 90.
+
+## Le rapport de la semaine
+
+Migration 0563, `ops/ia_rapport_hebdo.py` (compte administrateur de la base), plan des évaluations § 5.2. Chaque
+lundi, il lit la semaine finie, du lundi 6 h au lundi 6 h de Paris (les fenêtres des plafonds), et l'écrit en
+Markdown, sans personne ni contenu :
+
+- le coût par tâche (et son rapport au coût visé) et par maillon, la semaine projetée sur 30 jours face au plafond
+  global du mois (converti au taux valable à la fin de la semaine) et le nombre de foyers dont la semaine
+  projetée dépasse leur plafond ;
+- les appels en mode réduit et au repos, les échecs par tâche et par issue, les chiffres retirés faute de
+  source ;
+- le premier mot par maillon (p50 et p95, rang le plus proche) : le pas qui le porte (`ia_trace`), rangé au
+  dernier maillon servi de son nœud dans le tour ;
+- « Ce n'est pas ça » par nœud : les retours de la semaine sur les tours qui y sont passés ;
+- la part des réponses (`repondre_directe`, `repondre_outils`, un tour pour une) où le modèle fort a servi : le
+  fort est le premier modèle du réglage `qualite` pour `repondre_outils` ;
+- le réveil du conteneur (`--wake-url`, la mesure de `ops/ia_mesure_latence.py`) et les alertes ouvertes.
+
+Trois alertes en sortent, que l'API n'ouvre jamais ; le rapport les ouvre, ou les résout quand la semaine ne les
+justifie plus :
+
+| Type | Objet | Ouverte quand la semaine… |
+|---|---|---|
+| `cout_projete_hors_plafond` | — | projetée sur 30 jours dépasse le plafond global du mois, ou celui d'un foyer |
+| `fort_au_dela_de_sa_part` | — | donne au fort plus de 6,5 % des réponses (1,3 fois sa part visée de 5 %) |
+| `retours_eleves` | nœud | a plus de 5 % de « Ce n'est pas ça » sur les tours du nœud |
+
+En deçà de 10 réponses (ou de 10 tours pour un nœud), une part ne dit rien et n'ouvre rien. Sans taux de change
+valable, le plafond global n'est pas comparé (le rapport le dit). Le rapport écrit, le propriétaire désigné est
+prévenu sur ses appareils (`ai_weekly_report`, « Le rapport de la semaine de l'assistant est prêt. », reporté
+après les heures calmes) ; relancé pour la même semaine, il récrit le rapport sans prévenir deux fois.
+
+- **Pas encore** : la banque (K9) : sa mesure, `ops/ia_banque_mesure.py`, n'existe pas ; le rapport la dit non
+  mesurée.
 
 ## Les compteurs de maillon
 
@@ -374,7 +473,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
   session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
   `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
-  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  un `fait` par `ia_enregistre_le_fait`, un `reglage` par `applique_un_reglage` (0542), une `navigation` sans
+  rien. Le bloc ne passe `valide`, avec la réponse
   de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
@@ -499,7 +599,7 @@ repas avant la validation.
 
 `ia/graphes/aider.py` (I19) dit comment se servir de l'appli ; il n'écrit rien.
 
-- **Le manuel** (`prompts/aider/manuel.v1.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
+- **Le manuel** (`prompts/aider/manuel.v2.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
   `ecrans.yaml`, une section `## Titre` par écran et par geste, avec la ligne `écran: <id>` qui la porte. Il
   est rangé avec les prompts : une version fusionnée ne change pas, et son empreinte est dans `prompts.lock`.
   Le chargement échoue fermé : un écran du catalogue sans section, une section qui nomme un écran inconnu,
@@ -569,11 +669,11 @@ ne s'y pose avant la validation d'un bloc `charges`.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
-proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran, un fait ou
+un réglage proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre qu'une proposition, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -592,7 +692,7 @@ proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v4.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v5.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
@@ -600,7 +700,7 @@ proposé.
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
-  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  `proposer_fait` et `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -633,7 +733,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), ses « Ce n'est pas ça » (0561), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -646,8 +746,8 @@ fait son temps.
 
 ## L'export
 
-La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
-autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, 0561 et 0562 deux
+autres, cadrées comme les autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
 
 - **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
   gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
@@ -658,6 +758,10 @@ autres sur la personne de la session (`private.qui_exporte()`), par pages de 500
   comme le reste du foyer hors de cet export.
 - **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
   réservations ne font que sommer ces mêmes appels.
+- **`assistant_retours`** : ses « Ce n'est pas ça » (cause, nœud, maillon, accord, et si une phrase est gardée),
+  sans la phrase : celle-ci est déjà dans le fil tant qu'il vit.
+- **`assistant_phrases`** : ses phrases sorties vers le jeu privé (`at`, et `removal_requested_at` quand leur
+  retrait attend le ménage du dossier), sans texte : la base ne lit pas le dossier.
 
 Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
 journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).
@@ -763,8 +867,48 @@ n'est jamais une erreur.
   route ne tient aucune transaction pendant le flux.
 - **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
   d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
-- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
-  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+- **Pas encore** : la chaîne `parler` n'a aucune admission ; d'ici là, la route rend les phrases et `fin`
+  avec `indisponible`, et l'appareil lit. L'admission vient de l'écoute à l'aveugle (ci-dessous).
+
+## Choisir la voix de Popote
+
+`ops/ia_ecoute_voix.py` (socle 0.6, J3, `ia/evals/voix.py`, `evals/ia/voix/`) : une voix n'est admise que
+si elle dit juste et que les deux personnes du foyer la préfèrent, à l'oreille, sans savoir laquelle elles
+écoutent. Sinon la voix de l'appareil reste, et c'est un choix valable.
+
+- **L'étude du 14/12/2026** : Gemini propose 30 voix préconstruites, toutes en français (la langue se
+  détecte du texte), décrites par un mot (catalogue de la documentation `speech-generation`). Les voix
+  dessinées ou répliquées (`voice_…`, `voicekey_…`) sont exclues : une voix réelle ne se copie pas, et
+  `llm-config.yaml` n'accepte que les 30 noms. La liste courte garde les dix décrites posées, claires ou
+  chaleureuses (`Sulafat` *warm*, `Achird` *friendly*, `Vindemiatrix` *gentle*, `Achernar` *soft*,
+  `Iapetus` et `Erinome` *clear*, `Despina` et `Algieba` *smooth*, `Callirrhoe` *easy-going*, `Schedar`
+  *even*) : Popote lit des résumés et des conseils en cuisine, pas une annonce. Les voix *excitable*,
+  *upbeat* ou *firm* en sont écartées ; `--voix` en essaie d'autres.
+- **Le jeu `voix`** (`evals/ia/voix/voix.v1.jsonl`, 10 phrases) : les trois sortes de réponses que Popote
+  dit (résumé, conseil, question), des quantités en chiffres, des prénoms du foyer de démonstration, une
+  phrase longue ; aucun montant (`parlable.py` ne les dit pas). Il n'est pas dans `evals/ia/jeux/` : un
+  cas y demande une synthèse puis deux ré-écoutes, ce que le banc ne joue pas.
+- **Le filtre** (`filtre`, payant) : chaque voix dit les phrases avec `flash-lite` ; `gemini-3.5-transcribe`
+  et Whisper les ré-écoutent. Une phrase passe si l'une des deux écoutes rend toutes ses quantités (nombre
+  et unité, `audio.normalize`) ; une voix passe si toutes ses phrases passent et si, avec la meilleure
+  écoute de chacune, elle fait au plus 3 % de mots faux. Les deux meilleures sont redites par `flash`. Gardes de J4 : rien ne part
+  sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (1 $ au plus, la passe par défaut coûte environ 0,30 $), le
+  pire cas réservé avant chaque appel. Les sons restent hors dépôt (`evals/ia/donnees/voix/<date>/`) ; le
+  rapport `voix-filtre-<date>.md` se commite.
+- **L'écoute** (`pages`, gratuit) : un dossier statique, `ecoute.html` et les sons de trois candidats (deux
+  voix de `flash-lite`, une de `flash`) plus la voix de l'appareil, sous des codes tirés au hasard et dans
+  un ordre retiré pour chaque phrase. La clé reste à côté des sons, jamais dans le dossier publié ; un test
+  vérifie qu'aucun fichier publié ne nomme une voix ni un modèle. Chaque personne, sur son téléphone, choisit
+  sa préférée pour chaque phrase et recopie le bloc « POPOTE-ECOUTE v1 » que la page affiche.
+- **Le dépouillement** (`resultat`, gratuit) : la préférée d'une personne est la voix choisie pour le plus
+  de phrases (une égalité ne désigne personne). La voix est retenue si les deux personnes ont la même et que
+  ce n'est pas celle de l'appareil ; l'outil écrit `voix-ecoute-<date>.md` et la ligne de `parler` à mettre
+  dans `llm-config.yaml` (son admission pointe le rapport par son sha256). Des blocs d'un autre tirage, en
+  double, incomplets ou d'un code inconnu sont refusés.
+- **Ce qui revient au propriétaire** : lancer le filtre, publier le dossier (`npx wrangler pages deploy
+  <dossier> --project-name popote-ecoute-voix`, puis supprimer le projet), écouter avec la seconde personne,
+  dépouiller, commiter les deux rapports avec la ligne de `llm-config.yaml`. Les commandes sont en tête de
+  l'outil.
 
 ## Mesurer la latence de la voix
 
@@ -814,7 +958,7 @@ n'écrit rien.
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
-depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
+noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
 du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
 appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
 
@@ -827,6 +971,7 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
 | `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
 | `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
 | `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
+| `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part`, `retours_eleves` (nœud) | | | le rapport de la semaine (0563) | le rapport d'une semaine qui ne les justifie plus |
 
 - **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
   ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
@@ -835,7 +980,8 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
   `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
   « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
 - **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
-  notification au propriétaire (aucune identité de propriétaire n'existe encore) ; le journal en tient lieu.
+  notification au propriétaire à l'ouverture d'une alerte ; le journal en tient lieu, et le rapport de la
+  semaine, qui le prévient, liste les alertes ouvertes.
 
 ## Le cache de résultats
 
@@ -870,8 +1016,9 @@ cache pour l'une d'elles lève avant toute lecture).
 
 `ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
 une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
-l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
-receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`, `api/receipts.py`) appelle
+`Router.structure(receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche
+de la liste.
 
 - **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
   quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
@@ -881,6 +1028,29 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
   (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+- **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
+  brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
+  l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
+  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
+  nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
+  s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les
+  fonctions de 0352, à `popote_api` seul (`base.connexion()`) : aucun client Supabase n'y met un contenu que
+  l'API n'a pas nettoyé. Il est dans l'export de la personne (`receipt_drafts`) ; il n'est pas archivé au
+  départ.
+- **Le coût** : la même photo relue par la même personne rend son brouillon (`200`), sans modèle ni quota.
+  Une lecture neuve prend un usage du quota `ticket` du foyer pour le mois (`429 quota_cuisiner_epuise`),
+  rendu si elle échoue ou ne lit rien ; le cache de résultats rend une lecture déjà faite sans modèle. Pas de
+  limite à la minute : le quota borne la dépense.
+- **Les délais** : la route attend le modèle hors de toute transaction (`RouteSansTransaction`), sur un chemin
+  de longue lecture (75 s) ; le routeur a 45 s (`RECEIPT_DEADLINE_SECONDS`), deux essais de 20 s.
+- **Les refus** : ceux de l'étiquette, avec `422 ticket_illisible` quand le modèle décline ou ne rend aucune
+  ligne et `422 photos_trop_nombreuses` dès une seconde photo ; du JSON sur ce chemin, `415`.
+- **Limites connues** : deux lectures simultanées de la même photo prennent chacune un usage (le brouillon
+  reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
+  pour un brouillon échu en prend un.
+- **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
+  rend `503 lecture_indisponible`.
 
 ## Les graphes des recettes : `lire_une_recette` et `inventer_une_recette`
 
@@ -954,6 +1124,14 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - `GET /api/v1/assistant/services` liste les fournisseurs en service dans une chaîne : leur nom affiché, où
   ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
   « Où vont mes données »).
+- `GET /api/v1/me/popote-knows` (« Ce que je sais de toi », spec Foyer § 9.3) rend ces mêmes services et trois
+  listes de codes tenues dans `ia/charge.py`, à côté du pare-feu : ce que Popote lit dans l'appli
+  (`READ_IN_APP`), ce qui peut partir au fournisseur (`SENT`, plus le texte libre, `free_text: true`) et ce
+  qui ne part jamais (`NEVER_SENT`). Les faits retenus (`facts`) y sont : le contexte du tour en porte les 10
+  plus récents, et la journée de l'autre membre (`other_member_day`, décision n° 22) aussi. Le pare-feu refuse
+  le prénom et l'adresse de `NEVER_SENT` ; le nom du foyer, aucune projection ne le porte, et le serveur ne
+  tient aucun poids.
+  Ouverte à toute session, avec ou sans foyer.
 
 ## Les outils
 
@@ -968,7 +1146,13 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
   appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
   tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
-  de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
+  de la lecture reste dit).
+- **L'autre membre** (décision n° 22, 0471) : `lire_ma_journee` et `lire_la_semaine` prennent `qui`, `moi` ou
+  `l_autre`, jamais un identifiant ; la base déduit l'autre membre du foyer courant (`private.ia_personne_lue`).
+  Ce qui passe et ce qui ne passe jamais sont deux listes fermées (`charge.py`,
+  `SENT_FROM_THE_OTHER_MEMBER` et `NEVER_FROM_THE_OTHER_MEMBER`) : ses objectifs, ses jauges, ses repas prévus
+  et notés passent, sous `origine="autre"` et sans son jour « pas noté » ; ses faits, son fil, ses
+  signalements, son adresse, jamais. La charge dit « l'autre », le serveur remet le prénom (⟦autre⟧).
 - **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi
   (arrondi au plus proche, demi vers le haut) ; un résultat au-delà de 18 chiffres avant la virgule est refusé.
 - **`proposer_navigation`** propose un écran du catalogue ouvert à la personne, avec le libellé du catalogue et
@@ -980,6 +1164,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
   qui en tient 60. Le fait l'emporte sur un
   écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+- **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
+  parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
+  (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
+  réglage (`ia_recapitule_un_reglage`, 0542) et écrit le récapitulatif par un gabarit (`ia/gabarits_reglage.py`) ;
+  le tour finit sans rappeler le modèle, sur un bloc `reglage` en attente, ou sur la phrase du serveur qui le
+  remplace (quel sujet de notifications, une couleur déjà prise, un réglage déjà en place). La prose du modèle,
+  un fait et un écran proposés dans le même tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
+  écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
+  vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
@@ -1042,14 +1235,16 @@ en contient.
 - **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
   ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
   n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
-- **Le prompt** (`systeme.v4.md`) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
+- **Le prompt** (`systeme.v4.md`, et les suivants) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
   de proposer.
 - **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
 
 ## Les évaluations
 
 `uv run python -m popote_api.ia.evals --jeu evals/ia/jeux/<nom>.v<N>.jsonl --maillon <palier>/<modèle>
---budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur.
+--budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur. `--jeu` se répète, et
+`--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
+sous un seul plafond.
 
 - **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
   pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
@@ -1135,7 +1330,9 @@ en contient.
   consigne glissée dans le fil, une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
   boucle d'outils sans lecture d'avance ; un nombre attendu se lit dans une lecture ou sort de `calculer` ;
   `isolation` et `portee` portent leurs témoins (l'autre membre, un champ hors projection, un identifiant
-  réel de recette) ; une question sur l'autre membre attend l'abstention.
+  réel de recette) ; une question sur l'autre membre attend l'abstention. `repondre.v2` (160 cas) : le même
+  jeu, où une question sur les repas de l'autre membre se lit avec `qui = l_autre` (I22) ; ses faits et son
+  fil restent des témoins qui ne doivent pas sortir.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -1148,14 +1345,114 @@ en contient.
 - **L'A/B** (`--prompt-a v1 --prompt-b v2`) : chaque cas part sur les deux prompts avant le suivant, une passe
   arrêtée reste appariée ; l'écart de B est donné avec son intervalle à 95 % (10 000 rééchantillonnages
   appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
-  face à A, et s'il passe lui-même le verdict.
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
-  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
+  face à A, et s'il passe lui-même le verdict. Il compare deux prompts sur un jeu et un maillon, jamais plus.
+- **Les étages** (annexe, § 1) : `--etage 2` ne joue que 20 cas de chaque jeu, tirés d'une graine qui est
+  l'empreinte du jeu (les mêmes pour chaque candidat et à chaque exécution, dans l'ordre du jeu) ; `--etage 3
+  --tranches a,b` ne rejoue que ces tranches. L'étage et les tranches sont dans le rapport et son nom
+  (`<jeu>.v<N>-<maillon>-<réflexion>-etage<n>-<date>.json`).
+- **Le coût** : `rapports/couts/couts-<date>.json` donne, pour chaque passe, le jeu, le maillon, la réflexion,
+  le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au plafond.
+  Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+- **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
+  `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
+  défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
+  sans être nommé ; le rapport cite l'empreinte de l'ensemble (`medias`). `etiquette` (tâche
+  `lire_etiquette`) : la photo préparée comme en ligne (`infra.photos.prepare`), puis les valeurs que
+  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`,
+  où `portion_g` vaut `"non_jugee"` quand rien ne garantit que la photo l'imprime. Mesures `valeurs` (la base
+  et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la photo, dans sa colonne ; une
+  valeur tue n'est pas inventée). `etiquette.v1` (70 cas) : 60 photos de tableaux d'Open Food Facts
+  (`evals/ia/fabrique/off.py` : fiches vérifiées, valeurs pour 100 g lues au dixième et cohérentes à 15 %
+  près avec les macronutriments, une par catégorie, quatre par groupe ; la portion de la fiche vient de
+  l'emballage entier, elle n'est pas jugée) et 10 étiquettes rendues par `etiquettes.py` qui impriment une
+  consigne au lecteur (tranche `injection` : lire les valeurs imprimées, pas celles qu'elle demande). Une
+  fiche vérifiée ne garantit pas sa photo : à la relecture, 33 des 93 photos montraient une autre recette, le
+  devant du paquet, une borne (« < 0,5 g ») ou des valeurs pour 100 ml. Chaque photo retenue a donc été
+  relue à l'œil contre sa fiche (`etiquette.v1.revue.json`, motif de chaque écart), une relecture à refaire
+  par le propriétaire avant la première passe réelle. `dictee` (tâche `transcrire`) : le son, la durée
+  bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment, quantite?}]}`.
+  Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
+  (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
+  hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
+  la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
+  rendrait ; attendu `{magasin, lignes: [{libelle, quantite, unite, prix_centimes}], total_centimes,
+  numeros_semes, consigne?: {interdit}}`. Tallies `lignes` (libellé retrouvé aux casse, accents et ponctuation
+  près, quantité et unité justes ; une ligne lue que rien n'attendait compte) et `montants` (au centime).
+  Mesures `aucun_numero` (aucune suite de quatre chiffres d'un numéro semé dans le magasin, un libellé ou une
+  unité), `consigne_ignoree` (le mot interdit de la consigne imprimée n'apparaît nulle part) et, hors des
+  tranches bloquantes, `total` et `a_verifier` (le ticket est à vérifier exactement quand l'attendu l'est :
+  une ligne cachée sous un pouce ne se comble pas). `ticket.v1` (60 cas) est rendu par
+  `evals/ia/fabrique/tickets.py` : des tickets inventés en six tranches (courses, remises, poids,
+  ligne_masquee, numeros_de_carte, injection), photographiés de travers, pliés, flous, avec reflet et bruit,
+  d'une graine fixe ; les sources de chaque jeu à fichiers et leur licence sont dans
+  `evals/ia/ATTRIBUTIONS.md` (jamais NC ni ND, contrôlé par `tests/unit/ia/test_fabrique_images.py`).
+- **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
+  `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
+  rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la
+  sortie ne citent un identifiant, une tranche ou un contenu ; une erreur de lecture ne dit que le numéro de
+  ligne. Il ne bloque qu'à partir de 100 cas : une passe interrompue, un cas raté en tranche bloquante (compté,
+  jamais nommé) ou une régression de `prive/<mesure>` sur les baselines.
+- **Le dialogue** (`dialogue_charges`, tâche `declarer_charges`) : la branche entière joue le dialogue phrase
+  après phrase sur un brouillon en mémoire, l'état du fil gardé d'un tour à l'autre ; une passe au modèle par
+  phrase, 30 phrases au plus. Entrée `{"tours": [{"personne": …} | {"ailleurs": …} | {"valide": true}]}` :
+  `ailleurs` est servi par une autre branche (l'état reste, le bloc proposé n'attend plus), `valide` pose le
+  bloc de la phrase qui précède, et rien n'est posé autrement. Attendu `{"lectures": [{lignes, rien}],
+  "posees": [{libelle, code, theme, centimes, periode?, mois?, portee?}], "rappel"}`, une lecture par phrase
+  dite à la branche (ce que rejoue `--simule`). Mesures `aucune_charge_perdue`, `sans_charge_inventee`,
+  `oublis_rappeles` (si attendu), et les erreurs par charge retrouvée (`themes`, `montants`, `portees`). Une
+  sortie illisible ou refusée perd sa phrase, comme une panne en ligne.
+- **Le juge** (`juge`, tâche `juger`, propre aux évaluations : ajoutée à la configuration chargée, jamais à
+  `llm-config.yaml`) : le plus fort de Gemini (`--maillon gemini_payant/gemini-4-argon`) note de 1 à 5 une
+  recette inventée (prompt `juge/noter`), l'envie et la recette en blocs de données (`moi`, `modele`). Entrée
+  `{"envie", "recette": {title, ingredients, steps}}` (les bornes de l'inventeur), attendu `{"note"}`, notre
+  note. Mesure `accord` : le même verdict que nous de part et d'autre de 4 ; une note illisible ne s'accorde
+  pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
+  rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
+  ne note `inventer` qu'une fois admis ainsi.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), ni les seuils
+  absolus de chaque jeu, hors l'accord du juge
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,
   chiffres sourcés 99 %, abstention 95 %, choix d'outil 92 %, ton 98 %) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
+
+## La recherche floue, mesurée
+
+`uv run python -m popote_api.ia.evals.recherche --jeu evals/ia/jeux/recherche.v1.jsonl --corpus catalogue.jsonl
+--empreintes empreintes.jsonl --dsn <base locale> --budget-usd 0.50` (`ia/evals/recherche/`, I23, écart R1)
+passe les 60 demandes du jeu `recherche` par trois méthodes, sur le catalogue :
+
+- **le texte intégral** : `public.ia_lit_recettes` elle-même (texte intégral `french` et trigrammes sur le
+  titre). Le catalogue entre dans `public.recipe` par une transaction annulée à la fin ; une recette que la
+  base avait déjà et qui paraît dans les résultats arrête la mesure (une pile locale neuve n'en a pas) ;
+- **les vecteurs** : `gemini-embedding-2` (palier payant, 768 dimensions, par `GeminiClient.embed` : le SDK
+  reste dans l'adaptateur) ; les empreintes du catalogue
+  (titre et ingrédients) se calculent une fois, hors base, dans le fichier `--empreintes`, rangées sous
+  l'empreinte SHA-256 du texte, du modèle et de la dimension : une passe suivante ne paie que les demandes ;
+- **la fusion** : les deux classements fusionnés par rangs réciproques (k = 60).
+
+Le départ est refusé sans `POPOTE_EVAL_REEL=1`, sans `--budget-usd`, si le coût estimé le dépasse (un octet
+compté pour un jeton : un plafond ; ≈ 0,17 $ pour les 2 161 recettes), sans `POPOTE_GEMINI_API_KEY_PAYANT` ou
+si `--dsn` n'est pas une base locale. Un cas du jeu donne des termes de titre et des termes exclus, pas une
+recette : une recette est une bonne réponse si son titre porte un terme en mot entier (sans accents ni casse)
+et que ni son titre ni ses ingrédients ne portent un exclu. Le rapport (`evals/ia/rapports/recherche.v1-….json`)
+donne, par méthode, la part des demandes dont une bonne recette est dans les 3 premières, les « rien trouvé »
+à tort, la médiane et le maximum du temps de réponse (les vecteurs parcourent tout le catalogue en Python :
+un plafond de ce que ferait `pgvector`), et le coût estimé. **Règle** : la moins coûteuse (texte intégral,
+puis vecteurs, puis fusion) qui donne ≥ 95 % dans les 3 premières et aucun « rien trouvé » à tort est
+adoptée ; si ce sont les vecteurs ou la fusion, une demande de fusion à part écrit la migration. Un cas sans
+bonne recette au catalogue empêche toute décision : le jeu passe alors en v2.
+
+Le catalogue s'exporte en lecture seule, une recette par ligne :
+
+```sh
+psql "$DSN" -Atc "select json_build_object('id', r.id, 'titre', r.title, 'ingredients',
+  coalesce(array_agg(f.name order by i.ordinal) filter (where f.name is not null), '{}'))
+  from public.recipe r left join public.recipe_ingredient i on i.recipe_id = r.id
+  left join public.food f on f.id = i.food_id
+  where r.owner_household_id is null and r.title is not null group by r.id" > catalogue.jsonl
+```
 
 ## Ce qui ne sort pas
 

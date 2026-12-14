@@ -78,6 +78,8 @@ LIT_LA_SESSION: LiteralString = (
 # L'activité d'une session vue depuis plus de 5 minutes : la personne d'abord, la ligne ensuite, en une
 # transaction à part que rien ne retient.
 NOTE_L_ACTIVITE: LiteralString = "select public.note_l_activite_de_la_session(%s)"
+# Lue seulement quand la session est refusée : fermée ailleurs, ou échue, inconnue, d'un compte fermé.
+LA_SESSION_EST_FERMEE: LiteralString = "select public.la_session_est_fermee(%s) as fermee"
 PREAMBULE_CONNEXION: LiteralString = DELAIS_API  # pas de `set role` : la transaction reste `popote_api`
 # L'écriture de l'activité attend la personne 1 s au plus : elle est facultative.
 PREAMBULE_ACTIVITE: LiteralString = f"{DELAIS_API}; set local lock_timeout = '1s'"
@@ -135,9 +137,12 @@ class SessionCourante:
 class SessionRefuseeError(Exception):
     """Aucune session valide n'a cette empreinte (inconnue, échue, révoquée, personne bannie ou supprimée).
 
-    Ce n'est pas une panne de la base : la frontière HTTP en fait un `401`. Un seul type pour tous les refus,
-    la base ne les distingue pas non plus.
+    Ce n'est pas une panne de la base : la frontière HTTP en fait un `401`.
     """
+
+
+class SessionFermeeError(SessionRefuseeError):
+    """La session de cette empreinte a été fermée (révoquée), et sa personne n'est ni bannie ni supprimée."""
 
 
 class BaseIndisponibleError(BaseError):
@@ -325,7 +330,9 @@ async def _contexte_de_session(
                 await curseur.execute(LIT_LA_SESSION, (empreinte,))
                 ligne = await curseur.fetchone()
                 if ligne is None:
-                    raise SessionRefuseeError
+                    await curseur.execute(LA_SESSION_EST_FERMEE, (empreinte,))
+                    refus = await curseur.fetchone()
+                    raise SessionFermeeError if refus is not None and refus["fermee"] else SessionRefuseeError
                 if ligne["activite_perimee"] and not activite_notee:
                     raise _ActivitePerimee  # rien n'est tenu : la lecture ne verrouille rien
                 session = SessionCourante(ligne["person_id"], ligne["session_id"], ligne["reauth_at"])

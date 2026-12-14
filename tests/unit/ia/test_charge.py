@@ -35,7 +35,10 @@ from popote_api.ia.adaptateurs.base import (
     reply,
 )
 from popote_api.ia.charge import (
+    NEVER_SENT,
     REDACTED_CONTACT,
+    SENT,
+    DataCategory,
     GuardedClient,
     PayloadRefusedError,
     Projection,
@@ -607,3 +610,25 @@ async def test_un_appel_propre_part_tel_quel() -> None:
 
     assert modele.sent == [demande]
     assert isinstance(evenements[-1], Result) and isinstance(evenements[0], TextDelta)
+
+
+@pytest.mark.parametrize(
+    ("categorie", "texte", "genre"),
+    [
+        (DataCategory.FIRST_NAME, "Pour Léa ce soir", "prenom"),
+        (DataCategory.EMAIL_ADDRESS, "jo@exemple.fr", "adresse"),
+    ],
+)
+def test_ce_que_le_pare_feu_refuse_est_dit_parmi_ce_qui_ne_part_jamais(
+    categorie: DataCategory, texte: str, genre: str
+) -> None:
+    with pytest.raises(PayloadRefusedError) as refus:
+        check_payload(appel(Text(texte)), MEMBRES)
+
+    assert refus.value.kinds == {genre}
+    assert categorie in NEVER_SENT
+
+
+def test_ce_qui_part_et_ce_qui_ne_part_jamais_ne_se_recoupent_pas() -> None:
+    assert NEVER_SENT and SENT
+    assert not set(SENT) & set(NEVER_SENT)

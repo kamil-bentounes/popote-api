@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, StrEnum
-from typing import Annotated, Any, ClassVar, Literal, Union, assert_never, get_args, get_origin
+from typing import Annotated, Any, ClassVar, Final, Literal, Union, assert_never, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -45,6 +45,8 @@ class Provenance(StrEnum):
     SYSTEM = "systeme"
     # Le résumé du fil : écrit par un modèle, donc non fiable.
     SUMMARY = "resume"
+    # Ce qu'un autre modèle a écrit, que le juge des évaluations note : non fiable de même.
+    GENERATED = "modele"
 
 
 def delimit(origin: Provenance, text: str, max_chars: int | None = 2_000) -> str:
@@ -234,6 +236,17 @@ _MARKER = re.compile(r"⟦n\d+⟧")
 # Le modèle écrit ce jeton pour l'autre membre du foyer, dont le prénom ne part jamais (plan 0.5 IA,
 # § Arbitrages 3).
 OTHER_MEMBER = "⟦autre⟧"
+# Ce que l'assistant lit de l'autre membre du foyer, et ce qu'il n'en lit jamais (décision n° 22) : ce que
+# l'écran du foyer montre de lui, sauf ce qui reste à chacun. Deux listes fermées, la source de « Ce que
+# Popote sait » ; les lectures sous l'origine `autre` s'y tiennent (`ia/outils/lecture.py`, migration 0471).
+SENT_FROM_THE_OTHER_MEMBER: Final = ("ses objectifs", "ses jauges", "ses repas prévus et notés")
+NEVER_FROM_THE_OTHER_MEMBER: Final = (
+    "ses faits retenus",
+    "son fil",
+    "ses signalements",
+    "son adresse e-mail",
+    "son poids",
+)
 # Un marqueur déjà écrit (par un membre, ou dans le contenu d'autrui) se confondrait avec un prénom.
 _MARKER_BRACKETS = str.maketrans("⟦⟧", "[]")
 
@@ -305,6 +318,65 @@ class Pseudonyms:
             replace(message, blocks=tuple(map(self._mask_block, message.blocks))) for message in call.messages
         )
         return replace(call, system=self.mask(call.system), messages=messages)
+
+
+class DataCategory(StrEnum):
+    """Ce que « Ce que je sais de toi » nomme (spec foyer-réglages § 9.3), en codes que l'écran traduit."""
+
+    FIRST_NAME = "first_name"
+    EMAIL_ADDRESS = "email_address"
+    HOUSEHOLD_NAME = "household_name"
+    # Ses objectifs, ses jauges, ses repas prévus et notés (`SENT_FROM_THE_OTHER_MEMBER`).
+    OTHER_MEMBER_DAY = "other_member_day"
+    WEIGHT = "weight"
+    MY_GOALS = "my_goals"
+    MY_MEALS = "my_meals"
+    WEEK = "week"
+    FRIDGE = "fridge"
+    SHOPPING = "shopping"
+    RECIPES = "recipes"
+    FACTS = "facts"
+    ALLERGIES = "allergies"
+    PHOTOS = "photos"
+    VOICE = "voice"
+
+
+# Ce que les outils et les lectures d'avance de l'assistant lisent dans l'appli ; les allergies, seulement
+# pour que le serveur juge une recette inventée.
+READ_IN_APP: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.FACTS,
+    DataCategory.ALLERGIES,
+)
+# Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
+# plus du texte libre.
+SENT: Final = (
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.FACTS,
+    DataCategory.PHOTOS,
+    DataCategory.VOICE,
+)
+# Ce qui ne part jamais. Le pare-feu cherche le prénom et l'adresse dans chaque appel ; les autres, aucune
+# projection ne les porte : le serveur ne tient pas le poids, et ne lit pas le nom du foyer pour l'assistant.
+NEVER_SENT: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.EMAIL_ADDRESS,
+    DataCategory.HOUSEHOLD_NAME,
+    DataCategory.WEIGHT,
+)
 
 
 class PayloadRefusedError(ModelError):

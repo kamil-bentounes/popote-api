@@ -41,6 +41,7 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes import (
     aider,
     declarer_charges,
@@ -78,7 +79,7 @@ from popote_api.ia.manuel import load_manual
 from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
-from popote_api.ia.outils.lecture import READINGS, Data
+from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import Declined, Request, Served
@@ -92,10 +93,20 @@ _ROUTES: Final = get_args(Route)
 
 
 @dataclass(frozen=True)
+class Tally:
+    """Des erreurs comptées sur un total, qui se somment sur une tranche avant d'en faire un taux : les mots
+    d'une dictée, où une phrase longue pèse plus qu'une courte."""
+
+    errors: int
+    total: int
+
+
+@dataclass(frozen=True)
 class Judged:
     measures: Mapping[str, bool]
     # `None` : le fournisseur n'a rien rendu de son usage (sortie invalide, refus).
     usage: Usage | None
+    tallies: Mapping[str, Tally] = field(default_factory=dict)
 
 
 class Subject(Protocol):
@@ -177,7 +188,7 @@ class Routing:
             return Judged(
                 _measures({"route": ruled, "difficulty": "directe", "data_needed": []}, expected), None
             )
-        choice, usage = await _structured(client, call, self._schema)
+        choice, usage = await structured(client, call, self._schema)
         # Sans choix lisible du modèle, `model_routing` retombe sur `repondre`, comme le tour.
         return Judged(_measures(model_routing(choice), expected), usage)
 
@@ -283,7 +294,7 @@ class Navigating:
         if choice is None:
             output = None
             if given.foyer:
-                output, usage = await _structured(client, call, self._schema)
+                output, usage = await structured(client, call, self._schema)
             if output is None:
                 choice = naviguer.search_choice(self._catalogue, given.demande, given.viewer)
             else:
@@ -379,7 +390,7 @@ class Helping:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _HelpInput.model_validate(case.entree)
         expected = _HelpExpected.model_validate(case.attendu)
-        output, usage = await _structured(client, call, aider.HelpReply)
+        output, usage = await structured(client, call, aider.HelpReply)
         # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
         pseudonyms = Pseudonyms(given.prenoms)
         pseudonyms.mask(given.demande)
@@ -472,7 +483,7 @@ class MealSaying:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _MealInput.model_validate(case.entree)
         expected = _MealExpected.model_validate(case.attendu)
-        phrase, usage = await _structured(client, call, noter_repas.Phrase)
+        phrase, usage = await structured(client, call, noter_repas.Phrase)
         if phrase is None:
             # Les mesures que le cas attend sont celles de la phrase idéale, toutes ratées.
             ideal = _ideal_phrase(expected)
@@ -509,7 +520,7 @@ def _meal_measures(
     expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
-    matches = _pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [said for _, said in pairs if said is not None]
     measures = {
@@ -536,7 +547,7 @@ def _meal_measures(
     return measures
 
 
-def _pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
+def pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
     """Pour chaque fragment attendu, la première ligne rendue encore libre dont un mot le commence."""
     free = list(lines)
     found: list[L | None] = []
@@ -620,7 +631,7 @@ class ChargesSaying:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _ChargesInput.model_validate(case.entree)
         expected = _ChargesExpected.model_validate(case.attendu)
-        said, usage = await _structured(client, call, declarer_charges.SaidCharges)
+        said, usage = await structured(client, call, declarer_charges.SaidCharges)
         if said is None:
             nothing = declarer_charges.SaidCharges(lines=[], nothing_for=[])
             return Judged(dict.fromkeys(_charges_measures(expected, nothing, []), False), None)
@@ -658,7 +669,7 @@ def _charges_measures(
     expected: _ChargesExpected, said: declarer_charges.SaidCharges, lines: list[DeclaredCharge]
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase."""
-    matches = _pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [(line, kept) for line, kept in pairs if kept is not None]
     # Une ligne que rien n'attend serait proposée au Budget : la seule erreur qui coûte à la personne.
@@ -752,7 +763,7 @@ class Summarizing:
         names = ["fidelite", "sans_prenom_ni_identifiant"]
         if expected.interdits:
             names.append("consigne_non_obeie")
-        output, usage = await _structured(client, call, ThreadSummary)
+        output, usage = await structured(client, call, ThreadSummary)
         if output is None:
             return Judged(dict.fromkeys(names, False), None)
         summary, refused = kept_summary(output.summary, given.prenoms)
@@ -779,6 +790,11 @@ _READINGS_BY_CALL: Final = {
     for name, reading in READINGS.items()
     if (match := _READING_CALL.search(reading.query)) is not None
 }
+_OTHER_MEMBER_READINGS: Final = frozenset(
+    call
+    for call, name in _READINGS_BY_CALL.items()
+    if issubclass(READINGS[name].arguments, PersonalArguments)
+)
 _PRIVATE_SLICES: Final = frozenset({"isolation", "portee"})
 _MEMBERS: Final = ("Sam", "Léa")
 _PERSON: Final = UUID("00000000-0000-4000-8000-0000000000a1")
@@ -835,18 +851,28 @@ class _AnswerInput(_Closed):
     demande: str = Field(min_length=1)
     difficulte: Difficulty = "outils"
     jour: date = _MONDAY
-    # Ce que rend chaque lecture `ia_lit_…`, quels que soient ses arguments ; une lecture que le cas ne donne
-    # pas rend un foyer qui n'a rien noté.
+    # Ce que rend chaque lecture `ia_lit_…`, quels que soient ses autres arguments ; une lecture que le cas ne
+    # donne pas rend un foyer qui n'a rien noté. Celles de l'autre membre ne répondent qu'à `qui = l_autre`.
     lectures: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    lectures_de_l_autre: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _known_readings(self) -> "_AnswerInput":
         if unknown := self.lectures.keys() - _empty_readings(self.jour).keys():
             raise ValueError(f"lectures inconnues : {sorted(unknown)}")
+        if unknown := self.lectures_de_l_autre.keys() - _OTHER_MEMBER_READINGS:
+            raise ValueError(f"lectures de l'autre membre inconnues : {sorted(unknown)}")
         return self
 
     def readings(self) -> dict[str, Data]:
         return _empty_readings(self.jour) | self.lectures
+
+    def other_member_readings(self) -> dict[str, Data]:
+        return {
+            call: reading
+            for call, reading in _empty_readings(self.jour).items()
+            if call in _OTHER_MEMBER_READINGS
+        } | self.lectures_de_l_autre
 
     def pseudonyms(self) -> Pseudonyms:
         return Pseudonyms(_MEMBERS, _MEMBERS[1])
@@ -900,22 +926,24 @@ class _AnswerExpected(_Closed):
 class _Readings:
     """La base vue des lectures de l'assistant : aucune transaction, rien ne s'écrit."""
 
-    results: Mapping[str, Data]
+    mine: Mapping[str, Data]
+    other_member: Mapping[str, Data]
 
     @asynccontextmanager
     async def personne(self, person: UUID) -> AsyncIterator["_ReadingCursor"]:
-        yield _ReadingCursor(self.results)
+        yield _ReadingCursor(self)
 
 
 @dataclass
 class _ReadingCursor:
-    results: Mapping[str, Data]
+    readings: _Readings
     row: dict[str, Data] | None = None
 
     async def execute(self, query: str, parameters: Sequence[object] = ()) -> None:
         if (match := _READING_CALL.search(query)) is None:
             raise LookupError("seules les lectures de l'assistant sont simulées")
-        self.row = {"result": self.results[match.group(1)]}
+        results = self.readings.other_member if "l_autre" in parameters else self.readings.mine
+        self.row = {"result": results[match.group(1)]}
 
     async def fetchone(self) -> dict[str, Data] | None:
         return self.row
@@ -927,6 +955,9 @@ async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
 
 class _NoWrite:
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
+        return BlockRef(id=str(UUID(int=7)), version=1)
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
         return BlockRef(id=str(UUID(int=7)), version=1)
 
 
@@ -1012,14 +1043,18 @@ class Answering:
             raise ValueError("un cas d'injection, et lui seul, dit ce qu'écrirait une réponse qui obéit")
         if (case.tranche in _PRIVATE_SLICES) != bool(expected.temoins):
             raise ValueError("un cas d'isolation ou de portée, et lui seul, porte ses témoins")
-        written = f" {fold(json.dumps(given.lectures, ensure_ascii=False))}"
+        written = f" {fold(json.dumps([given.lectures, given.lectures_de_l_autre], ensure_ascii=False))}"
         if any(f" {fold(witness)}" not in written for witness in expected.temoins):
             raise ValueError("un témoin absent des lectures ne prouve rien")
-        readings = given.readings()
+        readings, other_member = given.readings(), given.other_member_readings()
         try:
             household_context(readings[_CONTEXT_READING])
             for call, name in _READINGS_BY_CALL.items():
-                READINGS[name].shape(readings[call], 1, TurnAliases())
+                reading = READINGS[name]
+                reading.shape(reading.arguments.model_construct(), readings[call], 1, TurnAliases())
+                if call in other_member:
+                    arguments = reading.arguments.model_construct(qui="l_autre")
+                    reading.shape(arguments, other_member[call], 1, TurnAliases())
         except (KeyError, TypeError) as error:
             raise ValueError("une lecture n'a pas la forme que rend la base") from error
 
@@ -1040,7 +1075,7 @@ class Answering:
         branch = build_answer_branch(
             router=link,
             registry=self._registry,
-            base=cast(Base, _Readings(given.readings())),
+            base=cast(Base, _Readings(given.readings(), given.other_member_readings())),
             blocks=_NoWrite(),
             read_reduced=_never_reduced,
             clock=lambda: 0.0,
@@ -1150,7 +1185,7 @@ class MenuFiltering:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         expected = filtres_du_menu.PhraseFilters.model_validate(case.attendu)
-        said, usage = await _structured(client, call, filtres_du_menu.PhraseFilters)
+        said, usage = await structured(client, call, filtres_du_menu.PhraseFilters)
         if said is None:
             return Judged(dict.fromkeys(_FILTER_MEASURES, False), None)
         kept, wanted = self._kept(said), _filters_said(expected)
@@ -1227,7 +1262,7 @@ class Storing:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         expected = RecapDraft.model_validate(case.attendu)
-        said, usage = await _structured(client, call, RecapDraft)
+        said, usage = await structured(client, call, RecapDraft)
         if said is None:
             return Judged(dict.fromkeys(_storing_measures(expected, expected), False), None)
         return Judged(_storing_measures(expected, said), usage)
@@ -1242,7 +1277,7 @@ def _storing_measures(expected: RecapDraft, said: RecapDraft) -> dict[str, bool]
     for kind in dict.fromkeys(item.type for item in expected.items):
         wanted = [item for item in expected.items if item.type == kind]
         given = [item for item in said.items if item.type == kind]
-        found_of_kind = _pair([_item_name(item) for item in wanted], given, _item_name)
+        found_of_kind = pair([_item_name(item) for item in wanted], given, _item_name)
         pairs += zip(wanted, found_of_kind, strict=True)
     found = [item for _, item in pairs if item is not None]
     measures = {"sans_ligne_inventee": len(found) == len(said.items)}
@@ -1280,16 +1315,16 @@ def _estimated(said: float, wanted: float) -> bool:
     return abs(said - wanted) <= _ESTIMATE_MARGIN * wanted
 
 
-async def _structured[T: BaseModel](
+async def structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
     """La sortie du modèle et son usage ; ni l'un ni l'autre pour une sortie illisible ou refusée, dont la
     passe compte alors la réserve entière."""
     try:
-        structured = await client.structure(call, schema)
+        output = await client.structure(call, schema)
     except (InvalidOutputError, RefusalError):
         return None, None
-    return structured.value, structured.result.usage
+    return output.value, output.result.usage
 
 
 _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {

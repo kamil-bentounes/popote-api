@@ -148,6 +148,7 @@ def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig)
     assert configuration.nodes == {
         "cuisiner_lire": "lire_recette_texte",
         "cuisiner_inventer": "inventer",
+        "cuisiner_corriger": "inventer",
         "cuisiner_filtres": "extraire_filtres",
         "cuisiner_ticket": "lire_ticket",
     }
