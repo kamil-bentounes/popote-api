@@ -131,10 +131,9 @@ class StepReader:
         )
 
     def read(self, text: str) -> ReadStep:
-        text = text.strip()
-        folded = _fold(text)
-        if not text or any(pattern.search(folded) for pattern in self._non_actions):
+        if self.says_no_gesture(text):
             return _NOT_AN_ACTION
+        folded = _fold(text.strip())
         verb = self._verb(folded)
         written_appliance = next(
             (appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(folded)), None
@@ -163,6 +162,12 @@ class StepReader:
             temperature_c=temperature_c,
             nature=nature,
         )
+
+    def says_no_gesture(self, text: str) -> bool:
+        """Rien, ou une phrase qui ne décrit aucun geste (« Bon appétit ! ») : jamais une étape. Un verbe que
+        le référentiel ne connaît pas, lui, peut en être une."""
+        folded = _fold(text.strip())
+        return not folded or any(pattern.search(folded) for pattern in self._non_actions)
 
     def _verb(self, folded: str) -> str | None:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),

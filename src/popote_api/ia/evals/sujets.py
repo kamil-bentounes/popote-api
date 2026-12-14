@@ -24,7 +24,13 @@ from popote_api.domain.menu import MenuFilters
 from popote_api.domain.menu_filters import food_key, understand
 from popote_api.domain.moment import Repas
 from popote_api.domain.recipes.ingredient_line import read_line
-from popote_api.domain.recipes.reading import Pointers, Written, segments, written_by_pointers
+from popote_api.domain.recipes.reading import (
+    Pointers,
+    Written,
+    segments,
+    without_step_number,
+    written_by_pointers,
+)
 from popote_api.domain.recipes.web_page import read_web_page
 from popote_api.ia.adaptateurs.base import (
     Call,
@@ -1629,7 +1635,7 @@ def _reading_measures(expected: _RecipeExpected, kept: Written) -> dict[str, boo
             for ingredient in expected.ingredients
             if _quantity(ingredient.ligne)[0] is not None
         ),
-        "etapes": " ".join(kept.steps) == " ".join(expected.etapes),
+        "etapes": " ".join(kept.steps) == " ".join(map(without_step_number, expected.etapes)),
         "parts": kept.servings_written and kept.servings == expected.parts
         if expected.parts is not None
         else not kept.servings_written,

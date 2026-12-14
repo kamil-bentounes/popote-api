@@ -45,6 +45,13 @@ from popote_api.domain.recipes.web_page import WebRecipe
 SEGMENT_MAX: Final = 300
 PARTS_MAX: Final = 3
 _SENTENCE_END: Final = re.compile(r"(?<=[.!?;])\s+")
+# « 1. », « 2) » suivis d'une espace : « 1.5 kg » n'est pas un numéro de liste.
+_LIST_NUMBER: Final = re.compile(r"(?<!\S)([0-9]{1,2})[.)](?=\s)")
+_STEP_NUMBER: Final = re.compile(
+    r"^(?:[ée]tape\s*[0-9]{1,2}\s*[:.)]?|[0-9]{1,2}[.)])(?:\s+|$)", re.IGNORECASE
+)
+_HEADING: Final = re.compile(r":\s*$")
+_DECIMAL_POINT: Final = re.compile(r"(?<=[0-9])\.(?=[0-9])")
 _CONTROL: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SPACES: Final = re.compile(r"\s+")
 _APOSTROPHES: Final = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
@@ -179,15 +186,21 @@ class Reading:
 
 
 def segments(text: str) -> tuple[str, ...]:
-    """Les lignes non vides du texte, une ligne trop longue coupée en phrases."""
+    """Les lignes non vides du texte, une liste numérotée écrite sur une ligne coupée avant chaque numéro, une
+    ligne trop longue coupée en phrases."""
     found: list[str] = []
     for line in unicodedata.normalize("NFKC", text).splitlines():
-        cleaned = _clean(line)
-        if len(cleaned) > SEGMENT_MAX:
-            found.extend(sentence for sentence in _SENTENCE_END.split(cleaned) if sentence)
-        elif cleaned:
-            found.append(cleaned)
+        for item in _list_items(_clean(line)):
+            if len(item) > SEGMENT_MAX:
+                found.extend(sentence for sentence in _SENTENCE_END.split(item) if sentence)
+            else:
+                found.append(item)
     return tuple(found)
+
+
+def without_step_number(text: str) -> str:
+    """L'étape sans le numéro qui l'ouvre (« 1. », « 2) », « Étape 3 : ») : l'ordre des étapes le dit déjà."""
+    return _STEP_NUMBER.sub("", text)
 
 
 def written_by_pointers(source: Sequence[str], pointers: Pointers) -> Written:
@@ -204,7 +217,10 @@ def written_by_pointers(source: Sequence[str], pointers: Pointers) -> Written:
         servings_written=pointers.servings is not None
         and _writes_number(_segment(source, pointers.servings_segment), pointers.servings),
         lines=tuple(excerpt for excerpt, _ in lines),
-        steps=tuple(" ".join(source[step.first - 1 : step.last]) for step in steps),
+        steps=tuple(
+            " ".join(filter(None, map(without_step_number, source[step.first - 1 : step.last])))
+            for step in steps
+        ),
         parts=_parts(
             pointers.parts,
             [segment for _, segment in lines],
@@ -220,19 +236,20 @@ def written_by_web_recipe(recipe: WebRecipe) -> Written:
         servings=recipe.servings,
         servings_written=recipe.servings is not None,
         lines=_cleaned_all(recipe.ingredients),
-        steps=_cleaned_all(recipe.steps),
+        steps=_cleaned_steps(recipe.steps),
     )
 
 
 def written_by_model(title: str, servings: int | None, lines: Iterable[str], steps: Iterable[str]) -> Written:
     """Une recette que le modèle écrit lui-même (une invention, une correction), pour des parts que le
-    serveur connaît et ne lui laisse pas changer ; `None` : des parts que personne n'a dites."""
+    serveur connaît et ne lui laisse pas changer ; `None` : des parts que personne n'a dites. Ses nombres
+    décimaux prennent la virgule : la personne les lit en français."""
     return Written(
         title=_clean(title) or None,
         servings=servings,
         servings_written=servings is not None,
-        lines=_cleaned_all(lines),
-        steps=_cleaned_all(steps),
+        lines=tuple(_DECIMAL_POINT.sub(",", line) for line in _cleaned_all(lines)),
+        steps=tuple(_DECIMAL_POINT.sub(",", step) for step in _cleaned_steps(steps)),
     )
 
 
@@ -245,7 +262,7 @@ def written_by_transcription(
         servings=servings,
         servings_written=servings is not None,
         lines=_cleaned_all(lines),
-        steps=_cleaned_all(steps),
+        steps=_cleaned_steps(steps),
     )
 
 
@@ -296,6 +313,22 @@ def _clean(text: str) -> str:
 
 def _cleaned_all(texts: Iterable[str]) -> tuple[str, ...]:
     return tuple(cleaned for cleaned in map(_clean, texts) if cleaned)
+
+
+def _cleaned_steps(texts: Iterable[str]) -> tuple[str, ...]:
+    return tuple(step for step in (without_step_number(_clean(text)) for text in texts) if step)
+
+
+def _list_items(line: str) -> list[str]:
+    """« Étapes : 1. Couper. 2. Cuire. » coupée avant chaque numéro d'une liste qui compte depuis 1, s'il y
+    en a deux au moins ; la ligne entière sinon."""
+    starts: list[int] = []
+    for number in _LIST_NUMBER.finditer(line):
+        if int(number.group(1)) == len(starts) + 1:
+            starts.append(number.start())
+    if len(starts) < 2:
+        return [line] if line else []
+    return [item for start, end in pairwise([0, *starts, len(line)]) if (item := line[start:end].strip())]
 
 
 def _segment(source: Sequence[str], number: int | None) -> str:
@@ -405,7 +438,11 @@ def _recognition(name: str, foods: FoodIndex, learned: Mapping[str, Candidate]) 
 def _step(text: str, reader: StepReader) -> ReadRecipeStep | None:
     read = reader.read(text)
     if not read.is_action:
-        return None
+        if reader.says_no_gesture(text) or _HEADING.search(text):
+            return None
+        # Un geste que le référentiel ne connaît pas (« Monter les blancs en neige ») reste une étape, aux
+        # mains comme un tel geste dont la durée est écrite ; le brouillon demandera sa durée.
+        return ReadRecipeStep(text, StepNature.HANDS, None, None, None, read.temperature_c, None)
     return ReadRecipeStep(
         text=text,
         nature=read.nature,

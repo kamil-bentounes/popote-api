@@ -63,12 +63,14 @@ class Why(StrEnum):
 class InventedLine:
     food: Food | None
     state: LineState
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
 class InventedStep:
     nature: StepNature | None
     minutes: int | None
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,14 +105,16 @@ class Held:
 class NotHeld:
     why: Why
     food: UUID | None = None  # l'aliment en cause, pour un allergène, le régime ou un ingrédient manquant
+    unread: str | None = None  # la ligne ou l'étape que le serveur n'a pas pu lire, pour la reprise
 
 
 def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Held | NotHeld:
+    unread = _unread(invention)
+    if unread is not None:
+        return NotHeld(Why.INCOMPLETE, unread=unread)
     values = invention.values
     foods = _foods(invention)
     if foods is None or not invention.steps or not isinstance(values, ServingValues):
-        return NotHeld(Why.INCOMPLETE)
-    if any(step.nature is None or step.minutes is None for step in invention.steps):
         return NotHeld(Why.INCOMPLETE)
     lines = (Ingredient(food.id, household.allergens.get(food.id)) for food in foods)
     named = (Ingredient(food, as_named(household.allergens.get(food))) for food in invention.named)
@@ -138,6 +142,14 @@ def missing_from_pantry(foods: Iterable[Food], pantry: frozenset[UUID]) -> tuple
             food.id for food in foods if food.subgroup not in AT_HAND_SUBGROUPS and food.id not in pantry
         )
     )
+
+
+def _unread(invention: Invention) -> str | None:
+    """La première ligne qui n'est ni pesée ni un assaisonnement, sinon la première étape sans nature ou
+    sans durée : la reprise la cite pour que le modèle la récrive."""
+    lines = (line.text for line in invention.lines if line.state not in _READ_STATES or line.food is None)
+    steps = (step.text for step in invention.steps if step.nature is None or step.minutes is None)
+    return next(chain(lines, steps), None)
 
 
 def _foods(invention: Invention) -> list[Food] | None:
