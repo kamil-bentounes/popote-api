@@ -118,7 +118,27 @@ class AskFate(ChoreBase):
     ) = Field(description="Pourquoi « Au congélateur » est éteint ; nul s'il ne l'est pas.")
 
 
-Chore = Annotated[AskEaten | DiscardChore | TakeOutChore | AskFate, Field(discriminator="kind")]
+class ToStoreChore(Sortie):
+    """Une session de Cuisiner à ranger depuis plus d'une heure ; passe après les choses du frigo."""
+
+    kind: Literal["to_store"]
+    session_id: UUID
+    portions: int = Field(ge=0, description="Les barquettes à ranger.")
+    since: datetime = Field(description="La fin de la cuisine.")
+
+
+class PausedChore(Sortie):
+    """Une session de Cuisiner en pause depuis plus de 24 heures ; passe après les choses du frigo."""
+
+    kind: Literal["paused"]
+    session_id: UUID
+    since: datetime = Field(description="Le début de la pause.")
+
+
+Chore = Annotated[
+    AskEaten | DiscardChore | TakeOutChore | AskFate | ToStoreChore | PausedChore,
+    Field(discriminator="kind"),
+]
 
 
 class NextMeal(Sortie):
@@ -160,12 +180,70 @@ class Fridge(Sortie):
     single_dish: SingleDish | None = Field(description="Le plat, quand il n'y en a qu'un.")
 
 
-class Kitchen(Sortie):
-    state: Literal["new_session", "suggest", "in_progress"]
-    highlight: bool = Field(description="Vrai pour `suggest` seulement : la seule tuile mise en avant.")
+class KitchenRinging(Sortie):
+    state: Literal["ringing"]
+
+
+class KitchenCooking(Sortie):
+    state: Literal["cooking"]
+    done: int = Field(ge=0, description="Les étapes faites ou passées.")
+    total: int = Field(ge=0, description="Les étapes non retirées.")
+
+
+class KitchenToStore(Sortie):
+    state: Literal["to_store"]
+    portions: int = Field(ge=0, description="Les barquettes à ranger.")
+    since_minutes: int | None = Field(
+        ge=0, description="Les minutes passées depuis la fin de la cuisine ; nul si elle n'a pas été notée."
+    )
+
+
+class KitchenPaused(Sortie):
+    state: Literal["paused"]
+    since: datetime | None = Field(description="Le début de la pause ; nul s'il n'a pas été noté.")
+
+
+class KitchenReady(Sortie):
+    state: Literal["ready"]
+
+
+class KitchenShopping(Sortie):
+    state: Literal["shopping"]
+    to_buy: int = Field(ge=0, description="Les articles à prendre.")
+
+
+class KitchenMenu(Sortie):
+    state: Literal["menu"]
+    servings: int = Field(ge=0, description="Les parts retenues.")
+    target: int = Field(ge=1, description="Les parts voulues.")
+
+
+class KitchenNewSession(Sortie):
+    state: Literal["new_session"]
+    highlight: bool = Field(
+        description="Vrai quand rien n'est prévu pour la personne, à ce repas ni dans la semaine : "
+        "la seule tuile mise en avant."
+    )
     suggested_day: date = Field(
         description="Le prochain jour, aujourd'hui compris, du jour de cuisine habituel."
     )
+
+
+Kitchen = Annotated[
+    KitchenRinging
+    | KitchenCooking
+    | KitchenToStore
+    | KitchenPaused
+    | KitchenReady
+    | KitchenShopping
+    | KitchenMenu
+    | KitchenNewSession,
+    Field(
+        discriminator="state",
+        description="La bulle du monde Cuisiner, dans son ordre : un minuteur qui sonne d'abord, "
+        "`new_session` quand aucune session n'est ouverte.",
+    ),
+]
 
 
 class Worlds(Sortie):

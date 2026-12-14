@@ -981,6 +981,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
     "private.etats_de_session_en_cours()": set(),
     "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.cuisiner_choses_a_faire(uuid, timestamptz)": set(),
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},

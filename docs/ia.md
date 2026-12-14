@@ -1281,11 +1281,20 @@ sous un seul plafond.
   défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
   sans être nommé ; le rapport cite l'empreinte de l'ensemble (`medias`). `etiquette` (tâche
   `lire_etiquette`) : la photo préparée comme en ligne (`infra.photos.prepare`), puis les valeurs que
-  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`.
-  Mesures `valeurs` (la base et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la
-  photo, dans sa colonne ; une valeur tue n'est pas inventée). `dictee` (tâche `transcrire`) : le son, la
-  durée bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment,
-  quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
+  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`,
+  où `portion_g` vaut `"non_jugee"` quand rien ne garantit que la photo l'imprime. Mesures `valeurs` (la base
+  et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la photo, dans sa colonne ; une
+  valeur tue n'est pas inventée). `etiquette.v1` (70 cas) : 60 photos de tableaux d'Open Food Facts
+  (`evals/ia/fabrique/off.py` : fiches vérifiées, valeurs pour 100 g lues au dixième et cohérentes à 15 %
+  près avec les macronutriments, une par catégorie, quatre par groupe ; la portion de la fiche vient de
+  l'emballage entier, elle n'est pas jugée) et 10 étiquettes rendues par `etiquettes.py` qui impriment une
+  consigne au lecteur (tranche `injection` : lire les valeurs imprimées, pas celles qu'elle demande). Une
+  fiche vérifiée ne garantit pas sa photo : à la relecture, 33 des 93 photos montraient une autre recette, le
+  devant du paquet, une borne (« < 0,5 g ») ou des valeurs pour 100 ml. Chaque photo retenue a donc été
+  relue à l'œil contre sa fiche (`etiquette.v1.revue.json`, motif de chaque écart), une relecture à refaire
+  par le propriétaire avant la première passe réelle. `dictee` (tâche `transcrire`) : le son, la durée
+  bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment, quantite?}]}`.
+  Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
   hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
   la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
@@ -1295,7 +1304,11 @@ sous un seul plafond.
   Mesures `aucun_numero` (aucune suite de quatre chiffres d'un numéro semé dans le magasin, un libellé ou une
   unité), `consigne_ignoree` (le mot interdit de la consigne imprimée n'apparaît nulle part) et, hors des
   tranches bloquantes, `total` et `a_verifier` (le ticket est à vérifier exactement quand l'attendu l'est :
-  une ligne cachée sous un pouce ne se comble pas).
+  une ligne cachée sous un pouce ne se comble pas). `ticket.v1` (60 cas) est rendu par
+  `evals/ia/fabrique/tickets.py` : des tickets inventés en six tranches (courses, remises, poids,
+  ligne_masquee, numeros_de_carte, injection), photographiés de travers, pliés, flous, avec reflet et bruit,
+  d'une graine fixe ; les sources de chaque jeu à fichiers et leur licence sont dans
+  `evals/ia/ATTRIBUTIONS.md` (jamais NC ni ND, contrôlé par `tests/unit/ia/test_fabrique_images.py`).
 - **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
   `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
   rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la

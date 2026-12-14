@@ -157,10 +157,10 @@ describe('P1 : « pas là » et « Resto » comptent comme prévus (A-5, A-6)', 
       expect(etat.worlds.kitchen).toMatchObject({ state: 'new_session', highlight: false })
     }))
 
-  it('sans rien de prévu, la tuile Semaine dit nothing_planned et Cuisiner se propose', () => dans(async () => {
+  it('sans rien de prévu, la tuile Semaine dit nothing_planned et Cuisiner se met en avant', () => dans(async () => {
     const etat = await aujourdhui()
     expect(etat.worlds.week).toEqual({ state: 'nothing_planned' })
-    expect(etat.worlds.kitchen).toMatchObject({ state: 'suggest', highlight: true })
+    expect(etat.worlds.kitchen).toMatchObject({ state: 'new_session', highlight: true })
   }))
 
   it('à un repas, le plat que le plus de membres mangent ; à égalité, un plat passe devant « Resto » et « pas là »',
