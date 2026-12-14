@@ -93,3 +93,18 @@ def test_un_hote_de_test_s_ecrit_une_seule_fois() -> None:
     declares = {"127.0.0.1:9911"}
     assert not adresse_push_valide("http://127.0.0.1/push/abcdefghij", hotes_de_test=declares)
     assert not adresse_push_valide("http://user@127.0.0.1:9911/push/abcdefgh", hotes_de_test=declares)
+
+
+def test_un_hote_de_test_nomme_n_admet_que_https_sans_port() -> None:
+    """En local, le vrai service d'un Chromium d'essai (`jmt17.google.com`, N14) hors de la liste blanche."""
+    vraie = "https://jmt17.google.com/fcm/send/abcdefgh"
+    assert not adresse_push_valide(vraie)
+    assert adresse_push_valide(vraie, hotes_de_test={"jmt17.google.com"})
+    assert not adresse_push_valide(vraie, hotes_de_test={"google.com"})
+    for autre in (
+        "http://jmt17.google.com/fcm/send/abcdefgh",
+        "https://jmt17.google.com:443/fcm/send/abcdefgh",
+        "https://JMT17.google.com/fcm/send/abcdefgh",
+        "https://x.jmt17.google.com/fcm/send/abcdefgh",
+    ):
+        assert not adresse_push_valide(autre, hotes_de_test={"jmt17.google.com"}), autre

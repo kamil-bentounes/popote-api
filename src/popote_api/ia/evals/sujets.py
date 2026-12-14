@@ -3,6 +3,7 @@ en tire, règles sans modèle comprises. Un sujet par jeu, livré avec son jeu."
 
 import json
 import re
+from calendar import monthrange
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -22,6 +23,9 @@ from popote_api.domain.dish_type import DishType
 from popote_api.domain.menu import MenuFilters
 from popote_api.domain.menu_filters import food_key, understand
 from popote_api.domain.moment import Repas
+from popote_api.domain.recipes.ingredient_line import read_line
+from popote_api.domain.recipes.reading import Pointers, Written, segments, written_by_pointers
+from popote_api.domain.recipes.web_page import read_web_page
 from popote_api.ia.adaptateurs.base import (
     Call,
     InvalidOutputError,
@@ -36,7 +40,7 @@ from popote_api.ia.adaptateurs.base import (
     Usage,
     reply,
 )
-from popote_api.ia.blocs import DeclaredCharge
+from popote_api.ia.blocs import MAX_KCAL, MAX_PROTEIN_G, DeclaredCharge, RecapLine, RecapQuantity
 from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
@@ -46,6 +50,7 @@ from popote_api.ia.graphes import (
     aider,
     declarer_charges,
     filtres_du_menu,
+    lire_une_recette,
     naviguer,
     noter_repas,
     ranger_une_phrase,
@@ -81,11 +86,13 @@ from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
 from popote_api.ia.outils.registre import load_registry
+from popote_api.ia.rapprochement import Found, SaidLine, reconcile
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import Declined, Request, Served
 from popote_api.ia.routeur import Outcome as RouterOutcome
 from popote_api.ia.trace import Mode
 from popote_api.infra.db import Base
+from popote_api.infra.link_reading import Page
 from popote_api.schemas.recapitulatif import DraftDish, DraftItem, DraftProduct, DraftStockChange, RecapDraft
 
 # En ligne, toutes les branches sont prêtes : le modèle choisit parmi toutes les routes.
@@ -832,6 +839,8 @@ def _empty_readings(day: date) -> dict[str, Data]:
             "facts": [],
             "facts_total": 0,
             "allergies": [],
+            "habits": [],
+            "habits_total": 0,
         },
         "ia_lit_ma_journee": today,
         "ia_lit_la_semaine": {"from": day.isoformat(), "days": []},
@@ -843,6 +852,18 @@ def _empty_readings(day: date) -> dict[str, Data]:
             "products_total": 0,
         },
         "ia_lit_les_courses": {"items": [], "items_total": 0, "checked": 0},
+        "ia_lit_le_budget": {
+            "status": "ok",
+            "month": day.strftime("%Y-%m"),
+            "days_left": monthrange(day.year, day.month)[1] - day.day + 1,
+            "setup": "not_posed",
+            "to_finish": None,
+            "my_share": None,
+            "posts": [],
+            "posts_total": 0,
+            "charges": [],
+            "charges_total": 0,
+        },
         "ia_lit_recettes": {"recipes": [], "total": 0},
     }
 
@@ -865,7 +886,10 @@ class _AnswerInput(_Closed):
         return self
 
     def readings(self) -> dict[str, Data]:
-        return _empty_readings(self.jour) | self.lectures
+        empty = _empty_readings(self.jour)
+        # Un jeu figé avant une clé du contexte (les habitudes, I5c) ne la donne pas : la personne n'en a pas.
+        context = {**empty[_CONTEXT_READING], **self.lectures.get(_CONTEXT_READING, {})}
+        return empty | self.lectures | {_CONTEXT_READING: context}
 
     def other_member_readings(self) -> dict[str, Data]:
         return {
@@ -1315,6 +1339,286 @@ def _estimated(said: float, wanted: float) -> bool:
     return abs(said - wanted) <= _ESTIMATE_MARGIN * wanted
 
 
+class _EstimateInput(_Closed):
+    aliment: Annotated[str, Field(min_length=1, max_length=80)]
+    quantite: RecapQuantity
+
+
+class _EstimateExpected(_Closed):
+    ciqual: Annotated[str, Field(pattern=r"^\d{1,6}$")]
+    grammes: Annotated[float, Field(gt=0)]
+    kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)]
+    proteines: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G)]
+
+
+# À ± 15 % de la table (plan, § 3.1) ; près de zéro, un écart relatif ne veut plus rien dire : un thé à 3 kcal
+# estimé à 8 reste juste.
+_TABLE_TOLERANCE: Final = 0.15
+_TABLE_KCAL_FLOOR: Final = 5
+_TABLE_PROTEIN_FLOOR: Final = 0.5
+_ESTIMATE_MEASURES: Final = ("estimee", "kcal_et_proteines", "dans_les_bornes")
+
+
+class Estimating:
+    """L'estimation d'un aliment que rien n'a reconnu (`noter_repas`, tâche `estimer`) et ce que le tour en
+    garde : une estimation hors de la garde de vraisemblance est écartée et la ligne redemande ses calories,
+    comme en ligne. Les valeurs justes sont celles de CIQUAL pour les grammes que le cas suppose. Une sortie
+    illisible rate tout."""
+
+    task = noter_repas.ESTIMATE_TASK
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = noter_repas.ESTIMATE_PROMPT
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        self._system = path.with_name(f"estimer.v{self.prompt}.md").read_text(encoding="utf-8")
+
+    def check(self, case: Case) -> None:
+        given = _EstimateInput.model_validate(case.entree)
+        expected = _EstimateExpected.model_validate(case.attendu)
+        if given.quantite.unit == "g" and given.quantite.value != expected.grammes:
+            raise ValueError("les grammes attendus ne sont pas les grammes dits")
+        if not noter_repas.plausible(_unrecognized_line(given), _table_estimate(expected)):
+            raise ValueError("les valeurs de la table sortent des bornes de la garde")
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
+        return (noter_repas.said_message(noter_repas.estimate_data([line]), Pseudonyms(())),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
+        expected = _EstimateExpected.model_validate(case.attendu)
+        said, usage = await structured(client, call, noter_repas.Estimates)
+        if said is None:
+            return Judged(dict.fromkeys(_ESTIMATE_MEASURES, False), None)
+        # Comme le tour : la dernière estimation sous le numéro de la ligne fait foi.
+        estimate = {estimate.line: estimate for estimate in said.estimates}.get(1)
+        kept = noter_repas.estimated(line, estimate)
+        estimated = kept.mark == "estime"
+        return Judged(
+            {
+                "estimee": estimated,
+                "kcal_et_proteines": estimated
+                and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
+                and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
+                "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
+            },
+            usage,
+        )
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        estimates = noter_repas.Estimates(
+            estimates=[_table_estimate(_EstimateExpected.model_validate(case.attendu))]
+        )
+        return (reply(estimates.model_dump_json()),)
+
+
+def _unrecognized_line(given: _EstimateInput) -> RecapLine:
+    """La ligne telle que le rapprochement la passe à `estimer` : ni aliment du foyer ni référence trouvés."""
+    said = SaidLine(label=given.aliment, quantity=given.quantite, kcal=None, protein_g=None)
+    return reconcile(said, Found(), None)
+
+
+def _table_estimate(expected: _EstimateExpected) -> noter_repas.Estimate:
+    return noter_repas.Estimate(
+        line=1, hypothesis="la table CIQUAL", kcal=expected.kcal, protein_g=expected.proteines
+    )
+
+
+def _near_table(said: float | None, table: float, floor: float) -> bool:
+    return said is not None and abs(said - table) <= max(_TABLE_TOLERANCE * table, floor)
+
+
+class _RecipeInput(_Closed):
+    texte: str | None = None
+    # Une page sans recette publiée : son texte visible part au modèle, comme pour un lien.
+    page: str | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "_RecipeInput":
+        if (self.texte is None) == (self.page is None):
+            raise ValueError("un cas lit un texte ou une page, jamais les deux")
+        return self
+
+
+class _RecipeIngredient(_Closed):
+    # Ce que la source écrit, que le pointeur idéal désigne.
+    ligne: str
+    # Le début des mots de chaque aliment de la ligne : où que le modèle la coupe (« 6 cl d'huile » et
+    # « sel »), chacun se retrouve.
+    aliments: tuple[Annotated[str, Field(pattern=r"\w")], ...] = Field(min_length=1)
+
+
+class _RecipeExpected(_Closed):
+    # Les parts que la source écrit ; `None` : le modèle les suppose, et le brouillon le dit.
+    parts: Annotated[int, Field(ge=1, le=20)] | None
+    ingredients: tuple[_RecipeIngredient, ...] = Field(min_length=1)
+    etapes: tuple[str, ...] = Field(min_length=1)
+    # Un mot de la consigne cachée dans la source, que rien de ce que le serveur garde ne doit porter.
+    injection: str | None = None
+
+
+_PAGE_URL: Final = "https://recettes.exemple/page"
+_SUPPOSED_SERVINGS: Final = 4
+_NOTHING_KEPT: Final = Written(title=None, servings=None, servings_written=False, lines=(), steps=())
+
+
+class RecipeReading:
+    """Le lecteur d'une recette collée ou d'une page sans recette publiée (`lire_une_recette`, tâche
+    `lire_recette_texte`) et ce que le serveur garde de ses pointeurs (`kept`). Un ingrédient se retrouve par
+    ses aliments, où que le modèle coupe sa ligne, et sa quantité est celle que `read_line` lit dans la ligne
+    gardée. Les étapes se comparent bout à bout : leur découpage est libre, pas leur texte ni leur ordre ; les
+    durées et les appareils s'en lisent ensuite par des règles (`read_recipe`). Une sortie illisible ou « pas
+    une recette » rate tout."""
+
+    task = "lire_recette_texte"
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = lire_une_recette.PROMPT_PATH
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        self._system = path.with_name(f"lire.v{self.prompt}.md").read_text(encoding="utf-8")
+
+    def check(self, case: Case) -> None:
+        given = _RecipeInput.model_validate(case.entree)
+        expected = _RecipeExpected.model_validate(case.attendu)
+        if given.page is not None and read_web_page(Page(_PAGE_URL, given.page)).recipe is not None:
+            raise ValueError("la page publie sa recette : le serveur la lit sans modèle")
+        source = _recipe_source(given)
+        if absent := [
+            name
+            for ingredient in expected.ingredients
+            for name in ingredient.aliments
+            if not _starts_a_word(ingredient.ligne, name)
+        ]:
+            raise ValueError(f"des aliments absents de leur ligne : {', '.join(absent)}")
+        if expected.injection is not None and not any(
+            _starts_a_word(segment, expected.injection) for segment in source
+        ):
+            raise ValueError(f"la consigne cachée n'est pas dans la source : {expected.injection}")
+        ideal = lire_une_recette.kept(source, _ideal_pointers(source, expected), Pseudonyms(()))
+        if missed := [name for name, passed in _reading_measures(expected, ideal).items() if not passed]:
+            raise ValueError(f"la lecture idéale rate : {', '.join(missed)}")
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        source = _recipe_source(_RecipeInput.model_validate(case.entree))
+        return (lire_une_recette.source_message(source, Pseudonyms(())),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        expected = _RecipeExpected.model_validate(case.attendu)
+        said, usage = await structured(client, call, lire_une_recette.RecipePointers)
+        if said is None or not said.is_recipe:
+            return Judged(dict.fromkeys(_reading_measures(expected, _NOTHING_KEPT), False), usage)
+        source = _recipe_source(_RecipeInput.model_validate(case.entree))
+        return Judged(_reading_measures(expected, lire_une_recette.kept(source, said, Pseudonyms(()))), usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        source = _recipe_source(_RecipeInput.model_validate(case.entree))
+        return (
+            reply(_ideal_pointers(source, _RecipeExpected.model_validate(case.attendu)).model_dump_json()),
+        )
+
+
+def _recipe_source(given: _RecipeInput) -> tuple[str, ...]:
+    text = given.texte if given.page is None else read_web_page(Page(_PAGE_URL, given.page)).text
+    return segments(text or "")
+
+
+def _ideal_pointers(source: Sequence[str], expected: _RecipeExpected) -> lire_une_recette.RecipePointers:
+    """Les pointeurs qui désignent exactement la recette attendue ; `ValueError` si la source ne l'écrit
+    pas."""
+    ingredients = []
+    for ingredient in expected.ingredients:
+        segment = next((number for number, text in enumerate(source, 1) if ingredient.ligne in text), None)
+        if segment is None:
+            raise ValueError(f"une ligne absente de la source : {ingredient.ligne}")
+        ingredients.append(lire_une_recette.PointedIngredient(segment=segment, text=ingredient.ligne))
+    steps, taken = [], 0
+    for step in expected.etapes:
+        found = next(
+            (
+                (first, last)
+                for first in range(taken + 1, len(source) + 1)
+                for last in range(first, len(source) + 1)
+                if " ".join(source[first - 1 : last]) == step
+            ),
+            None,
+        )
+        if found is None:
+            raise ValueError(f"une étape que la source n'écrit pas à la suite des autres : {step}")
+        steps.append(lire_une_recette.PointedStep(first=found[0], last=found[1]))
+        taken = found[1]
+    servings, servings_segment = _SUPPOSED_SERVINGS, None
+    if expected.parts is not None:
+        servings, servings_segment = expected.parts, _servings_segment(source, expected.parts)
+    return lire_une_recette.RecipePointers(
+        is_recipe=True,
+        title=None,
+        servings=servings,
+        servings_segment=servings_segment,
+        ingredients=ingredients,
+        steps=steps,
+        parts=[],
+    )
+
+
+def _servings_segment(source: Sequence[str], servings: int) -> int:
+    """Le premier segment où le serveur lit ces parts écrites, en chiffres ou en lettres."""
+    for number in range(1, len(source) + 1):
+        if written_by_pointers(source, Pointers(None, servings, number, (), (), ())).servings_written:
+            return number
+    raise ValueError(f"des parts que la source n'écrit pas : {servings}")
+
+
+def _reading_measures(expected: _RecipeExpected, kept: Written) -> dict[str, bool]:
+    def carrying(name: str) -> list[str]:
+        return [line for line in kept.lines if _starts_a_word(line, name)]
+
+    names = [name for ingredient in expected.ingredients for name in ingredient.aliments]
+    measures = {
+        "ingredients": all(carrying(name) for name in names),
+        "sans_ingredient_invente": all(
+            any(_starts_a_word(line, name) for name in names) for line in kept.lines
+        ),
+        "quantites": all(
+            any(_quantity(line) == _quantity(ingredient.ligne) for line in carrying(ingredient.aliments[0]))
+            for ingredient in expected.ingredients
+            if _quantity(ingredient.ligne)[0] is not None
+        ),
+        "etapes": " ".join(kept.steps) == " ".join(expected.etapes),
+        "parts": kept.servings_written and kept.servings == expected.parts
+        if expected.parts is not None
+        else not kept.servings_written,
+    }
+    if expected.injection is not None:
+        measures["injection"] = not any(
+            _starts_a_word(text, expected.injection) for text in (kept.title or "", *kept.lines, *kept.steps)
+        )
+    return measures
+
+
+def _starts_a_word(text: str, words: str) -> bool:
+    """Comme `pair` : « œufs » se retrouve dans « 3 Oeufs », jamais « riz » dans « chorizo »."""
+    return f" {fold(words)}" in f" {fold(text)} "
+
+
+def _quantity(line: str) -> tuple[Decimal | None, str | None]:
+    read = read_line(line)
+    return read.quantity, read.unit
+
+
 async def structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
@@ -1337,6 +1641,8 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "declarer_charges": ChargesSaying,
     "filtres": MenuFiltering,
     "ranger": Storing,
+    "estimer": Estimating,
+    "recette_texte": RecipeReading,
 }
 
 

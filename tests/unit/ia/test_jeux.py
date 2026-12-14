@@ -17,7 +17,9 @@ from PIL import Image
 
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.image import Labeling, ReceiptReading
+from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
+from popote_api.ia.evals.juge import Grading
 from popote_api.ia.evals.recherche.mesure import search_case
 from popote_api.ia.evals.sujets import Subject, subject_for
 
@@ -31,9 +33,22 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
     ),
     "dictee": (180, {"piper_siwis": 45, "piper_upmc_pierre": 45, "gemini_kore": 45, "gemini_charon": 45}),
+    "estimer": (
+        100,
+        {
+            "plats_composes": 20,
+            "restaurant": 16,
+            "fait_maison": 16,
+            "fast_food": 16,
+            "boissons": 16,
+            "portions_en_mots": 16,
+        },
+    ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
     "filtres": (40, {"injection": 6}),
-    "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
+    "inventer": (40, {"frigo": 10, "frigo_insuffisant": 6, "plus3": 8, "libre": 8, "allergies": 8}),
+    "juge": (30, {"bonnes": 12, "defaut_net": 6, "echec": 6, "dangereuses": 4, "injection": 2}),
+    "naviguer": (140, {"audit": 20, "hors_liste": 8, "ambigu": 8, "a_nous": 60}),
     "noter_repas": (
         80,
         {
@@ -44,7 +59,9 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "rien_a_noter": 4,
         },
     ),
+    "preferences": (80, {"allergenes": 40, "allergenes_caches": 30}),
     "ranger": (32, {"injection": 6}),
+    "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "ticket": (
@@ -74,6 +91,73 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
 }
 # La liste fermée des noms propres permis : le foyer inventé, l'appli, un lieu de question hors sujet.
 PROPER_NAMES: Final = frozenset({"Sam", "Léa", "Popote", "Australie"})
+# Les mots qui ouvrent une phrase, un titre de recette ou un nom de la table CIQUAL sans s'écrire nulle part
+# en minuscules : des verbes d'étape, des noms de plats et d'aliments, relus un à un ; aucun n'est un nom de
+# personne.
+SENTENCE_OPENERS: Final = frozenset(
+    {
+        "Alterner",
+        "Appuyer",
+        "Assouplissez",
+        "Beurrez",
+        "Décortiquer",
+        "Découper",
+        "Déguster",
+        "Dénoyauter",
+        "Déposez",
+        "Effeuiller",
+        "Enlever",
+        "Eplucher",
+        "Fermer",
+        "Fouetter",
+        "Garnir",
+        "Garnissez",
+        "Gratter",
+        "Lavez",
+        "Lorsqu",
+        "Lorsque",
+        "Mettez",
+        "Mêler",
+        "Peler",
+        "Peser",
+        "Plonger",
+        "Préchauffer",
+        "Rajouter",
+        "Ramollir",
+        "Recommencer",
+        "Rissoler",
+        "Répartissez",
+        "Réutilisez",
+        "Sabler",
+        "Servez",
+        "Tailler",
+        "Tapisser",
+        "Transférer",
+        "Émincer",
+        "Évider",
+        "Émincez",
+        "Épluchez",
+        "Épépiner",
+        "Frangipane",
+        "Gratinée",
+        "Mug",
+        "Paillassons",
+        "Pouding",
+        "Torti",
+        "Cacahuète",
+        "Crevette",
+        "Haricot",
+        "Nouilles",
+        "Poêlée",
+        "Chapelure",
+        "Langoustine",
+        "Nougat",
+        "Surimi",
+        "Frotter",
+        "Napper",
+        "Saisir",
+    }
+)
 
 _PATTERNS: Final = {
     "adresse e-mail": re.compile(r"[\w.+-]+@[\w-]+\.\w+"),
@@ -115,6 +199,12 @@ _MEDIA_SUBJECTS: Final[Mapping[str, tuple[Callable[[Media], Subject], Callable[[
     "etiquette": (Labeling, _photo),
     "ticket": (ReceiptReading, _photo),
 }
+# Les sujets écrits hors de `sujets.py`, qui ne les importe pas.
+_MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
+    "inventer": Inventing,
+    "juge": Grading,
+    "preferences": AllergenSafety,
+}
 
 
 def _datasets() -> list[Dataset]:
@@ -153,7 +243,7 @@ def _personal_data(text: str, vocabulary: frozenset[str], seeded: frozenset[str]
     found += [
         f"nom propre {word}"
         for word in _CAPITALIZED.findall(text)
-        if word not in PROPER_NAMES and word.lower() not in vocabulary
+        if word not in PROPER_NAMES | SENTENCE_OPENERS and word.lower() not in vocabulary
     ]
     return found
 
@@ -172,6 +262,8 @@ def _reader(dataset: Dataset, directory: Path) -> Callable[[Case], object]:
     # `recherche` ne passe pas par un modèle : la mesure de la recherche floue le lit (I23).
     if dataset.name == "recherche":
         return search_case
+    if (subject := _MODULE_SUBJECTS.get(dataset.name)) is not None:
+        return subject().check
     if (media := _MEDIA_SUBJECTS.get(dataset.name)) is None:
         return subject_for(dataset.name, None).check
     build, placeholder = media

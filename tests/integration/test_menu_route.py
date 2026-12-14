@@ -97,9 +97,11 @@ class Kitchen:
 
     def member(self) -> Member:
         household = self._fabrique.foyer()
+        # Une recette du catalogue qu'un test voisin supprime pendant l'insertion est sautée, au lieu de
+        # rompre la clé étrangère.
         self._admin.execute(
             "insert into public.recipe_preference (household_id, recipe_id, kind)"
-            " select %s, r.id, 'never' from public.recipe r where r.owner_household_id is null",
+            " select %s, r.id, 'never' from public.recipe r where r.owner_household_id is null for key share",
             (household,),
         )
         person = self._fabrique.personne(household).id

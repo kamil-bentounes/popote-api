@@ -27,7 +27,14 @@ CONTEXT = ToolContext(
 )
 
 
-READINGS = ("lire_ma_journee", "lire_la_semaine", "lire_le_frigo", "lire_les_courses", "chercher_recettes")
+READINGS = (
+    "lire_ma_journee",
+    "lire_la_semaine",
+    "lire_le_frigo",
+    "lire_les_courses",
+    "lire_le_budget",
+    "chercher_recettes",
+)
 
 
 @dataclass
@@ -81,10 +88,19 @@ async def test_chaque_donnee_utile_est_lue_d_avance_dans_l_ordre_demande() -> No
     ]
 
 
+async def test_le_budget_se_lit_d_avance_sans_argument() -> None:
+    readings = Readings()
+
+    blocks = await prefetch(readings.registry(), ["budget"], CONTEXT, Pseudonyms(()))
+
+    assert blocks == (read_ahead("lire_le_budget"),)
+    assert readings.read == [("lire_le_budget", REGISTRY.implementations["lire_le_budget"].arguments())]
+
+
 async def test_les_donnees_sans_lecture_simple_restent_a_la_boucle_d_outils() -> None:
     readings = Readings()
 
-    blocks = await prefetch(readings.registry(), ["budget", "recettes", "foyer"], CONTEXT, Pseudonyms(()))
+    blocks = await prefetch(readings.registry(), ["recettes", "foyer"], CONTEXT, Pseudonyms(()))
 
     assert blocks == ()
     assert readings.read == []

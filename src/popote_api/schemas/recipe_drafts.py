@@ -6,6 +6,9 @@ L'état des lignes, les poids, les valeurs et les questions n'y sont jamais : il
 lecture. La lecture d'une recette (R8), l'invention (R10) et les réponses (R9c) écrivent cette forme et rien
 d'autre ; la base n'en vérifie que la taille, l'API la revalide à chaque lecture.
 
+Un texte qui contient plusieurs recettes (« J'en vois deux : une tarte, et sa pâte ») garde ses parties
+(`StoredPart`) jusqu'à ce que la personne choisisse : ensemble, ou séparées (`DraftSplit`).
+
 `DraftEdit` est ce que la personne écrit (« L'écrire moi-même », chaque correction) : la même forme, sans ce
 que seul le serveur sait (confiance, candidats, ce qu'une étape cuit). `DraftAnswer` répond à la première
 question, par un code (`{kind: "grams", grams: 125}`), jamais par une phrase. `DraftKeep` le garde en recette
@@ -32,6 +35,7 @@ LINE_MAX: Final = 200
 STEP_TEXT_MAX: Final = 600
 INGREDIENTS_MAX: Final = 60
 STEPS_MAX: Final = 40
+PARTS_MAX: Final = 3
 CANDIDATES_MAX: Final = 3
 SERVINGS_MAX: Final = 20
 # Une marinade d'une nuit tient ; au-delà de deux jours, ce n'est plus une étape de cuisine.
@@ -121,6 +125,14 @@ class StoredStep(Entree):
         return self
 
 
+class StoredPart(Entree):
+    """Une des recettes d'un texte qui en contient plusieurs : ses lignes et ses étapes, par identifiant."""
+
+    title: Title
+    ingredient_ids: list[UUID] = Field(default_factory=list, max_length=INGREDIENTS_MAX)
+    step_ids: list[UUID] = Field(default_factory=list, max_length=STEPS_MAX)
+
+
 class DraftContent(Entree):
     """`recipe_draft.content` d'un brouillon lu, écrit ou gardé. Vide : « L'écrire moi-même » qui commence."""
 
@@ -129,10 +141,28 @@ class DraftContent(Entree):
     servings_origin: ServingsOrigin = ServingsOrigin.WRITTEN
     ingredients: list[StoredIngredient] = Field(default_factory=list, max_length=INGREDIENTS_MAX)
     steps: list[StoredStep] = Field(default_factory=list, max_length=STEPS_MAX)
+    parts: list[StoredPart] = Field(default_factory=list, max_length=PARTS_MAX)
 
     @model_validator(mode="after")
     def _identified_once(self) -> Self:
         _unique([line.id for line in self.ingredients] + [step.id for step in self.steps], "lignes ou étapes")
+        return self
+
+    @model_validator(mode="after")
+    def _parts_share_the_draft(self) -> Self:
+        """Chaque ligne et chaque étape est à une partie et une seule ; deux parties au moins, aucune vide."""
+        if not self.parts:
+            return self
+        lines = [line for part in self.parts for line in part.ingredient_ids]
+        steps = [step for part in self.parts for step in part.step_ids]
+        if (
+            len(self.parts) < 2
+            or not all(part.ingredient_ids or part.step_ids for part in self.parts)
+            or sorted(lines) != sorted(line.id for line in self.ingredients)
+            or sorted(steps) != sorted(step.id for step in self.steps)
+        ):
+            msg = "Les parties se partagent toutes les lignes et les étapes, chacune une fois."
+            raise ValueError(msg)
         return self
 
 
@@ -205,6 +235,20 @@ class DraftVersion(Sortie):
 
     id: UUID
     version: int
+
+
+class DraftSplit(Entree):
+    mode: Literal["together", "apart"] = Field(
+        description="`together` : « Ensemble », une seule recette ; `apart` : « Séparées », un brouillon par "
+        "recette."
+    )
+
+
+class SplitDrafts(Sortie):
+    drafts: list[DraftVersion] = Field(
+        description="Le brouillon, puis ceux ouverts pour les recettes suivantes (`apart`), dans l'ordre du "
+        "texte ; chacun se relit par `GET`."
+    )
 
 
 class CorrectionOpening(Entree):
@@ -420,6 +464,14 @@ class DraftStep(Sortie):
     checks: list[CheckCode] = Field(description="Ce qui est « à vérifier » ; vide une fois l'étape relue.")
 
 
+class DraftPart(Sortie):
+    """« J'en vois deux : une tarte, et sa pâte. »"""
+
+    title: str
+    ingredient_ids: list[UUID]
+    step_ids: list[UUID]
+
+
 Missing = Literal["title", "servings", "ingredient_or_step"]
 
 
@@ -474,6 +526,10 @@ class ReadyDraft(_DraftHead):
     )
     missing: list[Missing] = Field(
         description="Ce qui manque pour garder la recette ; vide : « Garder la recette » est possible."
+    )
+    parts: list[DraftPart] = Field(
+        description="Les recettes que le texte contient, s'il en contient plusieurs : à garder ensemble ou "
+        "séparées (`POST …/splits`) avant toute autre écriture ; vide sinon."
     )
 
 

@@ -111,7 +111,7 @@ class RecipeInventor:
             person_id=person_id,
             turn_id=uuid4(),
             system=self.prompt,
-            messages=(Message(Role.USER, (Text(_message(brief, pseudonyms)),)),),
+            messages=(Message(Role.USER, (Text(brief_message(brief, pseudonyms)),)),),
             member_names=member_names,
             carries_health_data=correction is not None and correction.why is Why.ALLERGEN,
         )
@@ -135,7 +135,9 @@ class RecipeInventor:
                 return outcome
 
 
-def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
+def brief_message(brief: Brief, pseudonyms: Pseudonyms) -> str:
+    """La demande telle qu'elle part au modèle."""
+
     def said(origin: Provenance, text: str) -> str:
         # Borné par l'entrée de la tâche, pas par `delimit` : une donnée n'est jamais tronquée en silence.
         return delimit(origin, pseudonyms.mask(redact_contacts(text)), max_chars=None)
@@ -147,7 +149,7 @@ def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
     if brief.adjusting is None:
         parts.append(f"L'envie : {said(Provenance.MINE, brief.wish)}")
     else:
-        parts.append(f"La recette à ajuster : {said(Provenance.HOUSEHOLD, _recipe(brief.adjusting))}")
+        parts.append(f"La recette à ajuster : {said(Provenance.HOUSEHOLD, recipe_text(brief.adjusting))}")
         parts.append(f"L'ajustement : {said(Provenance.MINE, brief.wish)}")
     if brief.excluded_titles:
         parts.append(f"Déjà proposées : {said(Provenance.MINE, '\n'.join(brief.excluded_titles))}")
@@ -156,10 +158,12 @@ def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
     return "\n".join(parts)
 
 
-def _recipe(written: Written) -> str:
+def recipe_text(written: Written) -> str:
+    """La recette telle que le modèle la lit : ses étapes numérotées, pour qu'on puisse dire « l'étape 3 »."""
     ingredients = "\n".join(f"- {line}" for line in written.lines)
     steps = "\n".join(f"{number}. {step}" for number, step in enumerate(written.steps, start=1))
-    return f"{written.title}\n\nIngrédients :\n{ingredients}\n\nÉtapes :\n{steps}"
+    title = "" if written.title is None else f"{written.title}\n\n"
+    return f"{title}Ingrédients :\n{ingredients}\n\nÉtapes :\n{steps}"
 
 
 def _correction(correction: Correction, scope: Scope) -> str:

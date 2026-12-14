@@ -698,12 +698,13 @@ class TestRanking:
                 assert line.servings in SERVING_SIZES
                 assert line.servings <= 3 * base
 
+    @pytest.mark.serie("mesure une durée : les autres processus de la phase parallèle la gonflent")
     @pytest.mark.parametrize("target", [10, 40])
     def test_ranking_takes_at_most_fifty_milliseconds(self, target: int) -> None:
         candidates = random_candidates(3, 120)
         durations = []
         for _ in range(3):
-            # Le temps de calcul du processus : les autres workers de la CI ne le gonflent pas.
+            # Le temps de calcul du processus : l'attente du processeur ne compte pas.
             start = time.process_time()
             assert rank_menus(candidates, GOALS, target)
             durations.append(time.process_time() - start)

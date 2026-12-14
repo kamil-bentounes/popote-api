@@ -49,6 +49,9 @@ class TypeDePush(StrEnum):
     BUDGET_PROPOSITION = "budget_proposal"
     # Le rapport de la semaine de l'assistant, pour le propriétaire (`ops/ia_rapport_hebdo.py`).
     IA_RAPPORT = "ai_weekly_report"
+    # Une alerte de l'assistant qui demande au propriétaire d'agir, mise en file à son ouverture (0583).
+    IA_SOLDE = "ai_balance_low"
+    IA_MAILLON = "ai_link_alert"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -366,6 +369,29 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
     TypeDePush.IA_RAPPORT: DefinitionDePush(
         type=TypeDePush.IA_RAPPORT,
         texte="Le rapport de la semaine de l'assistant est prêt.",
+        chemin="/reglages/popote",
+        ttl_s=86400,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="assistant",
+    ),
+    # Au propriétaire seul, sans interrupteur : il doit agir pour que l'assistant réponde comme prévu.
+    TypeDePush.IA_SOLDE: DefinitionDePush(
+        type=TypeDePush.IA_SOLDE,
+        texte="Le solde de l'assistant est bas ou épuisé : pense à le recharger.",
+        chemin="/reglages/popote",
+        ttl_s=86400,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="assistant",
+    ),
+    TypeDePush.IA_MAILLON: DefinitionDePush(
+        type=TypeDePush.IA_MAILLON,
+        texte="Un modèle de l'assistant est à vérifier : une alerte est ouverte.",
         chemin="/reglages/popote",
         ttl_s=86400,
         urgence="normal",

@@ -163,7 +163,9 @@ const GARDES_DES_LECTURES = [
 ]
 // Les allergies du foyer (0329, I17f), que `ia_lit_contexte` lit sous la session : `security definer`, parce que
 // `private.allergies_du_foyer` n'est ouverte à aucun rôle ; sans paramètre, elle ne lit que le foyer de la session.
-const LECTURES_SOUS_ACCORD = ['private.ia_allergies_du_contexte()']
+// La journée (0582, I5c), pour la même raison (`private.journee_de` et `journee_du_membre`) : elle ne lit que la
+// personne de la session ou l'autre membre de son foyer, désigné par `moi` ou `l_autre`, jamais par un identifiant.
+const LECTURES_SOUS_ACCORD = ['private.ia_allergies_du_contexte()', 'private.ia_journee_lue(date,text)']
 
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {

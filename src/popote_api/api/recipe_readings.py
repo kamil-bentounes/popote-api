@@ -75,6 +75,7 @@ from popote_api.schemas.recipe_drafts import (
     FailedContent,
     ReadingFailure,
     StoredIngredient,
+    StoredPart,
     StoredStep,
 )
 from popote_api.schemas.recipe_readings import (
@@ -208,7 +209,9 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     """La lecture dans les bornes du brouillon : ce qui ne s'y écrit pas est retiré et sera demandé, ce qui
     ne tiendrait qu'en tronquant est « trop grand »."""
     if (
-        len(reading.title or "") > TITLE_MAX
+        any(
+            len(title) > TITLE_MAX for title in (reading.title or "", *(part.title for part in reading.parts))
+        )
         or len(reading.lines) > INGREDIENTS_MAX
         or len(reading.steps) > STEPS_MAX
         or any(len(line.text) > LINE_MAX for line in reading.lines)
@@ -216,12 +219,22 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     ):
         return Failure.TOO_LARGE
     servings_known = reading.servings is not None and 1 <= reading.servings <= SERVINGS_MAX
+    ingredients = [_ingredient(line) for line in reading.lines]
+    steps = [_step(step) for step in reading.steps]
     return DraftContent(
         title=reading.title,
         servings=reading.servings if servings_known else None,
         servings_origin=reading.servings_origin if servings_known else ServingsOrigin.ASSUMED,
-        ingredients=[_ingredient(line) for line in reading.lines],
-        steps=[_step(step) for step in reading.steps],
+        ingredients=ingredients,
+        steps=steps,
+        parts=[
+            StoredPart(
+                title=part.title,
+                ingredient_ids=[ingredients[rank].id for rank in part.lines],
+                step_ids=[steps[rank].id for rank in part.steps],
+            )
+            for part in reading.parts
+        ],
     )
 
 

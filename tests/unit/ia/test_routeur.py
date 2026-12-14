@@ -173,7 +173,7 @@ class Magasin:
     soldes_nuls: int = 0
     traces: list[CallTrace] = field(default_factory=list)
     alertes: list[Alert] = field(default_factory=list)
-    surveillances: list[str] = field(default_factory=list)
+    surveillances: list[tuple[str, str]] = field(default_factory=list)
     lectures_gardees: dict[tuple[UUID, str], CachedReading] = field(default_factory=dict)
     remplacees: list[str | None] = field(default_factory=list)
     validations: list[tuple[UUID, UUID, CacheToken]] = field(default_factory=list)
@@ -252,8 +252,8 @@ class Magasin:
     async def alert(self, alert: Alert) -> None:
         self.alertes.append(alert)
 
-    async def watch(self, task: str) -> None:
-        self.surveillances.append(task)
+    async def watch(self, task: str, link: str) -> None:
+        self.surveillances.append((task, link))
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
         return self.lectures_gardees.get((household_id, key))
@@ -553,8 +553,9 @@ async def test_un_402_ferme_le_payant_et_repond_en_gratuit_en_mode_reduit() -> N
     assert appeles(modele) == [FORT, GRATUIT]
     assert PETIT not in magasin.reserves_de_maillon
     assert magasin.soldes_nuls == 1
-    # L'alerte `solde_nul` est celle du solde mis à zéro : la surveillance de l'appel l'ouvre.
-    assert magasin.surveillances == ["repondre_outils"]
+    # L'alerte `solde_nul` est celle du solde mis à zéro : la surveillance de l'appel l'ouvre. La dérive se
+    # juge sur le maillon demandé, pas sur celui qui a servi.
+    assert magasin.surveillances == [("repondre_outils", FORT)]
     assert magasin.tout_est_regle()
 
 
@@ -605,7 +606,7 @@ async def test_chaque_appel_au_modele_est_surveille_apres_sa_trace() -> None:
 
     await routeur(modele, magasin).structure(demande(), Plat)
 
-    assert magasin.surveillances == ["aider"]
+    assert magasin.surveillances == [("aider", GRATUIT)]
 
 
 async def test_un_appel_qui_n_a_appele_aucun_modele_n_est_pas_surveille() -> None:
@@ -1083,7 +1084,7 @@ async def test_un_libelle_bancaire_ne_part_ni_a_groq_ni_a_cloudflare_meme_seuls_
 
 
 async def test_le_filtre_de_capacite_tient_meme_si_la_classe_est_ouverte_par_erreur() -> None:
-    config = configuration(retouche={"providers.groq.data_classes": ["D0", "D1", "D2", "D3"]})
+    config = configuration(retouche={"providers.groq.data_classes": ["D0", "D1", "D2"]})
     modele = simule(qwen=[reply("Voilà.")], oss=[reply("Voilà.")])
     magasin = Magasin(etats={PETIT: REPOS, FORT: REPOS})
 
@@ -1404,9 +1405,13 @@ def dictee() -> Request:
     )
 
 
+def retention_nulle_confirmee() -> Magasin:
+    return Magasin(posees={DatedSetting.FREE_GEMINI_ACCEPTED.value, DatedSetting.GROQ_ZERO_RETENTION.value})
+
+
 async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() -> None:
     modele = SimulatedModel({WHISPER: [Reply((Text("deux poireaux"),), Usage(audio_seconds=10))]})
-    magasin = Magasin()
+    magasin = retention_nulle_confirmee()
     vocabulaire = ("poireau", "crème fraîche")
 
     issue = servi(await routeur(modele, magasin).transcribe(dictee(), SON, "audio/wav", vocabulaire))
@@ -1421,6 +1426,16 @@ async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() ->
         "ok",
         10,
     )
+
+
+async def test_le_son_ne_part_ni_chez_groq_ni_chez_cloudflare_avant_leur_ligne_datee() -> None:
+    chaine = [entree.link for entree in CATALOGUE.chains["transcrire"]]
+    modele = SimulatedModel({lien: [TransientError()] for lien in chaine})
+
+    await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav")
+
+    assert appeles(modele)
+    assert {tier_of(lien) for lien in appeles(modele)} == {ProviderTier.GEMINI_PAID}
 
 
 async def test_le_son_ne_part_jamais_au_gratuit_de_gemini_meme_quand_toute_la_chaine_tombe() -> None:
