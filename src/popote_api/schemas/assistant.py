@@ -1,24 +1,33 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), la dictée et la voix
-(socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout ce qui est dit d'un fournisseur vient de
-`llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), les faits que
+l'assistant retient (I11d), la dictée et la voix (socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout
+ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
 from popote_api.domain.moment import Repas
-from popote_api.errors import ProblemDetails
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
-from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
+from popote_api.ia.blocs import (
+    MAX_KCAL,
+    MAX_LINES,
+    MAX_PROTEIN_G,
+    MAX_QUANTITY,
+    DeclaredCharges,
+    MealRecap,
+    Unit,
+)
 from popote_api.ia.charge import DataCategory
-from popote_api.ia.graphes.etat import LimitCause
+from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.ia.trace import LimitCause
 from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.repas import MealEntryNoted
@@ -229,10 +238,9 @@ RecomposeReason = Literal[
 ]
 
 
-class Block(Sortie):
+class _Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
-    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
@@ -241,22 +249,45 @@ class Block(Sortie):
         description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
         "bloc ne se valide pas d'ici là. `null` sinon."
     )
-    content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
 
-    @classmethod
-    def from_row(cls, row: Mapping[str, Any]) -> Self:
-        """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`)."""
-        return cls(
-            id=row["id"],
-            version=row["version"],
-            kind=row["genre"],
-            day=row["jour_bloc"],
-            expires_at=row["expire_a"],
-            state=_BLOCK_STATES[row["etat"]],
-            can_validate=row["valide_possible"],
-            recompose_reason=row["a_recomposer"],
-            content=row["charge"],
-        )
+
+class RecapBlock(_Block):
+    kind: Literal["recapitulatif"]
+    content: MealRecap
+
+
+class FactBlock(_Block):
+    kind: Literal["fait"]
+    content: FactContent
+
+
+class ChargesBlock(_Block):
+    kind: Literal["charges"]
+    content: DeclaredCharges
+
+
+# Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
+# ajoutera `dosage` avec ce qui le produit.
+Block = Annotated[RecapBlock | FactBlock | ChargesBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock](Block)
+
+
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock:
+    """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
+    est une erreur du serveur."""
+    return _BLOCK.validate_python(
+        {
+            "id": row["id"],
+            "version": row["version"],
+            "kind": row["genre"],
+            "day": row["jour_bloc"],
+            "expires_at": row["expire_a"],
+            "state": _BLOCK_STATES[row["etat"]],
+            "can_validate": row["valide_possible"],
+            "recompose_reason": row["a_recomposer"],
+            "content": row["charge"],
+        }
+    )
 
 
 TurnState = Literal["running", "finished", "interrupted"]
@@ -326,6 +357,19 @@ class ProblemeDuBloc(ProblemDetails, Sortie):
     block: Block | None = Field(None, description="Absent pour `bloc_introuvable`.")
 
 
+# `budget_deja_pose` : un budget posé change ses charges dans le Budget ; `plan_non_modifiable` : en pause.
+ChargeRefusal = Literal["charge_existe", "budget_deja_pose", "plan_non_modifiable", "sans_place", "sans_plan"]
+
+
+class ProblemeDesCharges(ProblemeDuBloc):
+    """`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée."""
+
+    reason: ChargeRefusal | None = Field(None, description="Présent pour `charges_refusees`.")
+    line: int | None = Field(
+        None, ge=1, description="La ligne refusée, à partir de 1 ; pour `charges_refusees`."
+    )
+
+
 MAX_MESSAGE_LENGTH: Final = 2000
 
 
@@ -392,6 +436,49 @@ class TurnReply(Sortie):
         description="En `reduced`, les réponses que le modèle servi peut encore donner avant la fin de son "
         "jour chez le fournisseur ; `null` sinon, ou quand aucun compteur d'un jour ne le borne.",
     )
+
+
+class Fact(Sortie):
+    id: UUID
+    version: int = Field(description='À rendre dans `If-Match: "v<version>"` pour corriger le fait.')
+    scope: Scope = Field(description="`moi` : la personne seule ; `foyer` : tout le foyer.")
+    category: Category
+    food_id: UUID | None = Field(description="L'aliment de référence d'un goût ; `null` sinon.")
+    value: Value | None = Field(
+        description="La valeur d'une habitude, du matériel ou du rythme ; `null` pour un goût."
+    )
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    review_at: datetime = Field(
+        description="L'écran demande alors « Toujours vrai ? » ; sans réponse 30 jours plus tard, le fait "
+        "s'efface. Le confirmer, c'est le corriger sans rien changer."
+    )
+
+
+class Facts(Sortie):
+    facts: list[Fact] = Field(
+        description="Les faits `moi` de la personne, puis ceux du foyer, 60 au plus de chaque ; les plus "
+        "récents d'abord."
+    )
+
+
+class FactChange(Entree):
+    """Le corps d'un `PATCH` (RFC 7396) : la portée et l'objet se changent, ni la catégorie ni un retrait."""
+
+    scope: Scope | None = None
+    food_id: UUID | None = Field(None, description="Un aliment de référence, pour un goût.")
+    value: Value | None = Field(None, description="Une valeur de la catégorie du fait, pour les autres.")
+
+    @model_validator(mode="after")
+    def _nothing_is_removed(self) -> Self:
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValeurRefusee("Un fait ne perd ni sa portée ni son objet : supprime-le plutôt.")
+        return self
+
+
+class ProblemeDuFait(ProblemDetails, Sortie):
+    """Le `412` d'un fait : il est dans `current`, à sa version courante."""
+
+    current: Fact | None = Field(None, description="Le fait à jour.")
 
 
 class TranscriptionUsage(Sortie):

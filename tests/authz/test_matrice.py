@@ -35,12 +35,20 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from test_routes_de_foyer import (
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_FOYER,
+    SANS_TRANSACTION,
+)
 
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
+from popote_api.infra.photos import PreparedPhoto
 from popote_api.main import ROUTES_PUBLIQUES, create_app
-from popote_api.schemas.recapitulatif import RecapDraft
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -86,6 +94,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
     bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
+    fait: UUID  # un fait `moi` de `moi` que l'assistant retient : le four (version 1)
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
     magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
     oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
@@ -656,6 +665,36 @@ class LecteurDuRiz:
         return RecapDraft.model_validate(
             {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
         )
+
+
+class LecteurDuRizEnPhoto:
+    """Le modèle d'une photo de placard : quelle que soit la photo, il y voit un paquet de riz."""
+
+    async def read(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        kind: PhotoKind,
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        recap_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> PhotoDraft:
+        riz = {"name": "Riz", "quantity": 1, "unit": "paquet", "place": "pantry", "confidence": "sure"}
+        return PhotoDraft.model_validate({"items": [riz]})
+
+
+def _mon_riz_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is True
+
+
+def _riz_d_un_autre_foyer_pas_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    # « Déjà là » ne lit que le stock du foyer : le riz de `moi` n'est pas dans celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is False
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
 
 
 def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
@@ -2067,6 +2106,16 @@ def _png() -> bytes:
 
 
 IMAGE = _png()
+FRONTIERE_DU_FORMULAIRE = "frontiere-de-la-matrice"
+FORMULAIRE_D_UNE_PHOTO = (
+    (
+        f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nfridge\r\n'
+        f"--{FRONTIERE_DU_FORMULAIRE}\r\n"
+        'Content-Disposition: form-data; name="photo"; filename="placard.png"\r\n\r\n'
+    ).encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
 
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
@@ -2180,6 +2229,31 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "fil_introuvable"
     assert str(monde.fil) not in reponse.text
+
+
+def _faits_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [fait["id"] for fait in reponse.json()["facts"]] == [str(monde.fait)]
+
+
+def _faits_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["facts"] == []
+
+
+def _fait_corrige(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["value"]) == (str(monde.fait), "micro_ondes")
+
+
+def _fait_oublie(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "fait_introuvable"
+    assert str(monde.fait) not in reponse.text
 
 
 def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
@@ -2471,6 +2545,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _mon_riz_rapproche,
         _riz_d_un_autre_foyer_pas_trouve,
         corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
+    ),
+    ("POST", "/api/v1/stock-photo-recaps"): Cas(
+        lambda _: "/api/v1/stock-photo-recaps",
+        _mon_riz_deja_la,
+        _riz_d_un_autre_foyer_pas_deja_la,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_D_UNE_PHOTO,
     ),
     ("GET", "/api/v1/products/{product_id}"): Cas(
         lambda monde: f"/api/v1/products/{monde.produit}",
@@ -3173,6 +3254,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/popote-knows", _ce_que_popote_sait, _ce_que_popote_sait
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("GET", "/api/v1/assistant/faits"): Cas(
+        lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
+    ),
+    ("PATCH", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}",
+        _fait_corrige,
+        _fait_introuvable,
+        lambda _: {"value": "micro_ondes"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
+    ),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(
         lambda _: "/api/v1/assistant/transcriptions",
         _assistant_indisponible,
@@ -3661,6 +3756,32 @@ def routes_de_v1(app: FastAPI) -> list[tuple[str, str]]:
 
 ROUTES = routes_de_v1(create_app(reglages("local")))
 
+# Parmi les routes sans `PersonneDuFoyer`, celles dont la fonction SQL dit `aucun_foyer` elle-même ; les
+# autres sont les routes de compte, qui marchent sans foyer (0.4ter F11).
+DISENT_AUCUN_FOYER = {
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_TRANSACTION,
+}
+ROUTES_DE_COMPTE = {route for route, raison in SANS_FOYER.items() if raison not in DISENT_AUCUN_FOYER}
+# Parmi celles-là, ces routes ne disent pas `aucun_foyer` : elles répondent à la personne sans foyer comme à
+# celle d'un autre foyer, sans rien du foyer de `moi` (le cas `chez_un_autre_foyer` de la route le vérifie).
+COMME_A_UN_AUTRE_FOYER = {
+    ("GET", "/api/v1/budget/catalog"): "le catalogue des pastilles est le même pour tous",
+    ("GET", "/api/v1/budget/banks"): "la liste des banques est la même pour tous (sans banque : 503)",
+    ("POST", "/api/v1/budget/bank-authorizations"): "sans banque, 503 ; avec elle : test_budget_banque_http",
+    ("POST", "/api/v1/budget/bank-readings"): "sans banque, 503 ; avec elle : test_budget_lecture_http",
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): "une lecture est celle de la personne : 404 sinon",
+    ("GET", "/api/v1/budget/bank-connections"): "ses consentements : la personne n'y lit que les siens",
+    ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): "le consentement d'une autre personne : 404",
+    ("DELETE", "/api/v1/budget/bank-connections/{id}"): "le consentement d'une autre personne : 404",
+    ("GET", "/api/v1/me/invitations"): "ses invitations : la personne n'y lit que celles de son foyer",
+    ("DELETE", "/api/v1/me/invitations/{id}"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/links"): "l'invitation d'un autre foyer : 404",
+}
+
 
 def test_l_enumeration_trouve_des_routes() -> None:
     assert ("GET", "/api/v1/me") in ROUTES
@@ -3668,6 +3789,11 @@ def test_l_enumeration_trouve_des_routes() -> None:
 
 def test_la_matrice_ne_garde_que_des_routes_qui_existent() -> None:
     assert set(MATRICE) <= set(ROUTES)
+
+
+def test_une_route_comme_a_un_autre_foyer_est_une_route_sans_foyer_qui_dit_aucun_foyer() -> None:
+    assert set(COMME_A_UN_AUTRE_FOYER) <= set(SANS_FOYER) - ROUTES_DE_COMPTE
+    assert all(raison.strip() for raison in COMME_A_UN_AUTRE_FOYER.values())
 
 
 def test_une_route_sans_cas_est_vue_par_l_enumeration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3917,6 +4043,13 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     ).fetchone()
     assert abonnement is not None
     fil, bloc = fabrique.fil_et_son_bloc(moi)
+    fait = fabrique.admin.execute(
+        "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
+        " modifie_le) values (%s, %s, 'moi', 'materiel', 'four', now() + interval '6 months', now(), now())"
+        " returning id",
+        (moi.foyer_id, moi.id),
+    ).fetchone()
+    assert fait is not None
     cuisine = _session_de_cuisine(fabrique, moi)
     perso, suggestion = _perso_de(fabrique, moi)
     aliment_du_foyer = fabrique.admin.execute(
@@ -4069,6 +4202,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         abonnement=abonnement[0],
         fil=fil,
         bloc=bloc,
+        fait=fait[0],
         complement=complement,
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
@@ -4145,6 +4279,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
@@ -4181,6 +4316,28 @@ class TestMatriceParRoute:
             content=cas.octets,
         )
         cas.chez_un_autre_foyer(monde, reponse)
+
+    async def test_sans_foyer(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde, methode: str, chemin: str
+    ) -> None:
+        cas = _cas(methode, chemin)
+        reponse = await client.request(
+            methode,
+            cas.chemin(monde),
+            headers=cookie(fabrique.session(fabrique.compte())) | _entetes(methode, cas, monde),
+            json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
+        )
+        assert str(monde.moi.id) not in reponse.text
+        if (methode, chemin) in ROUTES_DE_COMPTE:
+            assert reponse.status_code < 500, reponse.text
+            probleme = reponse.headers.get("content-type", "").startswith("application/problem+json")
+            assert not probleme or reponse.json()["code"] != "aucun_foyer"
+        elif (methode, chemin) in COMME_A_UN_AUTRE_FOYER:
+            cas.chez_un_autre_foyer(monde, reponse)
+        else:
+            assert reponse.status_code == 403, reponse.text
+            assert reponse.json()["code"] == "aucun_foyer"
 
     async def test_sans_session(
         self, client: httpx.AsyncClient, monde: Monde, methode: str, chemin: str

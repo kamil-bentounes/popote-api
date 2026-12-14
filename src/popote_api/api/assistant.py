@@ -8,22 +8,31 @@ données de tout le foyer. Comme toute écriture d'un connecté, chaque `PUT` ex
 (spec § 3.5).
 """
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
-from typing import Annotated, Final
-from uuid import uuid4
+from typing import Annotated, Any, Final
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
 from popote_api.api.threads import session_facts
-from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    REPONSE_304,
+    etag_de_contenu,
+    exige_une_version,
+    repond_ou_304,
+)
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
-from popote_api.ia import etiquette, fil, limite, reglage, routeur, voix
+from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, voix
 from popote_api.ia.assistant import Assistant
+from popote_api.ia.faits import MAX_FACTS, FactObject
 from popote_api.ia.llm_config import LlmConfig, PresetName
 from popote_api.ia.outils.ecrans import Catalogue, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -38,10 +47,14 @@ from popote_api.schemas.assistant import (
     DataService,
     DataServices,
     DictationResting,
+    Fact,
+    FactChange,
+    Facts,
     LabelReading,
     ModelOption,
     ModelSettings,
     PresetOffer,
+    ProblemeDuFait,
     ScreenOffer,
     Screens,
     TaskSetting,
@@ -286,6 +299,172 @@ async def search_screens(
             for screen in catalogue.search(q, viewer)
         ]
     )
+
+
+_FACTS: Final = (
+    "select f.id, f.version, f.portee, f.categorie, f.food_id, f.valeur, d.name as food_name, f.revoir_le"
+    " from public.ia_fait f left join public.food d on d.id = f.food_id"
+)
+# Sous la session : la RLS ne montre que les faits `moi` de la personne et ceux de son foyer.
+READ_FACTS: Final = _FACTS + " order by f.portee = 'foyer', f.modifie_le desc, f.id"
+READ_FACT: Final = _FACTS + " where f.id = %s"
+FOOD_EXISTS: Final = "select exists (select from public.food where id = %s) as found"
+HELD: Final = "select public.ia_lit_le_fait(%s, %s, %s, %s) as result"
+CORRECT: Final = "select issue from private.ia_corrige_un_fait(%s, %s, %s, %s, %s, %s)"
+DELETE: Final = "select private.ia_supprime_un_fait(%s, %s, %s) as deleted"
+FACT_NOT_FOUND: Final = "Ce fait n'existe pas ou n'est pas le tien."
+
+
+def _fact(row: Mapping[str, Any]) -> Fact:
+    return Fact(
+        id=row["id"],
+        version=row["version"],
+        scope=row["portee"],
+        category=row["categorie"],
+        food_id=row["food_id"],
+        value=row["valeur"],
+        label=faits.label(row["categorie"], row["food_name"] or row["valeur"]),
+        review_at=row["revoir_le"],
+    )
+
+
+async def _read_fact(cursor: Curseur, fact: UUID) -> Fact:
+    await cursor.execute(READ_FACT, (fact,))
+    row = await cursor.fetchone()
+    if row is None:
+        raise Probleme(404, "fait_introuvable", FACT_NOT_FOUND)
+    return _fact(row)
+
+
+def _stale(current: Fact) -> Probleme:
+    return Probleme(
+        412,
+        "precondition_echouee",
+        "Ce fait a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+        extensions={"current": current.model_dump(mode="json")},
+    )
+
+
+async def _corrected_object(cursor: Curseur, current: Fact, change: FactChange) -> FactObject:
+    """L'objet que la base admettra : la base refuse le reste par une erreur, pas par une issue."""
+    if current.category in faits.FOOD_CATEGORIES:
+        if "value" in change.model_fields_set:
+            raise Probleme(422, "objet_hors_categorie", "Un goût porte un aliment, pas une valeur.")
+        if change.food_id is not None:
+            await cursor.execute(FOOD_EXISTS, (change.food_id,))
+            row = await cursor.fetchone()
+            if row is None or not row["found"]:
+                raise Probleme(
+                    422, "aliment_introuvable", "Cet aliment n'est pas dans la table de référence."
+                )
+        return FactObject(food_id=change.food_id or current.food_id)
+    if "food_id" in change.model_fields_set:
+        raise Probleme(422, "objet_hors_categorie", "Seul un goût porte un aliment.")
+    value = change.value or current.value
+    if value not in faits.VALUES[current.category]:
+        raise Probleme(422, "objet_hors_categorie", "Cette valeur n'est pas de la catégorie du fait.")
+    return FactObject(valeur=value)
+
+
+async def _refuse_a_full_or_held_target(
+    cursor: Curseur, current: Fact, scope: str, fact_object: FactObject
+) -> None:
+    """La base refuserait par une erreur : le même fait déjà retenu dans la portée visée, ou un fait de plus
+    dans une portée qui en tient 60."""
+    await cursor.execute(HELD, (current.category, scope, fact_object.food_id, fact_object.valeur))
+    row = await cursor.fetchone()
+    if row is None:
+        raise RuntimeError("une lecture de l'assistant rend toujours une ligne")
+    if row["result"]["known"]:
+        raise Probleme(409, "fait_deja_retenu", "Ce fait est déjà retenu.")
+    if scope != current.scope and row["result"]["held"] >= MAX_FACTS:
+        raise Probleme(409, "faits_au_plafond", "Popote retient déjà 60 faits ici : retires-en un d'abord.")
+
+
+@router.get(
+    "/faits",
+    operation_id="get_assistant_facts",
+    summary="Ce que l'assistant retient",
+    description=(
+        "Les faits que la personne a validés : les siens (`moi`) et ceux du foyer, jamais les faits `moi` de "
+        "l'autre membre. Chacun dit sa catégorie et son objet, fermés, et un libellé écrit par le serveur."
+    ),
+    response_model=Facts,
+    responses=reponses_erreur(403),
+)
+async def read_facts(member: PersonneDuFoyer) -> Facts:
+    cursor = member.personne.curseur
+    await cursor.execute(READ_FACTS)
+    return Facts(facts=[_fact(row) for row in await cursor.fetchall()])
+
+
+@router.patch(
+    "/faits/{id}",
+    operation_id="patch_assistant_fact",
+    summary="Corriger ou confirmer un fait",
+    description=(
+        "`application/merge-patch+json` et `If-Match: \"v<version>\"` : la portée, l'aliment d'un goût ou "
+        "la valeur des autres catégories se changent, jamais la catégorie ; un corps vide confirme le fait. "
+        "Toute correction repousse la revue d'un an. Un objet hors de la catégorie ou un aliment inconnu : "
+        "`422`. La portée visée tient déjà 60 faits : `409 faits_au_plafond` ; le même fait y est : "
+        "`409 fait_deja_retenu`. Un fait de l'autre membre ou inconnu : `404 fait_introuvable`. Sans "
+        "`If-Match` : `428` ; version périmée : `412` avec le fait à jour."
+    ),
+    response_model=Fact,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        412: {"model": ProblemeDuFait, "description": "Le fait a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 409, 422, 428),
+    },
+)
+async def correct_fact(request: Request, member: PersonneDuFoyer, id: UUID, body: FactChange) -> Fact:
+    version = exige_une_version(request)
+    cursor = member.personne.curseur
+    current = await _read_fact(cursor, id)
+    if current.version != version:
+        raise _stale(current)
+    fact_object = await _corrected_object(cursor, current, body)
+    scope = body.scope or current.scope
+    if (scope, fact_object) != (current.scope, FactObject(food_id=current.food_id, valeur=current.value)):
+        await _refuse_a_full_or_held_target(cursor, current, scope, fact_object)
+    async with request.app.state.base.connexion() as private:
+        await private.execute(
+            CORRECT,
+            (
+                member.foyer,
+                member.personne.id,
+                id,
+                version,
+                Jsonb(fact_object.model_dump(mode="json", exclude_none=True)),
+                scope,
+            ),
+        )
+        row = await private.fetchone()
+    issue = None if row is None else row["issue"]
+    if issue == "fait_introuvable":
+        raise Probleme(404, "fait_introuvable", FACT_NOT_FOUND)
+    if issue == "version_perimee":
+        raise _stale(await _read_fact(cursor, id))
+    if issue != "corrige":
+        raise RuntimeError(f"issue inattendue de la base : {issue}")
+    return await _read_fact(cursor, id)
+
+
+@router.delete(
+    "/faits/{id}",
+    operation_id="delete_assistant_fact",
+    summary="Oublier un fait",
+    description="Un fait de l'autre membre ou inconnu : `404 fait_introuvable`.",
+    status_code=204,
+    responses=reponses_erreur(403, 404),
+)
+async def delete_fact(request: Request, member: PersonneDuFoyer, id: UUID) -> Response:
+    async with request.app.state.base.connexion() as cursor:
+        await cursor.execute(DELETE, (member.foyer, member.personne.id, id))
+        row = await cursor.fetchone()
+    if row is None or not row["deleted"]:
+        raise Probleme(404, "fait_introuvable", FACT_NOT_FOUND)
+    return Response(status_code=204)
 
 
 DICTATION_TASK: Final = "transcrire"

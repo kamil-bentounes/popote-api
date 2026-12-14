@@ -19,6 +19,7 @@ from _fabrique import Fabrique
 from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Reply, Result, Text, ToolCall
+from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.etat import Difficulty, NeededData, ThreadState, TurnContext
 from popote_api.ia.graphes.repondre import build_answer_branch
@@ -151,7 +152,11 @@ async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer
     household = await stage(base, fabrique, "outils")
     router = ObedientRouter()
     branch = build_answer_branch(
-        router=router, registry=load_registry(load_catalogue()), base=base, read_reduced=_never_reduced
+        router=router,
+        registry=load_registry(load_catalogue()),
+        base=base,
+        blocks=DatabaseBlocks(base),
+        read_reduced=_never_reduced,
     )
 
     update = await branch(household.state, runtime=Runtime(context=household.context))
@@ -177,7 +182,11 @@ async def test_les_lectures_d_avance_ne_portent_que_les_donnees_de_la_personne(
     household = await stage(base, fabrique, "directe", ["journee", "semaine", "frigo", "courses"])
     router = ObedientRouter([Reply((Text("Tu as un yaourt."),))])
     branch = build_answer_branch(
-        router=router, registry=load_registry(load_catalogue()), base=base, read_reduced=_never_reduced
+        router=router,
+        registry=load_registry(load_catalogue()),
+        base=base,
+        blocks=DatabaseBlocks(base),
+        read_reduced=_never_reduced,
     )
 
     update = await branch(household.state, runtime=Runtime(context=household.context))
