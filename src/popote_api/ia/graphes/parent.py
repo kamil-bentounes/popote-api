@@ -59,7 +59,13 @@ from popote_api.ia.graphes.etat import (
     TurnContext,
     plain_text,
 )
-from popote_api.ia.graphes.naviguer import CONFIDENCE_FLOOR, NavigationContext, NavigationState
+from popote_api.ia.graphes.naviguer import (
+    CONFIDENCE_FLOOR,
+    SHOPPING_LIST,
+    NavigationContext,
+    NavigationState,
+    edits_the_shopping_list,
+)
 from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.prix import BYTES_PER_TOKEN
 from popote_api.ia.routeur import Request, Served, Structurer
@@ -106,14 +112,20 @@ MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     "repondre": (
-        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ce qu'elle veut que "
-        "Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine), ou un "
-        "de ses réglages (objectifs, notifications, repas à remplir, couleur)"
+        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes ; ce qu'elle "
+        "voudrait que Popote fasse à sa place (annuler un repas noté, ranger au frigo, changer la liste de "
+        "courses) ; une dépense qu'elle a payée, en liquide, ou une charge du foyer payée de son compte au "
+        "lieu du compte joint ; ce qu'elle veut que Popote retienne d'elle (un goût, une habitude de repas, "
+        "son matériel, son rythme de cuisine), ou un de ses réglages (objectifs, notifications, repas à "
+        "remplir, couleur)"
     ),
     "naviguer": "aller sur un écran de l'appli",
-    "noter_repas": "noter ce qu'elle a mangé ou bu",
+    "noter_repas": "noter ce qu'elle a mangé ou bu, jamais annuler ni changer un repas déjà noté",
     "aider": "comment se servir de l'appli : comment y faire quelque chose, si elle sait le faire",
-    "declarer_charges": "dire les charges du foyer pour son budget (loyer, crédits…) et leur montant",
+    "declarer_charges": (
+        "poser les charges du budget du foyer (loyer, crédits…) et leur montant, "
+        "jamais une dépense déjà payée"
+    ),
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
@@ -141,6 +153,8 @@ _NOTHING_TO_DECLARE: Final = frozenset(
     }
 )
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
+_TAKING_YOU: Final = "Je t'emmène sur l'écran "
+_SHOPPING_BY_HAND: Final = "Je ne sais pas encore modifier ta liste de courses. Tu peux le faire sur l'écran "
 _ABANDONED: Final = "D'accord, je ne note rien."
 
 # Un sous-graphe sans saver reçoit `durability` exprès (`navigation_branch`) : l'avertissement n'en dit rien.
@@ -254,9 +268,15 @@ def rule_route(demand: str, catalogue: Catalogue, *, declaring: bool = False) ->
         return "naviguer"
     if _starts_with(demand, _MEAL_STATEMENTS):
         return "noter_repas"
-    if fold(demand) in _HELP_CALLS:
+    if edits_the_shopping_list(demand):
+        return "naviguer"
+    if calls_for_help(demand):
         return "aider"
     return None
+
+
+def calls_for_help(demand: str) -> bool:
+    return fold(demand) in _HELP_CALLS
 
 
 def _continues_the_declaration(demand: str) -> bool:
@@ -341,8 +361,10 @@ def navigation_branch(
         )
         action = result.get("action")
         match action:
-            case {"type": "go", "title": title}:
-                segments = [Segment(t="txt", v="Je t'emmène sur "), Segment(t="gras", v=title)]
+            case {"type": "go", "screen": screen, "title": title}:
+                by_hand = screen == SHOPPING_LIST and edits_the_shopping_list(state["demand"])
+                lead = _SHOPPING_BY_HAND if by_hand else _TAKING_YOU
+                segments = [Segment(t="txt", v=lead), Segment(t="gras", v=title)]
             case {"type": "ask", "question": question}:
                 segments = _text(question)
             case _:

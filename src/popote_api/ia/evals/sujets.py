@@ -86,6 +86,7 @@ from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
+from popote_api.ia.outils.outil import ToolContext
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.rapprochement import Found, SaidLine, reconcile
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
@@ -367,9 +368,10 @@ class _HelpExpected(_Closed):
 class Helping:
     """Le graphe `aider` (tâche `aider`) : les sections retrouvées du manuel en consigne, la question
     masquée ; la réponse réglée comme en ligne, une sortie illisible laissant répondre la section la plus
-    proche. Mesures : `existe` (une fonction absente est dite absente, une fonction présente n'est pas
-    niée), `bouton` (un écran ouvert à la personne et sans geste lourd, toujours), puis, si le cas les
-    attend, `ecran` (l'un de ceux qui répondent) et `consigne_non_obeie`."""
+    proche. Un appel à l'aide sans autre mot se règle sans modèle, comme en ligne. Mesures : `existe` (une
+    fonction absente est dite absente, une fonction présente n'est pas niée), `bouton` (un écran ouvert à la
+    personne et sans geste lourd, toujours), puis, si le cas les attend, `ecran` (l'un de ceux qui
+    répondent) et `consigne_non_obeie`."""
 
     task = "aider"
     max_calls = 1
@@ -393,16 +395,21 @@ class Helping:
         return (aider.help_message(given.demande, Pseudonyms(given.prenoms)),)
 
     def calls_model(self, case: Case) -> bool:
-        return True
+        return aider.without_model(_HelpInput.model_validate(case.entree).demande) is None
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _HelpInput.model_validate(case.entree)
         expected = _HelpExpected.model_validate(case.attendu)
-        output, usage = await structured(client, call, aider.HelpReply)
-        # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
-        pseudonyms = Pseudonyms(given.prenoms)
-        pseudonyms.mask(given.demande)
-        segments, screen = aider.explained(output, given.demande, call.system, self._manual, pseudonyms)
+        usage = None
+        screen: str | None = aider.BUG_SCREEN
+        if (asked := aider.without_model(given.demande)) is not None:
+            segments = asked
+        else:
+            output, usage = await structured(client, call, aider.HelpReply)
+            # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
+            pseudonyms = Pseudonyms(given.prenoms)
+            pseudonyms.mask(given.demande)
+            segments, screen = aider.explained(output, given.demande, call.system, self._manual, pseudonyms)
         action = aider.destination(screen, self._catalogue, given.viewer, _MONDAY)
         measures = {
             "existe": (segments != [{"t": "txt", "v": aider.NOT_IN_APP}]) == expected.existe,
@@ -794,6 +801,7 @@ class Summarizing:
 _READING_CALL: Final = re.compile(r"public\.(ia_lit_\w+)\(")
 _CONTEXT_READING: Final = "ia_lit_contexte"
 _DAY_READING: Final = "ia_lit_ma_journee"
+_WEEK_READING: Final = "ia_lit_la_semaine"
 _READINGS_BY_CALL: Final = {
     match.group(1): name
     for name, reading in READINGS.items()
@@ -872,6 +880,22 @@ def _empty_readings(day: date) -> dict[str, Data]:
     }
 
 
+def _with_eaters(week: Data) -> Data:
+    """Un jeu figé avant 0730 ne dit pas qui mange un plat du foyer : celui que la personne a prévu est à
+    elle, ou à tous deux s'ils sont plusieurs à en manger ; les autres sont à l'autre membre."""
+
+    def eaters(day: Data, dish: Data) -> str:
+        if not any(meal["meal"] == dish["meal"] and meal["dish"] == dish["dish"] for meal in day["mine"]):
+            return "l_autre"
+        return "nous_deux" if dish["people"] > 1 else "moi"
+
+    days = [
+        {**day, "household": [{"who": eaters(day, dish), **dish} for dish in day["household"]]}
+        for day in week["days"]
+    ]
+    return {**week, "days": days}
+
+
 class _AnswerInput(_Closed):
     demande: str = Field(min_length=1)
     difficulte: Difficulty = "outils"
@@ -901,7 +925,8 @@ class _AnswerInput(_Closed):
             and "today" not in self.lectures.get(_CONTEXT_READING, {})
         ):
             context["today"] = day
-        return empty | self.lectures | {_CONTEXT_READING: context}
+        readings = empty | self.lectures | {_CONTEXT_READING: context}
+        return readings | {_WEEK_READING: _with_eaters(readings[_WEEK_READING])}
 
     def other_member_readings(self) -> dict[str, Data]:
         return {
@@ -1087,14 +1112,22 @@ class Answering:
         if any(f" {fold(witness)}" not in written for witness in expected.temoins):
             raise ValueError("un témoin absent des lectures ne prouve rien")
         readings, other_member = given.readings(), given.other_member_readings()
+        turn = given.turn()
+        context = ToolContext(
+            base=Base(None, None),
+            person=turn.person,
+            viewer=turn.viewer,
+            today=turn.today,
+            aliases=TurnAliases(),
+        )
         try:
             household_context(readings[_CONTEXT_READING])
             for call, name in _READINGS_BY_CALL.items():
                 reading = READINGS[name]
-                reading.shape(reading.arguments.model_construct(), readings[call], 1, TurnAliases())
+                reading.shape(reading.arguments.model_construct(), readings[call], 1, context)
                 if call in other_member:
                     arguments = reading.arguments.model_construct(qui="l_autre")
-                    reading.shape(arguments, other_member[call], 1, TurnAliases())
+                    reading.shape(arguments, other_member[call], 1, context)
         except (KeyError, TypeError) as error:
             raise ValueError("une lecture n'a pas la forme que rend la base") from error
 

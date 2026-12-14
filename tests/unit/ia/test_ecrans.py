@@ -108,7 +108,7 @@ def test_un_ecran_s_ouvre_selon_la_personne(viewer: Viewer, ouverts: set[str]) -
         # Retirer qui ? Seul dans le foyer, il n'y a personne.
         (SEUL, {"/foyer/retirer/$id"}),
         # Tant que l'écran n'existe pas dans le front, personne n'y va.
-        (RESPONSABLE, {"/cuisiner/nouvelle", "/reglages/aide/bug"}),
+        (RESPONSABLE, {"/cuisiner/nouvelle"}),
     ],
 )
 def test_un_ecran_reste_ferme_a_qui_n_y_a_pas_acces(viewer: Viewer, fermes: set[str]) -> None:
@@ -138,4 +138,8 @@ def test_la_recherche_ne_rend_que_les_ecrans_ouverts(
 
 
 def test_sans_demande_la_recherche_rend_tous_les_ecrans_ouverts() -> None:
-    assert [screen.id for screen in CATALOGUE.search("", SANS_FOYER)] == ["/compte", "/compte/supprimer"]
+    assert [screen.id for screen in CATALOGUE.search("", SANS_FOYER)] == [
+        "/compte",
+        "/compte/supprimer",
+        "/reglages/aide/bug",
+    ]
