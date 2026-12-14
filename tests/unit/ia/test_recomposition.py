@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from popote_api.ia.blocs import MealRecap, Quantity, RecapLine, compose_recap
+from popote_api.ia.blocs import MealRecap, RecapLine, RecapQuantity, compose_recap
 from popote_api.ia.graphes.etat import MealTarget
 from popote_api.ia.rapprochement import (
     QUANTITY_QUESTION,
@@ -53,7 +53,7 @@ class Finder:
         return [self.foods_by_label.get(label, Found()) for label in labels]
 
 
-def line(label: str, quantity: Quantity | None, **fields: Any) -> RecapLine:
+def line(label: str, quantity: RecapQuantity | None, **fields: Any) -> RecapLine:
     values: dict[str, Any] = {
         "id": uuid4(),
         "mark": "compris",
@@ -69,20 +69,20 @@ def line(label: str, quantity: Quantity | None, **fields: Any) -> RecapLine:
     return RecapLine.model_validate(values | fields)
 
 
-def grams(value: float) -> Quantity:
-    return Quantity(value=value, unit="g")
+def grams(value: float) -> RecapQuantity:
+    return RecapQuantity(value=value, unit="g")
 
 
 def yogurt_line(value: float = 125) -> RecapLine:
     return line("yaourt", grams(value), kcal=75, protein_g=5.0, source="foyer", food_id=FOOD)
 
 
-def estimated_line(quantity: Quantity | None = None) -> RecapLine:
+def estimated_line(quantity: RecapQuantity | None = None) -> RecapLine:
     return line("tarte", quantity or grams(150), mark="estime", kcal=400, protein_g=6.0, source="modele")
 
 
 def correction(
-    quantity: Quantity | None = None, kcal: int | None = None, protein_g: str | None = None
+    quantity: RecapQuantity | None = None, kcal: int | None = None, protein_g: str | None = None
 ) -> Correction:
     return Correction(
         quantity=quantity, kcal=kcal, protein_g=None if protein_g is None else Decimal(protein_g)
@@ -108,7 +108,7 @@ async def test_une_quantite_corrigee_recalcule_la_ligne_et_garde_son_identifiant
         finder,
         compose_recap(LUNCH, [yogurt, pie]),
         LUNCH,
-        {yogurt.id: correction(Quantity(value=2, unit="piece"))},
+        {yogurt.id: correction(RecapQuantity(value=2, unit="piece"))},
     )
 
     first, second = recap.lines
@@ -155,14 +155,14 @@ async def test_sans_modele_une_estimation_suit_la_quantite_dans_la_meme_unite() 
 @pytest.mark.parametrize(
     ("before", "after"),
     [
-        (grams(150), Quantity(value=2, unit="piece")),
+        (grams(150), RecapQuantity(value=2, unit="piece")),
         (grams(1500), grams(4000)),
         (None, grams(100)),
     ],
     ids=["autre-unite", "au-dela-des-bornes", "aucune-valeur-avant"],
 )
 async def test_une_estimation_qui_ne_se_deduit_pas_demande_ses_calories(
-    before: Quantity | None, after: Quantity
+    before: RecapQuantity | None, after: RecapQuantity
 ) -> None:
     if before is None:
         pie = line("tarte", None, mark="a_preciser", question=QUANTITY_QUESTION)
@@ -213,7 +213,7 @@ async def test_le_repas_repondu_rapproche_chaque_ligne_du_plat_prevu() -> None:
 
 async def test_la_part_partie_garde_les_valeurs_du_plat_mais_les_dit_estimees() -> None:
     dish = line(
-        "les lasagnes", Quantity(value=1, unit="portion"), kcal=613, protein_g=31.3, source="plat_prevu"
+        "les lasagnes", RecapQuantity(value=1, unit="portion"), kcal=613, protein_g=31.3, source="plat_prevu"
     )
 
     recap = await recomposed(Finder(), compose_recap(LUNCH_WITH_DISH, [dish]), LUNCH, everything=True)

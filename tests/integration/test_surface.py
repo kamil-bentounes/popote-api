@@ -23,7 +23,6 @@ TABLES = [
     "public.login_throttle",
     "public.invite_link",
     "public.reprise_en_cours",
-    "public.password_reset",
     "public.login_code",
     "public.webauthn_user",
     "public.webauthn_credential",
@@ -78,25 +77,19 @@ I7 = ", integer" * 7
 EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.journalise(text, uuid, uuid, uuid, bytea, bytea, text)": {"popote_api", "service_role"},
     "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text, uuid)": set(),
-    "public.cree_session(uuid, bytea, text, text, bytea)": {"popote_api", "service_role"},
     "public.session_courante(bytea)": {"popote_api", "service_role"},
     "public.fait_tourner_session(bytea, bytea)": {"popote_api", "service_role"},
     "public.ferme_session(bytea)": {"popote_api", "service_role"},
     "public.marque_reauth(uuid, uuid)": {"popote_api", "service_role"},
     "public.session_personne(bytea)": {"popote_api"},
     "private.session_valide(bytea, timestamptz)": set(),
-    "private.cree_session(uuid, bytea, text, text, bytea, timestamptz)": set(),
     "private.fait_tourner_session(bytea, bytea, timestamptz)": set(),
     "private.purge_login_session(timestamptz, integer)": set(),
     "private.purge_journal_securite(timestamp with time zone, integer)": set(),
-    "public.verifie_mot_de_passe(text, text)": set(),  # 0150 : plus aucun rôle applicatif
-    "public.verifie_mot_de_passe_de(uuid, text)": {"popote_api"},
-    "private.mot_de_passe_correspond(text, text)": set(),
     "public.prend_les_creneaux(bytea, bytea, integer, integer, integer, integer)": {
         "popote_api",
         "service_role",
     },
-    "public.prend_un_creneau_reinit(bytea, integer, integer)": {"popote_api", "service_role"},
     "public.libere_compte(bytea)": {"popote_api", "service_role"},
     f"public.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7})": {"popote_api", "service_role"},
     "public.libere_le_couple(bytea, bytea)": {"popote_api", "service_role"},
@@ -104,7 +97,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.prend_un_creneau_fixe(text, bytea, integer, integer, integer, timestamptz)": set(),
     "private.prend_les_creneaux(bytea, bytea, integer, integer, integer, integer, timestamptz)": set(),
     "private.prend_un_creneau(text, bytea, integer, integer, integer, boolean, timestamptz)": set(),
-    "private.prend_un_creneau_reinit(bytea, integer, integer, timestamptz)": set(),
     "private.purge_login_throttle(timestamptz, integer)": set(),
     "public.mes_sessions(integer, timestamptz, uuid)": {"authenticated"},
     "public.ferme_un_appareil(uuid, uuid)": {"authenticated"},
@@ -185,16 +177,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.reveille_le_push()": set(),
     "public.etat_du_reveil_push()": {"popote_api"},
     "public.ferme_les_autres_appareils(uuid)": {"authenticated"},
-    "public.fait_tourner_et_ferme_les_autres(bytea, bytea)": {"popote_api"},
-    "public.confirme_le_changement_de_mot_de_passe(uuid, uuid, text)": {"popote_api"},
-    "private.fait_tourner_et_ferme_les_autres(bytea, bytea, timestamptz)": set(),
     "private.ferme_les_sessions_auth(uuid)": set(),
-    "private.ferme_les_autres_sessions(uuid, uuid, timestamptz)": set(),
-    "public.cree_reinitialisation(text, bytea)": {"popote_api", "service_role"},
-    "public.cree_invitation(bytea)": {"authenticated"},
-    "public.mes_invitations(integer, timestamptz, uuid)": {"authenticated"},
-    "public.revoque_invitation(uuid)": {"authenticated"},
-    "private.cree_invitation(uuid, bytea, timestamptz)": set(),
     "public.cree_invitation_par_mail(bytea, text, text)": {"authenticated"},
     "private.cree_invitation_par_mail(uuid, bytea, text, text, timestamptz)": set(),
     "private.places_du_foyer()": set(),
@@ -209,13 +192,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.donne_un_lien(uuid, uuid, bytea, timestamptz)": set(),
     "private.verrouille_une_invitation(uuid, uuid, timestamptz)": set(),
     "private.purge_invite_link(timestamptz, integer)": set(),
-    "private.purge_password_reset(timestamptz, integer)": set(),
     "public.prend_un_creneau_invitation(text, bytea, integer, integer)": {"popote_api", "service_role"},
-    "public.etat_invitation(bytea)": {"popote_api", "service_role"},
     "public.consomme_invitation(bytea)": {"service_role"},
     "public.rend_invitation(uuid)": {"service_role"},
     "public.termine_invitation(uuid, uuid)": {"service_role"},
-    "public.compte_pour_email(text)": {"service_role"},
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
@@ -697,10 +677,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_corrige_un_fait(uuid, uuid, uuid, integer, jsonb, text)": {"popote_api"},
     "private.ia_supprime_un_fait(uuid, uuid, uuid)": {"popote_api"},
     "private.ia_purge_les_faits()": set(),
+    # 0327 (I11d) : ce que la portée tient déjà, lu sous la session de la personne (`security invoker`).
+    "public.ia_lit_le_fait(text, text, uuid, text)": {"authenticated"},
+    # 0329 (I17f) : les allergies du foyer de la personne, sans paramètre de foyer.
+    "private.ia_allergies_du_contexte()": {"authenticated"},
     # La validation d'un bloc (0326, I13b1) : sous la session de la personne ; la traduction des lignes, à
     # personne (la validation, `security definer`, l'appelle en propriétaire).
     "public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)": {"authenticated"},
     "private.ia_lignes_du_recapitulatif(jsonb)": set(),
+    # 0470 (I20) : le brouillon des charges, lu sous la session ; la pose des charges, à personne (la
+    # validation l'appelle en propriétaire).
+    "public.budget_lit_brouillon()": {"authenticated"},
+    "private.ia_charge_de_la_ligne(uuid, bigint)": set(),
+    "private.ia_pose_les_charges(uuid, jsonb)": set(),
     # Le reste du jour du maillon qui sert en mode réduit (0328, I17e) : lu par l'API sous la personne.
     "public.ia_reste_du_maillon(text, text)": {"authenticated"},
     "private.inscrit_a_efface(regclass, name)": set(),
@@ -718,12 +707,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.regle_le_complement(uuid, integer)": {"authenticated"},
     "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
     "public.retire_un_produit(uuid, integer)": {"authenticated"},
-    "private.declare_un_genre_retenu(text, boolean, integer)": set(),
+    "private.declare_un_genre_retenu(text, boolean, integer, text)": set(),
     "private.contenants()": set(),
     "private.unite_est_un_contenant(text)": set(),
     **{
         signature: set()
-        for genre in ("unit_weight", "step_duration", "aisle_order")
+        # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
+        for genre in (
+            "unit_weight",
+            "step_duration",
+            "aisle_order",
+            "les_faits",
+            "household_fact",
+            "fact",
+            "habit",
+        )
         for signature in (
             f"private.retenu_lit_{genre}(uuid, uuid, text, integer)",
             f"private.retenu_oublie_{genre}(uuid, uuid, uuid)",
@@ -736,6 +734,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_page(text, text, integer)": {"authenticated"},
     "public.retenu_oublie(uuid, text, uuid, boolean)": {"authenticated"},
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
+    "private.retenu_compte_tout_de_moi(jsonb)": set(),
+    "private.retenu_restaure_tout_de_moi(uuid, uuid, jsonb)": set(),
+    "public.retenu_oublie_tout_de_moi(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     "private.allergenes()": set(),
@@ -924,6 +925,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_purge_la_cuisine()": set(),
     "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
     "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
+    "public.cuisiner_garde_une_recette(uuid, integer, jsonb)": {"authenticated"},
+    "public.cuisiner_ouvre_une_correction(uuid, uuid, integer, jsonb)": {"authenticated"},
+    "public.cuisiner_garde_une_correction(uuid, integer, jsonb)": {"authenticated"},
+    "private.minutes_ecrites(numeric)": set(),
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
     "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
     "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
@@ -1057,8 +1062,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
-    "public.ia_lit_ma_journee(date)": {"authenticated"},
-    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date, text)": {"authenticated"},
+    "public.ia_lit_la_semaine(date, text)": {"authenticated"},
+    "private.ia_personne_lue(text)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
     "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
     "public.l_image_d_un_signalement(uuid)": {"authenticated"},
@@ -1405,6 +1411,28 @@ RETIRES = [
     ("function", "private.seuils_du_frigo()"),
     ("table", "public.chore_resolution"),
     ("table", "public.chore_resolution_portion"),
+    # 0521 retire le mot de passe (0.4bis S15) : sa vérification, sa réinitialisation, les invitations sans
+    # adresse et la création de session d'avant le code.
+    ("function", "public.verifie_mot_de_passe(text, text)"),
+    ("function", "public.verifie_mot_de_passe_de(uuid, text)"),
+    ("function", "private.mot_de_passe_correspond(text, text)"),
+    ("function", "public.fait_tourner_et_ferme_les_autres(bytea, bytea)"),
+    ("function", "private.fait_tourner_et_ferme_les_autres(bytea, bytea, timestamptz)"),
+    ("function", "public.confirme_le_changement_de_mot_de_passe(uuid, uuid, text)"),
+    ("function", "private.ferme_les_autres_sessions(uuid, uuid, timestamptz)"),
+    ("function", "public.cree_reinitialisation(text, bytea)"),
+    ("function", "private.purge_password_reset(timestamptz, integer)"),
+    ("table", "public.password_reset"),
+    ("function", "public.cree_invitation(bytea)"),
+    ("function", "private.cree_invitation(uuid, bytea, timestamptz)"),
+    ("function", "public.mes_invitations(integer, timestamptz, uuid)"),
+    ("function", "public.revoque_invitation(uuid)"),
+    ("function", "public.etat_invitation(bytea)"),
+    ("function", "public.compte_pour_email(text)"),
+    ("function", "public.cree_session(uuid, bytea, text, text, bytea)"),
+    ("function", "private.cree_session(uuid, bytea, text, text, bytea, timestamptz)"),
+    ("function", "public.prend_un_creneau_reinit(bytea, integer, integer)"),
+    ("function", "private.prend_un_creneau_reinit(bytea, integer, integer, timestamptz)"),
 ]
 
 
@@ -1412,6 +1440,20 @@ RETIRES = [
 def test_un_objet_retire_n_existe_plus(genre: str, objet: str, admin: psycopg.Connection[Ligne]) -> None:
     resolution = "to_regprocedure" if genre == "function" else "to_regclass"
     assert vrai(admin, f"select {resolution}(%s) is null", objet)
+
+
+def test_la_purge_des_liens_de_reinitialisation_n_est_plus_planifiee(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    assert not vrai(admin, "select exists (select 1 from cron.job where jobname = 'password-reset-purge')")
+
+
+def test_le_scope_de_la_reinitialisation_est_refuse(admin: psycopg.Connection[Ligne]) -> None:
+    with admin.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        admin.execute(
+            "insert into public.login_throttle (scope, key, window_start) values ('reset', %s, now())",
+            (bytes(32),),
+        )
 
 
 def test_une_part_qui_quitte_jetee_ne_declenche_plus_l_oubli_d_un_jete(

@@ -152,12 +152,18 @@ afterAll(async () => {
 // Les lectures de l'assistant (0320) sont `security invoker` : leurs gardes d'argument s'exécutent sous la session de la
 // personne. Elles ne lisent aucune donnée (un libellé fermé, un jour borné) ; toute autre fonction ouverte est une fuite.
 // Les gardes des lectures de l'assistant (0320, 0321), exécutées sous la session de la personne.
+// `ia_personne_lue` (0471, I22) lit un identifiant, celui de l'autre membre du foyer courant : sous la RLS de la
+// session, elle ne rend rien que la personne ne lise déjà.
 const GARDES_DES_LECTURES = [
   'private.ia_jour_lisible(date)',
   'private.ia_lieu_lisible(text)',
   'private.ia_nom_du_repas(text)',
+  'private.ia_personne_lue(text)',
   'private.ia_recherche_lisible(text)',
 ]
+// Les allergies du foyer (0329, I17f), que `ia_lit_contexte` lit sous la session : `security definer`, parce que
+// `private.allergies_du_foyer` n'est ouverte à aucun rôle ; sans paramètre, elle ne lit que le foyer de la session.
+const LECTURES_SOUS_ACCORD = ['private.ia_allergies_du_contexte()']
 
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {
@@ -238,7 +244,7 @@ describe('les droits', () => {
     }
   })
 
-  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`, hors gardes des lectures', async () => {
+  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`, hors lectures sous la session', async () => {
     const { rows } = await admin.query(
       `select p.oid::regprocedure::text as fonction, r.role, p.prosecdef as definer
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -248,7 +254,11 @@ describe('les droits', () => {
                or exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                            where a.grantee = 0))
         order by 1, 2`)
-    expect(rows).toEqual(GARDES_DES_LECTURES.map(fonction => ({ fonction, role: 'authenticated', definer: false })))
+    const parFonction = (a: { fonction: string }, b: { fonction: string }) => (a.fonction < b.fonction ? -1 : 1)
+    expect(rows.sort(parFonction)).toEqual([
+      ...GARDES_DES_LECTURES.map(fonction => ({ fonction, role: 'authenticated', definer: false })),
+      ...LECTURES_SOUS_ACCORD.map(fonction => ({ fonction, role: 'authenticated', definer: true })),
+    ].sort(parFonction))
   })
 
   it('`checkpoint_migrations` porte les versions 0 à 9 de LangGraph', async () => {

@@ -1,0 +1,130 @@
+"""Une réponse à la question en tête d'un brouillon (spec Cuisiner § 8.3).
+
+Elle ne change que ce qu'elle dit, et seulement si elle répond à cette question ; ce qu'elle apprend au foyer
+(un contenant, une pièce) ne touche pas le brouillon : il se relit avec.
+"""
+
+from uuid import uuid4
+
+import pytest
+from pydantic import TypeAdapter
+
+from popote_api.api.recipe_drafts import WRONG_ANSWER, apply_answer
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin
+from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
+from popote_api.errors import Probleme
+from popote_api.schemas.recipe_drafts import Answer, DraftContent, StoredIngredient, StoredStep
+
+CREAM, YOGHURT, FLOUR = uuid4(), uuid4(), uuid4()
+LINE = StoredIngredient(
+    id=uuid4(), text="1 pot de crème", quantity=1, unit="pot", name="crème", food_id=CREAM, confidence=0.6,
+    candidates=[CREAM, YOGHURT],
+)  # fmt: skip
+OTHER_LINE = StoredIngredient(id=uuid4(), text="Du sel", name="sel")
+STEP = StoredStep(id=uuid4(), text="Laisser reposer.", nature=StepNature.ALONE)
+OTHER_STEP = StoredStep(
+    id=uuid4(), text="Cuire.", minutes=2, time_origin=TimeOrigin.WRITTEN, appliance_type="four",
+    temperature_c=400,
+)  # fmt: skip
+READ = DraftContent(
+    title="Gratin",
+    servings=4,
+    servings_origin=ServingsOrigin.ASSUMED,
+    ingredients=[LINE, OTHER_LINE],
+    steps=[STEP, OTHER_STEP],
+)
+ANSWER: TypeAdapter[Answer] = TypeAdapter(Answer)
+
+
+def _answer(**fields: object) -> Answer:
+    return ANSWER.validate_python(fields)
+
+
+def test_servings_answered_are_said() -> None:
+    answered = apply_answer(READ, Question(QuestionKind.SERVINGS), _answer(kind="servings", servings=6))
+
+    assert answered == READ.model_copy(update={"servings": 6, "servings_origin": ServingsOrigin.SAID})
+
+
+def test_a_food_confirmed_ends_the_doubt_of_its_line_alone() -> None:
+    question = Question(QuestionKind.CONFIRM_FOOD, LINE.id)
+
+    answered = apply_answer(READ, question, _answer(kind="food", food_id=YOGHURT))
+
+    assert answered.ingredients == [
+        LINE.model_copy(update={"food_id": YOGHURT, "confidence": 1.0, "candidates": []}),
+        OTHER_LINE,
+    ]
+    assert answered.steps == READ.steps
+
+
+@pytest.mark.parametrize("kind", [QuestionKind.CONTAINER_WEIGHT, QuestionKind.PIECE_WEIGHT])
+def test_a_weight_learned_by_the_household_leaves_the_draft_as_it_is(kind: QuestionKind) -> None:
+    assert apply_answer(READ, Question(kind, LINE.id), _answer(kind="grams", grams=125)) == READ
+
+
+def test_a_measure_weighed_for_its_line_alone_becomes_grams() -> None:
+    question = Question(QuestionKind.MEASURE_WEIGHT, LINE.id)
+
+    answered = apply_answer(READ, question, _answer(kind="grams", grams=12.5))
+
+    assert answered.ingredients[0] == LINE.model_copy(update={"quantity": 12.5, "unit": "g"})
+
+
+def test_a_quantity_said_is_written_on_its_line() -> None:
+    question = Question(QuestionKind.QUANTITY, OTHER_LINE.id)
+
+    by_spoon = apply_answer(READ, question, _answer(kind="quantity", quantity=1, unit="c. à soupe"))
+    by_piece = apply_answer(READ, question, _answer(kind="quantity", quantity=2))
+
+    assert by_spoon.ingredients[1] == OTHER_LINE.model_copy(update={"quantity": 1.0, "unit": "c. à soupe"})
+    assert by_piece.ingredients[1] == OTHER_LINE.model_copy(update={"quantity": 2.0})
+
+
+def test_a_line_said_not_counted_counts_for_nothing() -> None:
+    question = Question(QuestionKind.QUANTITY, OTHER_LINE.id)
+
+    answered = apply_answer(READ, question, _answer(kind="not_counted"))
+
+    assert answered.ingredients[1] == OTHER_LINE.model_copy(update={"counted": False})
+
+
+def test_a_duration_said_is_said() -> None:
+    question = Question(QuestionKind.DURATION, STEP.id)
+
+    answered = apply_answer(READ, question, _answer(kind="minutes", minutes=30))
+
+    assert answered.steps == [
+        STEP.model_copy(update={"minutes": 30, "time_origin": TimeOrigin.SAID}),
+        OTHER_STEP,
+    ]
+
+
+def test_a_step_to_check_kept_as_it_is_is_verified() -> None:
+    question = Question(QuestionKind.VERIFY_STEP, OTHER_STEP.id)
+
+    answered = apply_answer(READ, question, _answer(kind="keep_step"))
+
+    assert answered.steps == [STEP, OTHER_STEP.model_copy(update={"verified": True})]
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (Question(QuestionKind.SERVINGS), {"kind": "grams", "grams": 4}),
+        (Question(QuestionKind.CONFIRM_FOOD, LINE.id), {"kind": "not_counted"}),
+        (
+            Question(QuestionKind.CONTAINER_WEIGHT, LINE.id),
+            {"kind": "quantity", "quantity": 125, "unit": "g"},
+        ),
+        (Question(QuestionKind.MEASURE_WEIGHT, LINE.id), {"kind": "servings", "servings": 2}),
+        (Question(QuestionKind.QUANTITY, OTHER_LINE.id), {"kind": "grams", "grams": 5}),
+        (Question(QuestionKind.DURATION, STEP.id), {"kind": "keep_step"}),
+        (Question(QuestionKind.VERIFY_STEP, OTHER_STEP.id), {"kind": "minutes", "minutes": 20}),
+    ],
+)
+def test_an_answer_to_another_question_is_refused(question: Question, answer: dict[str, object]) -> None:
+    with pytest.raises(Probleme) as refused:
+        apply_answer(READ, question, _answer(**answer))
+
+    assert refused.value is WRONG_ANSWER

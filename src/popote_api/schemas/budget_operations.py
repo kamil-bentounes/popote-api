@@ -25,6 +25,8 @@ GenreDEtiquette = Literal[
     "other",
     "leftover_take",
 ]
+# « Pour le foyer » ne se choisit pas : seul le bloc d'avance qui naît de l'opération l'écrit (0218).
+GenreDEtiquetteLu = Literal[GenreDEtiquette, "for_household"]
 StatutDOperation = Literal["to_sort", "validated"]
 QuestionDOperation = Literal["whose_transfer", "for_household", "transfer_to_joint", "double_payment"]
 ResultatDeValidation = Literal[
@@ -38,7 +40,7 @@ GENRES_A_CHARGE = frozenset({"post", "fixed"})
 class Etiquette(Sortie):
     """Ce qui range une opération : un poste ou une charge fixe, le virement d'une place, ou un genre seul."""
 
-    kind: GenreDEtiquette
+    kind: GenreDEtiquetteLu
     charge_id: UUID | None = Field(description="Le poste ou la charge fixe.")
     charge_label: str | None
     seat_id: UUID | None = Field(description="Pour un virement : la place dont c'est le virement.")
@@ -164,8 +166,14 @@ class VirementAttribue(Sortie):
     operation: Operation
 
 
+class EtiquettePossible(Etiquette):
+    """Une étiquette qui se choisit : jamais « Pour le foyer »."""
+
+    kind: GenreDEtiquette
+
+
 class ChoixDEtiquettes(Sortie):
-    choices: list[Etiquette] = Field(
+    choices: list[EtiquettePossible] = Field(
         description="La liste fermée de l'opération (du joint ou de ton perso), pour son sens."
     )
 
