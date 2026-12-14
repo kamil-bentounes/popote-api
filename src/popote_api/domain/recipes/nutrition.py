@@ -66,6 +66,24 @@ class _Weighed:
     food: Per100g
 
 
+def stored_values(values: ServingValues | UnknownValues | None) -> dict[str, float] | None:
+    """Les valeurs comme `public.recipe_nutrition` les garde ; aucune ligne si elles sont inconnues."""
+    if not isinstance(values, ServingValues) or values.grams.value <= 0:
+        return None
+    return {
+        "grams": float(values.grams.value),
+        "kcal": float(values.kcal.value),
+        "protein_g": float(values.protein_g.value),
+        "fiber_g": float(values.fiber_g.value),
+        "carb_g": float(values.carb_g.value),
+        "fat_g": float(values.fat_g.value),
+        "kcal_margin": float(values.kcal.high - values.kcal.value),
+        "protein_g_margin": float(values.protein_g.value - values.protein_g.low),
+        # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
+        "coverage": 1,
+    }
+
+
 def per_100g(nutrients: Mapping[str, object]) -> Per100g:
     """Lit les nutriments CIQUAL de `food.nutrients` ; une valeur absente compte pour zéro.
 

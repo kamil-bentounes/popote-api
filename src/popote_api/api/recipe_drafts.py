@@ -618,24 +618,7 @@ def recipe_to_keep(
             }
             for rank, (step, codes) in enumerate(zip(content.steps, assessment.checks, strict=True), 1)
         ],
-        "nutrition": _kept_values(assessment.values),
-    }
-
-
-def _kept_values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, float] | None:
-    if not isinstance(values, nutrition.ServingValues) or values.grams.value <= 0:
-        return None
-    return {
-        "grams": float(values.grams.value),
-        "kcal": float(values.kcal.value),
-        "protein_g": float(values.protein_g.value),
-        "fiber_g": float(values.fiber_g.value),
-        "carb_g": float(values.carb_g.value),
-        "fat_g": float(values.fat_g.value),
-        "kcal_margin": float(values.kcal.high - values.kcal.value),
-        "protein_g_margin": float(values.protein_g.value - values.protein_g.low),
-        # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
-        "coverage": 1,
+        "nutrition": nutrition.stored_values(assessment.values),
     }
 
 

@@ -2962,7 +2962,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'aliment reconnu ; nul sinon."
+            "description": "L'aliment reconnu sûrement ; nul sinon."
           },
           "quantity": {
             "anyOf": [
@@ -30810,7 +30810,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'aliment reconnu ; nul si la ligne ne l'est pas."
+            "description": "L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
           },
           "quantity": {
             "anyOf": [

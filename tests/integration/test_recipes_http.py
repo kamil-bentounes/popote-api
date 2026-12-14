@@ -116,12 +116,13 @@ class Kitchen:
         quantity: float | None = None,
         unit: str | None = None,
         grams: float | None = None,
+        confidence: float | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_ingredient"
-            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference)"
-            " values (%s, %s, %s, %s, %s, %s, %s)",
-            (recipe, ordinal, text, food, quantity, unit, grams),
+            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference, confidence)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, food, quantity, unit, grams, confidence),
         )
 
     def step(
@@ -552,6 +553,30 @@ async def test_unknown_values_name_the_most_frequent_reason(
 
     assert (sheet["values"], sheet["values_unknown"]) == (None, {"reason": "not_recognized", "count": 2})
     assert [line["food"] for line in sheet["ingredients"][1:]] == [None, None]
+
+
+async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    chickpea = kitchen.food("Pois chiche, sec", subgroup="légumineuses")
+    recipe = kitchen.recipe("Houmous", household=member.household)
+    kitchen.ingredient(
+        recipe,
+        0,
+        "100 g Pois chiches (cuits)",
+        food=chickpea,
+        quantity=100,
+        unit="g",
+        grams=100,
+        confidence=0.5,
+    )
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert [(line["text"], line["state"], line["food"]) for line in sheet["ingredients"]] == [
+        ("100 g Pois chiches (cuits)", "to_confirm", None)
+    ]
 
 
 async def test_the_sheet_carries_the_preference_and_answers_304_to_its_etag(
