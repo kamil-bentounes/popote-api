@@ -43,7 +43,8 @@ affiche « Cet appareil a été déconnecté » (#1047, popote-web #531). Reste 
 
 ## Ce qui attend Kamil
 
-1. **D4**, le suivi des erreurs : `suivi.signale` reste une prise sans effet.
+1. **D4**, le suivi des erreurs : branché sur Sentry (`suivi.py`), éteint tant que `POPOTE_SENTRY_DSN` n'est pas posé
+   sur le conteneur (`docs/exploitation.md`, « Le suivi des erreurs »).
 2. Le jeton de gestion de Supabase pour la preuve 1, puis la clé TEM de la prod avant la bascule (sans mail, plus de
    première connexion).
 3. Sur l'essai, le p95 de l'écran des réglages avec la carte « Popote et moi » (`ops/mesure_reglages.py`) ; sur une

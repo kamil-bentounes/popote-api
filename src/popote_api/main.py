@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from fastapi import Depends, FastAPI
 from pydantic import SecretStr
 
-from popote_api import contrat, erreurs_base, errors, journal, limites, relais
+from popote_api import contrat, erreurs_base, errors, journal, limites, relais, suivi
 from popote_api.api import (
     budget_banque_retour,
     cles_publiques,
@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
         journal.configure()
     else:
         journal.tait_les_journaux_bavards()
+    suivi.configure(settings)
     base = Base.depuis_dsn(
         _secret(settings.database_url),
         _secret(settings.database_url_internal),
@@ -149,6 +150,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             await plan_worker.close()
             await client_push.aclose()
             await base.ferme()
+            suivi.flush()
 
     # Le contrat n'est publié ni en prod, ni sous une forme interactive. Pas de redirection de
     # barre finale : `/api/x/` n'est pas `/api/x`, et une redirection révélerait la route.
