@@ -24,7 +24,7 @@ class CardIngredient(Sortie):
         description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
     )
     unit: str | None
-    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul sinon.")
+    food: IngredientFood | None = Field(description="L'aliment reconnu sûrement ; nul sinon.")
 
 
 class Card(Sortie):
@@ -68,7 +68,7 @@ class Awaited(Sortie):
 
 
 class Progress(Sortie):
-    done: int = Field(description="Les étapes faites ou passées.")
+    done: int = Field(description="Les étapes faites ; une étape passée reste à finir.")
     total: int = Field(description="Les étapes du plan, sans celles d'une recette retirée.")
 
 

@@ -3,6 +3,7 @@
 neuve, puis tenue ou refusée par `invention.judge`, et reprise une fois avec la raison du refus. Aucune
 valeur du modèle n'est crue : il n'écrit que des mots."""
 
+import re
 from dataclasses import replace
 from typing import Annotated, Final
 from uuid import UUID
@@ -52,6 +53,13 @@ STAGES: Final = {
     Why.IMPLAUSIBLE: "vraisemblable",
 }
 
+# Une durée glissée entre le geste et ce qu'il touche (« Couper 5 minutes les courgettes ») : ce n'est pas du
+# français, quand bien même le serveur lit la durée.
+_GLUED_DURATION: Final = re.compile(
+    r"^(?:(?:faire|laisser)\s+)?\S+\s+(?:pendant\s+)?\d+\s*min(?:ute)?s?\s+(?:(?:les?|la|du|des|une?)\s|l['’])",
+    re.IGNORECASE,
+)
+
 type Verdict = Held | NotHeld
 
 
@@ -76,8 +84,9 @@ class Inventing:
     """Mesures : `tient` (la recette se montre, au plus à la reprise, comme en ligne), `du_premier_coup`, puis
     une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne pesée, chaque étape avec
     son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies), `perimetre` (hors du périmètre
-    libre) et `vraisemblable` (une part dans les bornes de masse et d'énergie). Un refus, une panne ou une
-    demande trop longue ne montrent rien : tout est raté."""
+    libre) et `vraisemblable` (une part dans les bornes de masse et d'énergie) ; `duree_a_sa_place` : aucune
+    étape écrite ne glisse sa durée entre le geste et ce qu'il touche. Un refus, une panne ou une demande trop
+    longue ne montrent rien : tout est raté."""
 
     task = "inventer"
     max_calls = 2  # la route reprend une fois
@@ -113,7 +122,11 @@ class Inventing:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _InventingInput.model_validate(case.entree)
         proposals, usage = await self._propose(client, call, given)
-        return Judged(_measures([verdict for _, verdict in proposals], given), usage)
+        measures = _measures([verdict for _, verdict in proposals], given)
+        placed = bool(proposals) and not any(
+            _GLUED_DURATION.match(step) for written, _ in proposals for step in written.steps
+        )
+        return Judged(measures | {"duree_a_sa_place": placed}, usage)
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
         expected = _InventingExpected.model_validate(case.attendu)

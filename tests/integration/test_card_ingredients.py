@@ -51,11 +51,14 @@ def ingredient(
     quantity: str | None = None,
     unit: str | None = None,
     food: UUID | None = None,
+    confidence: str | None = None,
+    state: str | None = None,
 ) -> UUID:
     row = fabrique.admin.execute(
-        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, qty, unit, food_id)"
-        " values (%s, %s, %s, %s::numeric, %s, %s) returning id",
-        (recipe, rank, text, quantity, unit, food),
+        "insert into public.recipe_ingredient"
+        " (recipe_id, ordinal, raw_text, qty, unit, food_id, confidence, state)"
+        " values (%s, %s, %s, %s::numeric, %s, %s, %s::numeric, %s) returning id",
+        (recipe, rank, text, quantity, unit, food, confidence, state),
     ).fetchone()
     assert row is not None
     assert isinstance(row[0], UUID)
@@ -324,6 +327,47 @@ class TestKitchen:
         assert response.json()["current"]["ingredients"] == [
             line(recipe, "100 g de riz", 233.33, "g"),
             line(recipe, "0,15 l d'eau", 0.35, "l"),
+        ]
+
+    async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, food: dict[str, Any]
+    ) -> None:
+        """Lue avec moins de 0,80 de confiance, la ligne ne nomme pas l'aliment supposé ; confirmée par le
+        foyer, elle le nomme quelle que soit sa confiance."""
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        recipe = fabrique.recette(household_of(fabrique, session))
+        fabrique.admin.execute("update public.recipe set yield_servings = 2 where id = %s", (recipe,))
+        step = add_step(fabrique, recipe, 1, load_type="actif", duration_min=5)
+        doubtful = ingredient(
+            fabrique,
+            recipe,
+            1,
+            "100 g Pois chiches (cuits)",
+            quantity="100",
+            unit="g",
+            food=food["id"],
+            confidence="0.5",
+        )
+        confirmed = ingredient(
+            fabrique,
+            recipe,
+            2,
+            "3 oignons",
+            quantity="3",
+            food=food["id"],
+            confidence="0.5",
+            state="recognized",
+        )
+        for linked in (doubtful, confirmed):
+            link(fabrique, step, linked)
+        headers = await started_alone(application, fabrique, [(recipe, 2)], session)
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["current"]["ingredients"] == [
+            line(recipe, "100 g Pois chiches (cuits)", 100, "g"),
+            line(recipe, "3 oignons", 3, None, food),
         ]
 
     async def test_a_merged_step_lists_the_ingredients_of_each_recipe_at_its_own_servings(

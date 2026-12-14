@@ -188,6 +188,22 @@ def test_a_missing_scale_rule_takes_the_default_of_its_nature() -> None:
     assert compute(inputs)["version"] == compute(inputs_of([(written, 6)]))["version"]
 
 
+def test_a_step_of_unknown_nature_is_planned_as_a_gesture_that_holds_a_cook() -> None:
+    """Une recette du foyer où l'on a répondu « je ne sais pas » : l'étape se planifie comme un geste des
+    mains, plutôt que d'échouer à chaque demande de plan."""
+    written = Recipe("gratin", 2, (step(1, HANDS, 10), step(2, ALONE, 20)))
+    unknown = inputs_of([(written, 4)], cooks=(1,))
+    hands = inputs_of([(written, 4)], cooks=(1,))
+    for inputs in (unknown, hands):
+        inputs["menu"][0]["recipe"]["steps"][0]["scale_rule"] = None
+    unknown["menu"][0]["recipe"]["steps"][0]["load_type"] = None
+
+    posed = compute(unknown)
+
+    assert posed == compute(hands)
+    assert {s["id"]: (s["nature"], s["cook"]) for s in posed["steps"]}["gratin:1"] == (HANDS, 1)
+
+
 def test_a_decimal_duration_keeps_its_half_minute() -> None:
     """7,5 min pour 2, triplées : 22,5 qui s'arrondit à 23 ; lue en entier, elle donnerait 21 ou 24."""
     inputs = inputs_of([(Recipe("salad", 2, (step(1, HANDS, 1),)), 6)], cooks=(1,))
@@ -249,7 +265,6 @@ def test_a_menu_the_route_would_refuse_is_an_invalid_input(menu: list[tuple[Reci
         pytest.param(("recipe",), None, id="recette disparue"),
         pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
         pytest.param(("recipe", "steps", 0, "minutes"), None, id="durée manquante"),
-        pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
     ],
 )
 def test_a_recipe_the_plan_cannot_read_is_an_invalid_input(path: tuple[str | int, ...], value: None) -> None:
@@ -385,7 +400,6 @@ class TestCheckBeforeQueueing:
         ("path", "value"),
         [
             pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
-            pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
         ],
     )
     def test_inputs_the_computation_cannot_read_pass_to_fail_as_its_job(

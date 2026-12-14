@@ -165,6 +165,7 @@ def contract(role: str, text: str, block: dict[str, Any] | None = None) -> dict[
         "at": "2030-03-04T12:00:00Z",
         "segments": [{"t": "txt", "v": text}, {"t": "gras", "v": "!"}],
         "block_ref": block,
+        "action": None,
     }
 
 

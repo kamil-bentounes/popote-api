@@ -125,9 +125,14 @@ def _appliances(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]
 
 
 def _oven(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:
+    return oven_violations(steps, placed)
+
+
+def oven_violations(steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:
     """Deux étapes du four qui se recouvrent, préchauffages compris, restent à 10 °C l'une de l'autre ;
     deux plats voisins dans le temps à plus de 20 °C d'écart, vers le haut comme vers le bas, sont
-    séparés de 5 minutes."""
+    séparés de 5 minutes. Seules comptent les étapes posées : la recherche exacte juge ainsi le four dès
+    son dernier plat posé."""
     temperatures = {
         step_id: step.temperature
         for step_id in placed

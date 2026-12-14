@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from popote_api.ia.charge import OTHER_MEMBER
-from popote_api.ia.segments import Segment, merge
+from popote_api.ia.segments import Segment, merge, thousands
 from popote_api.infra.db import Base
 
 # Les couleurs des membres, de la place 1 à la place 6 (`MEMBER_TONES` de popote-web).
@@ -143,9 +143,9 @@ def _summary(action: SettingAction, recap: Mapping[str, Any]) -> list[Segment]:
                 if segments:
                     segments.append(Segment(t="txt", v=", "))
                     label = label.lower()
-                segments.append(Segment(t="gras", v=f"{label} : {_number(after[key])} {unit}"))
+                segments.append(Segment(t="gras", v=f"{label} : {thousands(after[key])} {unit}"))
                 if old is not None:
-                    segments.append(Segment(t="txt", v=f" au lieu de {_number(old)}"))
+                    segments.append(Segment(t="txt", v=f" au lieu de {thousands(old)}"))
             when = "dès aujourd'hui" if recap["effet"]["first_time"] else "à partir de demain"
             return merge([*segments, Segment(t="txt", v=f", {when}.")])
         case SetNotificationSubject(subject=subject, enabled=enabled):
@@ -166,8 +166,3 @@ def _summary(action: SettingAction, recap: Mapping[str, Any]) -> list[Segment]:
                 Segment(t="gras", v=f"Ta couleur : {COLORS[slot - 1]}"),
                 Segment(t="txt", v=f"{instead}."),
             ]
-
-
-def _number(value: int) -> str:
-    """Les milliers séparés d'une espace fine insécable : « 2 200 »."""
-    return f"{value:,}".replace(",", "\u202f")
