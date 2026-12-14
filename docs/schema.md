@@ -69,6 +69,12 @@ même sur les recettes du catalogue (`tg_recipe_source`) : le crawler de photos 
 `source_url`, la changer ferait écrire par le service la photo de la page de son choix.
 Une recette de foyer garde sa source modifiable par son foyer.
 
+`recipe.image_path` (0269, 200 caractères au plus) : le chemin de l'image dans le stockage,
+`<foyer>/<fichier>` (la photo du plat, seau `photos-des-plats`) ou `catalogue/<fichier>`
+(l'image d'un site, seau privé `images-des-sites`). Hors rôle de service, `tg_recipe_image_path`
+ne laisse poser ou retirer que la photo d'une recette de son foyer, dans son dossier ; une
+nouvelle photo remplit aussi `image_url` pour l'ancienne appli (`securite.md` § 6.2).
+
 Les colonnes du monde Cuisiner (0260), toutes nulles ou à défaut : l'appli en ligne
 écrit sans les connaître. `recipe_ingredient.state` (`recognized` · `to_confirm` ·
 `how_much` · `seasoning` · `no_quantity` · `not_recognized`) et `container_g` (le poids
@@ -323,6 +329,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
+| `tg_recipe_image_path` | `BEFORE INSERT OR UPDATE OF image_path` sur `recipe` (0269) : hors rôle de service, poser ou retirer l'image n'est permis que sur une recette de son foyer, et dans le dossier de son foyer (`check_violation` sinon). Une insertion sans image passe. Le catalogue (`catalogue/…`) reste au service. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |

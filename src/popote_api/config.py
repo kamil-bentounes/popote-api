@@ -221,6 +221,8 @@ def _est_un_hote(hote: str) -> bool:
 
 SUJET_VAPID = re.compile(r"(mailto:[^\s@]+@[^\s@]+|https://[^\s/@]+(/[^\s]*)?)")
 HOTE_DE_TEST = re.compile(r"127\.0\.0\.1:[0-9]{2,5}")
+# Un nom DNS en minuscules, au domaine de premier niveau alphabétique : ni adresse IP, ni port, ni chemin.
+HOTE_D_IMAGE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 BASE64_URL_43 = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -354,6 +356,10 @@ class Settings(BaseSettings):
     # Facultative pour l'instant : sans elle, l'adresse sert encore à `iss`, et chaque opération de compte
     # rend 503. Jamais sans l'adresse.
     supabase_secret_key: SecretStr | None = None
+    # Les hôtes chez qui le relais des images (`api/images.py`) copie l'image d'une recette du catalogue,
+    # séparés par des virgules (ceux de `recipe.image_url`, relevés sur le catalogue). Sans eux, l'image
+    # d'un site ne se lit pas : la recette se montre sans photo.
+    hotes_des_images: str = ""
 
     # La lecture des comptes bancaires (`infra/banque.py`). `aucun` : l'application démarre sans banque.
     # `enable_banking` exige les secrets ci-dessous (tout ou rien). `faux` : local seulement ; seul lui admet
@@ -546,6 +552,17 @@ class Settings(BaseSettings):
         if not all(HOTE_DE_TEST.fullmatch(hote.strip()) for hote in hotes.split(",")):
             raise ValueError("push_hotes_de_test : « 127.0.0.1:<port> », séparés par des virgules.")
         return hotes
+
+    @field_validator("hotes_des_images")
+    @classmethod
+    def _un_hote_d_image_est_un_nom_public(cls, hotes: str) -> str:
+        if hotes and not all(HOTE_D_IMAGE.fullmatch(hote.strip()) for hote in hotes.split(",")):
+            raise ValueError("hotes_des_images : des noms d'hôte en minuscules, séparés par des virgules.")
+        return hotes
+
+    @property
+    def hotes_des_images_admis(self) -> frozenset[str]:
+        return frozenset(hote.strip() for hote in self.hotes_des_images.split(",") if hote.strip())
 
     @property
     def push_enabled(self) -> bool:
