@@ -10,6 +10,7 @@ import string
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -78,7 +79,7 @@ class Kitchen:
         catalogue = household is None
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings,"
-            " active_time_min, freezable, visibility, source_url)"
+            " for_you_min, freezable, visibility, source_url)"
             " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 recipe,
@@ -139,15 +140,17 @@ class Kitchen:
         ordinal: int,
         text: str,
         *,
-        minutes: int,
+        minutes: Decimal | int,
         load_type: str,
         appliance: str | None = None,
         temperature: int | None = None,
+        gestures: int | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, appliance_type, temperature_c) values (%s, %s, %s, %s, 'declaree', %s, %s, %s)",
-            (recipe, ordinal, text, minutes, load_type, appliance, temperature),
+            " load_type, appliance_type, temperature_c, gesture_min)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s)",
+            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures),
         )
 
     def nutrition(self, recipe: UUID, *, kcal: float, protein: float) -> None:
@@ -298,7 +301,7 @@ async def test_eleven_pages_follow_one_total_order_while_a_recipe_arrives(
         return (recipe != liked, minutes is None, minutes or 0, title, recipe)
 
     pages = [await _page(application, member, filters="mine")]
-    before = kitchen.recipe("aaa", household=member.household, minutes=0)
+    before = kitchen.recipe("aaa", household=member.household, minutes=1)
     after = kitchen.recipe("zut", household=member.household)
     while (cursor := pages[-1]["next_cursor"]) is not None:
         pages.append(await _page(application, member, filters="mine", cursor=cursor))
@@ -489,6 +492,31 @@ async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_
     assert sheet["values_unknown"] is None
     # Par part de la recette, quelles que soient les parts choisies : (700 + 231) / 4, l'oeuf à 10 % près.
     assert sheet["values"]["kcal"] == {"value": 233, "low": 227, "high": 239}
+
+
+async def test_the_tile_and_the_sheet_give_the_same_time_for_you(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    word = _token()
+    # Les gestes mesurés d'une étape (`gesture_min`, 0092) ne comptent pas : « pour toi », ce sont les étapes
+    # « tes gestes » et « à surveiller », chacune arrondie à la minute (spec Cuisiner § 4.3).
+    timed = kitchen.recipe(f"Mijoté {word}", household=member.household)
+    kitchen.step(timed, 0, "Émincer.", minutes=Decimal("4.5"), load_type="actif", gestures=6)
+    kitchen.step(timed, 1, "Saisir en remuant.", minutes=6, load_type="bloquant", appliance="plaques")
+    kitchen.step(timed, 2, "Laisser mijoter.", minutes=30, load_type="passif", gestures=3)
+    alone = kitchen.recipe(f"Caviar {word}", household=member.household)
+    kitchen.step(alone, 0, "Rôtir.", minutes=60, load_type="passif", appliance="four", gestures=2)
+
+    page = await _page(application, member, q=word)
+    tiles = {item["id"]: item["active_min"] for item in page["items"]}
+    sheets = {}
+    for recipe in (timed, alone):
+        response = await _sheet(application, member, recipe)
+        assert response.status_code == 200, response.text
+        sheets[str(recipe)] = response.json()["times"]["for_you"]
+
+    assert tiles == sheets == {str(timed): 11, str(alone): None}
 
 
 async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(
