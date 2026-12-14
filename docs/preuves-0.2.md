@@ -358,7 +358,7 @@ scripts k6 de `ops/charge/`.
   s'efface au début et à la fin, même après un échec ; le réglage de création de foyer est remis. `--a-blanc`
   ne fait que lire. Sortie 0 si tout tient, 1 sur un écart ou un reste, 2 sur un refus (k6 absent compris).
 - **Les tests.** `tests/unit/test_preuves_de_charge.py` (garde-fous, k6 nourri sans jeton, verdicts) ;
-  `tests/e2e_api/test_preuves_de_charge.py` envoie les 25 « Mangé » ensemble à l'API locale et vérifie que les
+  `tests/e2e_api/test_charge_contre_l_api.py` envoie les 25 « Mangé » ensemble à l'API locale et vérifie que les
   foyers chargés se lisent puis s'effacent sans reste.
 
 - **Essai : pas encore fait** (geste du propriétaire, `gestes-kamil.md`) : `uv run python
