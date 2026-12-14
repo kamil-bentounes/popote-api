@@ -1,0 +1,41 @@
+{
+  "budget_microusd": 250000,
+  "cout_microusd": 100425,
+  "date": "2026-12-14T12:55:09+00:00",
+  "estimation_microusd": 144258,
+  "passes": [
+    {
+      "arret": null,
+      "cas_joues": 130,
+      "cout_microusd": 27186,
+      "estimation_microusd": 39177,
+      "jeu": "aiguillage",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "aiguillage.v2-gemini_payant_gemini-3.5-flash-lite-minimal-etage1-20261214T125509Z.json",
+      "reflexion": "minimal"
+    },
+    {
+      "arret": null,
+      "cas_joues": 140,
+      "cout_microusd": 62185,
+      "estimation_microusd": 82868,
+      "jeu": "naviguer",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "naviguer.v2-gemini_payant_gemini-3.5-flash-lite-minimal-etage1-20261214T125509Z.json",
+      "reflexion": "minimal"
+    },
+    {
+      "arret": null,
+      "cas_joues": 40,
+      "cout_microusd": 11054,
+      "estimation_microusd": 22213,
+      "jeu": "filtres",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "filtres.v1-gemini_payant_gemini-3.5-flash-lite-minimal-etage1-20261214T125509Z.json",
+      "reflexion": "minimal"
+    }
+  ]
+}

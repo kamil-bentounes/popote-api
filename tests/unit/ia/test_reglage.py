@@ -54,7 +54,7 @@ def configuration(
                 },
             }
             if maillon["link"] in admis.get(tache, {})
-            else maillon
+            else {cle: valeur for cle, valeur in maillon.items() if cle != "admission"}
             for maillon in chaine
         ]
     return LlmConfig.model_validate(donnees)

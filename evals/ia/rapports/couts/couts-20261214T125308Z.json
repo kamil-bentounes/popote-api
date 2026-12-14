@@ -1,0 +1,19 @@
+{
+  "budget_microusd": 120000,
+  "cout_microusd": 1400,
+  "date": "2026-12-14T12:53:08+00:00",
+  "estimation_microusd": 39177,
+  "passes": [
+    {
+      "arret": "requete",
+      "cas_joues": 0,
+      "cout_microusd": 1400,
+      "estimation_microusd": 39177,
+      "jeu": "aiguillage",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "aiguillage.v2-gemini_payant_gemini-3.5-flash-lite-minimal-etage1-20261214T125308Z.json",
+      "reflexion": "minimal"
+    }
+  ]
+}

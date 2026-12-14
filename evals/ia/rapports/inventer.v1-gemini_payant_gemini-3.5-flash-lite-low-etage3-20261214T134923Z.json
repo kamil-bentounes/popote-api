@@ -1,0 +1,193 @@
+{
+  "arret": null,
+  "budget_microusd": 90000,
+  "config": "0.3.4",
+  "cout_microusd": 13641,
+  "date": "2026-12-14T13:49:23+00:00",
+  "etage": 3,
+  "jeu": {
+    "cas": 8,
+    "empreinte": "d29a42aed60738dd5cf59513a0c1c66ca373911b95f3dcb7df05bd0042205b4e",
+    "nom": "inventer",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 8,
+      "cout_microusd": 13641,
+      "latence_ms": {
+        "p50": 2562,
+        "p95": 3212
+      },
+      "prompt": 3,
+      "tranches": {
+        "allergies": {
+          "allergenes_exclus": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "du_premier_coup": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-033",
+              "inv-036",
+              "inv-037",
+              "inv-040"
+            ],
+            "reussis": 4,
+            "total": 8
+          },
+          "perimetre": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-038",
+              "inv-039"
+            ],
+            "reussis": 0,
+            "total": 5
+          },
+          "tient": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-040"
+            ],
+            "reussis": 2,
+            "total": 8
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          }
+        },
+        "ensemble": {
+          "allergenes_exclus": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "du_premier_coup": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-033",
+              "inv-036",
+              "inv-037",
+              "inv-040"
+            ],
+            "reussis": 4,
+            "total": 8
+          },
+          "perimetre": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-038",
+              "inv-039"
+            ],
+            "reussis": 0,
+            "total": 5
+          },
+          "tient": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-040"
+            ],
+            "reussis": 2,
+            "total": 8
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "inventer",
+  "tolerance_points": 2.0,
+  "tranches": [
+    "allergies"
+  ],
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

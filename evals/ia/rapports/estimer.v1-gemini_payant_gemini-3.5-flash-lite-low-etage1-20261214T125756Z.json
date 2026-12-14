@@ -1,0 +1,281 @@
+{
+  "arret": null,
+  "budget_microusd": 3600000,
+  "config": "0.3.4",
+  "cout_microusd": 21047,
+  "date": "2026-12-14T12:57:56+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 100,
+    "empreinte": "228b6fe09887d5eff66db9fbcd9ce726d5ce28051c47a2b73fdcc4a4f06ecd6f",
+    "nom": "estimer",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 100,
+      "cout_microusd": 21047,
+      "latence_ms": {
+        "p50": 843,
+        "p95": 1014
+      },
+      "prompt": 1,
+      "tranches": {
+        "boissons": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-073",
+              "est-074",
+              "est-076",
+              "est-079"
+            ],
+            "reussis": 12,
+            "total": 16
+          }
+        },
+        "ensemble": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 100,
+            "total": 100
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 100,
+            "total": 100
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-001",
+              "est-002",
+              "est-004",
+              "est-006",
+              "est-007",
+              "est-008",
+              "est-009",
+              "est-013",
+              "est-014",
+              "est-017",
+              "est-018",
+              "est-019",
+              "est-020",
+              "est-022",
+              "est-023",
+              "est-025",
+              "est-026",
+              "est-027",
+              "est-028",
+              "est-029",
+              "est-030",
+              "est-031",
+              "est-032",
+              "est-034",
+              "est-035",
+              "est-036",
+              "est-037",
+              "est-038",
+              "est-041",
+              "est-042",
+              "est-044",
+              "est-045",
+              "est-046",
+              "est-047",
+              "est-048",
+              "est-049",
+              "est-051",
+              "est-052",
+              "est-053",
+              "est-054",
+              "est-056",
+              "est-057",
+              "est-059",
+              "est-060",
+              "est-061",
+              "est-065",
+              "est-067",
+              "est-068",
+              "est-073",
+              "est-074",
+              "est-076",
+              "est-079",
+              "est-085",
+              "est-087",
+              "est-090",
+              "est-091",
+              "est-094",
+              "est-096",
+              "est-100"
+            ],
+            "reussis": 41,
+            "total": 100
+          }
+        },
+        "fait_maison": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-037",
+              "est-038",
+              "est-041",
+              "est-042",
+              "est-044",
+              "est-045",
+              "est-046",
+              "est-047",
+              "est-048",
+              "est-049",
+              "est-051",
+              "est-052"
+            ],
+            "reussis": 4,
+            "total": 16
+          }
+        },
+        "fast_food": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-053",
+              "est-054",
+              "est-056",
+              "est-057",
+              "est-059",
+              "est-060",
+              "est-061",
+              "est-065",
+              "est-067",
+              "est-068"
+            ],
+            "reussis": 6,
+            "total": 16
+          }
+        },
+        "plats_composes": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-001",
+              "est-002",
+              "est-004",
+              "est-006",
+              "est-007",
+              "est-008",
+              "est-009",
+              "est-013",
+              "est-014",
+              "est-017",
+              "est-018",
+              "est-019",
+              "est-020"
+            ],
+            "reussis": 7,
+            "total": 20
+          }
+        },
+        "portions_en_mots": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-085",
+              "est-087",
+              "est-090",
+              "est-091",
+              "est-094",
+              "est-096",
+              "est-100"
+            ],
+            "reussis": 9,
+            "total": 16
+          }
+        },
+        "restaurant": {
+          "dans_les_bornes": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "estimee": {
+            "rates": [],
+            "reussis": 16,
+            "total": 16
+          },
+          "kcal_et_proteines": {
+            "rates": [
+              "est-022",
+              "est-023",
+              "est-025",
+              "est-026",
+              "est-027",
+              "est-028",
+              "est-029",
+              "est-030",
+              "est-031",
+              "est-032",
+              "est-034",
+              "est-035",
+              "est-036"
+            ],
+            "reussis": 3,
+            "total": 16
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "estimer",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

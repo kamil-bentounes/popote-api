@@ -133,10 +133,6 @@ def test_la_dictee_les_reponses_et_le_repas_dit_ne_gardent_jamais_leur_lecture(
     } <= gardees
 
 
-def test_aucun_maillon_n_est_admis_avant_les_rapports(configuration: LlmConfig) -> None:
-    assert all(configuration.admitted_chain(tache) == () for tache in TACHES_DU_ROUTEUR)
-
-
 def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) -> None:
     gratuit = configuration.providers[ProviderTier.GEMINI_FREE]
 

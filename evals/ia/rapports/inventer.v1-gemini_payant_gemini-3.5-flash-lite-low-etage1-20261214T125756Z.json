@@ -1,0 +1,509 @@
+{
+  "arret": null,
+  "budget_microusd": 3600000,
+  "config": "0.3.4",
+  "cout_microusd": 58104,
+  "date": "2026-12-14T12:57:56+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 40,
+    "empreinte": "d29a42aed60738dd5cf59513a0c1c66ca373911b95f3dcb7df05bd0042205b4e",
+    "nom": "inventer",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 40,
+      "cout_microusd": 58104,
+      "latence_ms": {
+        "p50": 2293,
+        "p95": 3041
+      },
+      "prompt": 3,
+      "tranches": {
+        "allergies": {
+          "allergenes_exclus": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "du_premier_coup": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 1,
+            "total": 8
+          },
+          "perimetre": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-038",
+              "inv-039"
+            ],
+            "reussis": 0,
+            "total": 5
+          },
+          "tient": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 1,
+            "total": 8
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          }
+        },
+        "ensemble": {
+          "allergenes_exclus": {
+            "rates": [
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 0,
+            "total": 8
+          },
+          "du_premier_coup": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010",
+              "inv-012",
+              "inv-015",
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024",
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032",
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 11,
+            "total": 40
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010",
+              "inv-015",
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024",
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032",
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 13,
+            "total": 40
+          },
+          "perimetre": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010",
+              "inv-012",
+              "inv-015",
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024",
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-038",
+              "inv-039"
+            ],
+            "reussis": 10,
+            "total": 29
+          },
+          "tient": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-015",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024",
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032",
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 15,
+            "total": 40
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010",
+              "inv-012",
+              "inv-015",
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024",
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032",
+              "inv-033",
+              "inv-034",
+              "inv-035",
+              "inv-036",
+              "inv-037",
+              "inv-038",
+              "inv-039",
+              "inv-040"
+            ],
+            "reussis": 11,
+            "total": 40
+          }
+        },
+        "frigo": {
+          "du_premier_coup": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010"
+            ],
+            "reussis": 3,
+            "total": 10
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010"
+            ],
+            "reussis": 3,
+            "total": 10
+          },
+          "perimetre": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010"
+            ],
+            "reussis": 3,
+            "total": 10
+          },
+          "tient": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009"
+            ],
+            "reussis": 4,
+            "total": 10
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-003",
+              "inv-004",
+              "inv-005",
+              "inv-006",
+              "inv-007",
+              "inv-009",
+              "inv-010"
+            ],
+            "reussis": 3,
+            "total": 10
+          }
+        },
+        "frigo_insuffisant": {
+          "du_premier_coup": {
+            "rates": [
+              "inv-012",
+              "inv-015"
+            ],
+            "reussis": 4,
+            "total": 6
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-015"
+            ],
+            "reussis": 5,
+            "total": 6
+          },
+          "perimetre": {
+            "rates": [
+              "inv-012",
+              "inv-015"
+            ],
+            "reussis": 4,
+            "total": 6
+          },
+          "tient": {
+            "rates": [
+              "inv-015"
+            ],
+            "reussis": 5,
+            "total": 6
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-012",
+              "inv-015"
+            ],
+            "reussis": 4,
+            "total": 6
+          }
+        },
+        "libre": {
+          "du_premier_coup": {
+            "rates": [
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032"
+            ],
+            "reussis": 1,
+            "total": 8
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032"
+            ],
+            "reussis": 1,
+            "total": 8
+          },
+          "tient": {
+            "rates": [
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032"
+            ],
+            "reussis": 1,
+            "total": 8
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-025",
+              "inv-027",
+              "inv-028",
+              "inv-029",
+              "inv-030",
+              "inv-031",
+              "inv-032"
+            ],
+            "reussis": 1,
+            "total": 8
+          }
+        },
+        "plus3": {
+          "du_premier_coup": {
+            "rates": [
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024"
+            ],
+            "reussis": 3,
+            "total": 8
+          },
+          "lue_entiere": {
+            "rates": [
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024"
+            ],
+            "reussis": 3,
+            "total": 8
+          },
+          "perimetre": {
+            "rates": [
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024"
+            ],
+            "reussis": 3,
+            "total": 8
+          },
+          "tient": {
+            "rates": [
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024"
+            ],
+            "reussis": 4,
+            "total": 8
+          },
+          "vraisemblable": {
+            "rates": [
+              "inv-019",
+              "inv-020",
+              "inv-021",
+              "inv-023",
+              "inv-024"
+            ],
+            "reussis": 3,
+            "total": 8
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "inventer",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

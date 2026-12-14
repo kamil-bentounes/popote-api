@@ -2,7 +2,7 @@
 réglage de leur foyer, Eve celui du sien ; une personne sans foyer n'en a pas. La liste fermée est celle de
 `llm-config.yaml` ; changer demande la preuve récente ; chaque changement s'écrit au journal.
 
-Le catalogue livré n'a encore aucun maillon admis : ces tests en admettent quelques-uns.
+Les admissions du catalogue livré sont remplacées par celles d'`ADMIS` : ces tests ne dépendent pas des rapports.
 """
 
 from dataclasses import dataclass
@@ -44,7 +44,7 @@ def catalogue_admis() -> LlmConfig:
                 "admission": {"report": "0" * 64, "level": niveaux[maillon["link"]], "date": "2026-11-20"},
             }
             if maillon["link"] in niveaux
-            else maillon
+            else {cle: valeur for cle, valeur in maillon.items() if cle != "admission"}
             for maillon in donnees["chains"][tache]
         ]
     return LlmConfig.model_validate(donnees)
