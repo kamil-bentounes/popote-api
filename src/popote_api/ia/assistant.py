@@ -14,11 +14,15 @@ from popote_api.ia.adaptateurs.groq import groq_client
 from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
+from popote_api.ia.graphes.aider import build_help_branch
+from popote_api.ia.graphes.declarer_charges import DatabaseDrafts, build_charges_branch
+from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.graphes.naviguer import build_navigate_graph
 from popote_api.ia.graphes.noter_repas import build_meal_graph, meal_branch
 from popote_api.ia.graphes.parent import build_thread_graph, navigation_branch
 from popote_api.ia.graphes.repondre import build_answer_branch
 from popote_api.ia.llm_config import LlmConfig
+from popote_api.ia.manuel import Manual, load_manual
 from popote_api.ia.memoire import Memory
 from popote_api.ia.outils.ecrans import Catalogue
 from popote_api.ia.outils.registre import Registry, load_registry
@@ -46,6 +50,7 @@ class Assistant:
     clients: Mapping[ProviderTier, ModelClient]
     catalogue: Catalogue
     registry: Registry
+    manual: Manual
 
     def thread_graph(self, base: Base, memory: Memory) -> Any:
         router = Router(self.config, self.clients, DatabaseStore(base))
@@ -61,15 +66,24 @@ class Assistant:
                     router=router,
                     registry=self.registry,
                     base=base,
+                    blocks=blocks,
                     read_reduced=read_reduced,
                 ),
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
                 "noter_repas": meal_branch(
                     build_meal_graph(router, DatabaseFoodFinder(base), blocks), read_reduced
                 ),
+                "aider": build_help_branch(router, self.catalogue, self.manual),
+                "declarer_charges": build_charges_branch(
+                    router, DatabaseDrafts(base), blocks, self.catalogue
+                ),
             },
             checkpointer=memory.saver,
         )
+
+    def recipe_reader(self, base: Base) -> RecipeReader:
+        # Sous les 75 s de `POST /recipe-readings` : la page (10 s au plus) et les écritures tiennent après.
+        return RecipeReader(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=55.0))
 
     def dictation_router(self, base: Base) -> Router:
         return Router(
@@ -108,4 +122,4 @@ def build_assistant(settings: AiSettings, config: LlmConfig, catalogue: Catalogu
     clients = build_clients(settings, config)
     if not clients:
         return None
-    return Assistant(config, clients, catalogue, load_registry(catalogue))
+    return Assistant(config, clients, catalogue, load_registry(catalogue), load_manual(catalogue))

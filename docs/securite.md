@@ -554,7 +554,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 
 ### 6.1 Photos du frigo, des tickets, des étiquettes
 
-- Une lecture de recette ou de ticket (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`) reçoit ses
+- Une lecture de recette, de ticket ou du frigo (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`,
+  `/api/v1/stock-photo-recaps`) reçoit ses
   photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
   avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
   par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
@@ -627,7 +628,7 @@ un réseau interne (API7).
 
 | Risque | Parade dans Popote |
 |---|---|
-| API1 Autorisation au niveau objet | Requêtes bornées au foyer de la session, RLS en double, et une matrice de tests : chaque route × {mon foyer, un autre foyer, sans session} |
+| API1 Autorisation au niveau objet | Requêtes bornées au foyer de la session, RLS en double, et une matrice de tests : chaque route × {mon foyer, un autre foyer, sans foyer, sans session} |
 | API2 Authentification | Sessions côté serveur (§ 4), limites comptées en base, mots de passe NIST, réinitialisation à usage unique, Supabase Auth fermé au navigateur |
 | API3 Autorisation au niveau propriété | Modèles d'entrée fermés, modèles de sortie explicites |
 | API4 Consommation sans limite | Débit, tailles, pagination plafonnée, quotas atomiques, plafond en euros, délais |
@@ -2651,7 +2652,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `private.allergies_connues` est vrai quand chaque membre a répondu, ou dès qu'un allergène est dit. Un appelant qui ne
   filtre que si elles sont connues ne laisse ainsi jamais passer une allergie dite parce que l'autre n'a pas répondu ; en
   échange, « je ne connais pas tes allergies » ne se dit plus dans ce cas mixte.
-### 4.66 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
+### 4.66 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349, 0390 à 0405 et 0520)
 
 Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), deux téléphones par HTTP.
 
@@ -2662,6 +2663,7 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
 - **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
 - **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
 - **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
+- **L'écoute en mains libres** (A17, migration 0520) : l'appareil est la session de connexion de la requête, que la route passe elle-même ; la base revérifie qu'elle est vivante et à l'appelant (`session_inconnue` sinon) : personne ne prend l'écoute au nom d'un autre appareil ni ne rend celle d'un autre. Le conflit ne nomme que la personne du foyer qui écoute (`person_id`), jamais sa session. L'écoute ne survit ni à une déconnexion, ni à un départ du foyer, ni à 60 s sans reprise. `hands_free_device` (un identifiant de session de connexion, pas un jeton) est lisible par le foyer sous la RLS de `cook_session`, comme avant 0520. Preuve : `tests/integration/test_hands_free.py`, la matrice, `test_surface.py`.
 - **La phrase du menu** (S6c2, `ia/graphes/filtres_du_menu.py`) : le modèle ne reçoit que la phrase, comme une donnée encadrée (`delimit` : une balise
   qu'elle porte ne referme pas le bloc), les prénoms du foyer remplacés par un marqueur puis rendus dans les noms d'aliments, et les codes du
   catalogue des appareils ; ni objectif, ni montant, ni recette, ni identifiant. Il n'a aucun outil et ne rend qu'une sortie fermée ; le serveur
@@ -2728,3 +2730,44 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   `tests/unit/test_recapitulatif_schema.py` (brouillon fermé, « connu » décidé par le serveur) ; `test_surface.py` (droits) ;
   `tests/unit/ia/test_ranger_une_phrase.py` (phrase encadrée, prénoms masqués puis rendus, aucun outil, borne d'un nom
   rendu, santé en D5, lecteur branché seulement avec une clé) ; `tests/unit/ia/test_jeu_ranger.py` (forme du jeu) ; `tests/unit/test_recapitulatif_statuts.py` (`429` et `Retry-After`, `503`, les prénoms du foyer au lecteur).
+
+### 4.70 « Ranger » en photo : ce qui est écrit sur la photo est une donnée (plan Semaine et Frigo S11 ; socle 0.6, J9)
+
+- **Menace** : une photo de frigo, de ticket ou d'étiquette porte du texte que la personne ne maîtrise pas (une
+  consigne sur un emballage, un numéro de carte de fidélité ou de carte bancaire sur un ticket) ; un modèle dont le
+  serveur croirait les dires rangerait ce qu'elle dicte, et un long numéro lu finirait dans le récapitulatif, puis
+  dans le stock.
+- **Parade** : celle de la phrase (§ 4.69) : rien n'est écrit, brouillon fermé (`PhotoDraft`), « connu », stock
+  d'avant et « déjà là » décidés par le serveur (`public.rapproche_un_rangement`, le foyer de la session seul),
+  récapitulatif revalidé, lecture hors de toute transaction. En plus : sans foyer ou quand Popote se repose (`403`,
+  `409`), le formulaire n'est pas même lu ; les photos sont préparées et jamais gardées (§ 6.1) ; la consigne
+  (`prompts/ranger/photo.v1.md`) dit que tout texte des photos est une donnée et interdit les numéros, et le
+  schéma retire de lui-même toute ligne dont le nom ou l'unité porte 8 chiffres ou plus, séparés ou non d'un
+  blanc (insécable compris), d'un point ou d'un tiret, avant le rapprochement : un numéro lu n'est ni cherché en base ni rendu. Aucun
+  octet d'une photo ne paraît dans un journal ou une erreur. Chaque genre a sa tâche du routeur
+  (`lire_frigo`, `lire_ticket`, `lire_etiquette`), dont l'entrée tient trois photos et la consigne. Le lecteur
+  (`PhotoReader`) n'est branché qu'avec une clé de modèle, sur le routeur et les clients de l'assistant ; sans
+  clé, la route rend `503`.
+- **À venir** : le filtre du schéma pourra céder la place au nettoyage des tickets (`domain/receipt.py`, J8), qui
+  reconnaît aussi les cartes et les codes-barres.
+- **Preuves** : `tests/integration/test_stock_photo_recaps.py` (aucune ligne écrite, rien rapproché hors du foyer,
+  aucun octet de photo dans les journaux, rien lu sans foyer) ; la matrice (`POST
+  /api/v1/stock-photo-recaps`) ; `tests/unit/test_recapitulatif_schema.py` (numéros retirés, « déjà là » par lieu) ;
+  `tests/unit/ia/test_lire_une_photo.py` (une tâche par genre, aucun outil, trois photos dans l'entrée de chaque
+  tâche ; lecteur branché seulement avec une clé) ; `tests/unit/test_recapitulatif_statuts.py` (formulaire non lu
+  quand Popote se repose, `429`, `503`).
+
+### 4.71 La vie d'un foyer de deux, de bout en bout (0.4ter F11)
+
+- **Menace** : chaque geste du foyer (inviter, partir, revenir, retirer, supprimer son compte, redemander un lien) est
+  sûr seul, mais leur enchaînement laisse un trou : une session gardée après un retrait, une ligne de départ qui
+  efface un compte revenu, un foyer lisible sans profil, un lien mort qui revit.
+- **Parade** : les trois parcours de `tests/integration/test_parcours_foyer.py` enchaînent les gestes par les seules
+  routes, comme le front, et vérifient à chaque pas ce que voit chacun (`/me`, `/household`, les mails, les
+  sessions). La matrice a un acteur « sans foyer » sur toutes les routes de `/api/v1` : `403 aucun_foyer` partout,
+  sauf la liste fermée des routes de compte (tirée de `SANS_FOYER`) et douze routes qui répondent comme à une
+  personne d'un autre foyer, chacune avec sa raison.
+- **Preuves** : `docs/preuves-0.2.md`, « Preuve 0.4ter F11 » (les parcours, l'acteur, et une mutation par tâche de F2
+  à F9, chacune cassant un test).
+- **Reste** : le parcours sur l'essai, avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), et la revue
+  adverse des deux dépôts sur tout 0.4ter.

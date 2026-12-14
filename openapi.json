@@ -2030,96 +2030,6 @@
         "title": "BanqueProposee",
         "type": "object"
       },
-      "Block": {
-        "properties": {
-          "can_validate": {
-            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
-            "title": "Can Validate",
-            "type": "boolean"
-          },
-          "content": {
-            "additionalProperties": true,
-            "description": "La charge typée du bloc, selon `kind`.",
-            "title": "Content",
-            "type": "object"
-          },
-          "day": {
-            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
-            "format": "date",
-            "title": "Day",
-            "type": "string"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "recapitulatif",
-              "navigation",
-              "fait",
-              "dosage"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "recompose_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "moment_change",
-                  "repas_change",
-                  "part_plus_disponible",
-                  "aucun_plat_prevu",
-                  "part_non_eligible",
-                  "repas_deja_note"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
-            "title": "Recompose Reason"
-          },
-          "state": {
-            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
-            "enum": [
-              "pending",
-              "validated",
-              "abandoned",
-              "expired"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "version": {
-            "description": "À rendre avec la validation : une version dépassée est refusée.",
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "kind",
-          "day",
-          "expires_at",
-          "state",
-          "can_validate",
-          "recompose_reason",
-          "content"
-        ],
-        "title": "Block",
-        "type": "object"
-      },
       "BlockModification": {
         "additionalProperties": false,
         "properties": {
@@ -2185,7 +2095,26 @@
       "BlockValidated": {
         "properties": {
           "block": {
-            "$ref": "#/components/schemas/Block"
+            "discriminator": {
+              "mapping": {
+                "charges": "#/components/schemas/ChargesBlock",
+                "fait": "#/components/schemas/FactBlock",
+                "recapitulatif": "#/components/schemas/RecapBlock"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecapBlock"
+              },
+              {
+                "$ref": "#/components/schemas/FactBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ChargesBlock"
+              }
+            ],
+            "title": "Block"
           },
           "meal_entry": {
             "anyOf": [
@@ -4060,6 +3989,88 @@
         "title": "ChargePosee",
         "type": "object"
       },
+      "ChargesBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/DeclaredCharges"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "charges",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "ChargesBlock",
+        "type": "object"
+      },
       "ChargesComptees": {
         "properties": {
           "count": {
@@ -4121,6 +4132,18 @@
         "title": "ChargesFixesDuPoint",
         "type": "object"
       },
+      "CheckCode": {
+        "enum": [
+          "oven_temperature",
+          "step_too_long",
+          "undercooked",
+          "energy_per_serving",
+          "mass_per_serving",
+          "salt_per_serving"
+        ],
+        "title": "CheckCode",
+        "type": "string"
+      },
       "CheckedLine": {
         "properties": {
           "outcome": {
@@ -4164,6 +4187,50 @@
           "name"
         ],
         "title": "CheckingPerson",
+        "type": "object"
+      },
+      "Choice": {
+        "additionalProperties": false,
+        "description": "Un bouton de la question : ce qu'il dit, et la valeur qu'il pose, que l'écran envoie sans lire le\nlibellé. Ni quantité ni repas : la personne le dit elle-même (« Autre »).",
+        "properties": {
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "meal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lunch",
+                  "dinner"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "quantity",
+          "meal"
+        ],
+        "title": "Choice",
         "type": "object"
       },
       "ChoixDEtiquettes": {
@@ -5198,6 +5265,41 @@
         "title": "ConfigurationPush",
         "type": "object"
       },
+      "ConfirmFoodQuestion": {
+        "description": "« La crème : laquelle ? »",
+        "properties": {
+          "choices": {
+            "description": "Les aliments les plus proches ; « Autre » : une recherche.",
+            "items": {
+              "$ref": "#/components/schemas/IngredientFood"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredient_id": {
+            "format": "uuid",
+            "title": "Ingredient Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "confirm_food",
+            "default": "confirm_food",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ingredient_id",
+          "choices"
+        ],
+        "title": "ConfirmFoodQuestion",
+        "type": "object"
+      },
       "ConfirmedMenu": {
         "properties": {
           "id": {
@@ -5499,6 +5601,49 @@
         "title": "ContainerWeight",
         "type": "object"
       },
+      "ContainerWeightQuestion": {
+        "description": "« Un pot, c'est combien ? » : la réponse vaut pour cet aliment, dans ce contenant, pour le foyer.",
+        "properties": {
+          "choices": {
+            "description": "En grammes ; « Autre » en plus.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "container": {
+            "$ref": "#/components/schemas/Container"
+          },
+          "food": {
+            "$ref": "#/components/schemas/IngredientFood"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredient_id": {
+            "format": "uuid",
+            "title": "Ingredient Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "container_weight",
+            "default": "container_weight",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ingredient_id",
+          "food",
+          "container",
+          "choices"
+        ],
+        "title": "ContainerWeightQuestion",
+        "type": "object"
+      },
       "CookPresence": {
         "properties": {
           "cook_id": {
@@ -5661,6 +5806,30 @@
             ],
             "description": "« Terminer quand même » : offert quand il reste des étapes non finies et que plus aucune n'est en cours, ni carte d'un cuisinier ni plat au four ; nul sinon."
           },
+          "hands_free": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandsFreeListener"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'appareil qui écoute en mains libres (`POST …/hands-free`) ; nul si aucun n'écoute."
+          },
+          "my_absent_cook_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le même cuisinier quand il n'est pas en cuisine, parti ou décoché au départ, à nommer dans « Je suis là ! » (`POST …/cooks/{cook_id}/arrivals`) ; nul sinon. Au plus un de `my_cook_id` et `my_absent_cook_id` n'est pas nul.",
+            "title": "My Absent Cook Id"
+          },
           "my_cook_id": {
             "anyOf": [
               {
@@ -5746,6 +5915,8 @@
         "required": [
           "session_state",
           "my_cook_id",
+          "my_absent_cook_id",
+          "hands_free",
           "current",
           "waiting_for",
           "ahead",
@@ -7065,6 +7236,112 @@
         "title": "DecisionDuManque",
         "type": "object"
       },
+      "DeclaredCharge": {
+        "additionalProperties": false,
+        "description": "Une charge dite, telle que `budget_pose_une_charge` la pose : `shared`, à deux ; `mine`, à la place\nde la personne, jamais à celle de l'autre. Les contrôles du Budget, ici aussi : une ligne qui ne les\npasse pas ne se compose pas.",
+        "properties": {
+          "amount_cents": {
+            "maximum": 9999900.0,
+            "minimum": 1.0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Month"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*\\S[^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Label",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "fixed",
+              "post"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "shared",
+              "mine"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "theme": {
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Theme",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "code",
+          "theme",
+          "amount_cents",
+          "period",
+          "due_month",
+          "nature",
+          "scope"
+        ],
+        "title": "DeclaredCharge",
+        "type": "object"
+      },
+      "DeclaredCharges": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `charges` : les lignes posées ensemble à la validation, toutes ou aucune.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DeclaredCharge"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "DeclaredCharges",
+        "type": "object"
+      },
       "DefaultMember": {
         "properties": {
           "first_name": {
@@ -7737,6 +8014,236 @@
         "title": "DoublePaiement",
         "type": "object"
       },
+      "DraftEdit": {
+        "additionalProperties": false,
+        "description": "Le brouillon entier tel que la personne le veut : les lignes et les étapes dans leur ordre.",
+        "properties": {
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/IngredientEdit"
+            },
+            "maxItems": 60,
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "servings": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les parts lues rendues telles quelles gardent leur origine ; d'autres sont dites.",
+            "title": "Servings"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepEdit"
+            },
+            "maxItems": 40,
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "DraftEdit",
+        "type": "object"
+      },
+      "DraftIngredient": {
+        "properties": {
+          "counted": {
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "food": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngredientFood"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'aliment reconnu, même douteux ; nul si aucun."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LineState",
+            "description": "`to_confirm` : « laquelle ? » ; `how_much` : « combien ? » ; `seasoning` : « pas compté » ; `no_quantity` : « quelle quantité ? » ; `not_recognized` : « pas reconnu »."
+          },
+          "text": {
+            "description": "La ligne telle qu'elle est écrite, rendue telle quelle.",
+            "title": "Text",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle pour une pièce.",
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "quantity",
+          "unit",
+          "counted",
+          "state",
+          "food"
+        ],
+        "title": "DraftIngredient",
+        "type": "object"
+      },
+      "DraftStep": {
+        "properties": {
+          "appliance_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "four",
+                  "plaques"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance Type"
+          },
+          "checks": {
+            "description": "Ce qui est « à vérifier » ; vide une fois l'étape relue.",
+            "items": {
+              "$ref": "#/components/schemas/CheckCode"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "nature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepNature"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimeOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`estimated` : « estimé » ; nulle : « combien de temps ? »."
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "nature",
+          "minutes",
+          "time_origin",
+          "appliance_type",
+          "temperature_c",
+          "checks"
+        ],
+        "title": "DraftStep",
+        "type": "object"
+      },
+      "DraftVersion": {
+        "description": "L'accusé d'une écriture : le brouillon se relit par `GET`, la version sert l'`If-Match` suivant.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "DraftVersion",
+        "type": "object"
+      },
       "DressedRecipe": {
         "properties": {
           "complement": {
@@ -8093,6 +8600,41 @@
           "new_minutes"
         ],
         "title": "DurationProposal",
+        "type": "object"
+      },
+      "DurationQuestion": {
+        "description": "« “Laisser reposer” : combien de temps ? »",
+        "properties": {
+          "choices": {
+            "description": "En minutes ; « Autre » en plus.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "duration",
+            "default": "duration",
+            "title": "Kind",
+            "type": "string"
+          },
+          "step_id": {
+            "format": "uuid",
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "step_id",
+          "choices"
+        ],
+        "title": "DurationQuestion",
         "type": "object"
       },
       "DuringCookingPhrase": {
@@ -8916,6 +9458,481 @@
           "portion_version"
         ],
         "title": "ExtraPortion",
+        "type": "object"
+      },
+      "Fact": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aime",
+                  "n_aime_pas",
+                  "evite_par_gout"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "habitude_de_repas",
+                  "materiel",
+                  "rythme"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Category"
+          },
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'aliment de référence d'un goût ; `null` sinon.",
+            "title": "Food Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "title": "Label",
+            "type": "string"
+          },
+          "review_at": {
+            "description": "L'écran demande alors « Toujours vrai ? » ; sans réponse 30 jours plus tard, le fait s'efface. Le confirmer, c'est le corriger sans rien changer.",
+            "format": "date-time",
+            "title": "Review At",
+            "type": "string"
+          },
+          "scope": {
+            "description": "`moi` : la personne seule ; `foyer` : tout le foyer.",
+            "enum": [
+              "moi",
+              "foyer"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saute_le_petit_dejeuner",
+                  "petit_dejeuner_sucre",
+                  "petit_dejeuner_sale",
+                  "dejeuner_hors_de_la_maison",
+                  "diner_leger",
+                  "gouter"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "four",
+                  "micro_ondes",
+                  "plaques",
+                  "robot_cuiseur",
+                  "friteuse_sans_huile",
+                  "mixeur",
+                  "cuiseur_vapeur",
+                  "autocuiseur",
+                  "barbecue"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "cuisine_chaque_soir",
+                  "cuisine_le_week_end",
+                  "cuisine_en_avance",
+                  "repas_rapides_en_semaine"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La valeur d'une habitude, du matériel ou du rythme ; `null` pour un goût.",
+            "title": "Value"
+          },
+          "version": {
+            "description": "À rendre dans `If-Match: \"v<version>\"` pour corriger le fait.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "scope",
+          "category",
+          "food_id",
+          "value",
+          "label",
+          "review_at"
+        ],
+        "title": "Fact",
+        "type": "object"
+      },
+      "FactBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/FactContent"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "fait",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "FactBlock",
+        "type": "object"
+      },
+      "FactChange": {
+        "additionalProperties": false,
+        "description": "Le corps d'un `PATCH` (RFC 7396) : la portée et l'objet se changent, ni la catégorie ni un retrait.",
+        "properties": {
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Un aliment de référence, pour un goût.",
+            "title": "Food Id"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moi",
+                  "foyer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saute_le_petit_dejeuner",
+                  "petit_dejeuner_sucre",
+                  "petit_dejeuner_sale",
+                  "dejeuner_hors_de_la_maison",
+                  "diner_leger",
+                  "gouter"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "four",
+                  "micro_ondes",
+                  "plaques",
+                  "robot_cuiseur",
+                  "friteuse_sans_huile",
+                  "mixeur",
+                  "cuiseur_vapeur",
+                  "autocuiseur",
+                  "barbecue"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "cuisine_chaque_soir",
+                  "cuisine_le_week_end",
+                  "cuisine_en_avance",
+                  "repas_rapides_en_semaine"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une valeur de la catégorie du fait, pour les autres.",
+            "title": "Value"
+          }
+        },
+        "title": "FactChange",
+        "type": "object"
+      },
+      "FactContent": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `fait`, que `private.ia_enregistre_le_fait` relit : ses quatre clés, rien d'autre.\n`garde_sante` n'est écrit que pour une catégorie d'évitement, par le serveur qui a passé la garde.",
+        "properties": {
+          "categorie": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aime",
+                  "n_aime_pas",
+                  "evite_par_gout"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "habitude_de_repas",
+                  "materiel",
+                  "rythme"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Categorie"
+          },
+          "garde_sante": {
+            "anyOf": [
+              {
+                "const": false,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Garde Sante"
+          },
+          "objet": {
+            "$ref": "#/components/schemas/FactObject"
+          },
+          "portee": {
+            "enum": [
+              "moi",
+              "foyer"
+            ],
+            "title": "Portee",
+            "type": "string"
+          }
+        },
+        "required": [
+          "categorie",
+          "portee",
+          "objet"
+        ],
+        "title": "FactContent",
+        "type": "object"
+      },
+      "FactObject": {
+        "additionalProperties": false,
+        "properties": {
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Food Id"
+          },
+          "valeur": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saute_le_petit_dejeuner",
+                  "petit_dejeuner_sucre",
+                  "petit_dejeuner_sale",
+                  "dejeuner_hors_de_la_maison",
+                  "diner_leger",
+                  "gouter"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "four",
+                  "micro_ondes",
+                  "plaques",
+                  "robot_cuiseur",
+                  "friteuse_sans_huile",
+                  "mixeur",
+                  "cuiseur_vapeur",
+                  "autocuiseur",
+                  "barbecue"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "cuisine_chaque_soir",
+                  "cuisine_le_week_end",
+                  "cuisine_en_avance",
+                  "repas_rapides_en_semaine"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valeur"
+          }
+        },
+        "title": "FactObject",
+        "type": "object"
+      },
+      "Facts": {
+        "properties": {
+          "facts": {
+            "description": "Les faits `moi` de la personne, puis ceux du foyer, 60 au plus de chaque ; les plus récents d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "title": "Facts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "facts"
+        ],
+        "title": "Facts",
+        "type": "object"
+      },
+      "FailedDraft": {
+        "description": "La lecture n'a pas abouti ; la même demande la reprend.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : la page ne se lit pas ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée.",
+            "enum": [
+              "illegible",
+              "too_large",
+              "link_refused",
+              "quota_exhausted",
+              "assistant_limited",
+              "unavailable"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "description": "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; `correction` : la correction d'une recette gardée.",
+            "enum": [
+              "text",
+              "link",
+              "dictation",
+              "photo",
+              "manual",
+              "invented",
+              "correction"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "const": "failed",
+            "default": "failed",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "source",
+          "reason"
+        ],
+        "title": "FailedDraft",
         "type": "object"
       },
       "FailedStep": {
@@ -10622,6 +11639,70 @@
         "title": "HabitTaken",
         "type": "object"
       },
+      "HandsFreeListener": {
+        "properties": {
+          "mine": {
+            "description": "Vrai si c'est cet appareil, la session de connexion de la requête.",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "person_id": {
+            "description": "Le membre qui écoute, à nommer : « … écoute déjà sur son téléphone ».",
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "mine"
+        ],
+        "title": "HandsFreeListener",
+        "type": "object"
+      },
+      "HandsFreeReleased": {
+        "properties": {
+          "outcome": {
+            "description": "`already_done` : cet appareil n'écoutait pas, ou plus.",
+            "enum": [
+              "released",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "HandsFreeReleased",
+        "type": "object"
+      },
+      "HandsFreeTaken": {
+        "properties": {
+          "expires_at": {
+            "description": "La fin du bail : à reprendre avant, toutes les 20 s.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`taken` : l'écoute était libre ; `renewed` : cet appareil la tenait déjà.",
+            "enum": [
+              "taken",
+              "renewed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "expires_at"
+        ],
+        "title": "HandsFreeTaken",
+        "type": "object"
+      },
       "HelpCard": {
         "properties": {
           "fixed_unseen": {
@@ -10979,6 +12060,77 @@
           "reason"
         ],
         "title": "IneligiblePortion",
+        "type": "object"
+      },
+      "IngredientEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "counted": {
+            "default": true,
+            "description": "Faux : la personne a dit « pas compté » (un filet d'huile) ; la ligne compte pour rien.",
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'aliment du référentiel. Le même que celui lu garde la reconnaissance et son doute ; un autre est le choix de la personne.",
+            "title": "Food Id"
+          },
+          "id": {
+            "description": "Choisi par le client pour une ligne neuve ; celui de la ligne lue sinon.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+            "title": "Text",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "description": "Le libellé rangé (`g`, `ml`, `c. à soupe`, `pot`...) ; nul pour une pièce.",
+                "maxLength": 30,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "IngredientEdit",
         "type": "object"
       },
       "IngredientFood": {
@@ -11428,6 +12580,61 @@
           "protein"
         ],
         "title": "Journey",
+        "type": "object"
+      },
+      "KeptDraft": {
+        "description": "Gardé : la recette est rangée. Nulle si elle a été supprimée depuis.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "source": {
+            "description": "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; `correction` : la correction d'une recette gardée.",
+            "enum": [
+              "text",
+              "link",
+              "dictation",
+              "photo",
+              "manual",
+              "invented",
+              "correction"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "const": "kept",
+            "default": "kept",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "source",
+          "recipe_id"
+        ],
+        "title": "KeptDraft",
         "type": "object"
       },
       "Kitchen": {
@@ -12347,6 +13554,36 @@
         "title": "LineState",
         "type": "string"
       },
+      "LinkReading": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Le brouillon, tiré par le client : le rejouer rend le même brouillon, sans relire.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "link",
+            "title": "Kind",
+            "type": "string"
+          },
+          "url": {
+            "description": "Une adresse `https` publique ; une page qui publie sa recette se lit sans modèle.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "url"
+        ],
+        "title": "LinkReading",
+        "type": "object"
+      },
       "LinkedOperation": {
         "properties": {
           "cost": {
@@ -13175,6 +14412,62 @@
         "title": "MealPatchWithOutcome",
         "type": "object"
       },
+      "MealRecap": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `recapitulatif`. `question` : le repas à préciser, quand rien ne le dit.",
+        "properties": {
+          "can_validate": {
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecapLine"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Total"
+          }
+        },
+        "required": [
+          "target",
+          "lines",
+          "total",
+          "missing",
+          "can_validate",
+          "question"
+        ],
+        "title": "MealRecap",
+        "type": "object"
+      },
       "MealRow": {
         "properties": {
           "dish": {
@@ -13334,6 +14627,44 @@
         "title": "MealSlot",
         "type": "object"
       },
+      "MealTarget": {
+        "additionalProperties": false,
+        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "portion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portion Id"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "portion_id"
+        ],
+        "title": "MealTarget",
+        "type": "object"
+      },
       "MealWorlds": {
         "properties": {
           "fridge": {
@@ -13363,6 +14694,32 @@
           "fridge"
         ],
         "title": "MealWorlds",
+        "type": "object"
+      },
+      "MeasureWeightQuestion": {
+        "description": "Une mesure qu'on ne sait pas peser pour cet aliment : le poids de cette ligne seule.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredient_id": {
+            "format": "uuid",
+            "title": "Ingredient Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "measure_weight",
+            "default": "measure_weight",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ingredient_id"
+        ],
+        "title": "MeasureWeightQuestion",
         "type": "object"
       },
       "Member": {
@@ -13678,7 +15035,7 @@
                 "type": "null"
               }
             ],
-            "description": "La recette à changer : avec `change` seulement.",
+            "description": "La recette à changer : avec `change` ou `resize`.",
             "title": "Card"
           },
           "filters": {
@@ -13695,15 +15052,16 @@
                 "type": "null"
               }
             ],
-            "description": "Le menu affiché : avec `change` seulement.",
+            "description": "Le menu affiché : avec `change` ou `resize`.",
             "title": "Menu Hash"
           },
           "mode": {
-            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : le menu `menu_hash` où la recette `card` cède sa place ; `complete` : les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit).",
+            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : le menu `menu_hash` où la recette `card` cède sa place ; `resize` (« moins » et « plus ») : le menu `menu_hash` où la recette `card` fait `servings` parts, ou s'en va à 0 ; `complete` : les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit).",
             "enum": [
               "propose",
               "another",
               "change",
+              "resize",
               "complete"
             ],
             "title": "Mode",
@@ -13736,6 +15094,20 @@
             ],
             "description": "Le rang du menu affiché : avec `another`, ou `complete` pour la complétion suivante.",
             "title": "Rank"
+          },
+          "servings": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les nouvelles parts de `card`, de 0 à 20 : avec `resize` seulement.",
+            "title": "Servings"
           }
         },
         "required": [
@@ -17683,6 +19055,123 @@
         "title": "PersonneNommee",
         "type": "object"
       },
+      "PhotoRecapProduct": {
+        "properties": {
+          "already_there": {
+            "description": "Vrai : le stock de ce lieu a déjà ce produit.",
+            "title": "Already There",
+            "type": "boolean"
+          },
+          "confidence": {
+            "description": "`sure` : vu sur la photo ; `guess` : deviné, à vérifier.",
+            "enum": [
+              "sure",
+              "guess"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "pantry"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle : la ligne demande « Combien ? ».",
+            "title": "Quantity"
+          },
+          "type": {
+            "const": "product",
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "values": {
+            "description": "`known` : le produit est dans Nos produits.",
+            "enum": [
+              "known",
+              "none"
+            ],
+            "title": "Values",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "quantity",
+          "unit",
+          "place",
+          "values",
+          "confidence",
+          "already_there"
+        ],
+        "title": "PhotoRecapProduct",
+        "type": "object"
+      },
+      "PieceWeightQuestion": {
+        "description": "« Un oignon, c'est combien ? » : la réponse vaut pour cet aliment, pour tout le foyer.",
+        "properties": {
+          "food": {
+            "$ref": "#/components/schemas/IngredientFood"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredient_id": {
+            "format": "uuid",
+            "title": "Ingredient Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "piece_weight",
+            "default": "piece_weight",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ingredient_id",
+          "food"
+        ],
+        "title": "PieceWeightQuestion",
+        "type": "object"
+      },
       "Place": {
         "properties": {
           "display_name": {
@@ -18844,7 +20333,7 @@
                 "type": "null"
               }
             ],
-            "description": "La limite qui bloque.",
+            "description": "Ce qui fait taire Popote : une limite (`day`, `month`, `global`) ou l'assistant coupé (`off`) ; nul quand rien ne bloque ou que la cause ne se nomme pas (solde, panne).",
             "title": "Blocking"
           },
           "remaining_pct": {
@@ -18855,7 +20344,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "`full` quand une limite de Popote est atteinte.",
+            "description": "`full` quand Popote ne répond plus ; sinon `warn` sous le seuil jaune de l'instance (`warn_threshold` de `GET /me/popote-usage` ; jamais sans seuil), `ok`.",
             "enum": [
               "ok",
               "warn",
@@ -20208,6 +21697,125 @@
         "title": "ProblemeDeValidation",
         "type": "object"
       },
+      "ProblemeDesCharges": {
+        "description": "`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée.",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent pour `bloc_introuvable`.",
+            "title": "Block"
+          },
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La ligne refusée, à partir de 1 ; pour `charges_refusees`.",
+            "title": "Line"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "charge_existe",
+                  "budget_deja_pose",
+                  "plan_non_modifiable",
+                  "sans_place",
+                  "sans_plan"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `charges_refusees`.",
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDesCharges",
+        "type": "object"
+      },
       "ProblemeDesChoses": {
         "description": "Un `409` rend l'état à jour : le front le fusionne, sans relecture.",
         "properties": {
@@ -20282,13 +21890,32 @@
           "block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Absent pour `bloc_introuvable`."
+            "description": "Absent pour `bloc_introuvable`.",
+            "title": "Block"
           },
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -20452,6 +22079,74 @@
           "code"
         ],
         "title": "ProblemeDuChangement",
+        "type": "object"
+      },
+      "ProblemeDuFait": {
+        "description": "Le `412` d'un fait : il est dans `current`, à sa version courante.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fact"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le fait à jour."
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDuFait",
         "type": "object"
       },
       "ProblemeDuGeste": {
@@ -21859,6 +23554,82 @@
         "title": "Quantity",
         "type": "object"
       },
+      "QuantityChoice": {
+        "properties": {
+          "quantity": {
+            "title": "Quantity",
+            "type": "number"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "QuantityChoice",
+        "type": "object"
+      },
+      "QuantityQuestion": {
+        "description": "« L'huile : quelle quantité ? »",
+        "properties": {
+          "choices": {
+            "description": "Les pastilles ; « Un filet (pas compté) » et « Autre » en plus.",
+            "items": {
+              "$ref": "#/components/schemas/QuantityChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredient_id": {
+            "format": "uuid",
+            "title": "Ingredient Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "quantity",
+            "default": "quantity",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ingredient_id",
+          "choices"
+        ],
+        "title": "QuantityQuestion",
+        "type": "object"
+      },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "maxItems": 4,
+            "title": "Answers",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "answers"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
       "QuestionDuReste": {
         "properties": {
           "amount": {
@@ -22038,6 +23809,63 @@
         "title": "RappelPose",
         "type": "object"
       },
+      "ReadingDraft": {
+        "description": "La lecture tourne encore : « Je lis… ».",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "description": "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; `correction` : la correction d'une recette gardée.",
+            "enum": [
+              "text",
+              "link",
+              "dictation",
+              "photo",
+              "manual",
+              "invented",
+              "correction"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "const": "reading",
+            "default": "reading",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "source"
+        ],
+        "title": "ReadingDraft",
+        "type": "object"
+      },
+      "ReadingResult": {
+        "properties": {
+          "draft_id": {
+            "description": "Le brouillon lu : `GET /recipe-drafts/{id}`.",
+            "format": "uuid",
+            "title": "Draft Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id"
+        ],
+        "title": "ReadingResult",
+        "type": "object"
+      },
       "ReadyBubble": {
         "description": "« Tout est là. » (priorité 5).",
         "properties": {
@@ -22152,6 +23980,177 @@
         "title": "ReadyDish",
         "type": "object"
       },
+      "ReadyDraft": {
+        "description": "Le récapitulatif : chaque état, chaque question et les valeurs, recalculés à la lecture.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/DraftIngredient"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "missing": {
+            "description": "Ce qui manque pour garder la recette ; vide : « Garder la recette » est possible.",
+            "items": {
+              "enum": [
+                "title",
+                "servings",
+                "ingredient_or_step"
+              ],
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "questions": {
+            "description": "Ce qui manque, dans l'ordre où le demander ; une réponse ne vaut que pour la première.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "confirm_food": "#/components/schemas/ConfirmFoodQuestion",
+                  "container_weight": "#/components/schemas/ContainerWeightQuestion",
+                  "duration": "#/components/schemas/DurationQuestion",
+                  "measure_weight": "#/components/schemas/MeasureWeightQuestion",
+                  "piece_weight": "#/components/schemas/PieceWeightQuestion",
+                  "quantity": "#/components/schemas/QuantityQuestion",
+                  "servings": "#/components/schemas/ServingsQuestion",
+                  "verify_step": "#/components/schemas/VerifyStepQuestion"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ServingsQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/ConfirmFoodQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/ContainerWeightQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/PieceWeightQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/MeasureWeightQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/QuantityQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/DurationQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/VerifyStepQuestion"
+                }
+              ]
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "servings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings"
+          },
+          "servings_origin": {
+            "$ref": "#/components/schemas/ServingsOrigin",
+            "description": "`assumed` : « supposé » ; `said` : dit par la personne."
+          },
+          "source": {
+            "description": "`text`, `link`, `dictation`, `photo` : lue ; `manual` : écrite à la main ; `invented` : inventée ; `correction` : la correction d'une recette gardée.",
+            "enum": [
+              "text",
+              "link",
+              "dictation",
+              "photo",
+              "manual",
+              "invented",
+              "correction"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "const": "ready",
+            "default": "ready",
+            "title": "State",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DraftStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServingValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values_unknown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValuesUnknown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres."
+          },
+          "version": {
+            "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "source",
+          "title",
+          "servings",
+          "servings_origin",
+          "ingredients",
+          "steps",
+          "values",
+          "values_unknown",
+          "questions",
+          "missing"
+        ],
+        "title": "ReadyDraft",
+        "type": "object"
+      },
       "ReauthentificationParCle": {
         "additionalProperties": false,
         "description": "La preuve par une clé d'accès de la personne : la réponse à `POST /me/passkey-challenges`.",
@@ -22245,6 +24244,88 @@
         "title": "RecapAmount",
         "type": "object"
       },
+      "RecapBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MealRecap"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "recapitulatif",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "RecapBlock",
+        "type": "object"
+      },
       "RecapDish": {
         "properties": {
           "kcal_per_part": {
@@ -22305,6 +24386,126 @@
           "values"
         ],
         "title": "RecapDish",
+        "type": "object"
+      },
+      "RecapLine": {
+        "additionalProperties": false,
+        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel.",
+        "properties": {
+          "already_noted": {
+            "title": "Already Noted",
+            "type": "boolean"
+          },
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Food Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "mark": {
+            "enum": [
+              "compris",
+              "estime",
+              "a_preciser"
+            ],
+            "title": "Mark",
+            "type": "string"
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protein G"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dit",
+                  "foyer",
+                  "plat_prevu",
+                  "ciqual",
+                  "modele"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "id",
+          "mark",
+          "label",
+          "quantity",
+          "kcal",
+          "protein_g",
+          "source",
+          "food_id",
+          "question",
+          "already_noted"
+        ],
+        "title": "RecapLine",
         "type": "object"
       },
       "RecapProduct": {
@@ -22376,6 +24577,32 @@
           "values"
         ],
         "title": "RecapProduct",
+        "type": "object"
+      },
+      "RecapQuantity": {
+        "additionalProperties": false,
+        "properties": {
+          "unit": {
+            "enum": [
+              "g",
+              "piece",
+              "portion"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 5000.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "RecapQuantity",
         "type": "object"
       },
       "RecapStockChange": {
@@ -24983,6 +27210,44 @@
         "title": "ServingValues",
         "type": "object"
       },
+      "ServingsOrigin": {
+        "enum": [
+          "written",
+          "assumed",
+          "said"
+        ],
+        "title": "ServingsOrigin",
+        "type": "string"
+      },
+      "ServingsQuestion": {
+        "description": "« Pour combien de parts ? Ce n'était pas écrit. »",
+        "properties": {
+          "choices": {
+            "description": "Les pastilles ; « Autre » en plus.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "servings",
+            "default": "servings",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "choices"
+        ],
+        "title": "ServingsQuestion",
+        "type": "object"
+      },
       "SessionChange": {
         "additionalProperties": false,
         "description": "Le corps d'un `PATCH` (RFC 7396) : un champ absent ne change pas.",
@@ -25714,7 +27979,7 @@
                 "type": "null"
               }
             ],
-            "description": "Nulle sans foyer, et tant que la limite de Popote n'existe pas."
+            "description": "Nulle sans foyer, ou quand le compte de Popote ne se lit pas (un plafond manquant)."
           }
         },
         "required": [
@@ -26858,6 +29123,82 @@
         "title": "StepDurations",
         "type": "object"
       },
+      "StepEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "appliance_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "four",
+                  "plaques"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance Type"
+          },
+          "id": {
+            "description": "Choisi par le client pour une étape neuve ; celui de l'étape lue sinon.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "maximum": 2880.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La durée lue rendue telle quelle garde son origine (`estimated`...) ; une autre est dite.",
+            "title": "Minutes"
+          },
+          "nature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepNature"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "StepEdit",
+        "type": "object"
+      },
       "StepFailed": {
         "properties": {
           "choice": {
@@ -27383,6 +29724,40 @@
           "state"
         ],
         "title": "StockDishChoice",
+        "type": "object"
+      },
+      "StockPhotoRecap": {
+        "properties": {
+          "items": {
+            "description": "Aucune ligne n'est cochée d'avance : la personne choisit.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoRecapProduct"
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "understood": {
+            "description": "Faux : rien n'est lisible sur la photo, et `items` est vide.",
+            "title": "Understood",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "`truncated` : la photo montrait plus de 30 produits, seuls les premiers sont gardés.",
+            "items": {
+              "const": "truncated",
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "understood",
+          "items",
+          "warnings"
+        ],
+        "title": "StockPhotoRecap",
         "type": "object"
       },
       "StockRecap": {
@@ -28247,6 +30622,40 @@
         "title": "TasteChange",
         "type": "object"
       },
+      "TextReading": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Le brouillon, tiré par le client : le rejouer rend le même brouillon, sans relire.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`dictation` : ce que la dictée a transcrit, lu comme un texte collé.",
+            "enum": [
+              "text",
+              "dictation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 24000,
+            "minLength": 40,
+            "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text"
+        ],
+        "title": "TextReading",
+        "type": "object"
+      },
       "ThemeDuCatalogue": {
         "properties": {
           "label": {
@@ -28318,13 +30727,32 @@
           "last_block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la réponse qui le conclut n'est pas venue."
+            "description": "Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la réponse qui le conclut n'est pas venue.",
+            "title": "Last Block"
           },
           "last_turn": {
             "anyOf": [
@@ -28348,12 +30776,31 @@
           "pending_block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Pending Block"
           }
         },
         "required": [
@@ -28893,6 +31340,30 @@
           "popote"
         ],
         "title": "Today",
+        "type": "object"
+      },
+      "Total": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "kcal": {
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kcal",
+          "protein_g",
+          "estimated"
+        ],
+        "title": "Total",
         "type": "object"
       },
       "TotalDePlace": {
@@ -29718,6 +32189,40 @@
           "count"
         ],
         "title": "ValuesUnknown",
+        "type": "object"
+      },
+      "VerifyStepQuestion": {
+        "description": "Une valeur de l'étape sort des bornes (§ 8.6) : la corriger, ou la garder telle quelle.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckCode"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "verify_step",
+            "default": "verify_step",
+            "title": "Kind",
+            "type": "string"
+          },
+          "step_id": {
+            "format": "uuid",
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "step_id",
+          "checks"
+        ],
+        "title": "VerifyStepQuestion",
         "type": "object"
       },
       "VerserPlus": {
@@ -31610,6 +34115,742 @@
           }
         ],
         "summary": "Lire l'étiquette d'un produit",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/faits": {
+      "get": {
+        "description": "Les faits que la personne a validés : les siens (`moi`) et ceux du foyer, jamais les faits `moi` de l'autre membre. Chacun dit sa catégorie et son objet, fermés, et un libellé écrit par le serveur.",
+        "operationId": "get_assistant_facts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facts"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ce que l'assistant retient",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/faits/{id}": {
+      "delete": {
+        "description": "Un fait de l'autre membre ou inconnu : `404 fait_introuvable`.",
+        "operationId": "delete_assistant_fact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Oublier un fait",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "patch": {
+        "description": "`application/merge-patch+json` et `If-Match: \"v<version>\"` : la portée, l'aliment d'un goût ou la valeur des autres catégories se changent, jamais la catégorie ; un corps vide confirme le fait. Toute correction repousse la revue d'un an. Un objet hors de la catégorie ou un aliment inconnu : `422`. La portée visée tient déjà 60 faits : `409 faits_au_plafond` ; le même fait y est : `409 fait_deja_retenu`. Un fait de l'autre membre ou inconnu : `404 fait_introuvable`. Sans `If-Match` : `428` ; version périmée : `412` avec le fait à jour.",
+        "operationId": "patch_assistant_fact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fact"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuFait"
+                }
+              }
+            },
+            "description": "Le fait a changé (`current`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Corriger ou confirmer un fait",
         "tags": [
           "assistant"
         ]
@@ -54712,6 +57953,452 @@
         ]
       }
     },
+    "/api/v1/cooking-sessions/{id}/hands-free": {
+      "delete": {
+        "description": "Rend l'écoute que tient cet appareil, dans tout état de la session. Un appareil qui n'écoute pas, ou plus, rend `outcome: already_done`. `404 session_introuvable` hors du foyer.",
+        "operationId": "release_hands_free",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandsFreeReleased"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Arrêter d'écouter en mains libres",
+        "tags": [
+          "cuisiner"
+        ]
+      },
+      "post": {
+        "description": "Cet appareil, la session de connexion de la requête, écoute la session pour 60 s ; à reprendre toutes les 20 s tant qu'il écoute (`outcome: renewed`). Un bail passé, une déconnexion ou un départ du foyer libèrent l'écoute. `409 mains_libres_prises` avec `listener` (`person_id`) quand un autre appareil écoute ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
+        "operationId": "take_hands_free",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandsFreeTaken"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Écouter en mains libres",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
     "/api/v1/cooking-sessions/{id}/kitchen": {
       "get": {
         "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
@@ -55340,7 +59027,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « moins » et « plus » (`resize`, avec le `menu_hash` du menu affiché, la recette `card` et ses nouvelles parts `servings`, de 0 à 20) : la recette prend ces parts, ou s'en va à 0, et le reste ne bouge pas. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session, ou pour des parts à changer dans un menu dont une recette n'est plus proposable ; `422 carte_hors_du_menu` ; `422 derniere_carte` pour retirer la seule recette du menu ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue, ni le reste d'un menu à changer, ni un menu dont on change les parts. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {
@@ -89396,7 +93083,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` reste nulle tant que la limite de Popote n'existe pas. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
+        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` lit le même compte que `GET /me/popote-usage`. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
         "operationId": "get_my_settings",
         "parameters": [
           {
@@ -94432,6 +98119,1023 @@
         "summary": "De quoi s'abonner aux notifications",
         "tags": [
           "push"
+        ]
+      }
+    },
+    "/api/v1/recipe-drafts/{id}": {
+      "get": {
+        "description": "Selon `state` : `reading` (« Je lis… »), `failed` (la lecture n'a pas abouti, `reason`), `kept` (la recette gardée), ou `ready` : le récapitulatif, recalculé à chaque lecture avec ce que le foyer a appris depuis. `questions` dit ce qui manque, dans l'ordre où le demander ; `missing`, ce qui empêche de garder. Le brouillon d'un autre, même du foyer, ou échu : `404`.",
+        "operationId": "get_recipe_draft",
+        "parameters": [
+          {
+            "description": "Choisi par le client à l'ouverture.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Choisi par le client à l'ouverture.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "failed": "#/components/schemas/FailedDraft",
+                      "kept": "#/components/schemas/KeptDraft",
+                      "reading": "#/components/schemas/ReadingDraft",
+                      "ready": "#/components/schemas/ReadyDraft"
+                    },
+                    "propertyName": "state"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReadingDraft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FailedDraft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KeptDraft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReadyDraft"
+                    }
+                  ],
+                  "title": "Response Get Recipe Draft"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Un brouillon de recette",
+        "tags": [
+          "cuisiner"
+        ]
+      },
+      "put": {
+        "description": "Le brouillon entier : lignes et étapes dans leur ordre ; ce qui n'y est plus est retiré. Sans `If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: \"v<version>\"`, corrige le brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou échouée `409 brouillon_non_lu`. Rend la nouvelle version ; le brouillon se relit par `GET`.",
+        "operationId": "put_recipe_draft",
+        "parameters": [
+          {
+            "description": "Choisi par le client à l'ouverture.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Choisi par le client à l'ouverture.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftVersion"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "La nouvelle version : `\"v<version>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftVersion"
+                }
+              }
+            },
+            "description": "Le brouillon est ouvert.",
+            "headers": {
+              "ETag": {
+                "description": "La nouvelle version : `\"v<version>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Écrire un brouillon de recette",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/recipe-readings": {
+      "post": {
+        "description": "Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute ni ingrédient, ni quantité, ni étape. Une lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle pour un texte ou une dictée. Le texte source n'est pas gardé.",
+        "operationId": "read_recipe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "dictation": "#/components/schemas/TextReading",
+                    "link": "#/components/schemas/LinkReading",
+                    "text": "#/components/schemas/TextReading"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TextReading"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LinkReading"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingResult"
+                }
+              }
+            },
+            "description": "Déjà lu : le même brouillon.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingResult"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lire une recette collée, dictée ou d'une page",
+        "tags": [
+          "cuisiner"
         ]
       }
     },
@@ -100041,6 +104745,302 @@
         ]
       }
     },
+    "/api/v1/stock-photo-recaps": {
+      "post": {
+        "description": "Ce que Popote voit sur 1 à 3 photos d'une même chose (`kind` : l'intérieur d'un frigo, d'un congélateur ou d'un placard, `fridge` ; un ticket de caisse, `receipt` ; l'emballage d'un produit, `label`) : des produits, sans rien écrire. Chaque ligne dit si elle est vue (`sure`) ou devinée (`guess`) ; aucune n'est cochée d'avance. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits) et « déjà là » (le stock du lieu de la ligne a ce produit), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? ») ; une ligne qui porte un numéro de 8 chiffres ou plus (carte, code-barres, fidélité) n'est jamais rendue. Au-delà de 30 lignes, les 30 premières et `truncated`. Le corps est un formulaire : `kind`, puis 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la photo.",
+        "operationId": "create_stock_photo_recap",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "fridge",
+                      "receipt",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  "photo": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "photo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPhotoRecap"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PopoteResting"
+                }
+              }
+            },
+            "description": "Popote se repose (`popote_au_repos`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimited"
+                }
+              }
+            },
+            "description": "La limite de Popote est atteinte (`limite_assistant`).",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ranger : lire une photo",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
     "/api/v1/stock-recaps": {
       "post": {
         "description": "Ce que Popote comprend d'une phrase (« j'ai rangé 4 yaourts et il reste 200 g de café ») : des plats tout prêts, des produits et des changements de stock, sans rien écrire. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits, dont un plat prend alors les valeurs) et, pour un changement de stock, quel produit du lieu et ce qu'il en reste (`before`), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? »). Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase.",
@@ -101335,7 +106335,26 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Block"
+                  "discriminator": {
+                    "mapping": {
+                      "charges": "#/components/schemas/ChargesBlock",
+                      "fait": "#/components/schemas/FactBlock",
+                      "recapitulatif": "#/components/schemas/RecapBlock"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RecapBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FactBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChargesBlock"
+                    }
+                  ],
+                  "title": "Response Modify Thread Block"
                 }
               }
             },
@@ -101591,7 +106610,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/validations": {
       "post": {
-        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau.",
+        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire.",
         "operationId": "validate_thread_block",
         "parameters": [
           {
@@ -101708,11 +106727,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemeDuBloc"
+                  "$ref": "#/components/schemas/ProblemeDesCharges"
                 }
               }
             },
-            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`) ou le repas a changé (`moment_change`) : avec le bloc.",
+            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas a changé (`moment_change`) ou le Budget refuse une charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

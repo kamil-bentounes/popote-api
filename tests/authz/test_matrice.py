@@ -35,12 +35,20 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from test_routes_de_foyer import (
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_FOYER,
+    SANS_TRANSACTION,
+)
 
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
+from popote_api.infra.photos import PreparedPhoto
 from popote_api.main import ROUTES_PUBLIQUES, create_app
-from popote_api.schemas.recapitulatif import RecapDraft
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -86,6 +94,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
     bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
+    fait: UUID  # un fait `moi` de `moi` que l'assistant retient : le four (version 1)
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
     magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
     oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
@@ -95,6 +104,7 @@ class Monde:
     version_du_dejeuner: int
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
+    brouillon: UUID  # un brouillon de recette lu de `moi`, vide (version 1)
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
     au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
@@ -655,6 +665,36 @@ class LecteurDuRiz:
         return RecapDraft.model_validate(
             {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
         )
+
+
+class LecteurDuRizEnPhoto:
+    """Le modèle d'une photo de placard : quelle que soit la photo, il y voit un paquet de riz."""
+
+    async def read(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        kind: PhotoKind,
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        recap_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> PhotoDraft:
+        riz = {"name": "Riz", "quantity": 1, "unit": "paquet", "place": "pantry", "confidence": "sure"}
+        return PhotoDraft.model_validate({"items": [riz]})
+
+
+def _mon_riz_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is True
+
+
+def _riz_d_un_autre_foyer_pas_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    # « Déjà là » ne lit que le stock du foyer : le riz de `moi` n'est pas dans celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is False
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
 
 
 def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
@@ -1285,6 +1325,31 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.brouillon), "ready")
+
+
+def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : un lien sous son identifiant est refusé avant toute lecture,
+    # chez moi comme chez l'autre foyer, par la même réponse. Le reste est éprouvé de bout en bout dans
+    # `tests/integration/test_recipe_readings_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
@@ -1360,6 +1425,11 @@ def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "session_etat_incompatible"
     assert reponse.json()["state"] == "menu"
+
+
+def _ecoute_deja_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
 
 
 def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -2036,6 +2106,16 @@ def _png() -> bytes:
 
 
 IMAGE = _png()
+FRONTIERE_DU_FORMULAIRE = "frontiere-de-la-matrice"
+FORMULAIRE_D_UNE_PHOTO = (
+    (
+        f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nfridge\r\n'
+        f"--{FRONTIERE_DU_FORMULAIRE}\r\n"
+        'Content-Disposition: form-data; name="photo"; filename="placard.png"\r\n\r\n'
+    ).encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
 
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
@@ -2143,6 +2223,31 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "fil_introuvable"
     assert str(monde.fil) not in reponse.text
+
+
+def _faits_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [fait["id"] for fait in reponse.json()["facts"]] == [str(monde.fait)]
+
+
+def _faits_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["facts"] == []
+
+
+def _fait_corrige(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["value"]) == (str(monde.fait), "micro_ondes")
+
+
+def _fait_oublie(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "fait_introuvable"
+    assert str(monde.fait) not in reponse.text
 
 
 def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
@@ -2434,6 +2539,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _mon_riz_rapproche,
         _riz_d_un_autre_foyer_pas_trouve,
         corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
+    ),
+    ("POST", "/api/v1/stock-photo-recaps"): Cas(
+        lambda _: "/api/v1/stock-photo-recaps",
+        _mon_riz_deja_la,
+        _riz_d_un_autre_foyer_pas_deja_la,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_D_UNE_PHOTO,
     ),
     ("GET", "/api/v1/products/{product_id}"): Cas(
         lambda monde: f"/api/v1/products/{monde.produit}",
@@ -3133,6 +3245,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("GET", "/api/v1/assistant/faits"): Cas(
+        lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
+    ),
+    ("PATCH", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}",
+        _fait_corrige,
+        _fait_introuvable,
+        lambda _: {"value": "micro_ondes"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
+    ),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(
         lambda _: "/api/v1/assistant/transcriptions",
         _assistant_indisponible,
@@ -3211,6 +3337,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_supprimee,
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
+    ),
+    ("PUT", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-readings"): Cas(
+        lambda _: "/api/v1/recipe-readings",
+        _lecture_d_un_brouillon_pris,
+        _lecture_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
@@ -3320,6 +3463,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cuisinier_introuvable,
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _ecoute_deja_rendue,
+        _session_de_cuisine_introuvable,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
@@ -3594,6 +3747,32 @@ def routes_de_v1(app: FastAPI) -> list[tuple[str, str]]:
 
 ROUTES = routes_de_v1(create_app(reglages("local")))
 
+# Parmi les routes sans `PersonneDuFoyer`, celles dont la fonction SQL dit `aucun_foyer` elle-même ; les
+# autres sont les routes de compte, qui marchent sans foyer (0.4ter F11).
+DISENT_AUCUN_FOYER = {
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_TRANSACTION,
+}
+ROUTES_DE_COMPTE = {route for route, raison in SANS_FOYER.items() if raison not in DISENT_AUCUN_FOYER}
+# Parmi celles-là, ces routes ne disent pas `aucun_foyer` : elles répondent à la personne sans foyer comme à
+# celle d'un autre foyer, sans rien du foyer de `moi` (le cas `chez_un_autre_foyer` de la route le vérifie).
+COMME_A_UN_AUTRE_FOYER = {
+    ("GET", "/api/v1/budget/catalog"): "le catalogue des pastilles est le même pour tous",
+    ("GET", "/api/v1/budget/banks"): "la liste des banques est la même pour tous (sans banque : 503)",
+    ("POST", "/api/v1/budget/bank-authorizations"): "sans banque, 503 ; avec elle : test_budget_banque_http",
+    ("POST", "/api/v1/budget/bank-readings"): "sans banque, 503 ; avec elle : test_budget_lecture_http",
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): "une lecture est celle de la personne : 404 sinon",
+    ("GET", "/api/v1/budget/bank-connections"): "ses consentements : la personne n'y lit que les siens",
+    ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): "le consentement d'une autre personne : 404",
+    ("DELETE", "/api/v1/budget/bank-connections/{id}"): "le consentement d'une autre personne : 404",
+    ("GET", "/api/v1/me/invitations"): "ses invitations : la personne n'y lit que celles de son foyer",
+    ("DELETE", "/api/v1/me/invitations/{id}"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/links"): "l'invitation d'un autre foyer : 404",
+}
+
 
 def test_l_enumeration_trouve_des_routes() -> None:
     assert ("GET", "/api/v1/me") in ROUTES
@@ -3601,6 +3780,11 @@ def test_l_enumeration_trouve_des_routes() -> None:
 
 def test_la_matrice_ne_garde_que_des_routes_qui_existent() -> None:
     assert set(MATRICE) <= set(ROUTES)
+
+
+def test_une_route_comme_a_un_autre_foyer_est_une_route_sans_foyer_qui_dit_aucun_foyer() -> None:
+    assert set(COMME_A_UN_AUTRE_FOYER) <= set(SANS_FOYER) - ROUTES_DE_COMPTE
+    assert all(raison.strip() for raison in COMME_A_UN_AUTRE_FOYER.values())
 
 
 def test_une_route_sans_cas_est_vue_par_l_enumeration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3850,6 +4034,13 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     ).fetchone()
     assert abonnement is not None
     fil, bloc = fabrique.fil_et_son_bloc(moi)
+    fait = fabrique.admin.execute(
+        "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
+        " modifie_le) values (%s, %s, 'moi', 'materiel', 'four', now() + interval '6 months', now(), now())"
+        " returning id",
+        (moi.foyer_id, moi.id),
+    ).fetchone()
+    assert fait is not None
     cuisine = _session_de_cuisine(fabrique, moi)
     perso, suggestion = _perso_de(fabrique, moi)
     aliment_du_foyer = fabrique.admin.execute(
@@ -3952,6 +4143,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    brouillon = uuid4()
+    fabrique.admin.execute(
+        "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
+        " values (%s, %s, %s, 'ready', 'text', '{}')",
+        (brouillon, moi.foyer_id, moi.id),
+    )
     aliment = fabrique.admin.execute(
         "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
         " returning id",
@@ -3996,10 +4193,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         abonnement=abonnement[0],
         fil=fil,
         bloc=bloc,
+        fait=fait[0],
         complement=complement,
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
+        brouillon=brouillon,
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
         calcul=_calcul_echoue_de(fabrique, cuisine),
@@ -4071,6 +4270,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
@@ -4107,6 +4307,28 @@ class TestMatriceParRoute:
             content=cas.octets,
         )
         cas.chez_un_autre_foyer(monde, reponse)
+
+    async def test_sans_foyer(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde, methode: str, chemin: str
+    ) -> None:
+        cas = _cas(methode, chemin)
+        reponse = await client.request(
+            methode,
+            cas.chemin(monde),
+            headers=cookie(fabrique.session(fabrique.compte())) | _entetes(methode, cas, monde),
+            json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
+        )
+        assert str(monde.moi.id) not in reponse.text
+        if (methode, chemin) in ROUTES_DE_COMPTE:
+            assert reponse.status_code < 500, reponse.text
+            probleme = reponse.headers.get("content-type", "").startswith("application/problem+json")
+            assert not probleme or reponse.json()["code"] != "aucun_foyer"
+        elif (methode, chemin) in COMME_A_UN_AUTRE_FOYER:
+            cas.chez_un_autre_foyer(monde, reponse)
+        else:
+            assert reponse.status_code == 403, reponse.text
+            assert reponse.json()["code"] == "aucun_foyer"
 
     async def test_sans_session(
         self, client: httpx.AsyncClient, monde: Monde, methode: str, chemin: str
