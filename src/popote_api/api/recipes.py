@@ -55,6 +55,7 @@ from popote_api.schemas.recipes import (
     SheetIngredient,
     StalePreference,
     ValuesUnknown,
+    named_appliance,
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
@@ -310,7 +311,7 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
         time_origin=(
             time_origin_from_duration_source(row["duration_source"]) if origin is None else TimeOrigin(origin)
         ),
-        appliance_type=row["appliance_type"],
+        appliance_type=named_appliance(row["appliance_type"]),
         temperature_c=row["temperature_c"],
         needs_check=row["needs_check"],
         learned_from=row["learned_from"],

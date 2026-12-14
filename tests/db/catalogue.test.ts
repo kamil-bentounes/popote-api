@@ -69,10 +69,10 @@ describe('le temps actif', () => {
     expect([...r.appliances]).toEqual(['four'])
   })
 
-  it('retombe à zéro quand il ne reste aucune étape', async () => {
+  it('redevient inconnu quand il ne reste aucune étape : zéro minute se lirait « Rapide »', async () => {
     await admin().from('recipe_step').delete().eq('recipe_id', recette)
     const r = await relis()
-    expect(Number(r.active_time_min)).toBe(0)
+    expect(r.active_time_min).toBeNull()
     expect(r.step_count).toBe(0)
     expect([...r.appliances]).toEqual([])
   })

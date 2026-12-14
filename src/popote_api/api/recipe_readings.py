@@ -70,7 +70,6 @@ from popote_api.schemas.recipe_drafts import (
     STEPS_MAX,
     TEMPERATURE_MAX,
     TITLE_MAX,
-    Appliance,
     DraftContent,
     FailedContent,
     ReadingFailure,
@@ -85,6 +84,7 @@ from popote_api.schemas.recipe_readings import (
     RecipeReading,
     TextReading,
 )
+from popote_api.schemas.recipes import named_appliance
 from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
 
 router = APIRouter(prefix="/recipe-readings", tags=["cuisiner"], route_class=RouteSansTransaction)
@@ -261,21 +261,12 @@ def _step(step: ReadRecipeStep) -> StoredStep:
         nature=step.nature,
         minutes=step.minutes if timed else None,
         time_origin=step.time_origin if timed else None,
-        appliance_type=_appliance(step.appliance),
+        appliance_type=named_appliance(step.appliance),
         temperature_c=step.temperature_c
         if step.temperature_c is not None and 0 <= step.temperature_c <= TEMPERATURE_MAX
         else None,
         cooks=step.cooks,
     )
-
-
-def _appliance(code: str | None) -> Appliance | None:
-    """Le brouillon ne nomme que le four et les plaques ; un autre appareil reste dans le texte de l'étape."""
-    match code:
-        case "four" | "plaques":
-            return code
-        case _:
-            return None
 
 
 def _status(row: Mapping[str, Any] | None) -> Mapping[str, Any]:

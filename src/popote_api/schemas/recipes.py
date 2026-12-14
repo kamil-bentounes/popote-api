@@ -14,6 +14,17 @@ PROVENANCE = (
     "`catalogue` : du catalogue partagé ; `added` : ajoutée par le foyer ; `invented` : inventée pour "
     "le foyer."
 )
+Appliance = Literal["four", "plaques"]
+
+
+def named_appliance(code: str | None) -> Appliance | None:
+    """Une recette ne nomme que le four et les plaques ; un autre appareil (blender, autocuiseur…) reste dans
+    le texte de son étape."""
+    match code:
+        case "four" | "plaques":
+            return code
+        case _:
+            return None
 
 
 class RecipeItem(Sortie):
@@ -54,7 +65,7 @@ class RecipeStep(Sortie):
     )
     minutes: int | None = Field(description="À l'échelle des parts choisies, selon la règle de l'étape.")
     time_origin: TimeOrigin | None
-    appliance_type: Literal["four", "plaques"] | None
+    appliance_type: Appliance | None
     temperature_c: int | None
     needs_check: bool = Field(description="Une valeur de l'étape est à vérifier.")
     learned_from: int | None = Field(
