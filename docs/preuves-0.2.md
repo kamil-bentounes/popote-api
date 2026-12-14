@@ -427,10 +427,18 @@ base. `auto_explain` (avec `log_nested_statements`) montre que `private.repas_ef
 
 Une base qui ne porte qu'un foyer ne le voit pas : la mesure du 11/12 (p95 16,3 ms) tournait sur une base vide.
 Avec 50 foyers chargés, un appel lisait 71 408 pages au lieu de 2 003. La migration 0607 ajoute l'index
-`meal_extra (meal_slot_id)` et lit la barquette d'une case par sa clé. Désormais,
-`tests/integration/test_today_perf.py` compte les pages lues par l'écran, seul puis entouré de voisins (2 000
-extras et 2 000 barquettes d'un autre foyer) : le test échoue sans l'index (+7 392 pages) et sans la lecture
-par clé (+1 622 pages).
+`meal_extra (meal_slot_id)` et lit la barquette d'une case par sa clé.
+
+Restait un parcours de toutes les cases de la base, par intermittence : les tâches du jour joignent les parts
+d'un foyer (`private.parts_*`, 0272), que le planificateur compte 1 000 lignes comme toute fonction qui rend une
+table, et choisissait alors de hacher `meal_slot` en entier. La migration 0608 les estime à 20 lignes.
+
+`tests/integration/test_today_perf.py` compte, table par table, les lignes lues par l'écran, seul puis entouré
+de voisins (365 cases, 2 000 extras et 2 000 barquettes d'un autre foyer) ; il tolère 100 lignes de plus. Le
+compte des pages, mesuré d'abord, suivait les bascules de plan sur les seules lignes du foyer (de 1 977 à 6 327
+pages à données égales) ; celui des lignes ne bouge que de 6 entre deux plans. Le test échoue sans l'index
+(+206 000 lignes de `meal_extra`) et sans 0608 (+365 lignes de `meal_slot`, à chacun des 8 passages alternés,
+contre aucun avec 0608).
 
 Avant et après (14/12/2026), sur la même pile locale et avec le même banc : 25 foyers « Aujourd'hui » et 25
 foyers Budget chargés comme ci-dessus, 50 lecteurs, une lecture toutes les 6 s pendant 2 minutes, k6 2.4.0,
