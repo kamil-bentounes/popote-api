@@ -80,7 +80,7 @@ def _describe(param: ModelParam) -> str:
             return f"`{param.name}` (un entier de {param.minimum} à {param.maximum})"
 
 
-def _choice_schema(catalogue: Catalogue) -> type[BaseModel]:
+def choice_schema(catalogue: Catalogue) -> type[BaseModel]:
     """La sortie stricte : l'écran dans l'énumération générée, chaque paramètre présent et nul s'il manque."""
     params: dict[str, Any] = {
         param.name: (
@@ -100,7 +100,7 @@ def _choice_schema(catalogue: Catalogue) -> type[BaseModel]:
     )
 
 
-def _system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date) -> str:
+def navigation_system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date) -> str:
     """Les consignes et les seuls écrans ouverts à la personne : le modèle ne voit pas les autres."""
     lines: list[str] = []
     for screen in catalogue.screens:
@@ -117,7 +117,7 @@ def _system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date)
     )
 
 
-def _model_choice(output: BaseModel) -> Choice | None:
+def model_choice(output: BaseModel) -> Choice | None:
     data = output.model_dump(mode="json")
     if data["screen"] is None:
         return None
@@ -127,27 +127,52 @@ def _model_choice(output: BaseModel) -> Choice | None:
     return Choice(screens=screens, sure=data["confidence"] >= CONFIDENCE_FLOOR, params=data["params"])
 
 
-def _search_choice(found: list[Screen]) -> Choice | None:
+def search_choice(catalogue: Catalogue, demand: str, viewer: Viewer) -> Choice | None:
+    """Sans modèle : les écrans du catalogue dont la demande porte le nom."""
+    found = catalogue.search(demand, viewer)
     if not found:
         return None
     return Choice(screens=[screen.id for screen in found[:2]], sure=len(found) == 1, params={})
 
 
-def _go(screen: Screen, proposed: dict[str, Any], context: NavigationContext) -> Go:
-    params = screen.settle_params(proposed, context.viewer, context.today)
+def rule_choice(catalogue: Catalogue, demand: str) -> Choice | None:
+    """Ce qui se trouve sans modèle : un mot de bug ou un nom exact."""
+    screen = catalogue.by_keyword(demand) or catalogue.exact(demand)
+    return None if screen is None else Choice(screens=[screen.id], sure=True, params={})
+
+
+def navigation_message(demand: str, member_names: tuple[str, ...]) -> Message:
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
+
+
+def settle(choice: Choice | None, catalogue: Catalogue, viewer: Viewer, today: date) -> Go | Ask | None:
+    """Un écran ouvert à la personne et des paramètres valides, jamais devinés ; deux écrans sans certitude
+    sont une question."""
+    if choice is None:
+        return None
+    screens = [catalogue.screen(screen_id) for screen_id in choice["screens"]]
+    if choice["sure"] and screens[0].opens_for(viewer):
+        return _go(screens[0], choice["params"], viewer, today)
+    reachable = [screen for screen in screens if screen.opens_for(viewer)]
+    if len(reachable) == 2:
+        choices = [_go(screen, choice["params"], viewer, today) for screen in reachable]
+        return Ask(type="ask", question=QUESTION, choices=choices)
+    return None
+
+
+def _go(screen: Screen, proposed: dict[str, Any], viewer: Viewer, today: date) -> Go:
+    params = screen.settle_params(proposed, viewer, today)
     return Go(type="go", screen=screen.id, title=screen.title, params=params)
 
 
 def build_navigate_graph(
     router: Structurer, catalogue: Catalogue
 ) -> CompiledStateGraph[NavigationState, NavigationContext, NavigationState, NavigationState]:
-    schema = _choice_schema(catalogue)
+    schema = choice_schema(catalogue)
     prompt = Template(PROMPT_PATH.read_text(encoding="utf-8"))
 
     def resolve(state: NavigationState) -> NavigationState:
-        demand = state["demand"]
-        screen = catalogue.by_keyword(demand) or catalogue.exact(demand)
-        return {"choice": None if screen is None else Choice(screens=[screen.id], sure=True, params={})}
+        return {"choice": rule_choice(catalogue, state["demand"])}
 
     def after_resolve(state: NavigationState) -> Literal["choose", "validate"]:
         return "choose" if state["choice"] is None else "validate"
@@ -156,7 +181,6 @@ def build_navigate_graph(
         context = runtime.context
         household = context.viewer.household
         if household is not None:
-            demand = Pseudonyms(context.member_names).mask(state["demand"])
             request = Request(
                 graph="naviguer",
                 node="choisir",
@@ -164,28 +188,18 @@ def build_navigate_graph(
                 household_id=household,
                 person_id=context.person,
                 turn_id=context.turn,
-                system=_system(prompt, catalogue, context.viewer, context.today),
-                messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, demand)),)),),
+                system=navigation_system(prompt, catalogue, context.viewer, context.today),
+                messages=(navigation_message(state["demand"], context.member_names),),
                 member_names=context.member_names,
             )
             outcome = await router.structure(request, schema)
             if isinstance(outcome, Served):
-                return {"choice": _model_choice(outcome.value.value)}
-        return {"choice": _search_choice(catalogue.search(state["demand"], context.viewer))}
+                return {"choice": model_choice(outcome.value.value)}
+        return {"choice": search_choice(catalogue, state["demand"], context.viewer)}
 
     def validate(state: NavigationState, runtime: Runtime[NavigationContext]) -> NavigationState:
-        choice = state["choice"]
-        if choice is None:
-            return {"action": None}
         context = runtime.context
-        screens = [catalogue.screen(screen_id) for screen_id in choice["screens"]]
-        if choice["sure"] and screens[0].opens_for(context.viewer):
-            return {"action": _go(screens[0], choice["params"], context)}
-        reachable = [screen for screen in screens if screen.opens_for(context.viewer)]
-        if len(reachable) == 2:
-            choices = [_go(screen, choice["params"], context) for screen in reachable]
-            return {"action": Ask(type="ask", question=QUESTION, choices=choices)}
-        return {"action": None}
+        return {"action": settle(state["choice"], catalogue, context.viewer, context.today)}
 
     graph = StateGraph(NavigationState, context_schema=NavigationContext)
     graph.add_node("resolve", resolve)
