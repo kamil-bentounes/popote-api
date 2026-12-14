@@ -66,9 +66,11 @@ class Refusal(StrEnum):
 class PhotoRefused(Exception):
     """Le formulaire ou une de ses photos est refusé ; `errors.installe` en fait un problème HTTP."""
 
-    def __init__(self, reason: Refusal) -> None:
+    def __init__(self, reason: Refusal, max_photos: int = MAX_PHOTOS) -> None:
         super().__init__(reason.value)
         self.reason = reason
+        # Combien la route en lit : le refus dit combien en envoyer.
+        self.max_photos = max_photos
 
 
 @dataclass(frozen=True)
@@ -125,13 +127,15 @@ def _fitted_size(width: int, height: int) -> tuple[int, int]:
     return math.ceil(width * scale), math.ceil(height * scale)
 
 
-async def read_photo_form(request: Request, text_fields: frozenset[str]) -> PhotoForm:
-    """Lit un `multipart/form-data` (1 à `MAX_PHOTOS` photos, champs `text_fields`) et prépare les photos.
+async def read_photo_form(
+    request: Request, text_fields: frozenset[str], max_photos: int = MAX_PHOTOS
+) -> PhotoForm:
+    """Lit un `multipart/form-data` (1 à `max_photos` photos, champs `text_fields`) et prépare les photos.
 
     Les parties vont dans des tampons en mémoire (jamais `UploadFile`, qui déborde sur le disque au-delà
     de 1 Mio). Une photo de trop ou trop grosse est refusée dès qu'elle se présente, avant tout décodage.
     """
-    parser_state = _FormState(text_fields)
+    parser_state = _FormState(text_fields, max_photos)
     parser = MultipartParser(_boundary(request), parser_state.callbacks())
     try:
         async for chunk in request.stream():
@@ -164,6 +168,7 @@ class _FormState:
     """Ce que les rappels de `MultipartParser` ont lu, partie après partie."""
 
     text_fields: frozenset[str]
+    max_photos: int
     fields: dict[str, str] = field(default_factory=dict)
     photos: list[BytesIO] = field(default_factory=list)
     ended: bool = False
@@ -208,8 +213,8 @@ class _FormState:
             raise PhotoRefused(Refusal.MALFORMED)
         self._target = BytesIO()
         if name == PHOTO_FIELD.encode():
-            if len(self.photos) == MAX_PHOTOS:
-                raise PhotoRefused(Refusal.TOO_MANY)
+            if len(self.photos) == self.max_photos:
+                raise PhotoRefused(Refusal.TOO_MANY, self.max_photos)
             self.photos.append(self._target)
             self._limit, self._text_name = PHOTO_MAX_BYTES, None
             return

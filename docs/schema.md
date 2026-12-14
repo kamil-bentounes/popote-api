@@ -290,8 +290,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `is_service_role()` | `session_user = 'popote_internal'`, ou `session_user = 'authenticator'` avec le claim JWT `role = service_role` (branche retirée à J+2). Voir `docs/securite.md` § 5.1. |
 | `mon_email()` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `authenticated` seul (0134). L'adresse de `auth.uid()`, ou `NULL` : `user_profile` n'a pas d'e-mail et `authenticated` ne lit pas `auth.users`. Aucun paramètre : on ne peut demander que la sienne. Sert `GET /api/v1/me`. |
 | `session_personne(p_hash bytea)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul** (0133). La personne d'une session de connexion valide, ou `NULL` ; repousse l'échéance au plus une fois toutes les 5 minutes. Table `login_session` : hors des trois classes, RLS activée sans politique, aucun droit à aucun rôle de l'application (seuls les rôles de maintenance de Supabase, qui contournent la RLS, la lisent : elle ne garde que des empreintes SHA-256). Voir `docs/securite.md` § 4. |
+| `la_session_est_fermee(p_hash bytea)` | 0524, `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` **seul**, lecture. Vrai si la session de ce jeton a été fermée (`revoked_at`) et que sa personne n'est ni bannie ni supprimée. L'API ne l'appelle que pour une session refusée : `401 session_fermee` au lieu de `401 pas_de_session`. Voir `docs/securite.md` § 4.4. |
 | `private.purge_invite_link(p_now, p_lot)` | Efface les liens dont la fin de vie (la première de l'échéance, de la révocation, de l'acceptation) date de plus de 30 jours ; par lots ; `pg_cron` `invite-link-purge` à 03 h 29 UTC, gardé comme 0126. |
-| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151 et 0152 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, 60 min fixes). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
+| `prend_les_creneaux_de_connexion(p_couple, p_account, p_ip, …)`, `libere_le_couple(p_couple, p_account)` | 0151, 0152 et 0523 (`login_throttle.last_success_at` : couple connu 30 jours, que le compte entier bloqué n'arrête pas), `SECURITY DEFINER`, `search_path = ''`, `popote_api` et `service_role` seuls. Limites de connexion : l'IP, le compte entier lu, le couple (compte, IP) puis le compte entier compté (20 refus en 24 h, puis 60 min qui doublent jusqu'à 24 h : 0523, `private.prend_un_creneau_du_compte_entier`). Scopes `couple` et `compte_entier` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.3. |
 | `consomme_invitation(p_hash)`, `rend_invitation(p_id)`, `termine_invitation(p_id, p_person)`, `reserve_reprise(p_key)`, `libere_reprise(p_key)`, `prend_un_creneau_invitation(p_scope, p_key, p_limit, p_window_s)` | 0144, `SECURITY DEFINER`, `search_path = ''`. Acceptation d'un lien (T13) : `prend_un_creneau_invitation` pour `popote_api` et `service_role`, les autres pour `service_role` seul (`etat_invitation` et `compte_pour_email` sont retirées par 0521). `consomme_invitation` : un seul `update` atomique. Table `reprise_en_cours` (réservation de 60 s par clé HMAC d'adresse), RLS forcée, sans droit. Scopes `invitation_ip` et `invitation_link` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.10. |
 | `journalise(p_kind, p_person, p_session, p_invitation, p_account_key, p_ip_hash, p_request_id)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` et `service_role` (le rôle courant, pas `popote_internal`), jamais par `authenticated` (0136). Écrit une ligne de `security_event` (liste fermée de types ; clés HMAC de 32 octets, jamais d'e-mail ni d'IP). La table : RLS forcée, sans politique, aucun droit. Aide interne `private.ecrit_evenement` et purge `private.purge_journal_securite(p_now, p_lot)` dans le schéma `private`, fermé à tout rôle applicatif ; purge quotidienne par `pg_cron` (échecs de connexion 90 jours, le reste 1 an). Voir `docs/securite.md` § 4.2. |
 | `tg_class_b_guard` | `BEFORE UPDATE` sur les 4 tables de classe B. Pose la traçabilité, refuse les lignes sûres d'une recette du catalogue (celles d'une recette du foyer se corrigent, 0502). Générique via `to_jsonb(old) ? 'confidence'`. |
@@ -1023,6 +1024,18 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
 
+## Régler en parlant (migration 0542, plan Foyer et réglages G22)
+
+Le genre de bloc `reglage` (`ia_bloc_genre_check`) : sa charge porte l'une des quatre actions de 0541, et `de`,
+`a`, `effet` tels que la base les a rendus. `public.ia_recapitule_un_reglage(demande)` (`security definer`,
+`execute` à `authenticated` seul) rend, pour `auth.uid()`, l'action complète avec `de`, `a` et `effet` : une
+valeur que la personne n'a pas dite (un objectif, un repas) et le jour d'effet sont repris du réglage du moment ;
+nul pour un objectif dont une valeur manque ou serait reprise hors des bornes ; `22023` pour une demande mal
+formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un_reglage` avec l'identifiant du
+bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
+passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
+fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
+
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
 `ia_voix_du_jour (household_id, debut_jour, dites)` : les réponses dites par la voix de Popote, par foyer et
@@ -1609,8 +1622,8 @@ courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni mon
 
 | Fonction | Ce qu'elle rend |
 |---|---|
-| `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
-| `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
+| `ia_lit_ma_journee(p_day, p_qui)` | La journée de `p_qui` : `moi` (par défaut) ou `l_autre`, l'autre membre du foyer courant (`private.ia_personne_lue`, 0471 ; `ia_pas_d_autre_membre` s'il n'y en a pas, `ia_qui_invalide` pour toute autre valeur). `day` (aujourd'hui si nul), `not_noted` (nul pour l'autre : son jour « pas noté » reste à lui), `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
+| `ia_lit_la_semaine(p_from, p_qui)` | `p_qui` comme `ia_lit_ma_journee`. `from` (aujourd'hui si nul) et sept `days` : `mine` (les repas de la personne lue : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
 | `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324). |
 
 Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
@@ -1779,6 +1792,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.72.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 

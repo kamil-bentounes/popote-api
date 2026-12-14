@@ -18,16 +18,17 @@
 tools:
   lire_ma_journee:
     description: >-
-      Lit une journée de la personne qui parle : ses repas, ses extras, ses totaux d'énergie (kcal) et de
-      protéines (g), et ses objectifs. Aujourd'hui sans jour donné.
+      Lit une journée de la personne qui parle, ou de l'autre membre du foyer avec qui = l_autre : ses repas,
+      ses extras, ses totaux d'énergie (kcal) et de protéines (g), et ses objectifs. Aujourd'hui sans jour
+      donné.
     level: L
     graphs: [repondre]
     rows: 10
     tokens: 1500
   lire_la_semaine:
     description: >-
-      Lit sept jours à partir d'un jour : les repas de la personne qui parle, et les plats prévus du foyer
-      avec le nombre de personnes qui les mangent.
+      Lit sept jours à partir d'un jour : les repas de la personne qui parle (ou de l'autre membre du foyer
+      avec qui = l_autre), et les plats prévus du foyer avec le nombre de personnes qui les mangent.
     level: L
     graphs: [repondre]
     rows: 5
@@ -75,6 +76,18 @@ tools:
       Propose de retenir un goût, une habitude de repas, un matériel ou un rythme de cuisine que la personne
       vient de dire ; elle le valide ou non. Jamais une allergie, une intolérance, un soin, un régime ou une
       croyance : ils ne se retiennent pas.
+    level: N
+    graphs: [repondre]
+    rows: 1
+    tokens: 100
+  # Ne fait que proposer : le récapitulatif vient du serveur, et la personne le valide d'un toucher (spec Foyer
+  # § 9.4). Les actions T81 et T84 restent `reserve` : leur écriture n'est pas un outil du modèle.
+  proposer_reglage:
+    description: >-
+      Propose à la personne qui parle de changer l'un de ses propres réglages : ses objectifs, un sujet de
+      notifications, les repas à remplir ou sa couleur. N'écrit rien : l'appli lui montre le changement, et
+      elle seule le valide. Rien d'autre ne se règle ainsi (le nom du foyer, les appareils, le mail, la
+      banque, les objectifs de l'autre) : pour ceux-là, propose leur écran.
     level: N
     graphs: [repondre]
     rows: 1

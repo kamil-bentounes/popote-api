@@ -105,8 +105,9 @@ MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     "repondre": (
-        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ou ce qu'elle veut "
-        "que Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine)"
+        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ce qu'elle veut que "
+        "Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine), ou un "
+        "de ses réglages (objectifs, notifications, repas à remplir, couleur)"
     ),
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
@@ -289,11 +290,13 @@ def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
 
 
 def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
-    """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un repas, « Tout est
-    noté. », combien de choses, et ce qui reste de la journée quand il est d'aujourd'hui et qu'un objectif est
-    posé."""
+    """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un réglage, « C'est
+    réglé. » ; des charges ou un repas, « Tout est noté. », combien de choses, et ce qui reste de la journée
+    quand le repas est d'aujourd'hui et qu'un objectif est posé."""
     if "fait" in effect:
         return [Segment(t="gras", v="C'est retenu.")]
+    if "reglage" in effect:
+        return [Segment(t="gras", v="C'est réglé.")]
     segments = [Segment(t="gras", v="Tout est noté.")]
     match effect.get("charges"):
         case [_]:

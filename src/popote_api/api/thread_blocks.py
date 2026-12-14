@@ -55,6 +55,8 @@ _REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "bloc_expire": (410, "Ce bloc est échu à minuit : redemande à Popote."),
     "bloc_incomplet": (422, "Il manque une donnée à ce bloc : complète-le avant de valider."),
     "moment_change": (409, "Le repas a changé depuis : le récapitulatif se recompose."),
+    "reglage_change": (409, "Ce réglage a changé depuis : le bloc se recompose."),
+    "couleur_prise": (409, "Cette couleur vient d'être prise : choisis-en une autre."),
 }
 _REFUSALS_409: Final = "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`)"
 _CHARGE_REFUSALS: Final[Mapping[ChargeRefusal, str]] = {
@@ -92,16 +94,20 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
         "validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») "
         "vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas "
         "a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le "
-        "serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes "
-        "ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi "
-        "(`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire."
+        "serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `reglage` applique le "
+        "réglage (« C'est réglé. ») ; s'il a changé depuis le bloc (`409 reglage_change`), ou si la couleur "
+        "vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même. Un bloc "
+        "`charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 "
+        "charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à "
+        "redire."
     ),
     response_model=BlockValidated,
     responses={
         404: {"model": ProblemeDuBloc, "description": "Bloc introuvable (`bloc_introuvable`)."},
         409: {
             "model": ProblemeDesCharges,
-            "description": f"{_REFUSALS_409}, le repas a changé (`moment_change`) ou le Budget refuse une "
+            "description": f"{_REFUSALS_409}, le repas ou le réglage a changé (`moment_change`, "
+            "`reglage_change`), la couleur vient d'être prise (`couleur_prise`) ou le Budget refuse une "
             "charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
         },
         410: {"model": ProblemeDuBloc, "description": "Le bloc est échu (`bloc_expire`), avec lui."},
@@ -136,7 +142,9 @@ async def validate_block(
     block = block_from_row(row)
     if issue == "a_recomposer":
         tasks.add_task(_recompose, request.app.state.base, member.foyer, member.personne.id, row)
-        return _refused(request, "moment_change", block)
+        # Un récapitulatif dit toujours `moment_change` ; un réglage dit son motif.
+        reason = block.recompose_reason if block.kind == "reglage" else None
+        return _refused(request, reason or "moment_change", block)
     if issue in _REFUSALS:
         return _refused(request, issue, block)
     if issue == "charges_refusees":
@@ -242,7 +250,7 @@ async def modify_block(
         thread=id,
         block=block_id,
         version=body.version,
-        recap=recomposed,
+        content=recomposed,
     )
     if modified.block is None:
         raise _block_not_found()

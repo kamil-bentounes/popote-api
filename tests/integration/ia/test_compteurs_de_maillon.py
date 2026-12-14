@@ -12,6 +12,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from _fabrique import Fabrique
+from _ia import instance_locked
 from psycopg import sql
 
 from popote_api.ia import maillons
@@ -45,19 +46,21 @@ def select(admin: psycopg.Connection[tuple[Any, ...]], query: LiteralString) -> 
 
 @pytest.fixture
 def link(fabrique: Fabrique) -> Iterator[str]:
-    """Un maillon à soi, borné à 2 requêtes par minute ; ses lignes partent avec le test."""
+    """Un maillon à soi, borné à 2 requêtes par minute ; ses lignes partent avec le test. Publier le miroir
+    efface toutes les limites : le verrou tient les publications des autres processus à l'écart."""
     name = f"groq/essai-{uuid4().hex[:12]}"
     admin = fabrique.admin
-    admin.execute(
-        "insert into public.ia_maillon_limite (maillon, unite, fenetre, plafond)"
-        " values (%s, 'requests', 'minute', 2)",
-        (name,),
-    )
-    yield name
-    for table in ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat"):
+    with instance_locked(admin):
         admin.execute(
-            sql.SQL("delete from {} where maillon = %s").format(sql.Identifier("public", table)), (name,)
+            "insert into public.ia_maillon_limite (maillon, unite, fenetre, plafond)"
+            " values (%s, 'requests', 'minute', 2)",
+            (name,),
         )
+        yield name
+        for table in ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat"):
+            admin.execute(
+                sql.SQL("delete from {} where maillon = %s").format(sql.Identifier("public", table)), (name,)
+            )
 
 
 def expected_chains(config: LlmConfig) -> list[tuple[Any, ...]]:

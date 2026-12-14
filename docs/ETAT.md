@@ -1,31 +1,47 @@
-# État de l'API à la fin de l'étape 0.3 (13/11/2026)
+# État de l'API (14/12/2026)
 
-## Ce que fait l'API
+Court par choix : le détail est dans les documents cités.
 
-- **Socle HTTP** : erreurs `problem+json` (RFC 9457), journal JSON et trace W3C, limites de taille, de type et
-  de délai, débit par adresse puis par personne, garde du relais et de l'origine, `Idempotency-Key` sur les
-  `POST`, `ETag` et requêtes conditionnelles, pagination par curseur, formats communs, contrat `openapi.json`
-  gardé en CI. Règles : [`normes-api.md`](normes-api.md).
-- **Base** : deux pools (`popote_api`, `popote_internal`), contextes personne et service par `set local role`,
-  erreurs de la base traduites, nouvelle porte du service (migration 0131). Règles : [`securite.md`](securite.md) § 5.1.
-- **Session** : lecture de la session de connexion, `/api/v1` fermé sans session ; seule route métier :
-  `GET /api/v1/me`, avec l'amorce de la matrice d'autorisation (`tests/authz/`).
-- **Routes internes** : `/internal/*` signées par HMAC (`X-Popote-Signature`) ; aucune route réelle encore.
-- **Essai** : migrations appliquées par la CI (`migre-essai`), image déployée ; `GET /api/v1/me` sans cookie
-  rend `401` en `problem+json` avec `WWW-Authenticate`, à travers le relais.
-- **Preuve sur le pooler de l'essai** : [`preuves-0.2.md`](preuves-0.2.md), preuve 3.
+## Le socle (étapes 0.2 à 0.4ter)
 
-## Ce qui reste à Kamil
+- **HTTP** : `problem+json`, journal JSON et trace W3C, limites de taille, de type et de délai, débit par adresse puis
+  par personne, `Idempotency-Key`, `ETag`, pagination par curseur, contrat `openapi.json` gardé en CI
+  ([`normes-api.md`](normes-api.md)).
+- **Base** : deux pools (`popote_api`, `popote_internal`) par Supavisor, contextes personne et service, migrations
+  appliquées sur l'essai par la CI (`migre-essai`) avant le déploiement ([`exploitation.md`](exploitation.md) § 5.3).
+- **Connexion sans mot de passe** (0.4bis) : code par mail (Scaleway TEM), clés d'accès, invitation par mail,
+  appareils, réauthentification, suppression du compte ; plus aucun mot de passe lu ni vérifié. Ce qui est accepté et
+  la grille ASVS : [`securite.md`](securite.md) § 4.
+- **Le foyer** (0.4ter) : rôles, départ et retrait d'une personne, export de ses données, nouveau lien d'invitation.
 
-1. Poser les secrets du conteneur d'essai : `~/PERSO/sauvegardes-popote/outils-prod/pose_env_conteneur_essai.py`
-   (`POPOTE_DATABASE_URL_INTERNAL`, `POPOTE_INTERNAL_SECRET`) ; sans eux le conteneur d'essai ne démarre pas à jour.
-2. Décider D4 (suivi des erreurs : `suivi.signale` est une prise sans effet) et D6 (fournisseur de mails).
-3. Rejeu complet des suites de contextes sur le pooler : demande une adresse d'administration de l'essai pour
-   semer les données fictives (voir la preuve 3) ; non fournie, donc non faite.
+## Les preuves de 0.2 ([`preuves-0.2.md`](preuves-0.2.md))
 
-## Ce qui part en 0.4
+Cinq sur six faites : réveil (l'essai n'a jamais été mis en pause), Supavisor, relais, démarrage à froid (5 à 7 s ;
+D1 bis : pas d'instance allumée en permanence), sauvegarde et restauration. La preuve 1 (clés historiques) attend le
+jeton de gestion de Supabase.
 
-Connexion : contexte « connexion » de la base (#83), journal de sécurité et clés HMAC (#84), vérification du mot
-de passe en base (#85), invitation, réinitialisation, appareils, suppression.
-Plus tard : fermer `execute` de `PUBLIC` sur 21 fonctions de déclencheur (#37, 0.7), rôle de lecture pour la
-sauvegarde (#35, 0.7).
+## Les mondes
+
+Aujourd'hui, Semaine et Frigo, Cuisiner, Budget (cœur et banque), réglages du foyer, assistant et notifications push
+ont leurs routes ; leurs preuves de bout en bout et en 100 ms sont dans [`preuves-0.2.md`](preuves-0.2.md), leurs
+règles dans [`budget.md`](budget.md), [`ia.md`](ia.md) et [`securite.md`](securite.md).
+
+## Le parcours « Entrer » (popote-web)
+
+Revue « œil frais » faite (E8) : ses corrections sont dans popote-web #523. Deux points attendent une décision. Le
+premier : retenir sur l'appareil qu'il connaît une clé, pour « Content de te revoir » après réouverture. Le second :
+distinguer, par un `code` de la `401`, une session fermée ailleurs d'une session expirée.
+
+## Ce qui attend Kamil
+
+1. **D4**, le suivi des erreurs : `suivi.signale` reste une prise sans effet.
+2. Le jeton de gestion de Supabase pour la preuve 1, puis la clé TEM de la prod avant la bascule (sans mail, plus de
+   première connexion).
+3. Rejouer dans Playwright, au premier domaine de 0.5, la connexion par code, par clé, l'invitation par mail et les
+   appareils, sur l'essai (`ops/parcours_sans_mot_de_passe.py` en donne la version API).
+
+## Après la bascule
+
+Contractions (J+2, [`exploitation.md`](exploitation.md) § 11) : hachages d'`auth.users` et `password_set`, fonctions de
+créneaux de 0138, verrouillage de Supabase Auth ; `execute` de `PUBLIC` sur les fonctions de déclencheur et rôle de
+lecture de la sauvegarde (0.7).
