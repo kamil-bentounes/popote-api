@@ -6964,6 +6964,7 @@
           "recipes",
           "facts",
           "allergies",
+          "tastes",
           "photos",
           "voice"
         ],
@@ -105707,7 +105708,7 @@
     },
     "/api/v1/recipe-inventions": {
       "post": {
-        "description": "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en contenir sans qu'on le sache) et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé (`409 invention_non_tenue`, avec `why` et l'aliment en cause, `food`). Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle.",
+        "description": "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé (`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou `implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle.",
         "operationId": "invent_recipe",
         "requestBody": {
           "content": {

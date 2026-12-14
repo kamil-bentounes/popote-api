@@ -337,6 +337,8 @@ class DataCategory(StrEnum):
     RECIPES = "recipes"
     FACTS = "facts"
     ALLERGIES = "allergies"
+    # Végétarien, plus protéiné : l'union des membres du foyer.
+    TASTES = "tastes"
     PHOTOS = "photos"
     VOICE = "voice"
 
@@ -354,6 +356,7 @@ READ_IN_APP: Final = (
     DataCategory.RECIPES,
     DataCategory.FACTS,
     DataCategory.ALLERGIES,
+    DataCategory.TASTES,
 )
 # Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
 # plus du texte libre.
@@ -366,6 +369,7 @@ SENT: Final = (
     DataCategory.SHOPPING,
     DataCategory.RECIPES,
     DataCategory.FACTS,
+    DataCategory.TASTES,
     DataCategory.PHOTOS,
     DataCategory.VOICE,
 )

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from popote_api.domain.recipes.invention import EXCLUDED_TITLES_MAX, WISH_MAX, Scope, Why
 from popote_api.domain.recipes.reading import Failure, Written
+from popote_api.domain.tastes import Tastes
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import REDACTED_CONTACT, GuardedClient
 from popote_api.ia.graphes.inventer_une_recette import (
@@ -254,6 +255,7 @@ async def test_la_reprise_pour_un_allergene_dit_l_aliment_sans_parler_d_allergie
     ("correction", "said"),
     [
         (Correction(Why.NEEDS_INGREDIENT, "Gruyère"), "absent"),
+        (Correction(Why.DIET, "Jambon cuit, choix"), "viande"),
         (Correction(Why.INCOMPLETE), "quantité"),
         (Correction(Why.IMPLAUSIBLE), "vraisemblable"),
     ],
@@ -267,8 +269,45 @@ async def test_une_reprise_dit_sa_raison_sans_passer_en_sante(correction: Correc
     assert said in sent_text(router.requests[0]).split("Reprise : ")[1]
 
 
+async def test_la_reprise_pour_le_regime_nomme_l_aliment_comme_une_donnee_du_systeme() -> None:
+    router = FakeRouter([invented()])
+
+    await invent(Brief(Scope.FREE, "Un plat", (), Correction(Why.DIET, "Jambon cuit, choix")), router)
+
+    assert '<donnee origine="systeme">Jambon cuit, choix</donnee>' in sent_text(router.requests[0])
+
+
+async def test_les_gouts_du_foyer_se_disent_hors_des_donnees_sans_passer_en_sante() -> None:
+    router = FakeRouter([invented()])
+
+    await invent(Brief(Scope.FREE, "Un plat", (), tastes=Tastes(vegetarian=True, more_protein=True)), router)
+
+    request = router.requests[0]
+    text = sent_text(request)
+    assert not request.carries_health_data
+    assert "Le foyer est végétarien : ni viande, ni poisson" in text
+    assert "Le foyer préfère les plats riches en protéines" in text
+    assert text.index("végétarien") < text.index("<donnee")
+
+
+@pytest.mark.parametrize(
+    ("tastes", "unsaid"),
+    [
+        (Tastes(more_protein=True), "végétarien"),
+        (Tastes(vegetarian=True), "protéines"),
+        (Tastes(), "Le foyer"),
+    ],
+)
+async def test_un_gout_que_le_foyer_n_a_pas_ne_se_dit_pas(tastes: Tastes, unsaid: str) -> None:
+    router = FakeRouter([invented()])
+
+    await invent(Brief(Scope.FREE, "Un plat", (), tastes=tastes), router)
+
+    assert unsaid not in sent_text(router.requests[0])
+
+
 def test_un_aliment_en_cause_se_nomme() -> None:
-    for why in (Why.ALLERGEN, Why.NEEDS_INGREDIENT):
+    for why in (Why.ALLERGEN, Why.DIET, Why.NEEDS_INGREDIENT):
         with pytest.raises(ValueError, match="aliment"):
             Correction(why)
 
