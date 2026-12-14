@@ -819,7 +819,7 @@ part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
 Ce qu'il faut prouver : la voie, du texte collé, du lien ou de l'envie à la recette gardée puis cuisinée, par
 HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce qui ne se mesure pas sur un banc.
 
-- **Banc (à chaque CI)** : `tests/e2e_api/test_recettes_cuisiner.py`, 16 cas contre la pile locale. Seul le
+- **Banc (à chaque CI)** : `tests/e2e_api/test_recettes_cuisiner.py`, 18 cas contre la pile locale. Seul le
   fournisseur est simulé (`SimulatedModel`) ; les pages viennent d'un vrai serveur TLS local, lues par le vrai
   lecteur de liens.
   - Un texte collé sans nombre de parts : les questions dans l'ordre, la garde, la fiche cuisinée pour 6
@@ -835,8 +835,10 @@ HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce q
   - 50 lectures à la fois pour un quota de 40 : 40 servies, 10 refusées, aucun usage de trop ; une panne du
     fournisseur rend l'usage.
   - Une recette du catalogue corrigée : la copie remplace l'autre pour le foyer seul, le catalogue intact.
-- **Pas encore sur le banc** : trois photos acceptées, la quatrième refusée, le seau compté (critère 47). La
-  lecture des photos arrive avec #1006 ; le cas s'ajoute au scénario quand elle est fusionnée.
+  - Trois photos lues en un usage, une quatrième refusée avant le modèle et sans usage ; aucune photo écrite au
+    stockage (critère 47).
+  - Dire ce qui ne va pas : la remarque, même déguisée en consigne, reste une donnée ; ce qu'elle ne touche pas
+    est gardé tel quel, et la réponse dit ce qui a changé.
 - **Essai : pas encore fait** (gestes du propriétaire, données fictives, après sauvegarde).
   - Les migrations de la voie (0267, 0500 à 0503) avant le code, et `tests/db` de l'appli d'avant après elles.
   - Le p95 de la liste et de la fiche : `ops/mesure_recettes.py`, livré par #1029 (section « La liste des recettes et la fiche en
