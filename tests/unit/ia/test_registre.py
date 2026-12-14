@@ -43,6 +43,7 @@ READ_TOOLS = {
     "lire_la_semaine",
     "lire_le_frigo",
     "lire_les_courses",
+    "lire_le_budget",
     "chercher_recettes",
 }
 SENSITIVE = {
@@ -333,6 +334,78 @@ async def test_ma_journee_reste_la_mienne(registry: Registry) -> None:
     assert base.sent == [("select public.ia_lit_ma_journee(%s, %s) as result", (None, "moi"))]
     assert outcome.content.startswith('<donnee origine="moi">{"day":"2031-03-10","not_noted":false,')
     assert "temoin-hors-liste" not in outcome.content
+
+
+def a_budget(*, my_share: dict[str, Any] | None) -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "month": "2026-11",
+        "days_left": 18,
+        "setup": "posed",
+        "to_finish": {"mode": "finish", "state": "ok", "amount_cents": 123456, "per_day_cents": 6859},
+        "my_share": my_share,
+        "posts": [
+            {"label": "Courses", "planned_cents": 40000, "spent_cents": 3000, "over_by_cents": None},
+            {"label": "Sorties", "planned_cents": 5000, "spent_cents": 6250, "over_by_cents": 1250},
+        ],
+        "posts_total": 2,
+        "charges": [
+            {
+                "label": "Cinema",
+                "owner": "other",
+                "amount_cents": 4321,
+                "period": "year",
+                "due_month": 9,
+                "nature": "fixed",
+                "first_name": "temoin-hors-liste",
+            }
+        ],
+        "charges_total": 7,
+        "added_later": "temoin-hors-liste",
+    }
+
+
+async def test_le_budget_part_au_foyer_en_euros_et_ma_part_a_moi(registry: Registry) -> None:
+    base = ReadingBase(a_budget(my_share={"state": "to_confirm", "amount_cents": 154000}))
+
+    outcome = await read_as_sam(registry, "lire_le_budget", {}, base)
+
+    assert base.sent == [("select public.ia_lit_le_budget() as result", ())]
+    assert outcome.content.split("\n") == [
+        '<donnee origine="foyer">{"month":"2026-11","days_left":18,"setup":"posed",'
+        '"to_finish":{"mode":"finish","state":"ok","amount_euros":"1234.56","per_day_euros":"68.59"},'
+        '"posts":[{"label":"Courses","planned_euros":"400","spent_euros":"30","over_by_euros":null},'
+        '{"label":"Sorties","planned_euros":"50","spent_euros":"62.5","over_by_euros":"12.5"}],"posts_total":2,'
+        '"charges":[{"label":"Cinema","owner":"other","amount_euros":"43.21","period":"year","due_month":9,'
+        '"nature":"fixed"}],"charges_total":7}</donnee>',
+        '<donnee origine="moi">{"state":"to_confirm","amount_euros":"1540"}</donnee>',
+    ]
+
+
+async def test_sans_plan_pose_le_budget_n_a_ni_reste_ni_part(registry: Registry) -> None:
+    data = a_budget(my_share=None) | {"setup": "drafting", "to_finish": None}
+
+    outcome = await read_as_sam(registry, "lire_le_budget", {}, ReadingBase(data))
+
+    assert outcome.content.startswith(
+        '<donnee origine="foyer">{"month":"2026-11","days_left":18,"setup":"drafting","to_finish":null,'
+    )
+    assert 'origine="moi"' not in outcome.content
+
+
+async def test_sans_foyer_le_budget_est_refuse(registry: Registry) -> None:
+    outcome = await read_as_sam(registry, "lire_le_budget", {}, ReadingBase({"status": "aucun_foyer"}))
+
+    assert refused(outcome.content)
+    assert "foyer" in outcome.content
+
+
+@pytest.mark.parametrize("arguments", [{"qui": "l_autre"}, {"mois": "2026-10"}, {"foyer": str(uuid4())}])
+async def test_le_budget_ne_prend_aucun_argument(registry: Registry, arguments: dict[str, Any]) -> None:
+    base = ReadingBase(a_budget(my_share=None))
+
+    assert refused((await read_as_sam(registry, "lire_le_budget", arguments, base)).content)
+    assert base.sent == []
 
 
 @pytest.mark.parametrize("arguments", [None, [], "lire", {"recherche": "x" * 81}, {"recherche": ""}])

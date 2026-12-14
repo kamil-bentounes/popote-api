@@ -41,6 +41,7 @@ def ligne(sortie: io.StringIO) -> dict[str, Any]:
         (Alert(AlertType.BALANCE_EMPTY), "CRITICAL"),
         (Alert(AlertType.FREE_ACCESS_DENIED, "groq"), "ERROR"),
         (Alert(AlertType.LINK_RETIRED, "groq/qwen/qwen3.8-27b"), "ERROR"),
+        (Alert(AlertType.MODEL_DRIFTED, "groq/qwen/qwen3.8-27b"), "ERROR"),
         (Alert(AlertType.BALANCE_LOW), "ERROR"),
         (Alert(AlertType.BALANCE_TO_PLAN), "WARNING"),
         (Alert(AlertType.COST_OFF_TARGET, task="aider"), "WARNING"),

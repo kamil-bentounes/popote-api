@@ -263,6 +263,16 @@ page qui publie sa recette en JSON-LD se lit sans modèle. Quantités, aliments
 (un mot que le foyer a rattaché à un aliment d'abord), durées et appareils se
 lisent ensuite par le serveur, comme pour une recette écrite à la main.
 
+Un texte qui donne plusieurs recettes (une tarte et sa pâte) rend aussi, au
+plus, trois parties : le titre et le premier segment de chacune. Le serveur range chaque ligne et chaque étape dans la partie où elle
+commence et renonce à séparer si les départs ne se suivent pas ou si une partie
+reste vide. Le brouillon `ready` montre ces parties (`parts`) et ne se corrige,
+ne s'ajuste, ne se complète ni ne se garde tant que la personne n'a pas choisi
+(`409 plusieurs_recettes`) : `POST /api/v1/recipe-drafts/{id}/splits`
+(`If-Match`, `Idempotency-Key`) les garde ensemble (`together`) ou ouvre un
+brouillon par partie (`apart`, le premier reste le brouillon lu), sans nouvel
+usage du mois.
+
 Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut être
 désigné, puisque c'est dans la source ; la garantie est « rien hors de la
 source », et la personne relit le brouillon avant de le garder.
@@ -299,10 +309,19 @@ une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix 
 plus).
 
 `POST /api/v1/recipe-drafts/{id}/adjustments` (`api/recipe_adjustments.py`)
-ajuste une recette inventée en parlant (« Sans crème ») : la recette du
-brouillon et la phrase partent comme des données, et la réponse se lit et se
-juge comme une invention, dans le périmètre retenu à l'ouverture (0501). Elle
-remplace la version lue (`If-Match`), sous un usage d'invention ; ce qui
-n'aboutit pas laisse la recette telle qu'elle était. L'`id` de l'ajustement,
-tiré par le client, rejoue sa version sans réinventer. Une recette trop longue
-pour l'entrée de la tâche rend `422 recette_trop_grande`.
+dit ce qui ne va pas dans un brouillon prêt, en parlant (« Sans crème », « Tu as
+coupé l'étape 1 en deux ») : la recette du brouillon et la phrase partent comme
+des données. Une recette inventée se réinvente, et la réponse se juge comme une
+invention, dans le périmètre retenu à l'ouverture (0501), sous un usage
+d'invention. Toute autre recette (lue, corrigée) est corrigée par le modèle
+(`cuisiner_corriger`), puis relue par le serveur comme une lecture, sous un usage
+de lecture ; ce qui n'a pas changé reste tel que la personne l'a laissé (l'aliment
+choisi, la durée dite, et l'étape que la relecture écarterait), une étape neuve
+que le serveur ne lit pas n'entre pas, et les parts restent celles du brouillon.
+Le correcteur qui ne rend rien de lisible donne `422 remarque_refusee`, un
+brouillon vide `409 brouillon_vide`. La réponse remplace la version lue
+(`If-Match`) et dit ce qui a changé (`changes` : le titre, chaque ligne ajoutée,
+modifiée ou retirée, avec son `id`) ; ce qui n'aboutit pas laisse la recette telle
+qu'elle était. L'`id` de l'ajustement, tiré par le client, rejoue sa version et
+son récapitulatif sans rappeler le modèle (0504). Une recette trop longue pour
+l'entrée de la tâche rend `422 recette_trop_grande`.

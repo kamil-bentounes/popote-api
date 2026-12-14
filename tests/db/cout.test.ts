@@ -361,13 +361,15 @@ describe('le foyer et la parole (§ 13, critère 23)', () => {
     expect(await link(theirs, paid, null, neighbour.userId)).toEqual({ status: 'operation_introuvable' })
   }))
 
-  it('aucune lecture de l’assistant ne porte un montant', async () => {
+  it('aucune lecture de l’assistant ne porte le coût d’une cuisine, et seul le budget porte un montant', async () => {
     const { rows } = await owner.query(
-      `select p.proname, p.prosrc ~* '(cents|cook_cost_link)' as speaks_money
+      `select p.proname, p.prosrc ~* 'cook_cost_link' as reads_cook_cost, p.prosrc ~* 'cents' as speaks_money
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.proname like 'ia\\_lit\\_%'`)
 
     expect(rows.length).toBeGreaterThan(0)
-    expect(rows.filter(row => row.speaks_money)).toEqual([])
+    expect(rows.filter(row => row.reads_cook_cost)).toEqual([])
+    // Le budget répond à une question d'argent (plan 0.5 IA, I5b ; socle § 7.2 : un montant seulement s'il est nécessaire).
+    expect(rows.filter(row => row.speaks_money).map(row => row.proname)).toEqual(['ia_lit_le_budget'])
   })
 })

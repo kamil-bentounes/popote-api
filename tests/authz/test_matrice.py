@@ -1385,6 +1385,12 @@ def _brouillon_incomplet(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["code"] == "brouillon_incomplet"
 
 
+def _une_seule_recette(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est vide : il le trouve, et il n'a rien à séparer.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "une_seule_recette"
+
+
 def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "brouillon_introuvable"
@@ -1409,10 +1415,11 @@ def _invention_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> Non
 
 
 def _ajustement_d_un_brouillon_lu(monde: Monde, reponse: httpx.Response) -> None:
-    # Le brouillon de `moi` est lu d'un texte : il ne s'ajuste pas en parlant, refusé avant d'inventer
-    # (`InventeurInterdit`) ; l'autre foyer ne le trouve pas. Le reste : `test_recipe_inventions_http.py`.
+    # Le brouillon de `moi` est lu d'un texte, encore vide : rien à corriger, refusé avant d'appeler le
+    # modèle (`CorrecteurInterdit`) ; l'autre foyer ne le trouve pas. Le reste :
+    # `test_recipe_fixes_http.py` et `test_recipe_inventions_http.py`.
     assert reponse.status_code == 409
-    assert reponse.json()["code"] == "pas_une_invention"
+    assert reponse.json()["code"] == "brouillon_vide"
 
 
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
@@ -3604,6 +3611,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/recipe-drafts/{id}/splits"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/splits",
+        _une_seule_recette,
+        _brouillon_introuvable,
+        lambda _: {"mode": "apart"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/recipe-readings"): Cas(
         lambda _: "/api/v1/recipe-readings",
         _lecture_d_un_brouillon_pris,
@@ -4079,6 +4094,13 @@ class InventeurInterdit:
 
     async def invent(self, *_: object, **__: object) -> NoReturn:
         raise AssertionError("l'autorisation aurait dû refuser avant d'inventer")
+
+
+class CorrecteurInterdit:
+    """Un modèle présent, que la matrice ne doit jamais atteindre : l'autorisation refuse avant."""
+
+    async def fix(self, *_: object, **__: object) -> NoReturn:
+        raise AssertionError("l'autorisation aurait dû refuser avant de corriger")
 
 
 def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID]:
@@ -4581,6 +4603,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch, stockage: FakeStorage) -
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
     app.state.recipe_inventor = InventeurInterdit()
+    app.state.recipe_fixer = CorrecteurInterdit()
     app.state.stockage = Stockage(
         "https://projet.supabase.co",
         SecretStr("sb_secret_" + "k" * 30),

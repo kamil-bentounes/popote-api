@@ -19,6 +19,7 @@ from uuid import UUID
 from psycopg.errors import InvalidParameterValue
 from pydantic import Field, StringConstraints
 
+from popote_api.domain.budget.catalogue import Nature, Periode
 from popote_api.ia.charge import (
     NEVER_FROM_THE_OTHER_MEMBER,
     SENT_FROM_THE_OTHER_MEMBER,
@@ -29,6 +30,7 @@ from popote_api.ia.charge import (
 )
 from popote_api.ia.outils.outil import Arguments, Limits, Outcome, ToolContext, refuse
 from popote_api.ia.prix import BYTES_PER_TOKEN
+from popote_api.schemas.budget_etat import EtatDuBloc, EtatDuPlan, ModeDuBloc
 
 type Data = Mapping[str, Any]
 MealName = Literal["breakfast", "lunch", "dinner", "snack"]
@@ -42,6 +44,8 @@ _REFUSALS: Final = {
     "ia_recherche_invalide": "Cette recherche ne contient ni lettre ni chiffre.",
     "ia_pas_d_autre_membre": "Le foyer n'a pas d'autre membre.",
 }
+# Ce qu'une lecture rend sans rien à lire, dit au modèle comme un refus.
+_UNREADABLE: Final = {"aucun_foyer": "La personne n'a pas de foyer : il n'y a pas de budget à lire."}
 _TOO_LONG: Final = "Le résultat est trop long, même raccourci."
 _PLACES: Final[dict[Place, str]] = {"frigo": "fridge", "congelateur": "freezer", "placard": "cupboard"}
 _PLACE_NAMES: Final = {place: name for name, place in _PLACES.items()}
@@ -389,6 +393,108 @@ def _pick(entry: Data, model: type[Projection], **computed: Any) -> dict[str, An
     return {name: computed[name] if name in computed else entry[name] for name in model.model_fields}
 
 
+# --- Le budget ----------------------------------------------------------------------------------------------
+
+
+def _euros(cents: int | None) -> Decimal | None:
+    """Le modèle lit et redit des euros : un montant à diviser serait un chiffre de plus à inventer."""
+    return None if cents is None else Decimal(cents) / 100
+
+
+class MonthEnd(Projection):
+    provenance = Provenance.HOUSEHOLD
+
+    mode: ModeDuBloc
+    state: EtatDuBloc
+    amount_euros: Decimal | None
+    per_day_euros: Decimal | None
+
+
+class Post(Projection):
+    provenance = Provenance.HOUSEHOLD
+
+    label: str
+    planned_euros: Decimal | None
+    spent_euros: Decimal | None
+    over_by_euros: Decimal | None
+
+
+class Charge(Projection):
+    """Une charge du foyer ; `owner` dit à qui, jamais par le prénom, qui ne quitte pas le serveur."""
+
+    provenance = Provenance.HOUSEHOLD
+
+    label: str
+    owner: Literal["household", "me", "other"]
+    amount_euros: Decimal
+    period: Periode
+    due_month: int | None
+    nature: Nature
+
+
+class Budget(Projection):
+    """Le budget du foyer ce mois-ci : le reste, les postes, toutes les charges (B-C4) ; aucune opération."""
+
+    provenance = Provenance.HOUSEHOLD
+
+    month: str
+    days_left: int
+    setup: EtatDuPlan
+    to_finish: MonthEnd | None
+    posts: tuple[Post, ...]
+    posts_total: int
+    charges: tuple[Charge, ...]
+    charges_total: int
+
+    @classmethod
+    def of(cls, data: Data, rows: int) -> Self:
+        end = data["to_finish"]
+        return cls(
+            month=data["month"],
+            days_left=data["days_left"],
+            setup=data["setup"],
+            to_finish=None
+            if end is None
+            else MonthEnd(
+                mode=end["mode"],
+                state=end["state"],
+                amount_euros=_euros(end["amount_cents"]),
+                per_day_euros=_euros(end["per_day_cents"]),
+            ),
+            posts=tuple(
+                Post(
+                    label=post["label"],
+                    planned_euros=_euros(post["planned_cents"]),
+                    spent_euros=_euros(post["spent_cents"]),
+                    over_by_euros=_euros(post["over_by_cents"]),
+                )
+                for post in data["posts"][:rows]
+            ),
+            posts_total=data["posts_total"],
+            charges=tuple(
+                Charge(**_pick(charge, Charge, amount_euros=_euros(charge["amount_cents"])))
+                for charge in data["charges"][:rows]
+            ),
+            charges_total=data["charges_total"],
+        )
+
+
+class MyShare(Projection):
+    """Ma part du foyer par mois : la mienne, sous mon origine."""
+
+    provenance = Provenance.MINE
+
+    state: Literal["accepted", "to_confirm"]
+    amount_euros: Decimal | None
+
+
+def budget(data: Data, rows: int) -> tuple[Projection, ...]:
+    share = data["my_share"]
+    if share is None:
+        return (Budget.of(data, rows),)
+    return Budget.of(data, rows), MyShare(state=share["state"], amount_euros=_euros(share["amount_cents"]))
+
+
 # --- Le budget de jetons ------------------------------------------------------------------------------------
 
 
@@ -442,6 +548,10 @@ class ShoppingArguments(Arguments):
     pass
 
 
+class BudgetArguments(Arguments):
+    pass
+
+
 class RecipeArguments(Arguments):
     recherche: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] = Field(
         description="Des mots du titre de la recette."
@@ -469,6 +579,8 @@ class Reading[A: Arguments]:
         if row is None:
             raise RuntimeError("une lecture de l'assistant rend toujours une ligne")
         data = row["result"]
+        if (reason := _UNREADABLE.get(data.get("status"))) is not None:
+            return refuse(reason)
         return fit(lambda rows: self.shape(arguments, data, rows, context.aliases), limits)
 
 
@@ -496,6 +608,12 @@ READINGS: Final[Mapping[str, Reading[Any]]] = {
         "select public.ia_lit_les_courses() as result",
         lambda _: (),
         lambda _, data, rows, __: (Shopping.of(data, rows),),
+    ),
+    "lire_le_budget": Reading(
+        BudgetArguments,
+        "select public.ia_lit_le_budget() as result",
+        lambda _: (),
+        lambda _, data, rows, __: budget(data, rows),
     ),
     "chercher_recettes": Reading(
         RecipeArguments,

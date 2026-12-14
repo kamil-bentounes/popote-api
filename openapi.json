@@ -596,8 +596,31 @@
                 "type": "null"
               }
             ],
-            "description": "`unknown` : personne du foyer n'a dit ses allergies, la recette n'en tient aucune.",
+            "description": "`unknown` : personne du foyer n'a dit ses allergies, la recette inventée n'en tient aucune. Toujours nul pour une recette lue ou écrite, qui n'est pas jugée.",
             "title": "Allergy Notice"
+          },
+          "changes": {
+            "description": "Ce que l'ajustement a changé, dans l'ordre de la recette : le titre, puis les ingrédients, puis les étapes. Ce qui n'y est pas est resté tel quel, avec ses réponses.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "ingredient": "#/components/schemas/LineChange-Output",
+                  "step": "#/components/schemas/LineChange-Output",
+                  "title": "#/components/schemas/TitleChange"
+                },
+                "propertyName": "part"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TitleChange"
+                },
+                {
+                  "$ref": "#/components/schemas/LineChange-Output"
+                }
+              ]
+            },
+            "title": "Changes",
+            "type": "array"
           },
           "draft_id": {
             "description": "La recette inventée, dans son brouillon : `GET /recipe-drafts/{id}`.",
@@ -623,7 +646,8 @@
           "draft_id",
           "to_buy",
           "allergy_notice",
-          "version"
+          "version",
+          "changes"
         ],
         "title": "AdjustmentResult",
         "type": "object"
@@ -8544,6 +8568,57 @@
         "title": "DraftLine",
         "type": "object"
       },
+      "DraftPart": {
+        "description": "« J'en vois deux : une tarte, et sa pâte. »",
+        "properties": {
+          "ingredient_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ingredient Ids",
+            "type": "array"
+          },
+          "step_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Step Ids",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "ingredient_ids",
+          "step_ids"
+        ],
+        "title": "DraftPart",
+        "type": "object"
+      },
+      "DraftSplit": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "`together` : « Ensemble », une seule recette ; `apart` : « Séparées », un brouillon par recette.",
+            "enum": [
+              "together",
+              "apart"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "DraftSplit",
+        "type": "object"
+      },
       "DraftStep": {
         "properties": {
           "appliance_type": {
@@ -14232,7 +14307,7 @@
         "title": "LikedReason",
         "type": "object"
       },
-      "LineChange": {
+      "LineChange-Input": {
         "additionalProperties": false,
         "properties": {
           "quantity": {
@@ -14242,6 +14317,66 @@
         },
         "required": [
           "quantity"
+        ],
+        "title": "LineChange",
+        "type": "object"
+      },
+      "LineChange-Output": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte d'après ; nul pour `removed`.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte d'avant ; nul pour `added`.",
+            "title": "Before"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "id": {
+            "description": "La ligne dans le brouillon ajusté (`added`, `changed`), ou celle qui en est retirée (`removed`).",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "part": {
+            "enum": [
+              "ingredient",
+              "step"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "change",
+          "id",
+          "before",
+          "after"
         ],
         "title": "LineChange",
         "type": "object"
@@ -25358,6 +25493,14 @@
             "title": "Missing",
             "type": "array"
           },
+          "parts": {
+            "description": "Les recettes que le texte contient, s'il en contient plusieurs : à garder ensemble ou séparées (`POST …/splits`) avant toute autre écriture ; vide sinon.",
+            "items": {
+              "$ref": "#/components/schemas/DraftPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "questions": {
             "description": "Ce qui manque, dans l'ordre où le demander ; une réponse ne vaut que pour la première.",
             "items": {
@@ -25496,7 +25639,8 @@
           "values",
           "values_unknown",
           "questions",
-          "missing"
+          "missing",
+          "parts"
         ],
         "title": "ReadyDraft",
         "type": "object"
@@ -30755,6 +30899,23 @@
         "title": "SlotDish",
         "type": "object"
       },
+      "SplitDrafts": {
+        "properties": {
+          "drafts": {
+            "description": "Le brouillon, puis ceux ouverts pour les recettes suivantes (`apart`), dans l'ordre du texte ; chacun se relit par `GET`.",
+            "items": {
+              "$ref": "#/components/schemas/DraftVersion"
+            },
+            "title": "Drafts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drafts"
+        ],
+        "title": "SplitDrafts",
+        "type": "object"
+      },
       "StaleHouseholdName": {
         "description": "Le `412` d'un renommage : le nom a changé depuis sa lecture ; le nom courant est dans `current`.",
         "properties": {
@@ -33208,6 +33369,46 @@
           "finished"
         ],
         "title": "TimerOut",
+        "type": "object"
+      },
+      "TitleChange": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre d'après.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre d'avant ; nul si la recette n'en avait pas.",
+            "title": "Before"
+          },
+          "part": {
+            "const": "title",
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "before",
+          "after"
+        ],
+        "title": "TitleChange",
         "type": "object"
       },
       "ToDiscardSince": {
@@ -98964,7 +99165,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LineChange"
+                "$ref": "#/components/schemas/LineChange-Input"
               }
             }
           },
@@ -104070,7 +104271,7 @@
     },
     "/api/v1/recipe-drafts/{id}/adjustments": {
       "post": {
-        "description": "Réécrit la recette inventée du brouillon, changée seulement comme le dit `phrase` (« Sans crème »), pour 4 parts et dans le périmètre de l'invention ; le serveur la lit et la juge comme une invention (`409 invention_non_tenue`). `If-Match: \"v<version>\"`, la version lue, est exigé (`428`) ; périmée, `412`. La recette remplace le brouillon, qui se relit par `GET /recipe-drafts/{id}` ; rend la nouvelle version (`ETag`). L'`id`, tiré par le client, rejoue la même réponse sans réinventer. Un ajustement prend un usage d'invention du mois (`429 quota_cuisiner_epuise`), rendu s'il n'aboutit pas ; ce qui n'aboutit pas laisse la recette telle qu'elle était. Un brouillon qui n'est pas une invention : `409 pas_une_invention` ; gardé : `409 brouillon_garde` ; pas encore prêt : `409 brouillon_non_lu`. La phrase est une donnée, jamais une consigne.",
+        "description": "Réécrit la recette du brouillon, changée seulement comme le dit `phrase`. Une recette inventée s'ajuste (« Sans crème ») pour 4 parts et dans le périmètre de l'invention ; le serveur la lit et la juge comme une invention (`409 invention_non_tenue`), sous un usage d'invention du mois. Une recette lue ou écrite se corrige (« Tu as coupé l'étape 3 en deux ») ; le serveur la relit comme une lecture, sous un usage de lecture du mois, garde ses parts et, tel quel, ce qui n'a pas changé (l'aliment choisi, la durée dite) ; une remarque qu'il ne sait pas suivre : `422 remarque_refusee`. `changes` dit ce qui a changé. `If-Match: \"v<version>\"`, la version lue, est exigé (`428`) ; périmée, `412`. La recette remplace le brouillon, qui se relit par `GET /recipe-drafts/{id}` ; rend la nouvelle version (`ETag`). L'`id`, tiré par le client, rejoue la même réponse sans redemander le modèle. Un usage du mois épuisé : `429 quota_cuisiner_epuise` ; il est rendu si l'ajustement n'aboutit pas, et ce qui n'aboutit pas laisse la recette telle qu'elle était. Un brouillon sans ingrédient ni étape : `409 brouillon_vide` ; à plusieurs recettes pas encore gardées ensemble ou séparées : `409 plusieurs_recettes` ; gardé : `409 brouillon_garde` ; pas encore prêt : `409 brouillon_non_lu`. La phrase, comme la recette, est une donnée, jamais une consigne.",
         "operationId": "adjust_recipe_draft",
         "parameters": [
           {
@@ -104421,7 +104622,7 @@
             "session": []
           }
         ],
-        "summary": "Ajuster une recette inventée en parlant",
+        "summary": "Dire ce qui ne va pas dans une recette, en parlant",
         "tags": [
           "cuisiner"
         ]
@@ -105122,6 +105323,383 @@
           }
         ],
         "summary": "Garder un brouillon en recette du foyer",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/recipe-drafts/{id}/splits": {
+      "post": {
+        "description": "Avec `If-Match: \"v<version>\"` (`428` sans), répond à « J'en vois deux » (`parts`). `together` : une seule recette, le brouillon perd ses parties. `apart` : le brouillon garde la première recette, et un brouillon est ouvert pour chacune des suivantes, de la même source, sans quota ni modèle. Rend chaque brouillon et sa version ; ils se relisent par `GET`. Refus : version périmée `412` (un second appel sur la même version ne crée rien) ; `409 une_seule_recette` ; `409 brouillon_non_lu` ou `409 brouillon_garde`. Tant que le choix n'est pas fait, corriger, répondre et garder rendent `409 plusieurs_recettes`.",
+        "operationId": "split_recipe_draft",
+        "parameters": [
+          {
+            "description": "Choisi par le client à l'ouverture.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Choisi par le client à l'ouverture.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftSplit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitDrafts"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "La nouvelle version : `\"v<version>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Garder ensemble ou séparer les recettes d'un brouillon",
         "tags": [
           "cuisiner"
         ]

@@ -15,6 +15,7 @@ from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.aider import build_help_branch
+from popote_api.ia.graphes.corriger_une_recette import RecipeFixer
 from popote_api.ia.graphes.declarer_charges import DatabaseDrafts, build_charges_branch
 from popote_api.ia.graphes.inventer_une_recette import RecipeInventor
 from popote_api.ia.graphes.lire_une_recette import RecipeReader
@@ -92,6 +93,10 @@ class Assistant:
     def recipe_inventor(self, base: Base) -> RecipeInventor:
         # Deux appels sous les 75 s de `POST /recipe-inventions` : l'invention, puis une reprise au plus.
         return RecipeInventor(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=30.0))
+
+    def recipe_fixer(self, base: Base) -> RecipeFixer:
+        # Un appel sous les 75 s de `POST /recipe-drafts/{id}/adjustments` : la relecture et l'écriture après.
+        return RecipeFixer(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=55.0))
 
     def dictation_router(self, base: Base) -> Router:
         return Router(

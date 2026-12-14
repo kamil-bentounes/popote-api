@@ -4,7 +4,8 @@ recette publiée devient ce que la source écrit (`domain.recipes.reading.Writte
 Un appel au nœud `cuisiner_lire` (tâche `lire_recette_texte`), donc pas de `StateGraph`. Le texte part comme
 une donnée (`delimit`), en segments numérotés, ses adresses et identifiants retirés, les prénoms du foyer
 remplacés par un marqueur. Le modèle n'a aucun outil et ne rend que des pointeurs (`RecipePointers`) : le
-serveur ne garde que les mots qu'ils désignent dans la source.
+serveur ne garde que les mots qu'ils désignent dans la source. Un texte qui contient plusieurs recettes se
+partage par le segment où chacune commence.
 
 Le texte part entier : une troncature ferait perdre une fin de recette sans le dire. Le plafond de jetons de
 la tâche le refuse s'il est trop long (`InputTooLongError`), et la lecture est alors « trop grande ».
@@ -24,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from popote_api.domain.recipes.reading import (
     Excerpt,
     Failure,
+    PartStart,
     Pointers,
     StepRange,
     Written,
@@ -38,7 +40,7 @@ from popote_api.infra.photos import PreparedPhoto
 
 GRAPH: Final = "lire_une_recette"
 NODE: Final = "cuisiner_lire"  # sa tâche, `lire_recette_texte`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire.v1.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire.v2.md"
 PHOTO_NODE: Final = "cuisiner_lire_photo"
 PHOTO_TASK: Final = "lire_recette_photo"
 PHOTO_PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire_photo.v1.md"
@@ -72,12 +74,20 @@ class PointedStep(BaseModel):
     last: SegmentNumber
 
 
+class PointedPart(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    title: Words
+    first: SegmentNumber
+
+
 class RecipePointers(SaidRecipe):
     title: Words | None
     servings: Annotated[int, Field(ge=1, le=20)] | None
     servings_segment: SegmentNumber | None
     ingredients: list[PointedIngredient] = Field(max_length=200)
     steps: list[PointedStep] = Field(max_length=200)
+    parts: list[PointedPart] = Field(max_length=20)
 
 
 class TranscribedRecipe(SaidRecipe):
@@ -136,6 +146,7 @@ class RecipeReader:
                     Excerpt(pointed.segment, restored(pointed.text)) for pointed in said.ingredients
                 ),
                 steps=tuple(StepRange(pointed.first, pointed.last) for pointed in said.steps),
+                parts=tuple(PartStart(restored(part.title), part.first) for part in said.parts),
             ),
         )
 

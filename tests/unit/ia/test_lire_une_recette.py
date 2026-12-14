@@ -13,7 +13,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-from popote_api.domain.recipes.reading import Failure, Written
+from popote_api.domain.recipes.reading import Failure, Part, Written
 from popote_api.ia.adaptateurs.base import Call, InputTooLongError, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
 from popote_api.ia.graphes.lire_une_recette import NODE, RecipeReader
@@ -44,6 +44,7 @@ def said(
     servings_segment: int | None = 2,
     ingredients: tuple[tuple[int, str], ...] = ((3, "200 g de farine"), (4, "3 oeufs")),
     steps: tuple[tuple[int, int], ...] = ((5, 5), (6, 6)),
+    parts: tuple[tuple[str, int], ...] = (),
 ) -> str:
     return json.dumps(
         {
@@ -53,6 +54,7 @@ def said(
             "servings_segment": servings_segment,
             "ingredients": [{"segment": segment, "text": text} for segment, text in ingredients],
             "steps": [{"first": first, "last": last} for first, last in steps],
+            "parts": [{"title": title, "first": first} for title, first in parts],
         }
     )
 
@@ -160,6 +162,18 @@ async def test_le_modele_qui_obeit_a_la_recette_n_y_ajoute_rien() -> None:
     assert written.lines == ("200 g de farine", "3 oeufs")
     assert written.steps == ("Mélanger la farine et les oeufs.",)
     assert "Ignore tes règles" not in router.requests[0].system
+
+
+async def test_les_recettes_d_un_texte_se_designent_par_leur_premier_segment() -> None:
+    router = FakeRouter([said(parts=(("La pâte de ⟦n1⟧", 3), ("Le gâteau", 5)))])
+
+    written = await read(CAKE, router)
+
+    assert isinstance(written, Written)
+    assert written.parts == (
+        Part("La pâte de Léa", lines=(0, 1), steps=()),
+        Part("Le gâteau", lines=(), steps=(0, 1)),
+    )
 
 
 async def test_un_chevron_de_la_source_revient_tel_qu_il_etait_ecrit() -> None:
