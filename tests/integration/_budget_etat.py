@@ -33,15 +33,29 @@ def commence_en_novembre(duo: Foyers) -> None:
     ouvre(duo, "2026-11-01", LE_1ER_NOVEMBRE)
 
 
-def voit_les_charges_mensuelles(duo: Foyers) -> None:
-    """Toutes les charges fixes du mois, même la copropriété : leur opération est vue, leur réserve vaut 0."""
+def voit(duo: Foyers, *libelles: str, etat_operation: str = "validated", le: str = "2026-11-05") -> None:
+    """Les prélèvements de ces charges sur le joint, rangés par le classement (`proposed`) ou validés."""
     with admin_a(duo, VENDREDI_13) as curseur:
         curseur.execute(
-            "update public.budget_month_line set seen_operation_id = gen_random_uuid()"
-            " where month_id in (select id from public.budget_month where household_id = %s)"
-            " and period = 'month'",
-            (duo.a,),
+            "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key,"
+            " state, label_kind, charge_id, counted_month, estimated)"
+            " select c.household_id, %(le)s::date, -c.amount_cents, 'PRLV ' || c.label,"
+            " sha256(convert_to(c.id::text || %(le)s::date, 'UTF8')), %(etat)s, 'fixed', c.id,"
+            " date_trunc('month', %(le)s::date), false"
+            " from public.budget_charge c where c.household_id = %(foyer)s and c.label = any (%(libelles)s)",
+            {"foyer": duo.a, "le": le, "etat": etat_operation, "libelles": list(libelles)},
         )
+
+
+def voit_les_charges_mensuelles(duo: Foyers, *, sauf: tuple[str, ...] = ()) -> None:
+    """Les charges fixes de chaque mois, sauf `sauf`, sont passées en novembre : leur réserve vaut 0."""
+    libelles = duo.admin.execute(
+        "select array_agg(label) from public.budget_charge"
+        " where household_id = %s and nature = 'fixed' and period = 'month' and not label = any (%s)",
+        (duo.a, list(sauf)),
+    ).fetchone()
+    assert libelles is not None
+    voit(duo, *libelles[0])
 
 
 def etat(duo: Foyers, personne: UUID, instant: str, **crochets: dict[str, Any]) -> dict[str, Any]:
