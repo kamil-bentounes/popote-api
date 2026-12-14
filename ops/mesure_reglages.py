@@ -67,14 +67,16 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
     insert into public.user_profile (id, household_id, display_name)
     values (%(sam)s, %(foyer)s, 'Sam'), (%(lea)s, %(foyer)s, 'Léa')
     """,
-    # Un objectif par mois depuis trois ans, puis un changement qui prendra effet demain.
+    # Un objectif par mois depuis trois ans, puis un changement qui prendra effet demain. Demain se compte à
+    # Paris, comme la lecture (0302) : de 23 h à minuit UTC, le minuit UTC qui vient est déjà passé à Paris.
     """
     insert into public.nutrition_target
       (user_profile_id, household_id, kcal, protein_g, fiber_g, carb_g, fat_g, valid_from)
     select %(sam)s, %(foyer)s, 2000 + 10 * mois, 120, 30, 250, 70, now() - make_interval(months => mois)
       from generate_series(1, 36) as mois
     union all
-    select %(sam)s, %(foyer)s, 2200, 150, 30, 250, 70, date_trunc('day', now()) + interval '1 day'
+    select %(sam)s, %(foyer)s, 2200, 150, 30, 250, 70,
+           ((now() at time zone 'Europe/Paris')::date + 1)::timestamp at time zone 'Europe/Paris'
     """,
     """
     insert into public.meal_slot (id, household_id, user_profile_id, day, meal, state, eaten_at)
