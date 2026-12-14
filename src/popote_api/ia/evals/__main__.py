@@ -8,7 +8,10 @@ seul plafond, et écrit le coût par jeu et par modèle. `--etage 2` ne joue que
 pour chaque candidat ; `--etage 3 --tranches a,b` rejoue les tranches proches d'un seuil. Le jeu privé
 (`POPOTE_JEU_PRIVE_DIR`) passe à l'étage 1, sans A/B ; le rapport ne garde que des comptes.
 
-Tout est vérifié avant le premier appel : jeux, fichiers, prompts, réflexions, clés.
+Tout est vérifié avant le premier appel : jeux, fichiers, prompts, réflexions, clés. Le coût estimé de chaque
+passe s'affiche avant tout refus ; une passe réelle ne part que s'il tient sous `--budget-usd`, et l'exécution
+s'arrête, en le disant, dès que la dépense dépasse 1,3 fois l'estimation des passes parties (plan des
+évaluations, § 1).
 
 Sortie : 0 tout accepté (ou B adopté), 1 un refus, 2 départ refusé.
 """
@@ -16,6 +19,7 @@ Sortie : 0 tout accepté (ou B adopté), 1 un refus, 2 départ refusé.
 import argparse
 import asyncio
 import itertools
+import math
 import os
 import re
 import sys
@@ -23,6 +27,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
@@ -33,7 +38,7 @@ from popote_api.ia.evals import audio
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.banque import Banking
 from popote_api.ia.evals.dialogue import ChargesDialogue
-from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, run
+from popote_api.ia.evals.execution import BUDGET_STOP, Run, estimate_microusd, run
 from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import (
@@ -65,6 +70,8 @@ REAL_RUN_VARIABLE: Final = "POPOTE_EVAL_REEL"
 MICROUSD_PER_USD: Final = 1_000_000
 # L'étage 2 du protocole (plan des évaluations, § 1) : le plus fort sur 20 cas par jeu difficile.
 STAGE_TWO_CASES: Final = 20
+# Au-delà, l'estimation est fausse : on s'arrête et on le dit (plan des évaluations, § 1).
+OVERRUN_FACTOR: Final = Fraction(13, 10)
 _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas ; ceux qui lisent un fichier du jeu reçoivent
 # son dossier.
@@ -101,6 +108,17 @@ class _Played:
     media: Media
     # Le jeu privé du même nom, joué après lui sur chaque candidat.
     private: "_Played | None" = None
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """Un jeu sur un candidat, avec son jeu privé, tels que l'exécution les estime avant de partir."""
+
+    game: _Played
+    candidate: Candidate
+    thinking: ThinkingLevel | None
+    estimate_microusd: int
+    private_estimate_microusd: int = 0
 
 
 def budget_microusd(value: str) -> int:
@@ -165,12 +183,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _check_start(arguments: argparse.Namespace, environ: Mapping[str, str], config: LlmConfig) -> None:
-    if not arguments.simule:
-        if environ.get(REAL_RUN_VARIABLE) != "1":
-            raise StartRefusedError(f"une passe réelle demande {REAL_RUN_VARIABLE}=1")
-        if arguments.budget_usd is None:
-            raise StartRefusedError("une passe réelle demande --budget-usd")
+def _check_start(arguments: argparse.Namespace, config: LlmConfig) -> None:
     if (arguments.prompt_a is None) != (arguments.prompt_b is None):
         raise StartRefusedError("--prompt-a et --prompt-b vont ensemble")
     if arguments.prompt_a is not None and (len(arguments.jeu) > 1 or len(_candidates_of(arguments)) > 1):
@@ -182,6 +195,17 @@ def _check_start(arguments: argparse.Namespace, environ: Mapping[str, str], conf
     for candidate in _candidates_of(arguments):
         if candidate.link not in config.links:
             raise StartRefusedError(f"{candidate.link} n'est pas un maillon de la configuration")
+
+
+def _check_real_start(arguments: argparse.Namespace, environ: Mapping[str, str], estimate: int) -> None:
+    if environ.get(REAL_RUN_VARIABLE) != "1":
+        raise StartRefusedError(f"une passe réelle demande {REAL_RUN_VARIABLE}=1")
+    if arguments.budget_usd is None:
+        raise StartRefusedError("une passe réelle demande --budget-usd")
+    if estimate > arguments.budget_usd:
+        raise StartRefusedError(
+            f"le coût estimé, {usd(estimate)}, dépasse le plafond de {usd(arguments.budget_usd)}"
+        )
 
 
 def _candidates_of(arguments: argparse.Namespace) -> tuple[Candidate, ...]:
@@ -248,24 +272,56 @@ def _load(arguments: argparse.Namespace, environ: Mapping[str, str], config: Llm
     return played
 
 
-def _preflight(played: Sequence[_Played], candidates: Sequence[Candidate], config: LlmConfig) -> None:
-    """Chaque appel de l'exécution, construit avant le premier envoi."""
-    for game in played:
-        for candidate in candidates:
-            thinking = _thinking(candidate, config, game.subjects[0].task)
-            for checked in (game, game.private):
-                if checked is None:
-                    continue
-                for subject in checked.subjects:
-                    try:
-                        calls(checked.dataset, subject, config=config, link=candidate.link, thinking=thinking)
-                    except ValueError as error:
-                        if checked is game.private:
-                            # Le message nommerait le cas.
-                            raise StartRefusedError(
-                                f"{checked.dataset.name} (jeu privé) : un cas que le sujet ne sait pas lire"
-                            ) from None
-                        raise StartRefusedError(str(error)) from error
+def _preflight(played: Sequence[_Played], candidates: Sequence[Candidate], config: LlmConfig) -> list[_Pass]:
+    """Chaque appel de l'exécution, construit avant le premier envoi ; les passes dans leur ordre."""
+    passes = []
+    for game, candidate in itertools.product(played, candidates):
+        thinking = _thinking(candidate, config, game.subjects[0].task)
+        estimates = []
+        for checked in (game, game.private):
+            if checked is None:
+                continue
+            try:
+                estimates.append(
+                    estimate_microusd(
+                        checked.dataset,
+                        checked.subjects,
+                        config=config,
+                        link=candidate.link,
+                        thinking=thinking,
+                    )
+                )
+            except ValueError as error:
+                if checked is game.private:
+                    # Le message nommerait le cas.
+                    raise StartRefusedError(
+                        f"{checked.dataset.name} (jeu privé) : un cas que le sujet ne sait pas lire"
+                    ) from None
+                raise StartRefusedError(str(error)) from error
+        passes.append(_Pass(game, candidate, thinking, *estimates))
+    return passes
+
+
+def _announce(passes: Sequence[_Pass], budget: int | None) -> int:
+    """L'estimation de chaque passe et leur somme, affichées avant tout refus : la somme est rendue."""
+    for planned in passes:
+        print(f"estimé {_pass_name(planned.game, planned)} : {usd(planned.estimate_microusd)}")
+        if (private := planned.game.private) is not None:
+            print(f"estimé {_pass_name(private, planned)} : {usd(planned.private_estimate_microusd)}")
+    total = sum(planned.estimate_microusd + planned.private_estimate_microusd for planned in passes)
+    ceiling = f", plafond {usd(budget)}" if budget is not None else ""
+    # Le refus qui suit part sur la sortie d'erreur : l'estimation le précède, même à travers un tube.
+    print(f"coût estimé : {usd(total)}, arrêt au-delà de {usd(overrun_limit(total))}{ceiling}", flush=True)
+    return total
+
+
+def overrun_limit(estimate: int) -> int:
+    return math.ceil(OVERRUN_FACTOR * estimate)
+
+
+def _pass_name(game: _Played, planned: _Pass) -> str:
+    private = " (jeu privé)" if game.dataset.version is None else ""
+    return f"{game.dataset.name}{private} {planned.candidate.link} {planned.thinking or 'sans réflexion'}"
 
 
 def _simulated(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
@@ -281,23 +337,29 @@ def _simulated(dataset: Dataset, subjects: Sequence[Subject], link: str) -> Simu
 
 @dataclass
 class _Execution:
-    """Ce que les passes d'une exécution partagent : un plafond, un horodatage, les clients réels."""
+    """Ce que les passes d'une exécution partagent : un plafond, une estimation, un horodatage, les clients
+    réels."""
 
     arguments: argparse.Namespace
     config: LlmConfig
     clients: Mapping[ProviderTier, ModelClient]
     started: datetime
+    estimate_microusd: int
     spent_microusd: int = 0
+    # L'estimation des seules passes parties : la dépense se mesure à elle, au fil de l'exécution.
+    started_estimate_microusd: int = 0
     costs: list[dict[str, Any]] = field(default_factory=list)
 
     def remaining(self) -> int | None:
         budget: int | None = self.arguments.budget_usd
         return None if budget is None else budget - self.spent_microusd
 
-    async def play(
-        self, game: _Played, candidate: Candidate, thinking: ThinkingLevel | None, report: str
-    ) -> tuple[Run, ...]:
-        link = candidate.link
+    def overran(self) -> bool:
+        return self.spent_microusd > overrun_limit(self.started_estimate_microusd)
+
+    async def play(self, game: _Played, planned: _Pass, estimate: int, report: str) -> tuple[Run, ...]:
+        self.started_estimate_microusd += estimate
+        link = planned.candidate.link
         client = (
             self.clients[ProviderTier(tier_of(link))]
             if self.clients
@@ -309,8 +371,9 @@ class _Execution:
             client=client,
             config=self.config,
             link=link,
-            thinking=thinking,
+            thinking=planned.thinking,
             budget=self.remaining(),
+            overrun=overrun_limit(self.started_estimate_microusd) - self.spent_microusd,
         )
         cost = sum(played.spent_microusd for played in runs)
         self.spent_microusd += cost
@@ -319,7 +382,8 @@ class _Execution:
                 "jeu": game.dataset.name,
                 "prive": game.dataset.version is None,
                 "maillon": link,
-                "reflexion": thinking,
+                "reflexion": planned.thinking,
+                "estimation_microusd": estimate,
                 "cout_microusd": cost,
                 "cas_joues": len(runs[0].results),
                 "arret": runs[0].stopped,
@@ -329,15 +393,16 @@ class _Execution:
         return runs
 
 
-async def _evaluate_pass(execution: _Execution, game: _Played, candidate: Candidate) -> bool:
+async def _evaluate_pass(execution: _Execution, planned: _Pass) -> bool:
     """Un jeu sur un candidat, puis son jeu privé : un rapport, et `True` s'il est accepté."""
-    arguments, config, dataset = execution.arguments, execution.config, game.dataset
-    thinking = _thinking(candidate, config, game.subjects[0].task)
+    arguments, config = execution.arguments, execution.config
+    game, candidate, thinking = planned.game, planned.candidate, planned.thinking
+    dataset = game.dataset
     file_name = (
         f"{dataset.name}.v{dataset.version}-{candidate.link.replace('/', '_')}-{thinking or 'sans-reflexion'}"
         f"-etage{arguments.etage}-{execution.started:%Y%m%dT%H%M%SZ}.json"
     )
-    runs = await execution.play(game, candidate, thinking, file_name)
+    runs = await execution.play(game, planned, planned.estimate_microusd, file_name)
     baseline = read_baselines(arguments.baselines, dataset.name)
     comparison = compare(runs[0], runs[1], baseline) if len(runs) == 2 else None
     accepted, reasons = (
@@ -345,7 +410,7 @@ async def _evaluate_pass(execution: _Execution, game: _Played, candidate: Candid
     )
     private = None
     if game.private is not None and runs[0].stopped is None:
-        (secret,) = await execution.play(game.private, candidate, thinking, file_name)
+        (secret,) = await execution.play(game.private, planned, planned.private_estimate_microusd, file_name)
         cases = len(game.private.dataset.cases)
         private = private_section(secret, cases)
         reasons = [*reasons, *private_reasons(secret, cases, baseline)]
@@ -391,6 +456,7 @@ def _write_costs(execution: _Execution) -> None:
     summary = {
         "date": execution.started.isoformat(timespec="seconds"),
         "budget_microusd": budget,
+        "estimation_microusd": execution.estimate_microusd,
         "cout_microusd": execution.spent_microusd,
         "passes": execution.costs,
     }
@@ -400,13 +466,13 @@ def _write_costs(execution: _Execution) -> None:
         private = " (jeu privé)" if cost["prive"] else ""
         print(
             f"coût {cost['jeu']}{private} {cost['maillon']} {cost['reflexion'] or 'sans réflexion'} : "
-            f"{_usd(cost['cout_microusd'])}"
+            f"{usd(cost['cout_microusd'])}"
         )
-    ceiling = f" sur {_usd(budget)}" if budget is not None else ""
-    print(f"coût total : {_usd(execution.spent_microusd)}{ceiling} ({path})")
+    ceiling = f" sur {usd(budget)}" if budget is not None else ""
+    print(f"coût total : {usd(execution.spent_microusd)}{ceiling} ({path})")
 
 
-def _usd(microusd: int) -> str:
+def usd(microusd: int) -> str:
     return f"{Decimal(microusd) / MICROUSD_PER_USD:.4f} $"
 
 
@@ -422,23 +488,32 @@ async def _real_clients(
 
 async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
     config = with_grading_task(load_llm_config(arguments.config))
-    _check_start(arguments, environ, config)
+    _check_start(arguments, config)
     candidates = _candidates_of(arguments)
     played = _load(arguments, environ, config)
-    _preflight(played, candidates, config)
+    passes = _preflight(played, candidates, config)
+    estimate = _announce(passes, arguments.budget_usd)
+    if not arguments.simule:
+        _check_real_start(arguments, environ, estimate)
     clients = {} if arguments.simule else await _real_clients(candidates, config)
-    execution = _Execution(arguments, config, clients, datetime.now(UTC))
+    execution = _Execution(arguments, config, clients, datetime.now(UTC), estimate)
     verdicts = []
     try:
-        for game, candidate in itertools.product(played, candidates):
-            verdicts.append(await _evaluate_pass(execution, game, candidate))
+        for planned in passes:
+            verdicts.append(await _evaluate_pass(execution, planned))
             if execution.costs[-1]["arret"] == BUDGET_STOP:
+                break
+            if execution.overran():
+                print(
+                    f"estimation dépassée : {usd(execution.spent_microusd)} dépensés pour "
+                    f"{usd(execution.started_estimate_microusd)} estimés, arrêt"
+                )
                 break
     finally:
         await close_clients(clients.values())
     _write_costs(execution)
-    # Une passe que le plafond a empêchée ne vaut pas acceptation.
-    complete = len(verdicts) == len(played) * len(candidates)
+    # Une passe que le plafond ou l'estimation dépassée a empêchée ne vaut pas acceptation.
+    complete = len(verdicts) == len(passes) and not execution.overran()
     return _ACCEPTED if complete and all(verdicts) else _REFUSED
 
 
