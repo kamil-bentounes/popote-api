@@ -10,6 +10,7 @@ from _budget_etat import (
     commence_en_novembre,
     etat,
     recoit,
+    voit,
     voit_les_charges_mensuelles,
 )
 from _budget_foyers import Foyers
@@ -47,13 +48,7 @@ def test_vendredi_13_il_reste_299_euros_soit_16_par_jour(duo: Foyers) -> None:
 
 def test_une_charge_non_vue_est_reservee_une_seule_fois_et_le_coussin_est_retranche(duo: Foyers) -> None:
     commence_en_novembre(duo)
-    voit_les_charges_mensuelles(duo)
-    duo.admin.execute(
-        "update public.budget_month_line set seen_operation_id = null where label = 'Charge 5'"
-        " and month_id in"
-        " (select id from public.budget_month where household_id = %s)",
-        (duo.a,),
-    )
+    voit_les_charges_mensuelles(duo, sauf=("Charge 5",))
     duo.admin.execute(
         "insert into public.budget_cushion (household_id, month, kind, delta_cents)"
         " values (%s, '2026-11-01', 'leftover', 60)",
@@ -65,6 +60,21 @@ def test_une_charge_non_vue_est_reservee_une_seule_fois_et_le_coussin_est_retran
     assert montant(bloc["reserved"]["total"]) == 10500
 
 
+def test_une_charge_vue_sur_le_joint_validee_ou_encore_estimee_n_est_plus_reservee(duo: Foyers) -> None:
+    # Spec § 4 : vue, validée ou encore « estimée », sa réserve est nulle ; le solde lu l'a déjà retranchée.
+    commence_en_novembre(duo)
+    voit(duo, "Charge 0", "Charge 1", "Charge 2")
+    voit(duo, "Charge 3", "Charge 4", "Charge 6", etat_operation="proposed")
+    voit(duo, "Charge 5", le="2026-10-28")
+    b1 = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930))
+    bloc = b1["to_finish"]
+    # Charge 5, passée en octobre, est due en novembre (2 500) ; la copropriété garde 80 €.
+    assert montant(bloc["reserved"]["total"]) == 2500 + 8000
+    assert montant(bloc["amount"]) == 27400
+    # « Passées » ne compte que les validées (§ 6).
+    assert (b1["fixed"]["passed"], b1["fixed"]["total"]) == (3, 7)
+
+
 def test_les_debits_en_attente_sont_retranches_une_fois(duo: Foyers) -> None:
     commence_en_novembre(duo)
     voit_les_charges_mensuelles(duo)
@@ -74,11 +84,8 @@ def test_les_debits_en_attente_sont_retranches_une_fois(duo: Foyers) -> None:
 
 def test_un_solde_negatif_dit_ce_qui_manque_sans_montant_par_jour(duo: Foyers) -> None:
     commence_en_novembre(duo)
-    duo.admin.execute(
-        "update public.budget_month_line set seen_operation_id = gen_random_uuid() where month_id in"
-        " (select id from public.budget_month where household_id = %s)",
-        (duo.a,),
-    )
+    voit_les_charges_mensuelles(duo)
+    voit(duo, "Charge 7")
     b1 = etat(duo, duo.sam, VENDREDI_13, banque=banque(-4150))
     assert (b1["to_finish"]["state"], montant(b1["to_finish"]["amount"]), b1["to_finish"]["per_day"]) == (
         "negative",
@@ -90,13 +97,7 @@ def test_un_solde_negatif_dit_ce_qui_manque_sans_montant_par_jour(duo: Foyers) -
 
 def test_une_charge_fixe_en_attente_chez_la_banque_a_une_reserve_de_zero(duo: Foyers) -> None:
     commence_en_novembre(duo)
-    voit_les_charges_mensuelles(duo)
-    duo.admin.execute(
-        "update public.budget_month_line set seen_operation_id = null where label = 'Charge 2'"
-        " and month_id in"
-        " (select id from public.budget_month where household_id = %s)",
-        (duo.a,),
-    )
+    voit_les_charges_mensuelles(duo, sauf=("Charge 2",))
     identifiant = duo.admin.execute(
         "select id from public.budget_charge where household_id = %s and label = 'Charge 2'", (duo.a,)
     ).fetchone()

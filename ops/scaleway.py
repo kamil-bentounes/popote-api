@@ -4,15 +4,19 @@ La clé Scaleway n'entre que dans l'en-tête des appels à `api.scaleway.com` : 
 """
 
 import ssl
+from collections.abc import Callable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
-from banque_essai import AccesError
+from banque_essai import AccesError, EcartError
 
 SCALEWAY = "https://api.scaleway.com"
 REGION = "fr-par"
 NOM_DU_CONTENEUR = "api"
 CONTENEURS = f"/containers/v1beta1/regions/{REGION}/containers"
+INTERVALLE_S = 10.0
+TENTATIVES = 60  # dix minutes
 
 
 class Scaleway:
@@ -63,3 +67,54 @@ class Scaleway:
             s["key"]: s.get("hashed_value") for s in conteneur.get("secret_environment_variables", [])
         }
         return variables, secrets_vus
+
+
+def attends_le_redeploiement(
+    scaleway: Scaleway,
+    conteneur: str,
+    vu: Mapping[str, Any],
+    attend: Callable[[float], None],
+    transport: httpx.BaseTransport | None,
+) -> None:
+    """Attend la fin du redéploiement qu'un `PATCH` a déclenché (`vu` : sa réponse), puis lit la santé.
+
+    Un `POST /deploy` en plus du `PATCH` répond 409, constaté par `ci.yml`.
+    """
+    # Un `ready` lu avant que le déploiement ne commence est celui de l'ancienne version : il ne compte pas.
+    commence = vu.get("status") != "ready"
+    for _ in range(TENTATIVES):
+        attend(INTERVALLE_S)
+        vu = scaleway.lis(conteneur)
+        if vu.get("status") in ("error", "locked"):
+            raise EcartError("clés posées, mais le redéploiement échoue : lire le journal du conteneur")
+        if vu.get("status") == "ready" and commence:
+            break
+        commence = commence or vu.get("status") != "ready"
+    else:
+        raise EcartError("clés posées, mais le redéploiement est encore en cours après dix minutes")
+    # L'API répond 404 à tout appel direct sans l'en-tête du relais : la santé se lit à l'adresse publique.
+    publique = urlsplit(str((vu.get("environment_variables") or {}).get("POPOTE_PUBLIC_BASE_URL") or ""))
+    if publique.scheme != "https" or not publique.hostname:
+        raise EcartError(
+            "clés posées, mais POPOTE_PUBLIC_BASE_URL n'est pas une origine https : santé non lue"
+        )
+    _lis_la_sante(publique.netloc, transport)
+
+
+def _lis_la_sante(domaine: str, transport: httpx.BaseTransport | None) -> None:
+    # Un client à part : la clé Scaleway ne part jamais vers le conteneur.
+    with httpx.Client(
+        transport=transport,
+        verify=ssl.create_default_context(),
+        follow_redirects=False,
+        trust_env=False,
+        timeout=httpx.Timeout(10.0, connect=3.0),
+    ) as client:
+        try:
+            statut = client.get(f"https://{domaine}/api/healthz").status_code
+        except httpx.HTTPError as erreur:
+            raise EcartError(
+                f"clés posées, mais /api/healthz ne répond pas ({type(erreur).__name__})"
+            ) from None
+    if statut != 200:
+        raise EcartError(f"clés posées, mais /api/healthz répond HTTP {statut}")
