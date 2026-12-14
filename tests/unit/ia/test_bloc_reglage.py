@@ -6,12 +6,15 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from test_faits import Reference, dislike
+from test_repondre import Router, Turn, text_of
 
-from popote_api.ia.adaptateurs.base import ToolCall
+from popote_api.ia.adaptateurs.base import Reply, ToolCall
 from popote_api.ia.charge import OTHER_MEMBER, Provenance, TurnAliases
 from popote_api.ia.gabarits_reglage import SettingContent, compose_setting, recompose_setting
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
-from popote_api.ia.outils.outil import Outcome, ToolContext
+from popote_api.ia.outils.outil import Limits, Outcome, ToolContext
+from popote_api.ia.outils.proposition import SettingArguments
 from popote_api.ia.outils.registre import Registry, load_registry
 from popote_api.infra.db import Base
 
@@ -277,3 +280,35 @@ def test_recompose_une_couleur_prise_entre_temps_ne_se_valide_plus() -> None:
 
     assert not content.can_validate
     assert text(content) == "Cette couleur vient d'être prise. Choisis-en une autre."
+
+
+# --- Dans le tour -------------------------------------------------------------------------------------------
+
+
+class _MintAvailable:
+    """`proposer_reglage` sans base : la couleur menthe, libre."""
+
+    arguments = SettingArguments
+
+    async def run(self, context: ToolContext, arguments: SettingArguments, limits: Limits) -> Outcome:
+        content = compose_setting(
+            {
+                "action": {"kind": "set_color", "color_slot": 2},
+                "de": {"color_slot": 1},
+                "a": {"color_slot": 2},
+                "effet": {"taken": False},
+            }
+        )
+        assert isinstance(content, SettingContent)
+        return Outcome("Proposé.", setting=content)
+
+
+async def test_un_reglage_l_emporte_sur_un_fait_propose_dans_le_meme_message() -> None:
+    both = Reply((*dislike().blocks, ToolCall(TOOL, {"reglage": "couleur", "couleur": "menthe"})))
+    playing = Turn(Router([both]), base=Reference(), tools={TOOL: _MintAvailable()})
+
+    answer = await playing.play("Je n'aime pas les champignons, et mets-moi en menthe")
+
+    assert text_of(answer) == "Ta couleur : menthe au lieu de jaune."
+    assert playing.blocks.facts == []
+    assert len(playing.blocks.settings) == 1

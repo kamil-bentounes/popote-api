@@ -11,23 +11,23 @@
 --     et de `effet`, lus dans la même fonction. Rend l'action complète avec `de`, `a` et `effet` ; nul pour un
 --     premier objectif sans ses deux valeurs, ou quand la valeur reprise est hors des bornes d'aujourd'hui (un
 --     objectif écrit avant elles). Une demande mal formée lève (`22023`) : l'outil n'en envoie pas.
---  3. `public.ia_valide_le_bloc` (0326) valide aussi un bloc `reglage` : `private.applique_un_reglage`, avec
+--  3. `public.ia_valide_le_bloc` (0470) valide aussi un bloc `reglage` : `private.applique_un_reglage`, avec
 --     l'identifiant du bloc (un double appui n'écrit qu'une fois) et le `de` que la personne a vu. Le réglage a
 --     changé depuis (`reglage_change`), ou la couleur vient d'être prise (`couleur_prise`) : rien ne s'écrit, le
 --     bloc passe `a_recomposer` avec ce motif, comme un repas changé. Verrous : pour un bloc `reglage`, le foyer
 --     puis la personne avant le fil et le bloc (l'ordre de `docs/securite.md` § 4.14 ; `applique_un_reglage` les
 --     reprend, ils sont réentrants). Le genre d'un bloc ne change jamais : le lire avant de verrouiller est sûr.
---     Les autres genres gardent leur comportement.
+--     Les autres genres, `charges` (0470) compris, gardent leur comportement et leurs verrous.
 --
--- DROITS : `ia_recapitule_un_reglage`, à `authenticated` seul ; `ia_valide_le_bloc` garde les siens (0326).
+-- DROITS : `ia_recapitule_un_reglage`, à `authenticated` seul ; `ia_valide_le_bloc` garde les siens (0470).
 -- COMPATIBLE avec l'appli en ligne : un genre qu'aucun code en ligne n'écrit, une fonction neuve, et une
 -- validation qui garde sa signature et son comportement pour les genres existants.
 -- RETOUR ARRIÈRE :
 --   delete from public.ia_bloc where genre = 'reglage';
 --   alter table public.ia_bloc drop constraint ia_bloc_genre_check, add constraint ia_bloc_genre_check
---     check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage'));
+--     check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage', 'charges'));
 --   drop function public.ia_recapitule_un_reglage(jsonb);
---   puis recréer `public.ia_valide_le_bloc` telle que 0326 l'écrit.
+--   puis recréer `public.ia_valide_le_bloc` telle que 0470 l'écrit.
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
@@ -35,7 +35,7 @@ set local statement_timeout = '30s';
 -- ── 1. Le genre ─────────────────────────────────────────────────────────────────────────────────────────────
 alter table public.ia_bloc drop constraint ia_bloc_genre_check;
 alter table public.ia_bloc add constraint ia_bloc_genre_check
-  check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage', 'reglage'));
+  check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage', 'charges', 'reglage'));
 
 -- ── 2. Le récapitulatif d'une demande ───────────────────────────────────────────────────────────────────────
 create function public.ia_recapitule_un_reglage(p_demande jsonb)
@@ -91,7 +91,7 @@ revoke all on function public.ia_recapitule_un_reglage(jsonb)
 grant execute on function public.ia_recapitule_un_reglage(jsonb) to authenticated;
 
 -- ── 3. La validation ────────────────────────────────────────────────────────────────────────────────────────
--- 0326, plus le genre `reglage` et ses verrous.
+-- 0470, plus le genre `reglage` et ses verrous.
 create or replace function public.ia_valide_le_bloc(
   p_fil uuid, p_bloc uuid, p_version integer, p_action text, p_today_day date, p_today_meal text
 )
@@ -116,6 +116,11 @@ begin
     return pg_catalog.jsonb_build_object('issue', 'bloc_introuvable');
   end if;
 
+  -- Le verrou Budget du foyer passe avant la personne et le fil.
+  if p_action = 'valider' and exists (
+       select from public.ia_bloc b where b.id = p_bloc and b.person_id = v_personne and b.genre = 'charges') then
+    perform public.verrou_du_foyer(v_foyer);
+  end if;
   -- Le foyer (une couleur est unique dans le foyer), puis la personne, passent avant le fil et le bloc.
   if p_action = 'valider' and exists (
        select from public.ia_bloc b where b.id = p_bloc and b.person_id = v_personne and b.genre = 'reglage') then
@@ -203,6 +208,18 @@ begin
           'status', 'ok', 'fait', private.ia_enregistre_le_fait(v_personne, v_foyer, p_bloc));
       when 'navigation' then
         v_ecrit := pg_catalog.jsonb_build_object('status', 'ok');
+      when 'charges' then
+        v_ecrit := private.ia_pose_les_charges(p_bloc, bloc.charge);
+        if v_ecrit ->> 'status' in ('charge_existe', 'budget_deja_pose', 'plan_non_modifiable', 'sans_place',
+                                    'sans_plan') then
+          return pg_catalog.jsonb_build_object('issue', 'charges_refusees', 'motif', v_ecrit ->> 'status',
+                                               'ligne', (v_ecrit ->> 'ligne')::integer,
+                                               'bloc', pg_catalog.to_jsonb(bloc));
+        end if;
+        if v_ecrit ->> 'status' <> 'ok' then
+          raise exception 'ia_charges_refusees: % (ligne %)', v_ecrit ->> 'status', v_ecrit ->> 'ligne'
+            using errcode = 'P0001';
+        end if;
       else
         raise exception 'ia_genre_non_validable: %', bloc.genre using errcode = '22023';
     end case;

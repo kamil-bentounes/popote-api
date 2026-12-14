@@ -50,6 +50,7 @@ from popote_api.ia.graphes.etat import (
     Answer,
     Decision,
     Difficulty,
+    HouseholdContext,
     NeededData,
     Route,
     ThreadMessage,
@@ -72,7 +73,7 @@ class Branch(Protocol):
     def __call__(self, state: ThreadState, *, runtime: Runtime[TurnContext]) -> Awaitable[ThreadState]: ...
 
 
-type ContextReader = Callable[[UUID], Awaitable[str]]
+type ContextReader = Callable[[UUID], Awaitable[HouseholdContext]]
 # Ce que la validation d'un bloc a écrit (`ia_bloc.resultat`), nul s'il n'est pas validé.
 type EffectReader = Callable[[TurnContext, UUID], Awaitable[Mapping[str, Any] | None]]
 
@@ -103,10 +104,15 @@ MAX_EARLIER_MESSAGES: Final = 24
 MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
-    "repondre": "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ou un de "
-    "ses réglages (objectifs, notifications, repas à remplir, couleur)",
+    "repondre": (
+        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ce qu'elle veut que "
+        "Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine), ou un "
+        "de ses réglages (objectifs, notifications, repas à remplir, couleur)"
+    ),
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
+    "aider": "comment se servir de l'appli : comment y faire quelque chose, si elle sait le faire",
+    "declarer_charges": "dire les charges du foyer pour son budget (loyer, crédits…) et leur montant",
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
@@ -114,6 +120,25 @@ SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1
 # question (« montre-moi ce que j'ai mangé ») et passent par le modèle.
 _NAVIGATION_COMMANDS: Final = ("ouvre", "ouvrir", "emmene moi", "amene moi", "mene moi")
 _MEAL_STATEMENTS: Final = ("j ai mange", "j ai bu", "j ai pris")
+# Un appel à l'aide sans autre mot : « comment je… » reste au modèle, qui sait qu'on demande aussi comment
+# cuire le riz.
+_HELP_CALLS: Final = frozenset({"aide", "a l aide", "au secours", "besoin d aide", "j ai besoin d aide"})
+# Pendant une déclaration de charges, une réponse courte à la question du thème ; une question (« ? ») reste
+# au modèle.
+_NOTHING_TO_DECLARE: Final = frozenset(
+    {
+        "rien",
+        "non",
+        "non rien",
+        "aucun",
+        "aucune",
+        "rien d autre",
+        "c est tout",
+        "c est bon",
+        "suivant",
+        "on passe",
+    }
+)
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
 _ABANDONED: Final = "D'accord, je ne note rien."
 
@@ -182,13 +207,75 @@ def _to_fold(earlier: list[ThreadMessage]) -> list[ThreadMessage]:
     return earlier
 
 
-def _route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
+def summary_message(previous: str | None, folded: list[ThreadMessage], pseudonyms: Pseudonyms) -> Message:
+    """L'ancien résumé puis les messages à replier, chacun sous sa provenance, les prénoms masqués."""
+    blocks = [Text(delimit(Provenance.SUMMARY, previous))] if previous else []
+    for message in folded:
+        origin = Provenance.MINE if message["role"] == "person" else Provenance.SYSTEM
+        blocks.append(Text(delimit(origin, pseudonyms.mask(plain_text(message["segments"])))))
+    return Message(Role.USER, tuple(blocks))
+
+
+def kept_summary(summary: str, member_names: tuple[str, ...]) -> tuple[str, frozenset[str]]:
+    """Le résumé sans marqueur, et ce qui l'écarte : il repart vers un modèle à chaque tour, ce que le
+    pare-feu refuserait n'est pas gardé."""
+    summary = without_markers(summary, MEMBER).strip()
+    return summary, forbidden_kinds([summary], member_names)
+
+
+def route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
     """Le modèle ne voit que les routes dont la branche est prête."""
     return create_model(
         "RouteChoice",
         __base__=RouteChoice,
         route=(Literal[routes], ...),  # type: ignore[arg-type]  # un `Literal` construit à l'exécution
     )
+
+
+def routing_prompt(routes: tuple[Route, ...], path: Path = PROMPT_PATH) -> str:
+    return Template(path.read_text(encoding="utf-8")).substitute(
+        routes="\n".join(f"- `{route}` : {ROUTE_SUMMARIES[route]}" for route in routes)
+    )
+
+
+def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
+
+
+def rule_route(demand: str, catalogue: Catalogue, *, declaring: bool = False) -> Route | None:
+    """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit,
+    un appel à l'aide ; pendant une déclaration de charges (`declaring`), un montant ou « rien »."""
+    if declaring and _continues_the_declaration(demand):
+        return "declarer_charges"
+    if catalogue.by_keyword(demand) or catalogue.exact(demand):
+        return "naviguer"
+    if _starts_with(demand, _NAVIGATION_COMMANDS):
+        return "naviguer"
+    if _starts_with(demand, _MEAL_STATEMENTS):
+        return "noter_repas"
+    if fold(demand) in _HELP_CALLS:
+        return "aider"
+    return None
+
+
+def _continues_the_declaration(demand: str) -> bool:
+    if "?" in demand or _starts_with(demand, (*_MEAL_STATEMENTS, *_NAVIGATION_COMMANDS)):
+        return False
+    return any(character.isdigit() for character in demand) or fold(demand) in _NOTHING_TO_DECLARE
+
+
+def model_routing(choice: RouteChoice | None) -> ThreadState:
+    """Ce que le tour retient du choix du modèle : sous le plancher de confiance, `repondre`."""
+    route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
+    # Le niveau et les données ne valent que pour la route que le modèle a dite ; sans eux, `repondre`
+    # part en `directe` sans rien lire d'avance, et son escalade rattrape un besoin d'outils.
+    if choice is None or choice.route != route:
+        return {"route": route, "difficulty": "directe", "data_needed": []}
+    return {
+        "route": route,
+        "difficulty": choice.difficulty,
+        "data_needed": list(dict.fromkeys(choice.data_needed)),
+    }
 
 
 def _text(value: str) -> list[Segment]:
@@ -203,12 +290,19 @@ def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
 
 
 def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
-    """Ce que la validation a écrit, dit par un gabarit : « C'est réglé. » pour un réglage ; pour un repas,
-    « Tout est noté. », combien de choses, et ce qui reste de la journée quand le repas est d'aujourd'hui et
-    qu'un objectif est posé."""
+    """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un réglage, « C'est
+    réglé. » ; des charges ou un repas, « Tout est noté. », combien de choses, et ce qui reste de la journée
+    quand le repas est d'aujourd'hui et qu'un objectif est posé."""
+    if "fait" in effect:
+        return [Segment(t="gras", v="C'est retenu.")]
     if "reglage" in effect:
         return [Segment(t="gras", v="C'est réglé.")]
     segments = [Segment(t="gras", v="Tout est noté.")]
+    match effect.get("charges"):
+        case [_]:
+            return [*segments, Segment(t="txt", v=" Une charge dans ton budget.")]
+        case list(charges):
+            return [*segments, Segment(t="txt", v=f" {len(charges)} charges dans ton budget.")]
     match effect.get("lines"):
         case list(lines) if len(lines) > 1:
             segments.append(Segment(t="txt", v=f" {len(lines)} choses d'un coup."))
@@ -282,10 +376,8 @@ def build_thread_graph(
     if FALLBACK not in branches:
         raise ValueError("le graphe parent répond toujours : la branche `repondre` est requise")
     routes = tuple(route for route in get_args(Route) if route in branches)
-    schema = _route_schema(routes)
-    system = Template(PROMPT_PATH.read_text(encoding="utf-8")).substitute(
-        routes="\n".join(f"- `{route}` : {ROUTE_SUMMARIES[route]}" for route in routes)
-    )
+    schema = route_schema(routes)
+    system = routing_prompt(routes)
     summary_system = SUMMARY_PROMPT_PATH.read_text(encoding="utf-8")
 
     def open_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
@@ -312,15 +404,6 @@ def build_thread_graph(
     async def household_context(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         return {"household_context": await read_context(runtime.context.person)}
 
-    def by_rules(demand: str) -> Route | None:
-        if catalogue.by_keyword(demand) or catalogue.exact(demand):
-            return "naviguer"
-        if _starts_with(demand, _NAVIGATION_COMMANDS):
-            return "naviguer"
-        if _starts_with(demand, _MEAL_STATEMENTS):
-            return "noter_repas"
-        return None
-
     async def by_model(demand: str, turn: TurnContext) -> RouteChoice | None:
         request = Request(
             graph="fil",
@@ -330,12 +413,7 @@ def build_thread_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=system,
-            messages=(
-                Message(
-                    Role.USER,
-                    (Text(delimit(Provenance.MINE, Pseudonyms(turn.member_names).mask(demand))),),
-                ),
-            ),
+            messages=(routing_message(demand, turn.member_names),),
             member_names=turn.member_names,
         )
         outcome = await router.structure(request, schema)
@@ -343,22 +421,11 @@ def build_thread_graph(
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        choice = None
-        route = by_rules(demand)
+        route = rule_route(demand, catalogue, declaring=state.get("charges") is not None)
         if route is None:
-            choice = await by_model(demand, runtime.context)
-            route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
-        if route not in branches:
-            route = FALLBACK
-        # Le niveau et les données ne valent que pour la route que le modèle a dite ; sans eux, `repondre`
-        # part en `directe` sans rien lire d'avance, et son escalade rattrape un besoin d'outils.
-        if choice is None or choice.route != route:
-            return {"route": route, "difficulty": "directe", "data_needed": []}
-        return {
-            "route": route,
-            "difficulty": choice.difficulty,
-            "data_needed": list(dict.fromkeys(choice.data_needed)),
-        }
+            # Le schéma ne propose au modèle que les routes prêtes.
+            return model_routing(await by_model(demand, runtime.context))
+        return {"route": route if route in branches else FALLBACK, "difficulty": "directe", "data_needed": []}
 
     def needs_summary(state: ThreadState) -> str:
         if state.get("earlier") and _history_tokens(state) > SUMMARY_THRESHOLD:
@@ -369,12 +436,6 @@ def build_thread_graph(
         turn = runtime.context
         earlier = state["earlier"]
         folded = _to_fold(earlier)
-        pseudonyms = Pseudonyms(turn.member_names)
-        previous = state.get("summary")
-        blocks = [Text(delimit(Provenance.SUMMARY, previous))] if previous else []
-        for message in folded:
-            origin = Provenance.MINE if message["role"] == "person" else Provenance.SYSTEM
-            blocks.append(Text(delimit(origin, pseudonyms.mask(plain_text(message["segments"])))))
         request = Request(
             graph="fil",
             node=SUMMARIZE,
@@ -383,15 +444,13 @@ def build_thread_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=summary_system,
-            messages=(Message(Role.USER, tuple(blocks)),),
+            messages=(summary_message(state.get("summary"), folded, Pseudonyms(turn.member_names)),),
             member_names=turn.member_names,
         )
         outcome = await router.structure(request, ThreadSummary)
         if not isinstance(outcome, Served):
             return {}
-        summary = without_markers(outcome.value.value.summary, MEMBER).strip()
-        # Le résumé repart vers un modèle à chaque tour : ce que le pare-feu refuserait n'est pas gardé.
-        refused = forbidden_kinds([summary], turn.member_names)
+        summary, refused = kept_summary(outcome.value.value.summary, turn.member_names)
         if refused or not summary:
             logger.warning("Résumé du fil écarté : %s", ", ".join(sorted(refused)) or "vide")
             return {}
@@ -465,7 +524,11 @@ def build_thread_graph(
             reduced_reason=None,
             remaining_today=None,
         )
-        return _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
+        update = _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
+        block = state.get("pending_block")
+        if effect is None and block is not None:
+            update["abandoned_block"] = block["id"]
+        return update
 
     def fail(state: ThreadState, error: NodeError) -> Command[Any]:
         # Le message d'une exception peut porter le texte d'un fournisseur : seuls son type et le nœud

@@ -185,7 +185,7 @@ def test_aucun_outil_de_niveau_r_ou_g_n_est_vu_par_un_noeud(registry: Registry) 
     seen = {graph: {tool.name for tool in registry.tools_for(graph)} for graph in GRAPHS}
 
     assert seen == {
-        "repondre": READ_TOOLS | {"calculer", "proposer_navigation", "proposer_reglage"},
+        "repondre": READ_TOOLS | {"calculer", "proposer_navigation", "proposer_fait", "proposer_reglage"},
         "naviguer": set(),
         "noter_repas": set(),
         "planifier": set(),

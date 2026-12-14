@@ -14,8 +14,8 @@ from uuid import UUID
 
 from popote_api.formats import PARIS
 from popote_api.ia import limite
-from popote_api.ia.graphes.etat import LimitCause
 from popote_api.ia.llm_config import LlmConfig
+from popote_api.ia.trace import LimitCause
 from popote_api.infra.db import Base
 
 REMAINING: Final[LiteralString] = "select reste, jusqu_a from public.ia_reste_du_maillon(%s, %s)"

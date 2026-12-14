@@ -1,14 +1,19 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v4.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
 docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
 transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
-l'écran qu'un message ne fait que proposer. Un réglage proposé, ou la phrase que le serveur écrit à sa place
-(une question, une couleur prise), finit le tour dès l'outil : la réponse est un bloc `reglage` à valider
-d'un toucher, ou cette phrase, jamais la prose du modèle.
+l'écran ou le fait qu'un message ne fait que proposer. Un réglage proposé, ou la phrase que le serveur écrit à
+sa place (une question, une couleur prise), finit le tour dès l'outil : la réponse est un bloc `reglage` à
+valider d'un toucher, ou cette phrase, jamais la prose du modèle.
+
+Un fait proposé (I11d) devient un bloc à valider, après la garde de santé : un fait d'évitement dont la
+demande, les trois messages précédents de la personne, le résumé ou l'aliment touchent au lexique de
+`sante.yaml` n'est pas proposé, et le tour finit sur un gabarit, sans rappeler le modèle. La charge du bloc
+porte alors `garde_sante: false`, écrit ici, jamais par le modèle : la validation l'exige (0324).
 
 L'aiguillage dit le niveau : `directe` part sur la chaîne du modèle léger, `outils` sur celle du fort. Le
 léger qui demande un outil, ou à qui deux nombres sont retirés, laisse le tour au fort, qui repart de son
@@ -27,7 +32,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final, Literal, Protocol, TypedDict
+from typing import Any, Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
@@ -35,15 +40,24 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
-from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
+from popote_api.ia.faits import AVOIDANCE, SCOPE_LABELS, FactContent, ProposedFact
 from popote_api.ia.gabarits_reglage import SettingContent
-from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext, plain_text
+from popote_api.ia.graphes.etat import (
+    Answer,
+    AnswerMode,
+    BlockRef,
+    Difficulty,
+    ThreadState,
+    TurnContext,
+    plain_text,
+)
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
 from popote_api.ia.mode_reduit import ReducedReader, announcement, rest_notice
 from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
+from popote_api.ia.outils.sante import load_health_lexicon
 from popote_api.ia.precharge import prefetch
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import (
@@ -66,7 +80,7 @@ TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
-PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_reglage"})
+PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_fait", "proposer_reglage"})
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
 # Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
@@ -78,9 +92,14 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v2.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v4.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
+
+# Les messages de la personne avant le tour, que la garde de santé relit : une allergie dite juste avant vaut
+# pour « je n'en veux pas ».
+GUARDED_MESSAGES: Final = 3
+HEALTH_REPLY: Final = "Je ne retiens rien de médical. Si c'est un simple goût, redis-le-moi plus tard."
 
 AnswerIssue = Literal["ok", "quota", "limite_du_tour", "refus_modele", "panne"]
 
@@ -97,6 +116,12 @@ class Completer(Protocol):
     async def complete(self, request: Request) -> RouterOutcome[Result]: ...
 
 
+class BlockWriter(Protocol):
+    async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef: ...
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef: ...
+
+
 # Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
 
 
@@ -104,13 +129,14 @@ class Completer(Protocol):
 class AnswerContext:
     """Ce que le tour sait, hors de l'état. `opening` : ce que le modèle lit avant les échanges du tour ;
     `pseudonyms` et `tools` : les marqueurs de prénoms et ce que les outils savent du tour (ses références),
-    les mêmes à chaque appel ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus
-    d'appel."""
+    les mêmes à chaque appel ; `carries_health_data` : `opening` porte une allergie, chaque appel passe en
+    D5 ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus d'appel."""
 
     household: UUID
     turn: UUID
     member_names: tuple[str, ...]
     opening: tuple[Message, ...]
+    carries_health_data: bool
     pseudonyms: Pseudonyms
     tools: ToolContext
     deadline: float
@@ -131,6 +157,7 @@ class AnswerState(TypedDict, total=False):
     withdrawn: int
     correcting: bool
     destination: Destination | None
+    fact: ProposedFact | None
     # Le réglage proposé, ou la phrase écrite par le serveur : l'un ou l'autre est la réponse.
     setting: SettingContent | None
     reply: str | None
@@ -158,7 +185,7 @@ def _alternate(messages: list[Message]) -> tuple[Message, ...]:
     return tuple(merged)
 
 
-def _opening(
+def turn_opening(
     state: ThreadState, today: date, pseudonyms: Pseudonyms, read_ahead: Sequence[Text]
 ) -> tuple[Message, ...]:
     """Le contexte du foyer, le fil, les lectures d'avance, puis la demande et la date : ce qui change le plus
@@ -167,7 +194,7 @@ def _opening(
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
 
-    opening = [Text(pseudonyms.mask(state["household_context"]))]
+    opening = [Text(pseudonyms.mask(state["household_context"].content))]
     if summary := state.get("summary"):
         opening.append(Text(f"{SUMMARY_LABEL}{delimit(Provenance.SUMMARY, pseudonyms.mask(summary))}"))
     messages = [Message(Role.USER, tuple(opening))]
@@ -183,7 +210,7 @@ def _opening(
     return _alternate(messages)
 
 
-def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
+def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
     """Ce dont un nombre de la réponse peut venir : ce que le modèle a lu (contexte, fil, lectures d'avance,
     demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il écrit dans ce tour."""
     for message in opening:
@@ -204,28 +231,87 @@ def _segments(said: str, closing: str, destination: Destination | None) -> list[
     return merge([*parser.feed(text), *parser.close()])
 
 
+async def _answer(
+    segments: list[Segment],
+    action: Go | None,
+    result: Mapping[str, Any],
+    turn: TurnContext,
+    read_reduced: ReducedReader,
+) -> Answer:
+    """Servie en mode réduit, la réponse le dit d'abord : le modèle qui a répondu, ce qu'il lui reste, l'heure
+    du retour à la normale."""
+    mode = result.get("mode", "normal")
+    if mode != "reduced":
+        return Answer(
+            segments=segments,
+            action=action,
+            mode=mode,
+            back_at=result.get("back_at"),
+            served_by=None,
+            reduced_reason=None,
+            remaining_today=None,
+        )
+    reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
+    notice = announcement(reduced, turn.started_at) + (" " if segments else "")
+    return Answer(
+        segments=merge([Segment(t="txt", v=notice), *segments]),
+        action=action,
+        mode=mode,
+        back_at=None if reduced.back_at is None else reduced.back_at.isoformat(),
+        served_by=reduced.served_by,
+        reduced_reason=reduced.reason,
+        remaining_today=reduced.remaining_today,
+    )
+
+
+def _guarded_texts(state: ThreadState, fact: ProposedFact) -> Iterator[str]:
+    """Ce que la garde de santé lit : la demande, les messages de la personne juste avant, le message d'un
+    tour coupé, le résumé du fil et le nom de l'aliment."""
+    yield state["demand"]
+    thread = [*state.get("earlier", []), *state.get("messages", [])]
+    person = [message for message in thread if message["role"] == "person"]
+    yield from (plain_text(message["segments"]) for message in person[-GUARDED_MESSAGES:])
+    yield from filter(None, [state.get("resumed"), state.get("summary"), fact.food_name])
+
+
+def _fact_segments(said: str, fact: ProposedFact) -> list[Segment]:
+    parser = SegmentParser()
+    return merge(
+        [
+            *parser.feed(said),
+            *parser.close(),
+            Segment(t="txt", v=f"{' ' if said else ''}Je peux retenir : "),
+            Segment(t="gras", v=fact.label),
+            Segment(t="txt", v=f" ({SCOPE_LABELS[fact.content.portee]})."),
+        ]
+    )
+
+
 def build_answer_branch(
     *,
     router: Completer,
     registry: Registry,
     base: Base,
+    blocks: BlockWriter,
     read_reduced: ReducedReader,
     clock: Callable[[], float] = time.monotonic,
     time_limit: float = BRANCH_TIMEOUT,
+    prompt: Path = PROMPT_PATH,
 ) -> Branch:
     """La branche `repondre` du fil. `time_limit` : le temps du tour, depuis l'entrée dans la branche ; un
     appel au modèle ne part que si son échéance (`DEADLINE_SECONDS`) y tient, pour que le fil, qui coupe la
     branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel. Servie en mode réduit, la réponse
-    le dit d'abord, avec ce que `read_reduced` lit des compteurs."""
-    system = PROMPT_PATH.read_text(encoding="utf-8")
-    blocks = DatabaseBlocks(base)
+    le dit d'abord, avec ce que `read_reduced` lit des compteurs. `prompt` : la consigne, qu'une évaluation
+    compare à une autre."""
+    system = prompt.read_text(encoding="utf-8")
+    lexicon = load_health_lexicon()
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
 
     def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
         message = result.as_message()
         requested = [block for block in message.blocks if isinstance(block, ToolCall)]
-        guard = NumberGuard(allowed_numbers(_sources(turn.opening, state["exchanges"])))
+        guard = NumberGuard(allowed_numbers(number_sources(turn.opening, state["exchanges"])))
         text = guard.feed(result.text.strip()) + guard.close()
         if guard.withdrawn:
             logger.info(
@@ -247,6 +333,7 @@ def build_answer_branch(
                 "withdrawn": 0,
                 "correcting": False,
                 "destination": None,
+                "fact": None,
                 "setting": None,
                 "reply": None,
             }
@@ -287,6 +374,7 @@ def build_answer_branch(
                 messages=(*turn.opening, *state["exchanges"]),
                 tools=tools,
                 member_names=turn.member_names,
+                carries_health_data=turn.carries_health_data,
                 keep_link=state.get("link"),
                 reason=state.get("reason"),
             )
@@ -318,6 +406,7 @@ def build_answer_branch(
                     "said": "",
                     "withdrawn": 0,
                     "destination": None,
+                    "fact": None,
                     "setting": None,
                     "reply": None,
                 }
@@ -352,16 +441,19 @@ def build_answer_branch(
         destinations = [outcome.destination for outcome in outcomes if outcome.destination is not None]
         if destinations:
             update["destination"] = destinations[-1]
+        facts = [outcome.fact for outcome in outcomes if outcome.fact is not None]
+        if facts:
+            update["fact"] = facts[-1]
         for outcome in outcomes:
             if outcome.setting is not None or outcome.reply is not None:
                 update |= {"setting": outcome.setting, "reply": outcome.reply, "issue": "ok"}
         return update
 
     async def validate_proposal(state: AnswerState, runtime: Runtime[AnswerContext]) -> AnswerState:
-        """Le message ne fait que proposer un écran ou un réglage : le serveur le valide, et le tour finit
-        sans rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
+        """Le message ne fait que proposer un écran, un fait ou un réglage : le serveur le valide, et le tour
+        finit sans rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
         update = await run_tools(state, runtime)
-        if "issue" not in update and "destination" in update:
+        if "issue" not in update and ("destination" in update or "fact" in update):
             update["issue"] = "ok"
         return update
 
@@ -404,7 +496,8 @@ def build_answer_branch(
                 household=turn.household,
                 turn=turn.turn,
                 member_names=turn.member_names,
-                opening=_opening(state, turn.today, pseudonyms, read_ahead),
+                opening=turn_opening(state, turn.today, pseudonyms, read_ahead),
+                carries_health_data=state["household_context"].carries_health_data,
                 pseudonyms=pseudonyms,
                 tools=tool_context,
                 deadline=deadline,
@@ -414,9 +507,30 @@ def build_answer_branch(
         )
         issue = result["issue"]
         assert issue is not None  # noqa: S101  # chaque fin du graphe pose son issue
+        said = pseudonyms.unmask(result.get("said", ""))
+        # Un réglage, ou la phrase du serveur, est toute la réponse : ni la prose du modèle, ni un fait, ni un
+        # écran.
         setting, server_reply = result.get("setting"), result.get("reply")
-        # Un réglage, ou la phrase du serveur, est toute la réponse : ni la prose du modèle, ni un écran.
-        destination = result.get("destination") if setting is None and server_reply is None else None
+        if setting is not None:
+            block = await blocks.create_setting(turn, setting)
+            answer = await _answer(list(setting.summary), None, result, turn, read_reduced)
+            return {"answer": answer, "pending_block": block}
+        if server_reply is not None:
+            segments = [Segment(t="txt", v=pseudonyms.unmask(server_reply))]
+            return {"answer": await _answer(segments, None, result, turn, read_reduced)}
+        fact = result.get("fact")
+        if fact is not None and issue == "ok":
+            # Un bloc en attente par fil : le fait l'emporte sur un écran proposé dans le même tour.
+            content = fact.content
+            if content.categorie in AVOIDANCE:
+                if lexicon.mentioned_in(_guarded_texts(state, fact)):
+                    segments = [Segment(t="txt", v=HEALTH_REPLY)]
+                    return {"answer": await _answer(segments, None, result, turn, read_reduced)}
+                content = content.model_copy(update={"garde_sante": False})
+            block = await blocks.create_fact(turn, content)
+            answer = await _answer(_fact_segments(said, fact), None, result, turn, read_reduced)
+            return {"answer": answer, "pending_block": block}
+        destination = result.get("destination")
         action = (
             None
             if destination is None
@@ -424,47 +538,15 @@ def build_answer_branch(
                 type="go", screen=destination.screen, title=destination.title, params=dict(destination.params)
             )
         )
-        said = pseudonyms.unmask(result.get("said", ""))
-        mode = result.get("mode", "normal")
-        back_at = result.get("back_at")
         if issue == "quota":
+            back_at = result.get("back_at")
             closing = rest_notice(
                 None if back_at is None else datetime.fromisoformat(back_at), turn.started_at
             )
         else:
             closing = _CLOSINGS[issue]
-        update: ThreadState = {}
-        if setting is not None:
-            update["pending_block"] = await blocks.create_setting(turn, setting)
-            segments = list(setting.summary)
-        elif server_reply is not None:
-            segments = [Segment(t="txt", v=pseudonyms.unmask(server_reply))]
-        else:
-            segments = _segments(said, closing, destination)
-        if mode != "reduced":
-            return update | {
-                "answer": Answer(
-                    segments=segments,
-                    action=action,
-                    mode=mode,
-                    back_at=back_at,
-                    served_by=None,
-                    reduced_reason=None,
-                    remaining_today=None,
-                )
-            }
-        reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
-        notice = announcement(reduced, turn.started_at) + (" " if segments else "")
-        return update | {
-            "answer": Answer(
-                segments=merge([Segment(t="txt", v=notice), *segments]),
-                action=action,
-                mode=mode,
-                back_at=None if reduced.back_at is None else reduced.back_at.isoformat(),
-                served_by=reduced.served_by,
-                reduced_reason=reduced.reason,
-                remaining_today=reduced.remaining_today,
-            )
+        return {
+            "answer": await _answer(_segments(said, closing, destination), action, result, turn, read_reduced)
         }
 
     return answer
