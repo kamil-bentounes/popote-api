@@ -39,6 +39,8 @@ ETAT_SESSION_VALIDEE: Final = "session_validee"
 DEFI_D_AUTHENTIFICATION: Final = 'Cookie realm="popote"'
 # Le même texte pour tous les refus : la réponse n'apprend rien sur les jetons.
 PAS_DE_SESSION: Final = "Connecte-toi pour continuer."
+# Sauf une session fermée (`session_fermee`) : seul qui a tenu son jeton vrai l'apprend (migration 0524).
+SESSION_FERMEE: Final = "Cet appareil a été déconnecté. Connecte-toi pour continuer."
 # `403`, jamais `401` : la session est valide, c'est le geste qui exige une preuve récente (le front ne se
 # déconnecte que sur `401`). Codes stables : `preuve_incorrecte` et `reauthentification_requise`.
 PREUVE_INCORRECTE: Final = "Ce code ou cette clé n'est pas valable. Recommence, ou demande un nouveau code."

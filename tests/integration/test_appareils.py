@@ -254,7 +254,7 @@ class TestDeconnexion:
         assert (await supprime(client, a, "/api/v1/me/sessions/current")).status_code == 204
         seconde = await supprime(client, a, "/api/v1/me/sessions/current")
         assert seconde.status_code == 401
-        assert seconde.json()["code"] == "pas_de_session"
+        assert seconde.json()["code"] == "session_fermee"
 
     async def test_deux_deconnexions_paralleles(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne

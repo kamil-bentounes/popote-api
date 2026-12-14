@@ -281,6 +281,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.verrouille_la_personne(uuid, bytea, timestamptz)": set(),
     "public.lit_la_session(bytea)": {"popote_api", "service_role"},
     "private.lit_la_session(bytea, timestamptz)": set(),
+    "public.la_session_est_fermee(bytea)": {"popote_api"},
     "public.note_l_activite_de_la_session(bytea)": {"popote_api"},
     "private.note_l_activite_de_la_session(bytea, timestamptz)": set(),
     "public.ouvre_la_session(uuid, bytea, text, text, bytea, text)": {"popote_api"},
