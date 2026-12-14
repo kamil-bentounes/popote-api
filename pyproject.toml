@@ -29,6 +29,7 @@ dependencies = [
   # Le corps multipart de ces photos, lu par flux dans des tampons en mémoire (jamais `UploadFile`).
   "python-multipart==0.0.32",
   "pyyaml==6.0.3",
+  "sentry-sdk==2.73.0",
 ]
 
 [dependency-groups]

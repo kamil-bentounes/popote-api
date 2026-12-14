@@ -110,7 +110,7 @@ def _euros(centimes: int) -> Montant:
     return Montant(amount_cents=centimes, currency="EUR")
 
 
-async def _lit_l_avance(curseur: Curseur, avance_id: UUID) -> Avance:
+async def lit_l_avance(curseur: Curseur, avance_id: UUID) -> Avance:
     await curseur.execute(LIT_UNE_AVANCE, (avance_id,))
     ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # la base vient de la trouver, sous le verrou du foyer
@@ -153,7 +153,7 @@ async def _geste(
         response.status_code = 200
     return GesteSurLAvance(
         outcome="already_done" if rejoue else "done",
-        advance=await _lit_l_avance(personne.curseur, avance_id),
+        advance=await lit_l_avance(personne.curseur, avance_id),
     )
 
 
@@ -283,7 +283,7 @@ async def regle_une_avance(
     version = exige_une_version(request)
     resultat = await _appelle(personne, REGLE, (avance_id, corps.recurring, version))
     if resultat["status"] == "version_perimee":
-        courante = await _lit_l_avance(personne.curseur, avance_id)
+        courante = await lit_l_avance(personne.curseur, avance_id)
         raise Probleme(
             412,
             "precondition_echouee",
@@ -293,6 +293,6 @@ async def regle_une_avance(
         )
     if resultat["status"] != "ok":
         raise _refus(resultat)
-    avance = await _lit_l_avance(personne.curseur, avance_id)
+    avance = await lit_l_avance(personne.curseur, avance_id)
     response.headers["ETag"] = etag_de_version(avance.version)
     return avance

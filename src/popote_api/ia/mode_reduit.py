@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Final, LiteralString
 from uuid import UUID
 
-from popote_api.formats import PARIS
+from popote_api.formats import NOMS_DES_MOIS, PARIS
 from popote_api.ia import limite
 from popote_api.ia.llm_config import LlmConfig
 from popote_api.ia.trace import LimitCause
@@ -21,20 +21,6 @@ from popote_api.infra.db import Base
 REMAINING: Final[LiteralString] = "select reste, jusqu_a from public.ia_reste_du_maillon(%s, %s)"
 
 _WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-_MONTHS: Final = (
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
-)
 # Au-delà, le nom du jour seul serait ambigu : la date le remplace.
 _NAMED_DAYS: Final = 6
 
@@ -116,7 +102,7 @@ def _day(instant: datetime, now: datetime) -> str | None:
         return "demain"
     if days <= _NAMED_DAYS:
         return _WEEKDAYS[local.weekday()]
-    return f"le {'1er' if local.day == 1 else local.day} {_MONTHS[local.month - 1]}"
+    return f"le {'1er' if local.day == 1 else local.day} {NOMS_DES_MOIS[local.month - 1]}"
 
 
 def _hour(instant: datetime) -> str:

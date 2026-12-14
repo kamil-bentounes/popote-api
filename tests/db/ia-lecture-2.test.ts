@@ -289,6 +289,14 @@ describe('la matrice d’autorisation', () => {
 describe('les bornes', () => {
   it('tiennent à 10 000 lignes par liste, et les totaux restent exacts', async () => {
     const semer = async () => {
+      // Les aliments avant les produits. Chaque aliment appris cherche ses produits au même nom
+      // (`aliment_lie_les_produits`), et le planificateur ne voit pas les lignes semées dans la transaction :
+      // selon que l'analyse automatique est passée ou non, il relisait tout le stock du foyer pour chaque aliment,
+      // 10 000 × 10 000 lignes, et le cas dépassait son délai. Dans cet ordre, chaque produit trouve son aliment
+      // par l'index unique `aliment_label_unique`, quelles que soient les statistiques.
+      await c.query(`
+        insert into public.aliment (household_id, label, kcal_100g, unite_g) select $1, 'Skyr numéro ' || i, 60, 150
+          from generate_series(1, 10000) i`, [sam.householdId])
       await c.query(`
         insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, expires_at)
         select $1, 'part ' || i, 340, 500, 30, 5, 40, 15, timestamptz '2031-03-20 00:00+01' + i * interval '1 day'
@@ -302,9 +310,6 @@ describe('les bornes', () => {
       await c.query(`
         insert into public.recipe (origin, title, owner_household_id, visibility)
         select 'manuelle', 'Vadouvan numéro ' || i, $1, 'privee' from generate_series(1, 10000) i`, [sam.householdId])
-      await c.query(`
-        insert into public.aliment (household_id, label, kcal_100g, unite_g) select $1, 'Skyr numéro ' || i, 60, 150
-          from generate_series(1, 10000) i`, [sam.householdId])
     }
     const lu = await lit<{ frigo: { dishes: unknown[], dishes_total: number, products: unknown[], products_total: number },
       courses: { items: unknown[], items_total: number }, recettes: Trouvees, aliments: Aliments }>(sam.userId, `

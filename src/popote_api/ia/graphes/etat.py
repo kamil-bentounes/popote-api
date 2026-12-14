@@ -26,7 +26,8 @@ Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
 NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
-Decision = Literal["valider", "abandonner"]
+# « rembourser » : une dépense ou une avance notée, rendue par un virement du joint plutôt que retirée.
+Decision = Literal["valider", "rembourser", "abandonner"]
 # La fenêtre des derniers messages, celle que `GET /threads/{id}` relit ; les plus anciens passent dans
 # `earlier`, que le modèle lit encore jusqu'à ce que la tâche `resumer` les replie (`parent.py`).
 MAX_MESSAGES: Final = 12
