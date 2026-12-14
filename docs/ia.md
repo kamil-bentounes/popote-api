@@ -830,6 +830,11 @@ l'assistant, rendu en `text/event-stream`.
   (`max_audio_seconds`, que `llm-config.yaml` exige de toute tâche audio), `413 audio_trop_long` ; 1 Mio au
   plus (`limites.py`), `413 corps_trop_gros` ; un autre type, `415` ; un WAV d'un autre format ou sans son,
   `422 audio_illisible`. Rien ne part au modèle avant ces contrôles.
+- **Où part le son** : au service payant de Gemini ; chez Groq, seulement une fois la rétention nulle
+  activée sur le compte et la ligne datée `ia_groq_zdr_confirme_le` posée (Groq garde sinon 30 jours) ; chez
+  Cloudflare, seulement une fois son avenant de traitement lu (`ia_cloudflare_dpa_lu_le`, comme l'image).
+  Avant, ces maillons sont sautés sans appel. Jamais au palier gratuit de Gemini. L'analyse d'impact :
+  [aipd-images-et-son.md](security/aipd-images-et-son.md).
 - **Le vocabulaire** : au plus 100 aliments du foyer, le plus noté d'abord, lus sous la RLS de la personne ;
   un libellé qui nomme un membre, une adresse ou un identifiant est retiré avant l'appel (le client gardé
   refuserait toute la dictée).

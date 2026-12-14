@@ -29,8 +29,12 @@ ADMITTED = {"report": "0" * 64, "level": "equivalent", "date": "2026-11-20"}
 
 def dictation_config(link: str) -> LlmConfig:
     """Le catalogue livré, la transcription servie d'abord par le maillon du test. Ceux livrés chez Groq
-    sortent de la chaîne ; les autres restent, sans client ils ne servent pas."""
+    sortent de la chaîne ; les autres restent, sans client ils ne servent pas. Le son est admis chez Groq
+    comme si la rétention nulle était confirmée, sans poser la ligne datée que d'autres tests retirent."""
     data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    groq = data["providers"]["groq"]
+    del groq["dated_classes"]["D3"]
+    groq["data_classes"].append("D3")
     data["models"][link.split("/", 1)[1]] = {"capabilities": ["audio"], "status": "ga"}
     data["links"][link] = {"prices": {"input": 0, "cached_input": 0, "output": 0}}
     shipped = [

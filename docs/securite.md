@@ -581,14 +581,15 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
   JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
   survivent pas, avant tout envoi au modèle. Son empreinte (`PreparedPhoto.fingerprint`, SHA-256 de ce JPEG
-  neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
-  (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
-  recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
+  neuf) entre dans la clé du cache de résultats (`ia/cache.py`) : les métadonnées retirées n'y entrent pas, sauf
+  l'orientation (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
+  recalcule : elle ne se journalise jamais, et la clé, un SHA-256 non poivré, ne se lit qu'à travers les
+  fonctions du cache, par foyer (risque accepté : `docs/security/aipd-images-et-son.md`, § 3.2).
 - D'un ticket lu ne restent que libellés, quantités et prix (`domain/receipt.py`) : la validation de la
   lecture retire numéros de carte (masqués compris), de fidélité, codes-barres et toute suite de 8 chiffres,
   avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »).
-- Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
-  sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
+- Aucune photo de saisie (étiquette, ticket, frigo, page de recette) n'est gardée : il n'y a pas de seau de
+  saisie. Seule la photo d'un plat que la personne choisit de garder va au seau (§ 6.2).
 
 ### 6.2 Images des recettes
 
@@ -664,6 +665,37 @@ un réseau interne (API7).
 - **Journaux** : ni l'adresse ni le contenu n'y passent. `journal.configure()` réduit `httpx` aux
   avertissements, et une exception ne s'écrit que par son type et sa pile.
 
+### 6.4 Images et son envoyés à un modèle (socle 0.6, J11)
+
+L'analyse d'impact : [`docs/security/aipd-images-et-son.md`](security/aipd-images-et-son.md). Ce qui part, où,
+et ce qui l'empêche (`ia/llm-config.yaml`, vérifié au chargement et par le routeur avant chaque appel) :
+
+- **Jamais au palier gratuit de Gemini** : une image (D2) ou un son (D3) n'y part pas, même d'une tâche classée
+  texte qui requiert la vision, l'audio ou la voix ; le fichier qui l'écrirait empêche l'API de démarrer.
+- **Groq** : jamais une image (l'adaptateur lève avant l'envoi) ; le son seulement après la ligne datée
+  `ia_groq_zdr_confirme_le`, posée une fois la rétention nulle activée (sinon 30 jours de journaux aux
+  États-Unis). **Cloudflare** : image et son seulement après `ia_cloudflare_dpa_lu_le`, son avenant de
+  traitement lu (lieu non indiqué). Sans la ligne, le routeur saute le maillon sans l'appeler. **Gemini
+  payant** reçoit les deux : n'entraîne pas, garde 55 jours pour les abus, tout pays.
+- **Rien n'est gardé chez nous** : la photo (§ 6.1) et le son (`docs/ia.md`, « La dictée ») sont lus en mémoire,
+  tus dans les `repr`, absents des journaux et des corps d'erreur ; restent la lecture nettoyée et la trace de
+  l'appel, sans contenu.
+- **Ce que porte une image sans qu'on le veuille** : un numéro de carte ou de fidélité est retiré deux fois (la
+  consigne, puis `domain/receipt.py`, § 6.1) ; le texte d'une image est une donnée, jamais une consigne
+  (§ 4.70). Un visage, une ordonnance ou un nom sur une image part tel quel au fournisseur : le garde des
+  prénoms lit le texte de l'appel, pas l'image. Le cadre reste le geste de la personne, que l'écran « Ce que
+  Popote sait » informe (`GET /assistant/services`, lu de la configuration).
+- **La voix** : ni montant, ni prénom, ni identifiant, ni adresse ne part au fournisseur de la voix
+  (`ia/parlable.py`) ; aucune voix répliquée ni dessinée. Popote ne reconnaît personne à la voix : pas de
+  donnée biométrique.
+- **Admissions** : aucune aujourd'hui ; elles viennent des passes réelles de J11, maillon par maillon, et de
+  la décision écrite du propriétaire (§ 4.2 de l'analyse d'impact).
+- **Preuves** : `tests/unit/ia/test_llm_config.py` (palier gratuit refusé pour l'image et le son, voix
+  répliquée refusée) ; `tests/unit/ia/test_routeur.py` (`test_le_son_ne_part_jamais_au_gratuit_de_gemini_meme_quand_toute_la_chaine_tombe`,
+  `test_le_son_ne_part_ni_chez_groq_ni_chez_cloudflare_avant_leur_ligne_datee`) ;
+  `tests/integration/ia/test_transcription_route.py` (`test_le_son_n_est_ecrit_nulle_part`) ;
+  `tests/unit/test_receipt.py`.
+
 ## 7. Sécurité
 
 ### 7.1 Le Top 10 OWASP des API (2023), point par point
@@ -687,7 +719,8 @@ un réseau interne (API7).
 - Un modèle n'agit sur les données que par des outils bornés au foyer, et tout geste qui écrit demande la
   confirmation de la personne (humain dans la boucle).
 - On envoie le minimum : ni prénom, ni identifiant, ni montant quand ce n'est pas nécessaire.
-- Chaque appel est journalisé (usage, modèle, durée, jetons, coût, résultat, erreur), sans les photos.
+- Chaque appel est journalisé (usage, modèle, durée, jetons, coût, résultat, erreur), sans les photos ni le son.
+- Une image ou un son ne part qu'aux services que leur classe de données admet (§ 6.4).
 
 ### 7.3 Le front
 
@@ -808,7 +841,10 @@ configuration, journalisation, protection des données.
   l'objet. Sources : `docs/exploitation.md`, « L'envoi réel ».
 - **Pwned Passwords** n'est plus un sous-traitant : la liste de fuites est partie avec le mot de passe (0.4bis S15, § 4.1).
 - Conservation : journaux applicatifs 30 jours, journal de sécurité 1 an (échecs et blocages de connexion : 90 jours), couple (compte, IP) connu 30 jours (clé HMAC pseudonyme et date, `login_throttle`), journal des appels au modèle 90 jours,
-  photos de saisie 30 jours.
+  photos de saisie et son de la dictée jamais gardés (§ 6.4).
+- Fournisseurs de modèles (Google, Groq, Cloudflare) : lieu, conservation et conditions dans
+  [`docs/security/aipd-images-et-son.md`](security/aipd-images-et-son.md), § 1.2 ; l'avenant de Cloudflare et
+  l'analyse des transferts restent à écrire.
 - Export et suppression du compte restent des routes de l'API.
 
 ## État au 12/11/2026 (étape 0.2)
