@@ -128,6 +128,9 @@ class Kitchen:
         self._recipes.append(recipe)
         return recipe
 
+    def ready_in(self, recipe: UUID, minutes: int) -> None:
+        self._admin.execute("update public.recipe set in_all_min = %s where id = %s", (minutes, recipe))
+
     def food(self, name: str) -> UUID:
         row = self._admin.execute(
             "insert into public.food (source, source_code, name) values ('ciqual', %s, %s) returning id",
@@ -1236,6 +1239,22 @@ async def test_a_wanted_appliance_puts_a_dish_using_it_in_the_menu(
     for menu in menus:
         assert str(oven) in _lines(menu)
         assert set(_lines(menu)) <= quick | {str(oven)}
+
+
+async def test_the_time_limit_reads_the_time_in_all_not_the_time_for_you(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    # 4 min pour toi, mais 3 h 16 en tout : 2 h de bain-marie, puis 1 h au frais.
+    terrine = kitchen.recipe(member.household, "Terrine", minutes=4)
+    kitchen.ready_in(terrine, 196)
+    quick = {str(kitchen.recipe(member.household, f"Salade {index}", minutes=10)) for index in range(3)}
+    session = kitchen.session(member.household, servings=8)
+
+    menus = await _every_menu(application, member, session, filters=NO_FILTER | {"max_minutes": 20})
+
+    for menu in menus:
+        assert set(_lines(menu)) <= quick
 
 
 async def test_without_a_reader_a_phrase_is_refused_and_filters_still_work(

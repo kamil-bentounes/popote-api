@@ -153,6 +153,20 @@ class Kitchen:
             (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures),
         )
 
+    def dependency(self, recipe: UUID, before: int, after: int) -> None:
+        self._admin.execute(
+            "insert into public.recipe_step_dependency (before_id, after_id)"
+            " select b.id, a.id from public.recipe_step b, public.recipe_step a"
+            " where b.recipe_id = %(recipe)s and b.ordinal = %(before)s"
+            " and a.recipe_id = %(recipe)s and a.ordinal = %(after)s",
+            {"recipe": recipe, "before": before, "after": after},
+        )
+
+    def in_all(self, recipe: UUID) -> Decimal | None:
+        row = self._admin.execute("select in_all_min from public.recipe where id = %s", (recipe,)).fetchone()
+        assert row is not None
+        return row[0]  # type: ignore[return-value]
+
     def nutrition(self, recipe: UUID, *, kcal: float, protein: float) -> None:
         self._admin.execute(
             "insert into public.recipe_nutrition (recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
@@ -229,6 +243,22 @@ async def test_search_ignores_accents_and_ranks_by_the_words_found_in_the_title(
 
     assert _ids(page) == [str(in_title), str(in_ingredient)]
     assert page["next_cursor"] is None
+
+
+async def test_a_shared_recipe_without_servings_leaves_the_list_but_its_sheet_still_opens(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    token = _token()
+    written = kitchen.recipe(f"Wings {token}")
+    unwritten = kitchen.recipe(f"Wings {token} au four", servings=None)
+    own = kitchen.recipe(f"Wings {token} maison", household=member.household, servings=None)
+
+    page = await _page(application, member, q=token)
+    sheet = await _sheet(application, member, unwritten)
+
+    assert _ids(page) == [str(written), str(own)]
+    assert sheet.status_code == 200, sheet.text
 
 
 async def test_two_filters_combine(
@@ -517,6 +547,26 @@ async def test_the_tile_and_the_sheet_give_the_same_time_for_you(
         sheets[str(recipe)] = response.json()["times"]["for_you"]
 
     assert tiles == sheets == {str(timed): 11, str(alone): None}
+
+
+async def test_the_base_keeps_the_time_in_all_the_sheet_gives(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    # Râper attend l'émincé, pas le mijoté : on râpe pendant que ça mijote (47 min l'une après l'autre).
+    recipe = kitchen.recipe("Mijoté", household=member.household)
+    kitchen.step(recipe, 0, "Émincer.", minutes=Decimal("9.5"), load_type="actif")
+    kitchen.step(recipe, 1, "Laisser mijoter.", minutes=30, load_type="passif")
+    kitchen.step(recipe, 2, "Râper le fromage.", minutes=5, load_type="actif")
+    kitchen.step(recipe, 3, "Servir.", minutes=2, load_type="actif")
+    kitchen.dependency(recipe, 0, 2)
+    kitchen.dependency(recipe, 1, 3)
+    kitchen.dependency(recipe, 2, 3)
+
+    sheet = await _sheet(application, member, recipe)
+
+    assert sheet.status_code == 200, sheet.text
+    assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 42
 
 
 async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(
