@@ -429,18 +429,24 @@ Une base qui ne porte qu'un foyer ne le voit pas : la mesure du 11/12 (p95 16,3 
 Avec 50 foyers chargés, un appel lisait 71 408 pages au lieu de 2 003. La migration 0607 ajoute l'index
 `meal_extra (meal_slot_id)` et lit la barquette d'une case par sa clé.
 
-Restait un parcours de toutes les cases de la base, par intermittence : les tâches du jour joignent les parts
-d'un foyer (`private.parts_*`, 0272), que le planificateur compte 1 000 lignes comme toute fonction qui rend une
-table, et choisissait alors de hacher `meal_slot` en entier. La migration 0608 les estime à 20 lignes.
+Restait un parcours de toutes les cases, par intermittence, que `auto_explain` situe aussi dans
+`private.repas_effectifs` : la case d'un jour s'y joint par `s.day = p_from + n`, et le planificateur, qui
+compte 1 000 jours au `generate_series`, la joint par hachage après avoir lu toutes les cases du foyer (738 sur
+un an), voire toute la table. La migration 0608 borne la jointure aux jours demandés (`s.day between p_from
+and p_to`), que l'index `meal_slot (household_id, day, …)` sert directement ; elle estime aussi à 20 lignes les
+parts d'un foyer (`private.parts_*`, 0272), que les tâches du jour joignent à `meal_slot` et que le
+planificateur comptait 1 000 lignes comme toute fonction qui rend une table.
 
 `tests/integration/test_today_perf.py` compte, table par table, les lignes lues par l'écran parmi 3 foyers
 voisins, puis parmi 6 (chacun 365 cases, 2 000 extras et 2 000 barquettes) ; il tolère 100 lignes de plus.
 Jamais seul : sur une base de CI qui ne porte que le foyer mesuré, parcourir `meal_slot` est le bon plan, et la
 comparaison avec un seul voisin mesurait une bascule de plan (+1 102 lignes en CI). Le
 compte des pages, mesuré d'abord, suivait les bascules de plan sur les seules lignes du foyer (de 1 977 à 6 327
-pages à données égales) ; celui des lignes ne bouge que de 6 entre deux plans. Le test échoue sans l'index
-(+618 000 lignes de `meal_extra`) et sans 0608 (de +1 096 à +4 380 lignes de `meal_slot`, à chacun des 3
-passages) ; avec les deux, il passe 10 fois sur 10.
+pages à données égales) ; celui des lignes ne bouge que de 6 entre deux plans. Comparer deux voisinages ne
+suffit pas : un plan qui suit l'index du foyer sans borner les jours ne lit aucun voisin mais relit toute
+l'année du foyer. Le test vérifie donc aussi que l'écran lit moins de cases que le foyer n'en a : 443 avec
+0608, 2 645 à 5 932 sans la borne, selon le plan. Il échoue sans l'index (+618 000 lignes de `meal_extra`) et
+sans la borne (3 passages sur 3) ; avec les deux, il passe à chaque passage (9 sur 9 le 14/12).
 
 Avant et après (14/12/2026), sur la même pile locale et avec le même banc : 25 foyers « Aujourd'hui » et 25
 foyers Budget chargés comme ci-dessus, 50 lecteurs, une lecture toutes les 6 s pendant 2 minutes, k6 2.4.0,

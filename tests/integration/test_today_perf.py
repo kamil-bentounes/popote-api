@@ -9,6 +9,8 @@ table par table, les lignes lues par l'écran parmi quelques voisins, puis parmi
 à la différence d'une durée, ne dépend pas de la charge de la machine ; et des lignes, à la différence des
 pages, ne dépendent pas du plan choisi pour lire celles du foyer. Jamais seul : sur des tables qui ne portent
 que lui, parcourir une table entière est le bon plan, et l'écart mesuré serait celui d'une bascule de plan.
+Un plan qui suit l'index du foyer sans borner les jours ne lit pas les voisins, mais relit toute l'année
+du foyer : le même test vérifie que l'écran lit moins de cases que le foyer n'en a.
 """
 
 import sys
@@ -51,7 +53,7 @@ def test_l_ecran_d_un_an_d_historique_se_lit_en_100_ms_au_p95_et_ne_laisse_rien(
     assert restant == (0,)
 
 
-def test_l_ecran_d_un_foyer_ne_lit_pas_les_lignes_de_ses_voisins() -> None:
+def test_l_ecran_d_un_foyer_ne_lit_ni_ses_voisins_ni_toute_son_annee() -> None:
     maintenant = datetime.now(UTC)
     with connecte(DSN_ADMIN) as connexion:
         parmi_peu = mesure_today.mesure(connexion, maintenant, voisins=VOISINS, appels=1)
@@ -64,3 +66,5 @@ def test_l_ecran_d_un_foyer_ne_lit_pas_les_lignes_de_ses_voisins() -> None:
         if lues - parmi_peu.lignes_lues.get(table, 0) > LIGNES_DE_PLUS_TOLEREES
     }
     assert de_plus == {}
+    cases_lues = [resultat.lignes_lues.get("meal_slot", 0) for resultat in (parmi_peu, parmi_plus)]
+    assert max(cases_lues) < parmi_peu.volume.cases, cases_lues
