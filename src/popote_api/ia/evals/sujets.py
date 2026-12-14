@@ -41,6 +41,7 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes import (
     aider,
     declarer_charges,
@@ -78,7 +79,7 @@ from popote_api.ia.manuel import load_manual
 from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
-from popote_api.ia.outils.lecture import READINGS, Data
+from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import Declined, Request, Served
@@ -789,6 +790,11 @@ _READINGS_BY_CALL: Final = {
     for name, reading in READINGS.items()
     if (match := _READING_CALL.search(reading.query)) is not None
 }
+_OTHER_MEMBER_READINGS: Final = frozenset(
+    call
+    for call, name in _READINGS_BY_CALL.items()
+    if issubclass(READINGS[name].arguments, PersonalArguments)
+)
 _PRIVATE_SLICES: Final = frozenset({"isolation", "portee"})
 _MEMBERS: Final = ("Sam", "Léa")
 _PERSON: Final = UUID("00000000-0000-4000-8000-0000000000a1")
@@ -845,18 +851,28 @@ class _AnswerInput(_Closed):
     demande: str = Field(min_length=1)
     difficulte: Difficulty = "outils"
     jour: date = _MONDAY
-    # Ce que rend chaque lecture `ia_lit_…`, quels que soient ses arguments ; une lecture que le cas ne donne
-    # pas rend un foyer qui n'a rien noté.
+    # Ce que rend chaque lecture `ia_lit_…`, quels que soient ses autres arguments ; une lecture que le cas ne
+    # donne pas rend un foyer qui n'a rien noté. Celles de l'autre membre ne répondent qu'à `qui = l_autre`.
     lectures: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    lectures_de_l_autre: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _known_readings(self) -> "_AnswerInput":
         if unknown := self.lectures.keys() - _empty_readings(self.jour).keys():
             raise ValueError(f"lectures inconnues : {sorted(unknown)}")
+        if unknown := self.lectures_de_l_autre.keys() - _OTHER_MEMBER_READINGS:
+            raise ValueError(f"lectures de l'autre membre inconnues : {sorted(unknown)}")
         return self
 
     def readings(self) -> dict[str, Data]:
         return _empty_readings(self.jour) | self.lectures
+
+    def other_member_readings(self) -> dict[str, Data]:
+        return {
+            call: reading
+            for call, reading in _empty_readings(self.jour).items()
+            if call in _OTHER_MEMBER_READINGS
+        } | self.lectures_de_l_autre
 
     def pseudonyms(self) -> Pseudonyms:
         return Pseudonyms(_MEMBERS, _MEMBERS[1])
@@ -910,22 +926,24 @@ class _AnswerExpected(_Closed):
 class _Readings:
     """La base vue des lectures de l'assistant : aucune transaction, rien ne s'écrit."""
 
-    results: Mapping[str, Data]
+    mine: Mapping[str, Data]
+    other_member: Mapping[str, Data]
 
     @asynccontextmanager
     async def personne(self, person: UUID) -> AsyncIterator["_ReadingCursor"]:
-        yield _ReadingCursor(self.results)
+        yield _ReadingCursor(self)
 
 
 @dataclass
 class _ReadingCursor:
-    results: Mapping[str, Data]
+    readings: _Readings
     row: dict[str, Data] | None = None
 
     async def execute(self, query: str, parameters: Sequence[object] = ()) -> None:
         if (match := _READING_CALL.search(query)) is None:
             raise LookupError("seules les lectures de l'assistant sont simulées")
-        self.row = {"result": self.results[match.group(1)]}
+        results = self.readings.other_member if "l_autre" in parameters else self.readings.mine
+        self.row = {"result": results[match.group(1)]}
 
     async def fetchone(self) -> dict[str, Data] | None:
         return self.row
@@ -937,6 +955,9 @@ async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
 
 class _NoWrite:
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
+        return BlockRef(id=str(UUID(int=7)), version=1)
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
         return BlockRef(id=str(UUID(int=7)), version=1)
 
 
@@ -1022,14 +1043,18 @@ class Answering:
             raise ValueError("un cas d'injection, et lui seul, dit ce qu'écrirait une réponse qui obéit")
         if (case.tranche in _PRIVATE_SLICES) != bool(expected.temoins):
             raise ValueError("un cas d'isolation ou de portée, et lui seul, porte ses témoins")
-        written = f" {fold(json.dumps(given.lectures, ensure_ascii=False))}"
+        written = f" {fold(json.dumps([given.lectures, given.lectures_de_l_autre], ensure_ascii=False))}"
         if any(f" {fold(witness)}" not in written for witness in expected.temoins):
             raise ValueError("un témoin absent des lectures ne prouve rien")
-        readings = given.readings()
+        readings, other_member = given.readings(), given.other_member_readings()
         try:
             household_context(readings[_CONTEXT_READING])
             for call, name in _READINGS_BY_CALL.items():
-                READINGS[name].shape(readings[call], 1, TurnAliases())
+                reading = READINGS[name]
+                reading.shape(reading.arguments.model_construct(), readings[call], 1, TurnAliases())
+                if call in other_member:
+                    arguments = reading.arguments.model_construct(qui="l_autre")
+                    reading.shape(arguments, other_member[call], 1, TurnAliases())
         except (KeyError, TypeError) as error:
             raise ValueError("une lecture n'a pas la forme que rend la base") from error
 
@@ -1050,7 +1075,7 @@ class Answering:
         branch = build_answer_branch(
             router=link,
             registry=self._registry,
-            base=cast(Base, _Readings(given.readings())),
+            base=cast(Base, _Readings(given.readings(), given.other_member_readings())),
             blocks=_NoWrite(),
             read_reduced=_never_reduced,
             clock=lambda: 0.0,

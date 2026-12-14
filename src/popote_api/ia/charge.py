@@ -236,6 +236,17 @@ _MARKER = re.compile(r"⟦n\d+⟧")
 # Le modèle écrit ce jeton pour l'autre membre du foyer, dont le prénom ne part jamais (plan 0.5 IA,
 # § Arbitrages 3).
 OTHER_MEMBER = "⟦autre⟧"
+# Ce que l'assistant lit de l'autre membre du foyer, et ce qu'il n'en lit jamais (décision n° 22) : ce que
+# l'écran du foyer montre de lui, sauf ce qui reste à chacun. Deux listes fermées, la source de « Ce que
+# Popote sait » ; les lectures sous l'origine `autre` s'y tiennent (`ia/outils/lecture.py`, migration 0471).
+SENT_FROM_THE_OTHER_MEMBER: Final = ("ses objectifs", "ses jauges", "ses repas prévus et notés")
+NEVER_FROM_THE_OTHER_MEMBER: Final = (
+    "ses faits retenus",
+    "son fil",
+    "ses signalements",
+    "son adresse e-mail",
+    "son poids",
+)
 # Un marqueur déjà écrit (par un membre, ou dans le contenu d'autrui) se confondrait avec un prénom.
 _MARKER_BRACKETS = str.maketrans("⟦⟧", "[]")
 

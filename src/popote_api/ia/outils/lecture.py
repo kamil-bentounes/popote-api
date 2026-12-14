@@ -1,10 +1,12 @@
 """Les outils qui lisent (plan socle 0.5 IA, I6) : chacun appelle une lecture `public.ia_lit_…` (0320, 0321)
 sous la session de la personne, puis en garde une projection en liste blanche.
 
-La base impose ce qui est lisible : aucune lecture ne prend de personne, c'est `auth.uid()`. Ici, on choisit
-champ par champ ce qui part au modèle (un champ que la lecture ajoutera ne passe pas sans qu'on l'écrive), on
-remplace les identifiants par des alias du tour, et on raccourcit les listes jusqu'à tenir le budget de
-jetons ; le total que donne la lecture dit toujours ce qui reste de côté.
+La base impose ce qui est lisible : aucune lecture ne prend d'identifiant de personne. La journée et la
+semaine lisent `auth.uid()`, ou l'autre membre du foyer courant (`qui = l_autre`, 0471), dont la projection
+part sous l'origine `autre` : ce que l'écran du foyer montre de lui, rien de ce qui reste à lui. Ici, on
+choisit champ par champ ce qui part au modèle (un champ que la lecture ajoutera ne passe pas sans qu'on
+l'écrive), on remplace les identifiants par des alias du tour, et on raccourcit les listes jusqu'à tenir le
+budget de jetons ; le total que donne la lecture dit toujours ce qui reste de côté.
 """
 
 from collections.abc import Callable, Mapping
@@ -17,7 +19,14 @@ from uuid import UUID
 from psycopg.errors import InvalidParameterValue
 from pydantic import Field, StringConstraints
 
-from popote_api.ia.charge import Projection, Provenance, TurnAliases, delimit
+from popote_api.ia.charge import (
+    NEVER_FROM_THE_OTHER_MEMBER,
+    SENT_FROM_THE_OTHER_MEMBER,
+    Projection,
+    Provenance,
+    TurnAliases,
+    delimit,
+)
 from popote_api.ia.outils.outil import Arguments, Limits, Outcome, ToolContext, refuse
 from popote_api.ia.prix import BYTES_PER_TOKEN
 
@@ -25,13 +34,14 @@ type Data = Mapping[str, Any]
 MealName = Literal["breakfast", "lunch", "dinner", "snack"]
 MealState = Literal["planned", "eaten", "skipped", "away"]
 Place = Literal["frigo", "congelateur", "placard"]
+Who = Literal["moi", "l_autre"]
 
 # Les refus que les lectures lèvent sur un argument (SQLSTATE 22023), dits au modèle sans rien de la base.
 _REFUSALS: Final = {
     "ia_jour_hors_de_portee": "Ce jour est trop loin : un an avant ou après aujourd'hui, au plus.",
     "ia_recherche_invalide": "Cette recherche ne contient ni lettre ni chiffre.",
+    "ia_pas_d_autre_membre": "Le foyer n'a pas d'autre membre.",
 }
-_OTHER_MEMBER_NOT_YET: Final = "La journée de l'autre membre du foyer ne se lit pas encore."
 _TOO_LONG: Final = "Le résultat est trop long, même raccourci."
 _PLACES: Final[dict[Place, str]] = {"frigo": "fridge", "congelateur": "freezer", "placard": "cupboard"}
 _PLACE_NAMES: Final = {place: name for name, place in _PLACES.items()}
@@ -89,24 +99,28 @@ class Day(Projection):
 
     @classmethod
     def of(cls, data: Data, rows: int) -> Self:
-        goals = data["goals"]
-        return cls(
-            day=data["day"],
-            not_noted=data["not_noted"],
-            energy=data["energy"],
-            protein=data["protein"],
-            goals=Goals(defined=goals["set"], energy=goals["energy"], protein=goals["protein"]),
-            meals=tuple(
-                Meal(
-                    meal=meal["meal"],
-                    state=meal["state"],
-                    dish=None if meal["dish"] is None else Dish(**_pick(meal["dish"], Dish)),
-                    extras=tuple(Extra(**_pick(extra, Extra)) for extra in meal["extras"][:rows]),
-                    extras_total=meal["extras_total"],
-                )
-                for meal in data["meals"]
-            ),
-        )
+        return cls.model_validate({**_day(data, rows), "not_noted": data["not_noted"]})
+
+
+def _day(data: Data, rows: int) -> dict[str, Any]:
+    """Les champs d'une journée, en liste blanche, communs à la mienne et à celle de l'autre membre."""
+    goals = data["goals"]
+    return {
+        "day": data["day"],
+        "energy": data["energy"],
+        "protein": data["protein"],
+        "goals": {"defined": goals["set"], "energy": goals["energy"], "protein": goals["protein"]},
+        "meals": [
+            {
+                "meal": meal["meal"],
+                "state": meal["state"],
+                "dish": None if meal["dish"] is None else _pick(meal["dish"], Dish),
+                "extras": [_pick(extra, Extra) for extra in meal["extras"][:rows]],
+                "extras_total": meal["extras_total"],
+            }
+            for meal in data["meals"]
+        ],
+    }
 
 
 # --- La semaine ---------------------------------------------------------------------------------------------
@@ -160,16 +174,100 @@ class HouseholdWeek(Projection):
     days: tuple[HouseholdDay, ...]
 
 
-def week(data: Data, rows: int) -> tuple[MyWeek, HouseholdWeek]:
+# --- L'autre membre du foyer --------------------------------------------------------------------------------
+# Les mêmes champs que les miens, sous l'origine `autre` : une projection ne change pas de provenance en
+# héritant, d'où ces classes sœurs.
+
+
+class OtherDish(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    name: str
+    energy: int
+    protein: int
+
+
+class OtherExtra(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    name: str
+    energy: int | None
+    protein: int | None
+    planned: bool
+
+
+class OtherMeal(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    meal: MealName
+    state: MealState
+    dish: OtherDish | None
+    extras: tuple[OtherExtra, ...]
+    extras_total: int
+
+
+class OtherGoals(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    defined: bool
+    energy: int | None
+    protein: int | None
+
+
+class OtherDay(Projection):
+    """Sa journée telle que l'écran du foyer la montre : sans son jour « pas noté », qui reste à lui."""
+
+    provenance = Provenance.OTHER_MEMBER
+
+    day: date
+    energy: int
+    protein: int
+    goals: OtherGoals
+    meals: tuple[OtherMeal, ...]
+
+    @classmethod
+    def of(cls, data: Data, rows: int) -> Self:
+        return cls.model_validate(_day(data, rows))
+
+
+class OtherPlannedMeal(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    meal: MealName
+    state: MealState
+    dish: str | None
+
+
+class OtherWeekDay(Projection):
+    provenance = Provenance.OTHER_MEMBER
+
+    day: date
+    meals: tuple[OtherPlannedMeal, ...]
+
+
+class OtherWeek(Projection):
+    """Ses repas des sept jours."""
+
+    provenance = Provenance.OTHER_MEMBER
+
+    start: date
+    days: tuple[OtherWeekDay, ...]
+
+
+_DAYS: Final[Mapping[Who, type[Day] | type[OtherDay]]] = {"moi": Day, "l_autre": OtherDay}
+_WEEKS: Final[Mapping[Who, type[MyWeek] | type[OtherWeek]]] = {"moi": MyWeek, "l_autre": OtherWeek}
+
+
+def week(data: Data, rows: int, person: type[MyWeek] | type[OtherWeek]) -> tuple[Projection, HouseholdWeek]:
     days = data["days"]
-    mine = MyWeek(
-        start=data["from"],
-        days=tuple(
-            MyDay(
-                day=day["day"], meals=tuple(PlannedMeal(**_pick(meal, PlannedMeal)) for meal in day["mine"])
-            )
-            for day in days
-        ),
+    meals = person.model_validate(
+        {
+            "start": data["from"],
+            "days": [
+                {"day": day["day"], "meals": [_pick(meal, PlannedMeal) for meal in day["mine"]]}
+                for day in days
+            ],
+        }
     )
     household = HouseholdWeek(
         days=tuple(
@@ -181,7 +279,7 @@ def week(data: Data, rows: int) -> tuple[MyWeek, HouseholdWeek]:
             for day in days
         )
     )
-    return mine, household
+    return meals, household
 
 
 # --- Le frigo, les courses, les recettes --------------------------------------------------------------------
@@ -317,8 +415,12 @@ def fit(build: Callable[[int], tuple[Projection, ...]], limits: Limits) -> Outco
 
 
 class PersonalArguments(Arguments):
-    qui: Literal["moi", "l_autre"] = Field(
-        default="moi", description="« moi » : la personne qui parle ; « l_autre » : l'autre membre du foyer."
+    qui: Who = Field(
+        default="moi",
+        description=(
+            "« moi » : la personne qui parle ; « l_autre » : l'autre membre du foyer, dont se lisent "
+            f"{', '.join(SENT_FROM_THE_OTHER_MEMBER)}, jamais {', '.join(NEVER_FROM_THE_OTHER_MEMBER)}."
+        ),
     )
 
 
@@ -353,11 +455,9 @@ class Reading[A: Arguments]:
     arguments: type[A]
     query: LiteralString
     parameters: Callable[[A], tuple[object, ...]]
-    shape: Callable[[Data, int, TurnAliases], tuple[Projection, ...]]
+    shape: Callable[[A, Data, int, TurnAliases], tuple[Projection, ...]]
 
     async def run(self, context: ToolContext, arguments: A, limits: Limits) -> Outcome:
-        if isinstance(arguments, PersonalArguments) and arguments.qui == "l_autre":
-            return refuse(_OTHER_MEMBER_NOT_YET)
         try:
             async with context.base.personne(context.person) as cursor:
                 await cursor.execute(self.query, self.parameters(arguments))
@@ -369,38 +469,38 @@ class Reading[A: Arguments]:
         if row is None:
             raise RuntimeError("une lecture de l'assistant rend toujours une ligne")
         data = row["result"]
-        return fit(lambda rows: self.shape(data, rows, context.aliases), limits)
+        return fit(lambda rows: self.shape(arguments, data, rows, context.aliases), limits)
 
 
 READINGS: Final[Mapping[str, Reading[Any]]] = {
     "lire_ma_journee": Reading(
         DayArguments,
-        "select public.ia_lit_ma_journee(%s) as result",
-        lambda arguments: (arguments.jour,),
-        lambda data, rows, _: (Day.of(data, rows),),
+        "select public.ia_lit_ma_journee(%s, %s) as result",
+        lambda arguments: (arguments.jour, arguments.qui),
+        lambda arguments, data, rows, _: (_DAYS[arguments.qui].of(data, rows),),
     ),
     "lire_la_semaine": Reading(
         WeekArguments,
-        "select public.ia_lit_la_semaine(%s) as result",
-        lambda arguments: (arguments.depuis,),
-        lambda data, rows, _: week(data, rows),
+        "select public.ia_lit_la_semaine(%s, %s) as result",
+        lambda arguments: (arguments.depuis, arguments.qui),
+        lambda arguments, data, rows, _: week(data, rows, _WEEKS[arguments.qui]),
     ),
     "lire_le_frigo": Reading(
         FridgeArguments,
         "select public.ia_lit_le_frigo(%s) as result",
         lambda arguments: (None if arguments.lieu is None else _PLACES[arguments.lieu],),
-        lambda data, rows, _: (Fridge.of(data, rows),),
+        lambda _, data, rows, __: (Fridge.of(data, rows),),
     ),
     "lire_les_courses": Reading(
         ShoppingArguments,
         "select public.ia_lit_les_courses() as result",
         lambda _: (),
-        lambda data, rows, _: (Shopping.of(data, rows),),
+        lambda _, data, rows, __: (Shopping.of(data, rows),),
     ),
     "chercher_recettes": Reading(
         RecipeArguments,
         "select public.ia_lit_recettes(%s) as result",
         lambda arguments: (arguments.recherche,),
-        lambda data, rows, aliases: (Recipes.of(data, rows, aliases),),
+        lambda _, data, rows, aliases: (Recipes.of(data, rows, aliases),),
     ),
 }
