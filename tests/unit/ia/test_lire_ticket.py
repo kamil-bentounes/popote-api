@@ -37,7 +37,7 @@ def requete(photo: PreparedPhoto = PHOTO) -> Request:
 def test_la_requete_porte_la_photo_seule_sous_la_consigne_du_ticket() -> None:
     request = requete()
     assert (request.graph, request.node, request.task) == ("lire_ticket", "cuisiner_ticket", None)
-    assert CONFIG.nodes[request.node] == "lire_ticket"
+    assert CONFIG.nodes[request.node] == lire_ticket.TASK == "lire_ticket"
     assert (request.household_id, request.person_id, request.turn_id) == (FOYER, PERSONNE, LECTURE)
     assert request.member_names == ("Sam", "Léa")
     assert request.system == lire_ticket.PROMPT_PATH.read_text(encoding="utf-8")
