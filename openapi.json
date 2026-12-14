@@ -4469,7 +4469,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4485,6 +4487,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -4523,7 +4531,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4539,6 +4549,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -13268,37 +13284,6 @@
         "title": "KeptRecipe",
         "type": "object"
       },
-      "Kitchen": {
-        "properties": {
-          "highlight": {
-            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
-            "title": "Highlight",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "new_session",
-              "suggest",
-              "in_progress"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "suggested_day": {
-            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
-            "format": "date",
-            "title": "Suggested Day",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "highlight",
-          "suggested_day"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
       "KitchenCard": {
         "description": "La carte « Cuisine ».",
         "properties": {
@@ -13337,6 +13322,166 @@
           "supplement"
         ],
         "title": "KitchenCard",
+        "type": "object"
+      },
+      "KitchenCooking": {
+        "properties": {
+          "done": {
+            "description": "Les étapes faites ou passées.",
+            "minimum": 0.0,
+            "title": "Done",
+            "type": "integer"
+          },
+          "state": {
+            "const": "cooking",
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "description": "Les étapes non retirées.",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "done",
+          "total"
+        ],
+        "title": "KitchenCooking",
+        "type": "object"
+      },
+      "KitchenMenu": {
+        "properties": {
+          "servings": {
+            "description": "Les parts retenues.",
+            "minimum": 0.0,
+            "title": "Servings",
+            "type": "integer"
+          },
+          "state": {
+            "const": "menu",
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "description": "Les parts voulues.",
+            "minimum": 1.0,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "servings",
+          "target"
+        ],
+        "title": "KitchenMenu",
+        "type": "object"
+      },
+      "KitchenNewSession": {
+        "properties": {
+          "highlight": {
+            "description": "Vrai quand rien n'est prévu pour la personne, à ce repas ni dans la semaine : la seule tuile mise en avant.",
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "new_session",
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_day": {
+            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
+            "format": "date",
+            "title": "Suggested Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "highlight",
+          "suggested_day"
+        ],
+        "title": "KitchenNewSession",
+        "type": "object"
+      },
+      "KitchenPaused": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le début de la pause ; nul s'il n'a pas été noté.",
+            "title": "Since"
+          },
+          "state": {
+            "const": "paused",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "since"
+        ],
+        "title": "KitchenPaused",
+        "type": "object"
+      },
+      "KitchenReady": {
+        "properties": {
+          "state": {
+            "const": "ready",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenReady",
+        "type": "object"
+      },
+      "KitchenRinging": {
+        "properties": {
+          "state": {
+            "const": "ringing",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenRinging",
+        "type": "object"
+      },
+      "KitchenShopping": {
+        "properties": {
+          "state": {
+            "const": "shopping",
+            "title": "State",
+            "type": "string"
+          },
+          "to_buy": {
+            "description": "Les articles à prendre.",
+            "minimum": 0.0,
+            "title": "To Buy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "to_buy"
+        ],
+        "title": "KitchenShopping",
         "type": "object"
       },
       "KitchenTimer": {
@@ -13413,6 +13558,41 @@
           "state"
         ],
         "title": "KitchenTimer",
+        "type": "object"
+      },
+      "KitchenToStore": {
+        "properties": {
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "since_minutes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes passées depuis la fin de la cuisine ; nul si elle n'a pas été notée.",
+            "title": "Since Minutes"
+          },
+          "state": {
+            "const": "to_store",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "portions",
+          "since_minutes"
+        ],
+        "title": "KitchenToStore",
         "type": "object"
       },
       "LabelReading": {
@@ -14912,7 +15092,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -14928,6 +15110,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -14977,7 +15165,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -14993,6 +15183,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -19589,6 +19785,34 @@
           "since"
         ],
         "title": "PausedBubble",
+        "type": "object"
+      },
+      "PausedChore": {
+        "description": "Une session de Cuisiner en pause depuis plus de 24 heures ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "paused",
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "Le début de la pause.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "since"
+        ],
+        "title": "PausedChore",
         "type": "object"
       },
       "PendingGoals": {
@@ -32735,6 +32959,41 @@
         "title": "ToStoreBubble",
         "type": "object"
       },
+      "ToStoreChore": {
+        "description": "Une session de Cuisiner à ranger depuis plus d'une heure ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "to_store",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "La fin de la cuisine.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "portions",
+          "since"
+        ],
+        "title": "ToStoreChore",
+        "type": "object"
+      },
       "Today": {
         "properties": {
           "chore": {
@@ -32745,7 +33004,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -32761,6 +33022,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -34447,7 +34714,47 @@
             "$ref": "#/components/schemas/Fridge"
           },
           "kitchen": {
-            "$ref": "#/components/schemas/Kitchen"
+            "description": "La bulle du monde Cuisiner, dans son ordre : un minuteur qui sonne d'abord, `new_session` quand aucune session n'est ouverte.",
+            "discriminator": {
+              "mapping": {
+                "cooking": "#/components/schemas/KitchenCooking",
+                "menu": "#/components/schemas/KitchenMenu",
+                "new_session": "#/components/schemas/KitchenNewSession",
+                "paused": "#/components/schemas/KitchenPaused",
+                "ready": "#/components/schemas/KitchenReady",
+                "ringing": "#/components/schemas/KitchenRinging",
+                "shopping": "#/components/schemas/KitchenShopping",
+                "to_store": "#/components/schemas/KitchenToStore"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KitchenRinging"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenCooking"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenToStore"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenPaused"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenReady"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenShopping"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenMenu"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenNewSession"
+              }
+            ],
+            "title": "Kitchen"
           },
           "week": {
             "discriminator": {
