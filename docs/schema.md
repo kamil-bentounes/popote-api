@@ -1031,6 +1031,18 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
 
+## Régler en parlant (migration 0542, plan Foyer et réglages G22)
+
+Le genre de bloc `reglage` (`ia_bloc_genre_check`) : sa charge porte l'une des quatre actions de 0541, et `de`,
+`a`, `effet` tels que la base les a rendus. `public.ia_recapitule_un_reglage(demande)` (`security definer`,
+`execute` à `authenticated` seul) rend, pour `auth.uid()`, l'action complète avec `de`, `a` et `effet` : une
+valeur que la personne n'a pas dite (un objectif, un repas) et le jour d'effet sont repris du réglage du moment ;
+nul pour un objectif dont une valeur manque ou serait reprise hors des bornes ; `22023` pour une demande mal
+formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un_reglage` avec l'identifiant du
+bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
+passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
+fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
+
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
 `ia_voix_du_jour (household_id, debut_jour, dites)` : les réponses dites par la voix de Popote, par foyer et
@@ -1787,6 +1799,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.72.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 

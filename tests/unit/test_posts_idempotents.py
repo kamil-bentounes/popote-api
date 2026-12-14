@@ -44,6 +44,9 @@ LISTE_BLANCHE: dict[str, str] = {
     " garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
     "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
     " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
+    "/api/v1/receipt-readings": "lecture d'un ticket : la même photo de la même personne rend le même"
+    " brouillon (clé unique en base), sans modèle ni quota ; garder la réponse tiendrait la session pendant"
+    " l'appel",
     "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"
     " tiendrait la transaction de la session pendant la lecture du modèle",
     "/api/v1/stock-photo-recaps": "« Ranger » d'une photo : un récapitulatif sans écriture ; garder la"
