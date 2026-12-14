@@ -639,14 +639,16 @@ async def test_un_tour_trace_son_chemin_pas_par_pas_avec_les_appels_de_chaque_no
     events(await send(world.sam, world.thread(), body("Qu'est-ce que je mange ce soir ?", turn)))
 
     steps = path(world, turn)
-    assert [(step["rang"], step["graphe"], step["noeud"]) for step in steps] == [
-        (1, "fil", "ouvrir_tour"),
-        (2, "fil", "contexte"),
-        (3, "fil", "aiguillage"),
-        (4, "fil", "brancher"),
-        (5, "repondre", "appeler_modele"),
-        (6, "fil", "repondre"),
-        (7, "fil", "conclure_tour"),
+    nodes = [(step["graphe"], step["noeud"]) for step in steps]
+    assert [step["rang"] for step in steps] == list(range(1, 8))
+    # `contexte` et `aiguillage` tournent en même temps : le rang suit l'ordre où ils finissent.
+    assert set(nodes[1:3]) == {("fil", "contexte"), ("fil", "aiguillage")}
+    assert nodes[:1] + nodes[3:] == [
+        ("fil", "ouvrir_tour"),
+        ("fil", "brancher"),
+        ("repondre", "appeler_modele"),
+        ("fil", "repondre"),
+        ("fil", "conclure_tour"),
     ]
     by_node = {step["noeud"]: step for step in steps}
     assert served_links(by_node["aiguillage"]) == [world.links.routing]
