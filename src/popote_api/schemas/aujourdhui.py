@@ -34,7 +34,9 @@ class Dish(Sortie):
     name: str
     short_name: str
     image_id: UUID | None = Field(description="La recette dont on montre la photo ; nul sans photo.")
-    portion_id: UUID | None = Field(description="La part prévue ou mangée ; nul pour « autre chose ».")
+    portion_id: UUID | None = Field(
+        description="La part prévue ou mangée ; nul pour autre chose qu'un plat du stock."
+    )
 
 
 class LastEntry(Sortie):
@@ -52,8 +54,10 @@ class OtherMember(Sortie):
 
 class MealRow(Sortie):
     state: Literal["planned", "eaten", "other_noted", "nothing_planned", "away", "other_planned"] = Field(
-        description="Lu sur la case de la personne, jamais sur une saisie. `away` : « pas là » ; "
-        "`other_planned` : autre chose de prévu, comme « Resto »."
+        description="Lu sur la case de la personne et la saisie qui l'a remplie. `eaten` : le plat prévu ; "
+        "`other_noted` : autre chose, "
+        "dont un plat du stock noté à la place du plat prévu ou sans rien de prévu (`dish` porte sa part). "
+        "`away` : « pas là » ; `other_planned` : autre chose de prévu, comme « Resto »."
     )
     dish: Dish | None = Field(description="Nul pour `nothing_planned`, `away` et `other_planned`.")
     label: str | None = Field(description="Le libellé de `other_planned` (« Resto ») ; nul sinon.")

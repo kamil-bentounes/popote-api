@@ -541,7 +541,10 @@ describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à
       entry: { id, version: 1, kind: 'meal', day: AUJOURDHUI, meal: 'dinner' },
       lines: [{ index: 0, result: 'noted', kcal: 590, protein_g: 35 }],
     })
-    expect(r.today!.meal_row).toMatchObject({ state: 'eaten', dish: { portion_id: presse } })
+    // Rien de prévu, « Noter » ouvre « Qu'as-tu mangé ? » : la ligne passe à « Autre chose noté » (spec Aujourd'hui § 5.5).
+    expect(r.today!.meal_row).toMatchObject({
+      state: 'other_noted', dish: { name: CHILI, portion_id: presse }, last_entry: { id, estimated: false },
+    })
     expect([await etatDe(presse), await etatDe(tard)]).toEqual(['mangee', 'au_frais'])
     const { rows } = await proprietaire.query(
       `select state, portion_id, eaten_at from public.meal_slot where user_profile_id = $1 and day = $2 and meal = 'diner'`,
@@ -559,11 +562,27 @@ describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à
     const chili = await part(sam, { label: CHILI })
     const soir = await repas(sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
 
-    expect((await note(sam, { items: duStock() })).outcome).toBe('done')
+    const r = await note(sam, { items: duStock() })
 
+    expect(r.outcome).toBe('done')
+    expect(r.today!.meal_row).toMatchObject({
+      state: 'other_noted', dish: { name: CHILI, portion_id: chili }, last_entry: { kind: 'meal', estimated: false },
+    })
     expect(await caseDe(soir)).toMatchObject({ state: 'mange', portion_id: chili })
     expect([await etatDe(chili), await etatDe(lasagnes)]).toEqual(['mangee', 'au_frais'])
     expect(await saisies(sam)).toMatchObject([{ portion_id: chili, prev_portion_id: lasagnes, prev_state: 'prevu' }])
+  })
+
+  it('le plat prévu choisi dans le stock : sa part est prise, et le repas est mangé', async () => {
+    const { sam } = await foyer('stock-le-prevu')
+    const autre = await part(sam, { label: CHILI, expire: '2027-03-11T12:00:00+01:00' })
+    const prevue = await part(sam, { label: CHILI, expire: '2027-03-13T12:00:00+01:00' })
+    await repas(sam, AUJOURDHUI, 'diner', 'prevu', prevue)
+
+    const r = await note(sam, { items: duStock() })
+
+    expect(r.today!.meal_row).toMatchObject({ state: 'eaten', dish: { portion_id: prevue } })
+    expect(await etatDe(autre)).toBe('au_frais')
   })
 
   it('un repas sauté se note mangé, et la saisie garde qu’il était sauté', async () => {

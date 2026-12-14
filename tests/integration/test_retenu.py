@@ -1,7 +1,9 @@
-"""« Ce que j'ai retenu », en base (0294, G9a) : les genres du foyer, l'oubli et son annulation.
+"""« Ce que j'ai retenu », en base (0294, G9a, 0752) : les genres du foyer, l'oubli et son annulation.
 
-Les poids d'une pièce (`household_unit_weight`, appris des pesées), les durées des gestes
-(`duration_observation`, une seule ligne) et l'ordre des rayons (`aisle_order`, une ligne par magasin).
+Les poids d'une pièce ou d'un contenant (appris des pesées, `household_unit_weight`, ou dits par le foyer,
+`household_declared_weight` et `household_container_weight`), l'aliment d'un mot (`household_term_food`),
+les durées des gestes (`duration_observation`, une seule ligne) et l'ordre des rayons (`aisle_order`, une
+ligne par magasin).
 Les faits et les habitudes (G9b) : `test_retenu_de_la_personne.py`. Données inventées.
 """
 
@@ -20,6 +22,7 @@ from _retenu import (
     Admin,
     Aliments,
     annule,
+    comme,
     durees,
     lignes,
     magasin,
@@ -32,6 +35,8 @@ from _retenu import (
 )
 from _suppression import en_tant_que, nombre, seme_foyer
 from psycopg import errors
+
+from popote_api.domain.recipes.quantity import Container, container_of
 
 pytestmark = pytest.mark.integration
 
@@ -254,6 +259,159 @@ def test_un_poids_ecrit_sans_pesee_s_oublie_et_revient_aussi(
     assert lignes(fabrique.admin, "household_unit_weight", sam.foyer_id) == []
     assert annule(sam.id, oubli, a=t0 + timedelta(seconds=1)) == "ok"
     assert lignes(fabrique.admin, "household_unit_weight", sam.foyer_id, sans=("updated_at",)) == avant
+
+
+# ── Ce que le foyer a dit (0266) ────────────────────────────────────────────
+
+
+def dit_le_poids(personne: UUID, aliment: UUID, grammes: int) -> None:
+    ((rendu,),) = comme(personne, "select public.cuisiner_dit_le_poids_d_une_piece(%s, %s)", aliment, grammes)
+    assert rendu == {"status": "ok"}
+
+
+def dit_le_contenant(personne: UUID, aliment: UUID, contenant: str, grammes: int) -> None:
+    ((rendu,),) = comme(
+        personne, "select public.cuisiner_apprend_un_contenant(%s, %s, %s)", aliment, contenant, grammes
+    )
+    assert rendu == {"status": "ok"}
+
+
+def dit_l_aliment(personne: UUID, mot: str, aliment: UUID) -> None:
+    ((rendu,),) = comme(personne, "select public.cuisiner_choisit_un_aliment(%s, %s)", mot, aliment)
+    assert rendu["status"] == "ok"
+
+
+def test_ce_que_le_foyer_a_dit_se_compte_et_se_lit(sam: Personne, aliment: Callable[[str], UUID]) -> None:
+    oeuf, creme = aliment("Œuf de poule"), aliment("Crème liquide 30 %")
+    dit_le_poids(sam.id, oeuf, 55)
+    dit_le_contenant(sam.id, creme, "pot", 125)
+    dit_l_aliment(sam.id, "Crème", creme)
+
+    assert resume(sam.id) == {
+        "total": 3,
+        "genres": [
+            {"genre": "unit_weight", "count": 2, "can_forget_all": False},
+            {"genre": "ingredient_word", "count": 1, "can_forget_all": False},
+        ],
+    }
+    poids = page(sam.id, "unit_weight")[1]
+    sans_id = [{k: v for k, v in item.items() if k != "id"} for item in poids]
+    assert sans_id == [
+        {
+            "food_id": str(creme),
+            "food_name": "Crème liquide 30 %",
+            "unit": "pot",
+            "grams": 125,
+            "kind": "container",
+            "in_use": True,
+        },
+        {
+            "food_id": str(oeuf),
+            "food_name": "Œuf de poule",
+            "unit": "pièce",
+            "grams": 55,
+            "kind": "piece",
+            "in_use": True,
+        },
+    ]
+    (mot,) = page(sam.id, "ingredient_word")[1]
+    assert {k: v for k, v in mot.items() if k != "id"} == {
+        "term": "creme",
+        "food_id": str(creme),
+        "food_name": "Crème liquide 30 %",
+    }
+
+
+def test_un_poids_dit_et_un_poids_appris_du_meme_aliment_sont_deux_lignes(
+    fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    oignon = aliment("Oignon jaune")
+    pese(fabrique.admin, sam.foyer_id, oignon, "pièce", 100, 110, 120)
+    dit_le_poids(sam.id, oignon, 130)
+
+    poids = page(sam.id, "unit_weight")[1]
+
+    assert sorted(item["grams"] for item in poids) == [110, 130]
+    assert len({item["id"] for item in poids}) == 2
+
+
+@pytest.mark.parametrize("contenant", list(Container))
+def test_un_contenant_dit_se_lit_sous_le_mot_que_la_recette_reconnait(
+    sam: Personne, aliment: Callable[[str], UUID], contenant: Container
+) -> None:
+    dit_le_contenant(sam.id, aliment("Haricots rouges"), contenant.value, 400)
+
+    (item,) = page(sam.id, "unit_weight")[1]
+
+    assert (container_of(item["unit"]), item["kind"]) == (contenant, "container")
+
+
+@pytest.mark.parametrize(
+    ("genre", "table", "dit"),
+    [
+        ("unit_weight", "household_declared_weight", lambda p, a: dit_le_poids(p, a, 55)),
+        ("unit_weight", "household_container_weight", lambda p, a: dit_le_contenant(p, a, "jar", 370)),
+        ("ingredient_word", "household_term_food", lambda p, a: dit_l_aliment(p, "Crème", a)),
+    ],
+)
+def test_une_croix_oublie_ce_qui_a_ete_dit_et_annuler_le_rend_tel_quel(
+    fabrique: Fabrique,
+    sam: Personne,
+    aliment: Callable[[str], UUID],
+    genre: str,
+    table: str,
+    dit: Callable[[UUID, UUID], None],
+) -> None:
+    dit(sam.id, aliment("Crème liquide 30 %"))
+    avant = lignes(fabrique.admin, table, sam.foyer_id)
+    (item,) = page(sam.id, genre)[1]
+    t0 = maintenant()
+    oubli = uuid4()
+
+    assert oublie(sam.id, oubli, genre, UUID(item["id"]), a=t0) == ("ok", 1, t0 + FENETRE)
+    assert lignes(fabrique.admin, table, sam.foyer_id) == []
+    assert annule(sam.id, oubli, a=t0 + timedelta(seconds=9)) == "ok"
+    assert lignes(fabrique.admin, table, sam.foyer_id) == avant
+
+
+@pytest.mark.parametrize(
+    ("genre", "dit"),
+    [
+        ("unit_weight", lambda p, a: dit_le_poids(p, a, 55)),
+        ("unit_weight", lambda p, a: dit_le_contenant(p, a, "jar", 370)),
+        ("ingredient_word", lambda p, a: dit_l_aliment(p, "Crème", a)),
+    ],
+)
+def test_annuler_ce_que_le_foyer_a_redit_entre_temps_ne_l_ecrase_pas(
+    sam: Personne,
+    lea: Personne,
+    aliment: Callable[[str], UUID],
+    genre: str,
+    dit: Callable[[UUID, UUID], None],
+) -> None:
+    creme = aliment("Crème liquide 30 %")
+    dit(sam.id, creme)
+    (item,) = page(sam.id, genre)[1]
+    oubli = uuid4()
+    assert oublie(sam.id, oubli, genre, UUID(item["id"]))[0] == "ok"
+    dit(lea.id, creme)
+
+    assert annule(sam.id, oubli) == "deja_reappris"
+    assert len(page(sam.id, genre)[1]) == 1
+
+
+def test_annuler_l_oubli_d_un_mot_dont_l_aliment_a_disparu_ne_remet_rien(
+    fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    creme = aliment("Crème liquide 30 %")
+    dit_l_aliment(sam.id, "Crème", creme)
+    (item,) = page(sam.id, "ingredient_word")[1]
+    oubli = uuid4()
+    assert oublie(sam.id, oubli, "ingredient_word", UUID(item["id"]))[0] == "ok"
+    fabrique.admin.execute("delete from public.food where id = %s", (creme,))
+
+    assert annule(sam.id, oubli) == "source_disparue"
+    assert lignes(fabrique.admin, "household_term_food", sam.foyer_id) == []
 
 
 def test_une_pesee_revient_sans_la_recette_ni_le_cycle_supprimes_entre_temps(
@@ -607,6 +765,7 @@ def test_chaque_genre_declare_a_ses_trois_fonctions(fabrique: Fabrique) -> None:
         "fact",
         "habit",
         "household_fact",
+        "ingredient_word",
         "step_duration",
         "unit_weight",
     ]
@@ -623,7 +782,7 @@ def test_chaque_genre_declare_a_ses_trois_fonctions(fabrique: Fabrique) -> None:
 
 def test_un_genre_sans_ses_fonctions_ne_se_declare_pas(fabrique: Fabrique) -> None:
     with pytest.raises(errors.UndefinedFunction), fabrique.admin.transaction(force_rollback=True):
-        fabrique.admin.execute("select private.declare_un_genre_retenu('ingredient_word', false, 20)")
+        fabrique.admin.execute("select private.declare_un_genre_retenu('bank_label', false, 20)")
 
 
 # ── Les courses ─────────────────────────────────────────────────────────────

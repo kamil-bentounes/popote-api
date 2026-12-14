@@ -153,8 +153,9 @@ async def discard_portions(
     operation_id="take_out_portions",
     summary="Sortir des parts du congélateur",
     description=(
-        f"{GESTURE_DESCRIPTION} Les parts passent au frigo, à manger d'ici demain ; chaque part sans repas "
-        "reçoit un repas vide de demain à proposer (`offers`). `part_non_eligible` : `not_frozen`, "
+        f"{GESTURE_DESCRIPTION} Les parts passent au frigo, à manger d'ici demain ; un repas prévu plus tard "
+        "les lâche (`released_meals`). Chaque part sans repas reçoit un repas vide de demain à proposer "
+        "(`offers`). `part_non_eligible` : `not_frozen`, "
         "`take_out_too_late`, `to_discard`, `eaten`, `discarded`."
     ),
     status_code=201,
