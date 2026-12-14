@@ -172,7 +172,9 @@ describe('la table ne prend que ses valeurs', () => {
     const [kept, corrected] = [await householdRecipe(sam), await householdRecipe(sam)]
     const [keptDraft, correctionDraft] = [crypto.randomUUID(), crypto.randomUUID()]
     await insert({ id: `'${keptDraft}'`, state: `'kept'`, kept_recipe_id: `'${kept.id}'` })
-    await insert({ id: `'${correctionDraft}'`, source_kind: `'correction'`, replaces_recipe_id: `'${corrected.id}'` })
+    await insert({
+      id: `'${correctionDraft}'`, source_kind: `'correction'`, replaces_recipe_id: `'${corrected.id}'`, replaces_version: '1',
+    })
     expect((await sam.client.from('recipe').delete().in('id', [kept.id, corrected.id])).error).toBeNull()
     expect((await draftRow(keptDraft)).kept_recipe_id).toBeNull()
     expect(await draftRow(correctionDraft)).toBeNull()

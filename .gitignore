@@ -33,3 +33,5 @@ __pycache__/
 aligne_droits.sql
 .pytest_cache/
 .hypothesis/
+# Les photos et les sons des jeux d'évaluation, déposés par la fabrique : jamais commis (licences, poids).
+evals/ia/donnees/
