@@ -63,6 +63,18 @@ DOIVENT_AVOIR_UN_TEMOIN = {
     "recipe_step_dependency",
     "recipe_step_ingredient",
 }
+# Les recettes n'ont pas de clé étrangère vers le foyer : leur témoin est la recette du foyer quitté, et pour
+# leurs lignes celle du catalogue que pose le test. Une recette prise ailleurs dans la base peut porter une
+# photo, que `tg_recipe_photo` refuse (23514) avant que la RLS ne dise non.
+ETAPES_DU_CATALOGUE = "select id from public.recipe_step where recipe_id = %(catalogue)s"
+RECETTES_SANS_CLE_VERS_LE_FOYER = {
+    "recipe": "owner_household_id = %(foyer)s",
+    "recipe_ingredient": "recipe_id = %(catalogue)s",
+    "recipe_nutrition": "recipe_id = %(catalogue)s",
+    "recipe_step": "recipe_id = %(catalogue)s",
+    "recipe_step_dependency": f"before_id in ({ETAPES_DU_CATALOGUE})",
+    "recipe_step_ingredient": f"step_id in ({ETAPES_DU_CATALOGUE})",
+}
 # Les tables de la personne, pas du foyer : elles la suivent quand elle part, et elle n'y lit que ses lignes.
 A_LA_PERSONNE = {
     "bug_report": "ses signalements, que l'autre membre n'a jamais lus (0299)",
@@ -189,19 +201,22 @@ def colonnes_a_inserer(admin: psycopg.Connection[Ligne], table: str) -> list[str
 
 
 def temoin(
-    admin: psycopg.Connection[Ligne], table: str, foyer: UUID, personne: UUID
+    admin: psycopg.Connection[Ligne], table: str, foyer: UUID, catalogue: UUID, personne: UUID
 ) -> dict[str, object] | None:
     """Une ligne de l'ancien foyer (ou du catalogue), réécrite au nom de la personne partie."""
     vers_le_foyer = colonnes_vers(admin, table, ("household",))
     vers_la_personne = colonnes_vers(admin, table, ("user_profile", "auth.users"))
-    filtre = (
-        sql.SQL(" or ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in vers_le_foyer)
-        if vers_le_foyer
-        else sql.SQL("true")
-    )
+    if table in RECETTES_SANS_CLE_VERS_LE_FOYER:
+        filtre: sql.Composable = sql.SQL(RECETTES_SANS_CLE_VERS_LE_FOYER[table])
+    elif vers_le_foyer:
+        filtre = sql.SQL(" or ").join(
+            sql.SQL("{} = %(foyer)s").format(sql.Identifier(c)) for c in vers_le_foyer
+        )
+    else:
+        filtre = sql.SQL("true")
     ligne = admin.execute(
         sql.SQL("select to_jsonb(t) from public.{} t where {} limit 1").format(sql.Identifier(table), filtre),
-        [foyer] * len(vers_le_foyer),
+        {"foyer": foyer, "catalogue": catalogue},
     ).fetchone()
     if ligne is None:
         return None
@@ -299,14 +314,15 @@ class TestUnePersonnePartieNAtteintPlusRien:
         assert ecarts == {}
 
     def test_elle_n_insere_rien_dans_son_ancien_foyer(
-        self, fabrique: Fabrique, depart: tuple[UUID, UUID]
+        self, fabrique: Fabrique, catalogue: UUID, depart: tuple[UUID, UUID]
     ) -> None:
         admin = fabrique.admin
         foyer, partie = depart
         temoins = {
             table: rangee
             for table in tables_sous_rls(admin)
-            if table not in SANS_TEMOIN and (rangee := temoin(admin, table, foyer, partie)) is not None
+            if table not in SANS_TEMOIN
+            and (rangee := temoin(admin, table, foyer, catalogue, partie)) is not None
         }
         assert DOIVENT_AVOIR_UN_TEMOIN <= temoins.keys()
         ecarts: dict[str, str] = {}

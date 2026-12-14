@@ -5,6 +5,7 @@ Ces tests ne touchent pas la base : un outil qui l'atteindrait ici lèverait `Ba
 `Base` des tests n'a aucun pool). La lecture sous la session de Sam est dans `tests/authz/test_ia_outils.py`.
 """
 
+import json
 import re
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -21,7 +22,7 @@ from pydantic import ValidationError
 
 from popote_api.ia.adaptateurs.base import ToolCall
 from popote_api.ia.charge import READ_IN_APP, SENT, DataCategory, Provenance, TurnAliases
-from popote_api.ia.outils.ecrans import Viewer, load_catalogue
+from popote_api.ia.outils.ecrans import CATALOGUE_PATH, Viewer, load_catalogue
 from popote_api.ia.outils.lecture import Day, fit
 from popote_api.ia.outils.outil import Limits, Outcome, ToolContext
 from popote_api.ia.outils.registre import (
@@ -310,7 +311,7 @@ async def test_la_semaine_de_l_autre_part_sous_son_origine(registry: Registry) -
             {
                 "day": "2031-03-10",
                 "mine": [{"meal": "dinner", "state": "planned", "dish": "Curry"}],
-                "household": [{"meal": "dinner", "dish": "Curry", "people": 2}],
+                "household": [{"meal": "dinner", "dish": "Curry", "people": 2, "who": "nous_deux"}],
             }
         ],
     }
@@ -322,10 +323,39 @@ async def test_la_semaine_de_l_autre_part_sous_son_origine(registry: Registry) -
         ("select public.ia_lit_la_semaine(%s, %s) as result", (date(2031, 3, 10), "l_autre"))
     ]
     assert outcome.content.split("\n") == [
-        '<donnee origine="autre">{"start":"2031-03-10","days":[{"day":"2031-03-10",'
-        '"meals":[{"meal":"dinner","state":"planned","dish":"Curry"}]}]}</donnee>',
-        '<donnee origine="foyer">{"days":[{"day":"2031-03-10",'
-        '"dishes":[{"meal":"dinner","dish":"Curry","people":2}],"dishes_total":1}]}</donnee>',
+        '<donnee origine="autre">{"start":"2031-03-10","days":[{"day":"2031-03-10","weekday":"lundi",'
+        '"near":"aujourd\'hui","meals":[{"meal":"dinner","state":"planned","dish":"Curry"}]}]}</donnee>',
+        '<donnee origine="foyer">{"days":[{"day":"2031-03-10","weekday":"lundi","near":"aujourd\'hui",'
+        '"dishes":[{"meal":"dinner","dish":"Curry","people":2,"who":"nous_deux"}],"dishes_total":1}]}</donnee>',
+    ]
+
+
+async def test_chaque_jour_de_la_semaine_dit_son_nom_et_chaque_plat_qui_le_mange(registry: Registry) -> None:
+    """Le modèle recopie « mardi » ou « demain » au lieu de les tirer d'une date, et ne prête pas à la
+    personne le plat que l'autre membre mange seul."""
+    days = ["2031-03-09", "2031-03-10", "2031-03-11", "2031-03-12"]
+    week = {
+        "from": days[0],
+        "days": [
+            {
+                "day": day,
+                "mine": [],
+                "household": [{"meal": "lunch", "dish": f"Plat {who}", "people": 1, "who": who}],
+            }
+            for day, who in zip(days, ["moi", "l_autre", "nous_deux", "l_autre"], strict=True)
+        ],
+    }
+
+    outcome = await read_as_sam(registry, "lire_la_semaine", {"depuis": days[0]}, ReadingBase(week))
+
+    household = json.loads(
+        outcome.content.split("\n")[1].removeprefix('<donnee origine="foyer">').removesuffix("</donnee>")
+    )
+    assert [(day["weekday"], day["near"], day["dishes"][0]["who"]) for day in household["days"]] == [
+        ("dimanche", "hier", "moi"),
+        ("lundi", "aujourd'hui", "l_autre"),
+        ("mardi", "demain", "nous_deux"),
+        ("mercredi", None, "l_autre"),
     ]
 
 
@@ -504,8 +534,14 @@ async def test_une_destination_porte_le_libelle_du_serveur(registry: Registry) -
     assert "Frigo" in outcome.content and not refused(outcome.content)
 
 
-async def test_un_ecran_pas_encore_livre_n_est_pas_propose(registry: Registry) -> None:
-    outcome = await call(registry, "proposer_navigation", {"ecran": "/reglages/aide/bug"})
+async def test_un_ecran_pas_encore_livre_n_est_pas_propose(tmp_path: Path) -> None:
+    catalogue = CATALOGUE_PATH.read_text(encoding="utf-8").replace(
+        "  - id: /cuisiner/nouvelle\n", "  - id: /cuisiner/nouvelle\n    available: false\n"
+    )
+    (tmp_path / "ecrans.yaml").write_text(catalogue, encoding="utf-8")
+    undelivered = load_registry(load_catalogue(tmp_path / "ecrans.yaml"))
+
+    outcome = await call(undelivered, "proposer_navigation", {"ecran": "/cuisiner/nouvelle"})
 
     assert outcome.destination is None and refused(outcome.content)
 

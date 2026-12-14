@@ -29,7 +29,7 @@ def fournisseur(
 ) -> dict[str, Any]:
     return {
         "label": "Un fournisseur",
-        "location": "n'importe quel pays",
+        "location": "n’importe quel pays",
         "keeps": "rien",
         "trains": entraine,
         "human_review": entraine,

@@ -127,6 +127,12 @@ def test_an_unknown_nature_hides_both_times() -> None:
     assert recipe_times(steps, Fraction(1)) == Times(for_you=None, in_all=None)
 
 
+def test_a_recipe_where_everything_cooks_alone_has_no_time_for_you() -> None:
+    # Aucune étape ne prend le cuisinier : « 0 min pour toi » ne se croit pas, comme dans la liste (0721).
+    steps = [step(1, ALONE, 60), step(2, ALONE, 12)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=None, in_all=72)
+
+
 def test_a_dependency_cycle_hides_in_all() -> None:
     steps = [step(1, HANDS, 10, depends_on=(2,)), step(2, HANDS, 5, depends_on=(1,))]
     assert recipe_times(steps, Fraction(1)) == Times(for_you=15, in_all=None)

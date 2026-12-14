@@ -21,7 +21,9 @@ dans son message, puis `valider` s'arrête (`interrupt`) jusqu'à ce que la pers
 validation écrit en base (`public.ia_valide_le_bloc`) ; la reprise (`Command(resume=...)`) ne fait que relire
 ce qui s'est écrit (`enregistrer_effet`) et le dire (`conclure_effet`, un gabarit, sans modèle). L'arrêt est
 ici et non dans la branche : le récapitulatif est un tour fini, que `fil.finish_turn` ferme, et le fil passe
-`attente_validation`. Un nouveau message pendant l'attente lance un tour neuf, sans toucher au bloc.
+`attente_validation`. Un nouveau message pendant l'attente lance un tour neuf, sans toucher au bloc. Un
+récapitulatif qui attend reste dans `awaited_recap` le temps de ce tour : un de ses boutons tapé au lieu
+d'être touché (« Une poignée ») va à `noter_repas`, qui y renvoie et le laisse attendre.
 """
 
 import logging
@@ -59,11 +61,18 @@ from popote_api.ia.graphes.etat import (
     TurnContext,
     plain_text,
 )
-from popote_api.ia.graphes.naviguer import CONFIDENCE_FLOOR, NavigationContext, NavigationState
+from popote_api.ia.graphes.naviguer import (
+    CONFIDENCE_FLOOR,
+    SHOPPING_LIST,
+    NavigationContext,
+    NavigationState,
+    edits_the_shopping_list,
+)
 from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.prix import BYTES_PER_TOKEN
+from popote_api.ia.rapprochement import recap_answer
 from popote_api.ia.routeur import Request, Served, Structurer
-from popote_api.ia.segments import Segment
+from popote_api.ia.segments import Segment, thousands
 
 logger = logging.getLogger(__name__)
 
@@ -106,14 +115,20 @@ MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     "repondre": (
-        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ce qu'elle veut que "
-        "Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine), ou un "
-        "de ses réglages (objectifs, notifications, repas à remplir, couleur)"
+        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes ; ce qu'elle "
+        "voudrait que Popote fasse à sa place (annuler un repas noté, ranger au frigo, changer la liste de "
+        "courses) ; une dépense qu'elle a payée, en liquide, ou une charge du foyer payée de son compte au "
+        "lieu du compte joint ; ce qu'elle veut que Popote retienne d'elle (un goût, une habitude de repas, "
+        "son matériel, son rythme de cuisine), ou un de ses réglages (objectifs, notifications, repas à "
+        "remplir, couleur)"
     ),
     "naviguer": "aller sur un écran de l'appli",
-    "noter_repas": "noter ce qu'elle a mangé ou bu",
+    "noter_repas": "noter ce qu'elle a mangé ou bu, jamais annuler ni changer un repas déjà noté",
     "aider": "comment se servir de l'appli : comment y faire quelque chose, si elle sait le faire",
-    "declarer_charges": "dire les charges du foyer pour son budget (loyer, crédits…) et leur montant",
+    "declarer_charges": (
+        "poser les charges du budget du foyer (loyer, crédits…) et leur montant, "
+        "jamais une dépense déjà payée"
+    ),
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
@@ -141,6 +156,8 @@ _NOTHING_TO_DECLARE: Final = frozenset(
     }
 )
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
+_TAKING_YOU: Final = "Je t'emmène sur l'écran "
+_SHOPPING_BY_HAND: Final = "Je ne sais pas encore modifier ta liste de courses. Tu peux le faire sur l'écran "
 _ABANDONED: Final = "D'accord, je ne note rien."
 
 # Un sous-graphe sans saver reçoit `durability` exprès (`navigation_branch`) : l'avertissement n'en dit rien.
@@ -243,9 +260,14 @@ def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
 
 
-def rule_route(demand: str, catalogue: Catalogue, *, declaring: bool = False) -> Route | None:
+def rule_route(
+    demand: str, catalogue: Catalogue, *, declaring: bool = False, recap_waiting: bool = False
+) -> Route | None:
     """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit,
-    un appel à l'aide ; pendant une déclaration de charges (`declaring`), un montant ou « rien »."""
+    un appel à l'aide ; pendant une déclaration de charges (`declaring`), un montant ou « rien » ; pendant
+    qu'un récapitulatif attend (`recap_waiting`), le libellé d'un de ses boutons."""
+    if recap_waiting and recap_answer(demand) is not None:
+        return "noter_repas"
     if declaring and _continues_the_declaration(demand):
         return "declarer_charges"
     if catalogue.by_keyword(demand) or catalogue.exact(demand):
@@ -254,9 +276,15 @@ def rule_route(demand: str, catalogue: Catalogue, *, declaring: bool = False) ->
         return "naviguer"
     if _starts_with(demand, _MEAL_STATEMENTS):
         return "noter_repas"
-    if fold(demand) in _HELP_CALLS:
+    if edits_the_shopping_list(demand):
+        return "naviguer"
+    if calls_for_help(demand):
         return "aider"
     return None
+
+
+def calls_for_help(demand: str) -> bool:
+    return fold(demand) in _HELP_CALLS
 
 
 def _continues_the_declaration(demand: str) -> bool:
@@ -315,7 +343,7 @@ def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
             "entry": {"day": str(day)},
             "today": {"journey": {"goals_set": True, "energy": {"value": int(value), "goal": int(goal)}}},
         } if day == today.isoformat() and goal > value:
-            segments.append(Segment(t="txt", v=f" Il te reste {goal - value} kcal aujourd'hui."))
+            segments.append(Segment(t="txt", v=f" Il te reste {thousands(goal - value)} kcal aujourd'hui."))
     return segments
 
 
@@ -341,8 +369,10 @@ def navigation_branch(
         )
         action = result.get("action")
         match action:
-            case {"type": "go", "title": title}:
-                segments = [Segment(t="txt", v="Je t'emmène sur "), Segment(t="gras", v=title)]
+            case {"type": "go", "screen": screen, "title": title}:
+                by_hand = screen == SHOPPING_LIST and edits_the_shopping_list(state["demand"])
+                lead = _SHOPPING_BY_HAND if by_hand else _TAKING_YOU
+                segments = [Segment(t="txt", v=lead), Segment(t="gras", v=title)]
             case {"type": "ask", "question": question}:
                 segments = _text(question)
             case _:
@@ -400,6 +430,7 @@ def build_thread_graph(
             "data_needed": [],
             "answer": None,
             "pending_block": None,
+            "awaited_recap": state.get("pending_block") if state.get("route") == "noter_repas" else None,
             "decision": None,
             "effect": None,
             "issue": None,
@@ -425,7 +456,12 @@ def build_thread_graph(
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        route = rule_route(demand, catalogue, declaring=state.get("charges") is not None)
+        route = rule_route(
+            demand,
+            catalogue,
+            declaring=state.get("charges") is not None,
+            recap_waiting=state.get("awaited_recap") is not None,
+        )
         if route is None:
             # Le schéma ne propose au modèle que les routes prêtes.
             return model_routing(await by_model(demand, runtime.context))
@@ -480,12 +516,16 @@ def build_thread_graph(
         answer = state["answer"]
         assert answer is not None  # noqa: S101  # la branche écrit la réponse avant `conclure_tour`
         block = state.get("pending_block")
+        # Le récapitulatif qui attend encore est déjà dans le message qui l'a posé.
+        posed = None if block == state.get("awaited_recap") else block
         messages = [
             *(
-                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None)
+                ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None, action=None)
                 for text in [*said, state["demand"]]
             ),
-            ThreadMessage(role="assistant", at=at, segments=answer["segments"], block_ref=block),
+            ThreadMessage(
+                role="assistant", at=at, segments=answer["segments"], block_ref=posed, action=answer["action"]
+            ),
         ]
         return _appended(state, messages) | {"issue": "repondu"}
 
@@ -517,7 +557,7 @@ def build_thread_graph(
         effect = state.get("effect")
         segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today)
         message = ThreadMessage(
-            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
+            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None, action=None
         )
         answer = Answer(
             segments=segments,
