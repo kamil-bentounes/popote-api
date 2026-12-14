@@ -24,7 +24,6 @@ from popote_api.api import (
     invitations_publiques,
     v1,
 )
-from popote_api.api.food_references import RecognitionIndex
 from popote_api.api.images import SiteImages
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
@@ -194,7 +193,6 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # Sans clé de modèle, « Remplacer » ne propose que les voisins de la table : hors table, `503`.
     app.state.food_replacer = FoodReplacer(router) if router is not None else None
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
-    app.state.recognition_index = RecognitionIndex()  # le référentiel plié de `GET /food-references`
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.recipe_inventor = None if assistant is None else assistant.recipe_inventor(base)
     app.state.recipe_fixer = None if assistant is None else assistant.recipe_fixer(base)

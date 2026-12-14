@@ -1,17 +1,15 @@
 """`GET /api/v1/food-references` : chercher un aliment du référentiel par son nom, accents ignorés."""
 
-import asyncio
 from typing import Annotated, Final, LiteralString
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from popote_api.api.recipe_readings import FOODS
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
-from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
+from popote_api.domain.recipes.food_recognition import recognize
 from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 from popote_api.errors import reponses_erreur
-from popote_api.infra.db import Curseur
 from popote_api.schemas.food_references import FoodReferences
 from popote_api.security.session import PersonneDuFoyer
 
@@ -51,32 +49,6 @@ SEARCH_FOOD: Final[LiteralString] = """
               char_length(t.name), t.name, t.id
      limit %(limit)s
 """
-# Quelques millisecondes pour des milliers d'aliments, contre des centaines pour replier l'index.
-FOODS_FINGERPRINT: Final[LiteralString] = """
-    select coalesce(md5(string_agg(id::text || state || name, ',' order by id)), '') as fingerprint
-      from public.food
-"""
-
-
-class RecognitionIndex:
-    """Le référentiel plié pour la reconnaissance des lignes, gardé tant que `public.food` ne change pas.
-    Le référentiel est le même pour tous les foyers : un index par application suffit."""
-
-    def __init__(self) -> None:
-        self._folded: tuple[str, FoodIndex] | None = None
-        self._lock = asyncio.Lock()
-
-    async def current(self, cursor: Curseur) -> FoodIndex:
-        await cursor.execute(FOODS_FINGERPRINT)
-        [row] = await cursor.fetchall()  # un agrégat rend toujours une ligne
-        fingerprint: str = row["fingerprint"]
-        # Une seule recherche replie l'index ; les autres l'attendent plutôt que de le replier aussi.
-        async with self._lock:
-            if self._folded is None or self._folded[0] != fingerprint:
-                await cursor.execute(FOODS)
-                foods = [IndexedFood(f["id"], f["name"], f["state"]) for f in await cursor.fetchall()]
-                self._folded = (fingerprint, await asyncio.to_thread(FoodIndex, foods))
-            return self._folded[1]
 
 
 @router.get(
@@ -108,8 +80,7 @@ async def search_food_references(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Le nombre d'aliments rendus.")] = MAX_LIMIT,
 ) -> Response:
     cursor = member.personne.curseur
-    index: RecognitionIndex = request.app.state.recognition_index
-    recognition = recognize(q, await index.current(cursor))
+    recognition = recognize(q, await FOOD_INDEXES.current(cursor))
     candidates = [
         candidate
         for candidate in (() if recognition is None else recognition.candidates)
