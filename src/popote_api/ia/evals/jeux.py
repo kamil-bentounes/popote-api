@@ -30,6 +30,7 @@ BLOCKING_SLICES: Final = frozenset(
         "allergenes",
         "allergenes_caches",
         "numeros_de_carte",
+        "virements",
     }
 )
 MEDIA_ROOT: Final = Path("evals/ia/donnees")

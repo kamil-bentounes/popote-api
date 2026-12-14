@@ -160,3 +160,23 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 | Œuvre | Auteur | Licence | Adresse |
 |---|---|---|---|
 | Demandes et écrans attendus, dont les phrases « à nous » de la v2 | Popote | rendu par nous | evals/ia/fabrique/phrases.py |
+
+## banque
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Libellés de relevé, foyer fictif, règles apprises et postes attendus | Popote | rendu par nous | evals/ia/fabrique/banque.py |
+
+## dictee
+
+Les voix sont des voix de synthèse, aucune n'est celle d'une personne de la maison. Les modèles Piper sont
+affinés depuis hifi_tts_92 (Hi-Fi TTS, CC BY 4.0) ; Piper lui-même (GPL-3.0) tourne comme outil externe et
+n'entre pas dans les dépendances du projet.
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Les 60 phrases dictées et leur vocabulaire | Popote | rendu par nous | evals/ia/fabrique/phrases_dictees.py |
+| Bruits de hotte, d'eau et de couverts, et leur mélange | Popote | rendu par nous | evals/ia/fabrique/bruit.py |
+| Voix Piper fr_FR-siwis-medium (corpus SIWIS) | Université d'Édimbourg, Idiap, Université de Genève | CC BY 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD |
+| Voix Piper fr_FR-upmc-medium, locuteur Pierre (corpus UPMC) | UPMC-ISIR, MaryTTS | CC BY-SA 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/upmc/medium/MODEL_CARD |
+| Voix Gemini Kore et Charon, dites par l'API à notre demande | Popote | rendu par nous | https://ai.google.dev/gemini-api/docs/speech-generation |
