@@ -1,4 +1,4 @@
-"""Une avance et ses gestes : « C'est ça », annuler, se faire rembourser, la répéter (B9)."""
+"""Une avance et ses gestes : « C'est ça », annuler, se faire rembourser, la répéter (B9) ; celles du mois."""
 
 from typing import Literal
 from uuid import UUID
@@ -32,6 +32,36 @@ class Avance(Sortie):
     lines: list[LigneDAvance]
     double_payment: bool = Field(description="Une opération du joint a aussi payé une de ses charges.")
     cancelled_at: Instant | None
+
+
+class AvanceDuMois(Sortie):
+    """Une ligne de « Les dernières opérations » : une avance ou une dépense à la main, pas encore annulée."""
+
+    id: UUID
+    version: int
+    kind: Literal["expense", "advance"] = Field(
+        description="`expense` : une dépense à la main, sur des postes seulement ; `advance` : au moins une "
+        "charge fixe."
+    )
+    label: str = Field(
+        description="Les postes ou charges payés, tels que le budget les nomme, dans l'ordre dit, séparés "
+        "par une virgule."
+    )
+    amount: Montant
+    payer: PersonneNommee = Field(description="La personne de la place qui a payé.")
+    incurred_on: Jour
+    state: Literal["pending_confirmation", "confirmed"] = Field(
+        description="`pending_confirmation` : dite pour l'autre, rien ne change avant son « C'est ça »."
+    )
+    can_cancel: bool = Field(
+        description="Vrai pour qui l'a payée ou l'a dite, tant que le point de son mois n'est pas validé."
+    )
+
+
+class AvancesDuMois(Sortie):
+    advances: list[AvanceDuMois] = Field(
+        description="Celles qui comptent dans le mois courant, la plus récente d'abord ; 50 au plus."
+    )
 
 
 class RepetitionDAvance(Entree):

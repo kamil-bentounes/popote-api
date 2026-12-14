@@ -2,9 +2,9 @@
 
 Un bloc vit dans `ia_bloc` (0317), un seul en attente par fil : le nouveau remplace l'ancien. Sa charge est
 écrite par le serveur, jamais par le client, et la validation (`public.ia_valide_le_bloc`, I13b) la relit
-pour écrire : la cible et les lignes qui s'écrivent sont celles que la personne a vues. Les fonctions qui
-font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec la personne et le foyer de la
-session ; le résultat d'une validation se lit sous la RLS de la personne.
+pour écrire : la cible et les lignes qui s'écrivent, ou le réglage (`gabarits_reglage.py`), sont ceux que la
+personne a vus. Les fonctions qui font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec
+la personne et le foyer de la session ; le résultat d'une validation se lit sous la RLS de la personne.
 """
 
 from collections.abc import Mapping
@@ -19,6 +19,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from popote_api.domain.budget.catalogue import CODES, Nature, Periode
 from popote_api.domain.moment import Repas
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
 from popote_api.infra.db import Base
 
@@ -194,6 +195,10 @@ class DatabaseBlocks:
         """Un bloc `charges` en attente : ses lignes sont posées par la validation."""
         return await self._create(turn, "charges", charges.model_dump(mode="json"), True)
 
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
+        """Un bloc `reglage` en attente, à la version 1 ; celui qui attendait est abandonné."""
+        return await self._create(turn, "reglage", setting.model_dump(mode="json"), setting.can_validate)
+
     async def _create(
         self, turn: TurnContext, kind: str, content: Mapping[str, Any], can_validate: bool
     ) -> BlockRef:
@@ -207,11 +212,18 @@ class DatabaseBlocks:
         return BlockRef(id=str(block["id"]), version=block["version"])
 
     async def modify(
-        self, *, household: UUID, person: UUID, thread: UUID, block: UUID, version: int, recap: MealRecap
+        self,
+        *,
+        household: UUID,
+        person: UUID,
+        thread: UUID,
+        block: UUID,
+        version: int,
+        content: MealRecap | SettingContent,
     ) -> Modified:
-        """Le récapitulatif `recap` en version suivante de `block`, s'il est encore à cette `version`."""
-        content = Jsonb(recap.model_dump(mode="json"))
-        parameters = (household, person, thread, block, version, content, recap.can_validate)
+        """La charge `content` en version suivante de `block`, s'il est encore à cette `version`."""
+        charge = Jsonb(content.model_dump(mode="json"))
+        parameters = (household, person, thread, block, version, charge, content.can_validate)
         async with self.base.connexion() as cursor:
             await cursor.execute(MODIFY, parameters)
             row = await cursor.fetchone()

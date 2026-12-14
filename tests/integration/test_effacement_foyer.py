@@ -34,6 +34,7 @@ TABLES_DE_LA_PERSONNE = (
     ("public", "bug_report"),
     ("public", "bug_report_message"),
     ("private", "retenu_oubli"),
+    ("private", "reglage_applique"),
 )
 
 
@@ -69,6 +70,11 @@ def pose_les_reglages(moi: Personne, personne: UUID) -> None:
         "insert into private.retenu_oubli (id, person_id, household_id, genre, payload)"
         " values (%s, %s, %s, 'aisle_order', '[]')",
         (uuid4(), personne, foyer_de(moi, personne)),
+    )
+    admin.execute(
+        "insert into private.reglage_applique (op, person_id, action)"
+        """ values (%s, %s, '{"kind": "set_color", "color_slot": 3}')""",
+        (uuid4(), personne),
     )
 
 
