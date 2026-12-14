@@ -16554,7 +16554,7 @@
                 "type": "null"
               }
             ],
-            "description": "Chaque recette proposée tient dans ce temps.",
+            "description": "Chaque recette proposée est prête dans ce temps, en tout.",
             "title": "Max Minutes"
           },
           "want_appliance": {
@@ -16602,7 +16602,7 @@
                 "type": "null"
               }
             ],
-            "description": "Chaque recette proposée tient dans ce temps.",
+            "description": "Chaque recette proposée est prête dans ce temps, en tout.",
             "title": "Max Minutes"
           },
           "want_appliance": {
@@ -25711,7 +25711,7 @@
         "type": "object"
       },
       "QuickReason": {
-        "description": "« Prête en N min ».",
+        "description": "« Prête en N min » : son temps en tout, du premier geste à la fin de la dernière étape.",
         "properties": {
           "code": {
             "const": "quick",

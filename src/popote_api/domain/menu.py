@@ -77,6 +77,7 @@ class Candidate:
     main_food: UUID | None
     stock: tuple[StockFood, ...]  # les aliments du placard qu'elle utilise
     minutes: int  # la somme de ses gestes
+    ready_minutes: int  # en tout, du premier geste à la fin de la dernière étape, cuisinée seule
     protein_grams: float | None  # par part
     energy_kcal: float | None  # par part
     liked: bool
@@ -93,7 +94,7 @@ class MenuFilters:
     excluded_dish_types: frozenset[DishType] = frozenset()
     excluded_foods: frozenset[UUID] = frozenset()
     wanted_appliance: str | None = None  # au moins un plat du menu s'en sert
-    max_minutes: int | None = None  # chaque recette proposée tient dans ce temps
+    max_minutes: int | None = None  # chaque recette proposée est prête dans ce temps, en tout
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,7 +354,7 @@ def _allowed(candidate: Candidate, context: MenuContext) -> bool:
     if context.tastes.vegetarian and candidate.flesh:
         return False
     filters = context.filters
-    if filters.max_minutes is not None and candidate.minutes > filters.max_minutes:
+    if filters.max_minutes is not None and candidate.ready_minutes > filters.max_minutes:
         return False
     if candidate.dish_type in filters.excluded_dish_types or any(
         ingredient.food_id in filters.excluded_foods for ingredient in candidate.ingredients
@@ -564,4 +565,4 @@ def _reason(candidate: Candidate, context: MenuContext) -> Reason:
         return Protein(round(candidate.protein_grams))
     if candidate.freezable:
         return FreezesWell()
-    return Quick(candidate.minutes)
+    return Quick(candidate.ready_minutes)
