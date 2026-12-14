@@ -217,6 +217,21 @@ describe('la recherche', () => {
     expect(await list(cook, { query: `creme poireau ${word}` })).toEqual([])
   })
 
+  it('« œ » et « oe », « æ » et « ae » se valent : le catalogue écrit les deux', async () => {
+    const word = token()
+    const ligature = await addRecipe({ title: `Bœuf mode ${word}` })
+    const twoLetters = await addRecipe({ title: `Boeuf bourguignon ${word}` })
+    const ingredient = await addRecipe({ title: `Gratin ${word}`, ingredients: [{ text: '2 ŒUFS', food: food.egg }] })
+    const ae = await addRecipe({ title: `Tarte ex æquo ${word}` })
+
+    const found = async (query: string) => new Set((await list(cook, { query })).map(row => row.id))
+    expect(await found(`oeuf ${word}`)).toEqual(new Set([ligature, twoLetters, ingredient]))
+    expect(await found(`Œuf ${word}`)).toEqual(new Set([ligature, twoLetters, ingredient]))
+    expect(await found(`aequo ${word}`)).toEqual(new Set([ae]))
+    expect(await found(`Æquo ${word}`)).toEqual(new Set([ae]))
+    expect((await list(cook, { query: `boeuf ${word}` }))[0].sort_key).toMatchObject({ relevance: 2 })
+  })
+
   it('la pertinence : le nombre de mots trouvés dans le titre, puis le titre, puis l’identifiant', async () => {
     const word = token()
     const inTitle = [

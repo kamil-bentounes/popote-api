@@ -78,7 +78,7 @@ describe('les recettes héritées de l’ancienne appli', () => {
       const steps = await owner.query('select text from public.recipe_step where recipe_id = $1 order by ordinal', [id])
       expect(steps.rows.map((r) => r.text)).toEqual(['Verse l\'huile.', 'Mixe puis sers l\'ensemble.'])
       const lines = await owner.query(
-        `select raw_text, comparable_text = public.nom_comparable(raw_text) as searchable
+        `select raw_text, comparable_text = public.nom_cherchable(raw_text) as searchable
            from public.recipe_ingredient where recipe_id = $1 order by ordinal`, [id])
       expect(lines.rows).toEqual([
         { raw_text: '1 c. à soupe  Huile d\'olive', searchable: true },
