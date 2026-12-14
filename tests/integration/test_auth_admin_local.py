@@ -1,7 +1,7 @@
 """Le client d'administration d'Auth contre la pile locale : un vrai compte en `@example.com`.
 
-Crée, change et supprime un compte réel, et relit le hachage dans `auth.users` (lecture seule, en
-`postgres` local) pour prouver que `crypt()` le reconnaît. Le compte est supprimé quoi qu'il arrive.
+Crée, neutralise et supprime un compte réel, et relit le hachage dans `auth.users` (en `postgres` local) pour
+prouver que `crypt()` ne reconnaît plus l'ancien mot de passe. Le compte est supprimé quoi qu'il arrive.
 URL et clé de la pile viennent du `.env` local (`bash ops/env-local.sh`) : clés de démonstration seulement.
 """
 
@@ -13,17 +13,11 @@ import psycopg
 import pytest
 from pydantic import SecretStr
 
-from popote_api.infra.auth_admin import (
-    AuthAdmin,
-    AuthIndisponible,
-    CompteDejaExistant,
-    MotDePasseRefuseParAuth,
-)
+from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible, CompteDejaExistant
 
 ADMIN_LOCAL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 PREFIXE_BCRYPT_GOTRUE = "$2a$"
-ANCIEN = "premier mot de passe très long"
-NOUVEAU = "second mot de passe très long"
+ANCIEN = "le mot de passe d'un compte repris"
 
 
 def lit_le_env_local() -> dict[str, str]:
@@ -78,25 +72,34 @@ def mot_de_passe_reconnu(identifiant: uuid.UUID, mot_de_passe: str) -> bool:
 
 
 @pytest.mark.integration
-async def test_creer_changer_puis_supprimer_un_compte_reel(admin: AuthAdmin, adresse: str) -> None:
-    identifiant = await admin.cree_compte(adresse, ANCIEN)
+async def test_creer_neutraliser_puis_supprimer_un_compte_reel(admin: AuthAdmin, adresse: str) -> None:
+    identifiant = await admin.cree_compte(adresse)
 
     hachage = hachage_de(adresse)
     assert hachage is not None and hachage.startswith(PREFIXE_BCRYPT_GOTRUE)
-    assert mot_de_passe_reconnu(identifiant, ANCIEN)
-    assert not mot_de_passe_reconnu(identifiant, NOUVEAU)
     with psycopg.connect(ADMIN_LOCAL) as cx:
         ligne = cx.execute(
             "select email_confirmed_at is not null, raw_app_meta_data->>'cree_par', confirmation_sent_at "
             "from auth.users where id = %s",
             (identifiant,),
         ).fetchone()
+        # Un compte repris : un mot de passe connu de quelqu'un, une adresse jamais confirmée.
+        cx.execute(
+            "update auth.users set encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')),"
+            " email_confirmed_at = null where id = %s",
+            (ANCIEN, identifiant),
+        )
     assert ligne == (True, "popote-api", None)  # confirmé, marqué, aucun message parti
+    assert mot_de_passe_reconnu(identifiant, ANCIEN)
 
-    await admin.change_mot_de_passe(identifiant, NOUVEAU)
+    await admin.neutralise_le_mot_de_passe(identifiant)
 
-    assert mot_de_passe_reconnu(identifiant, NOUVEAU)
     assert not mot_de_passe_reconnu(identifiant, ANCIEN)
+    with psycopg.connect(ADMIN_LOCAL) as cx:
+        confirme = cx.execute(
+            "select email_confirmed_at is not null from auth.users where id = %s", (identifiant,)
+        ).fetchone()
+    assert confirme == (True,)
 
     await admin.supprime_compte(identifiant)
 
@@ -108,25 +111,14 @@ async def test_creer_changer_puis_supprimer_un_compte_reel(admin: AuthAdmin, adr
 async def test_une_adresse_prise_leve_compte_deja_existant_et_ne_cree_pas_de_doublon(
     admin: AuthAdmin, adresse: str
 ) -> None:
-    identifiant = await admin.cree_compte(adresse, ANCIEN)
+    await admin.cree_compte(adresse)
 
     with pytest.raises(CompteDejaExistant):
-        await admin.cree_compte(adresse.upper(), NOUVEAU)
+        await admin.cree_compte(adresse.upper())
 
     with psycopg.connect(ADMIN_LOCAL) as cx:
         comptes = cx.execute("select count(*) from auth.users where lower(email) = %s", (adresse,)).fetchone()
     assert comptes == (1,)
-    assert mot_de_passe_reconnu(identifiant, ANCIEN)
-
-
-@pytest.mark.integration
-async def test_un_mot_de_passe_trop_court_est_refuse_par_auth_et_ne_cree_rien(
-    admin: AuthAdmin, adresse: str
-) -> None:
-    with pytest.raises(MotDePasseRefuseParAuth):
-        await admin.cree_compte(adresse, "abc")
-
-    assert hachage_de(adresse) is None
 
 
 @pytest.mark.integration
@@ -134,6 +126,6 @@ async def test_une_cle_fausse_est_refusee_sans_effet(admin: AuthAdmin, adresse: 
     faux = AuthAdmin(ENV_LOCAL["POPOTE_SUPABASE_URL"], SecretStr("sb_secret_" + "x" * 30))
 
     with pytest.raises(AuthIndisponible, match="HTTP 401"):
-        await faux.cree_compte(adresse, ANCIEN)
+        await faux.cree_compte(adresse)
 
     assert hachage_de(adresse) is None

@@ -1,8 +1,7 @@
 """Ce qu'une adresse doit être pour devenir un compte (B24).
 
 Une liste fermée de caractères ASCII : l'adresse part telle quelle à Auth et se compare par égalité sur la
-casse basse en base, jamais comme un motif. On ne juge que la forme ; l'existence d'un compte est l'affaire
-de `public.compte_pour_email`.
+casse basse en base, jamais comme un motif. On ne juge que la forme, jamais l'existence d'un compte.
 """
 
 import re

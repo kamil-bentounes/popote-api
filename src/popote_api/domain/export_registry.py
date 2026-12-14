@@ -1,9 +1,10 @@
 """Ce que contient le téléchargement de ses données, table par table (amendement E-A2, arbitrage I4).
 
 Une seule source pour `GET /me/data-contents`, qui en tire ses trois listes, et pour l'export qui les sert.
-Chaque table de `public` y est rangée : à la personne (l'export n'en prend que ses lignes), au foyer
-(l'export prend tout le foyer : ce que la personne lit dans l'appli, y compris les repas et les objectifs
-de l'autre), ou une exception qui dit pourquoi elle ne sort pas.
+Chaque table de `public` y est rangée, et celles d'autres schémas qui gardent des données de la personne
+(son adresse, ses photos) : à la personne (l'export n'en prend que ses lignes), au foyer (l'export prend tout
+le foyer : ce que la personne lit dans l'appli, y compris les repas et les objectifs de l'autre), ou une
+exception qui dit pourquoi elle ne sort pas.
 `tests/integration/test_export_registry_tables.py` compare ce registre aux tables de la base : une table
 neuve n'y échappe pas.
 """
@@ -30,6 +31,7 @@ class PersonalContent(StrEnum):
     SECURITY_EVENTS = "security_events"
     DEPARTURE = "departure"
     ASSISTANT = "assistant"
+    PHOTOS = "photos"
 
 
 class HouseholdContent(StrEnum):
@@ -115,6 +117,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.login_session": PersonalContent.SIGN_IN_SESSIONS,
     "public.webauthn_credential": PersonalContent.PASSKEYS,
     "public.security_event": PersonalContent.SECURITY_EVENTS,
+    # Les objets du stockage qu'elle a envoyés (`owner_id`), tous seaux confondus.
+    "storage.objects": PersonalContent.PHOTOS,
     "public.account_departure": PersonalContent.DEPARTURE,
     # La copie faite au départ : l'export la sert à la place des tables quand la personne n'a plus de foyer.
     "public.account_departure_archive": PersonalContent.DEPARTURE,
@@ -223,7 +227,6 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.instance_setting": NotExported("réglage de l'instance, le même pour tous"),
     "public.login_code": _ACCESS,
     "public.login_throttle": _ACCESS,
-    "public.password_reset": _ACCESS,
     "public.reprise_en_cours": _ACCESS,
     "public.webauthn_challenge": _ACCESS,
     "public.webauthn_user": _ACCESS,
@@ -347,7 +350,10 @@ HOUSEHOLD_TABLES: Final = tuple(
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
 # Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
+# La photo d'un plat est l'image de la recette du foyer.
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset(
+    {PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES, PersonalContent.PHOTOS}
+)
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

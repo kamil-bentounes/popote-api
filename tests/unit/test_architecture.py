@@ -30,14 +30,20 @@
 13. Les outils de l'assistant (`ia/outils/`) n'agissent que sous la session de la personne : ils ne nomment ni
     `service`, ni `connexion`, ni `graphe`, et leur seul SQL est l'appel d'une lecture `public.ia_lit_…`,
     dont la projection est imposée par la base (plan 0.5 IA, X3).
+14. Plus de mot de passe (0.4bis S15) : aucun module ne lit un hachage d'Auth ni ne vérifie un mot de passe,
+    aucune route n'en reçoit un, et le gabarit de récupération d'Auth n'est plus nommé.
 """
 
 import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from _commun import reglages
+
+from popote_api.main import create_app
 
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
@@ -52,7 +58,7 @@ APPELANTS_DU_SERVICE: set[str] = {
     # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
     "security/classement_modele.py",
 }
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# Idem pour `connexion()` : la connexion, les limites et les sessions ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
     "infra/push_file.py",
@@ -390,6 +396,7 @@ FONCTION = re.compile(
     r"create\s+(?:or\s+replace\s+)?function\s+([\w.]+)\s*\((.*?)\)\s*returns\b.*?\bas\s+(\$\w*\$)(.*?)\3",
     re.DOTALL | re.IGNORECASE,
 )
+SUPPRESSION = re.compile(r"drop\s+function\s+(?:if\s+exists\s+)?([\w.]+)\s*\(([^)]*)\)", re.IGNORECASE)
 ECRIT_LES_SESSIONS = re.compile(
     r"update\s+(?:only\s+)?(?:public\.)?login_session\b[^;]*?\bset\b(?:(?!\bwhere\b)[^;])*?\brevoked_at\b"
     r"|delete\s+from\s+(?:only\s+)?(?:public\.)?login_session\b"
@@ -432,14 +439,28 @@ def nettoie(source: str) -> str:
     return COMMENTAIRE_DE_BLOC.sub(" ", COMMENTAIRE_DE_LIGNE.sub(" ", source)).replace('"', "")
 
 
+def qualifie(nom: str, parametres: str) -> str:
+    return f"{nom.lower() if '.' in nom else f'public.{nom.lower()}'}/{arite(parametres)}"
+
+
 def fonctions_sql(sources: list[str]) -> dict[str, str]:
-    """Le corps de chaque fonction (`schéma.nom/arité`) telle que la dernière migration la définit."""
+    """Le corps de chaque fonction (`schéma.nom/arité`) telle que la dernière migration la définit ; une
+    fonction supprimée ensuite n'y est plus."""
     corps: dict[str, str] = {}
     for source in sources:
         propre = nettoie(source)
-        for nom, parametres, _, texte in FONCTION.findall(propre):
-            qualifie = nom.lower() if "." in nom else f"public.{nom.lower()}"
-            corps[f"{qualifie}/{arite(parametres)}"] = texte.lower()
+        creations = list(FONCTION.finditer(propre))
+        # Un `drop function` écrit dans le corps d'une fonction ne s'exécute pas avec la migration.
+        suppressions = [
+            suppression
+            for suppression in SUPPRESSION.finditer(propre)
+            if not any(creation.start() < suppression.start() < creation.end() for creation in creations)
+        ]
+        for trouve in sorted([*creations, *suppressions], key=lambda trouve: trouve.start()):
+            if trouve.re is FONCTION:
+                corps[qualifie(trouve[1], trouve[2])] = trouve[4].lower()
+            else:
+                corps.pop(qualifie(trouve[1], trouve[2]), None)
     return corps
 
 
@@ -489,11 +510,8 @@ def test_aucune_migration_n_ecrit_les_sessions_hors_d_une_fonction_analysee() ->
 @pytest.mark.parametrize(
     "nom",
     [
-        "private.cree_session/6",
-        "private.ferme_les_autres_sessions/3",
+        "private.ouvre_la_session/7",
         "public.ferme_les_autres_appareils/1",
-        "private.fait_tourner_et_ferme_les_autres/3",
-        "public.confirme_le_changement_de_mot_de_passe/3",
     ],
 )
 def test_ces_fermetures_prennent_le_verrou_avant_toute_ecriture(nom: str) -> None:
@@ -601,9 +619,24 @@ def test_un_commentaire_qui_cite_une_fonction_n_en_cree_pas_une() -> None:
     assert fonctions_sql([source]) == {}
 
 
+def test_une_fonction_supprimee_par_une_migration_suivante_n_est_plus_analysee() -> None:
+    suppression = "drop function if exists public.ferme_tout(uuid);"
+    assert fonctions_sql([FERME_SANS_VERROU, suppression]) == {}
+    assert fonctions_sql([FERME_SANS_VERROU + suppression]) == {}
+    assert "public.ferme_tout/1" in fonctions_sql([suppression, FERME_SANS_VERROU])
+
+
+def test_un_drop_function_dans_le_corps_d_une_fonction_ne_la_supprime_pas() -> None:
+    source = (
+        "create function public.ferme_tout(p uuid) returns void language plpgsql as $$ begin"
+        " execute 'drop function public.ferme_tout(uuid)'; end $$;"
+    )
+    assert "public.ferme_tout/1" in fonctions_sql([source])
+
+
 def test_le_controle_ne_passe_pas_a_vide() -> None:
     fonctions = fonctions_des_migrations()
-    assert "private.cree_session/6" in fonctions and "public.ferme_session/1" in fonctions
+    assert "private.ouvre_la_session/7" in fonctions and "public.ferme_session/1" in fonctions
     assert sum(1 for texte in fonctions.values() if ECRIT_LES_SESSIONS.search(texte)) >= 7
 
 
@@ -1298,7 +1331,7 @@ def test_aucun_module_des_mails_ne_cite_le_nom_du_foyer() -> None:
 def test_les_messages_ont_bien_des_champs_et_ceux_d_auth_des_gabarits() -> None:
     # Sans eux, les deux contrôles passeraient à vide.
     assert len(re.findall(r"^class Message", (SRC / "infra/mails.py").read_text(), re.M)) >= 6
-    assert len(list(GABARITS_D_AUTH.glob("*.html"))) == 6
+    assert len(list(GABARITS_D_AUTH.glob("*.html"))) == 4
 
 
 @pytest.mark.parametrize("gabarit", sorted(GABARITS_D_AUTH.glob("*.html")), ids=lambda chemin: chemin.name)
@@ -1319,3 +1352,77 @@ def test_le_controle_attrape_un_nom_du_foyer_dans_un_mail() -> None:
         ".Data.household_name",
         ".Token",
     }
+
+
+# --- 14. Plus de mot de passe (0.4bis S15) ----------------------------------------------------------------
+
+# Le hachage d'Auth, la fonction de pgcrypto qui le vérifie, la liste de fuites qui jugeait un mot de passe.
+TRACE_DE_MOT_DE_PASSE = re.compile(r"encrypted_password|\bcrypt\s*\(|pwned", re.IGNORECASE)
+GABARIT_DE_RECUPERATION = "recovery.html"
+
+
+def traces_de_mot_de_passe(source: str) -> list[str]:
+    return TRACE_DE_MOT_DE_PASSE.findall(source)
+
+
+def champs_de_mot_de_passe(contrat: dict[str, Any]) -> list[str]:
+    """Les propriétés des schémas et les paramètres des routes dont le nom dit un mot de passe."""
+    schemas = contrat.get("components", {}).get("schemas", {})
+    proprietes = [nom for schema in schemas.values() for nom in schema.get("properties", {})]
+    parametres = [
+        parametre.get("name", "")
+        for chemin in contrat["paths"].values()
+        for operation in chemin.values()
+        if isinstance(operation, dict)
+        for parametre in operation.get("parameters", [])
+    ]
+    return [nom for nom in [*proprietes, *parametres] if "password" in nom.lower()]
+
+
+def test_aucun_module_ne_lit_un_hachage_ni_ne_verifie_un_mot_de_passe() -> None:
+    traces = {
+        str(chemin.relative_to(SRC)): traces_de_mot_de_passe(chemin.read_text())
+        for chemin in fichiers_source()
+    }
+    assert {module: trouvees for module, trouvees in traces.items() if trouvees} == {}
+
+
+def test_aucune_route_ne_recoit_de_mot_de_passe() -> None:
+    assert champs_de_mot_de_passe(create_app(reglages("local")).openapi()) == []
+
+
+def test_le_gabarit_de_recuperation_d_auth_n_est_plus_nomme() -> None:
+    nommeurs = [
+        str(chemin.relative_to(RACINE))
+        for dossier in (RACINE / "src", RACINE / "supabase")
+        for chemin in sorted(dossier.rglob("*"))
+        if chemin.is_file() and chemin.suffix != ".pyc"
+        if GABARIT_DE_RECUPERATION in chemin.read_text(errors="replace")
+    ]
+    assert nommeurs == []
+    assert not (GABARITS_D_AUTH / GABARIT_DE_RECUPERATION).exists()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "select u.encrypted_password from auth.users u",
+        "select extensions.crypt(p, h)",
+        "select crypt (p, h)",
+        "class PwnedPasswords: ...",
+    ],
+)
+def test_le_controle_attrape_une_trace_de_mot_de_passe(source: str) -> None:
+    assert traces_de_mot_de_passe(source) != []
+
+
+def test_le_controle_laisse_passer_le_chiffrement_des_secrets() -> None:
+    assert traces_de_mot_de_passe("cle.encrypt(nonce, clair, contexte) ; cle.decrypt(nonce, chiffre)") == []
+
+
+def test_le_controle_attrape_un_champ_de_mot_de_passe_dans_un_schema_ou_un_parametre() -> None:
+    contrat = {
+        "paths": {"/a": {"post": {"parameters": [{"name": "new_password", "in": "query"}]}, "summary": "x"}},
+        "components": {"schemas": {"A": {"properties": {"Password": {}, "code": {"format": "password"}}}}},
+    }
+    assert champs_de_mot_de_passe(contrat) == ["Password", "new_password"]

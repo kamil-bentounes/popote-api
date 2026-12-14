@@ -1,6 +1,8 @@
-"""Le client d'administration de Supabase Auth (GoTrue) : créer, changer le mot de passe, supprimer un compte.
+"""Le client d'administration de Supabase Auth (GoTrue) : créer un compte, neutraliser son mot de passe, le
+supprimer.
 
-L'API ne détient jamais un mot de passe : elle le passe ici, une fois, à Auth, puis l'oublie (spec § 4).
+Personne ne se connecte par mot de passe : un compte créé ici n'en reçoit aucun (Auth tire un aléa que
+personne ne connaît) et celui d'un compte repris est remplacé par un aléa jeté (B10).
 Ce module est le seul, avec celui des photos, à lire la clé secrète du projet (spec § 5.1).
 
 Choix de l'en-tête : la clé `sb_secret_…` va dans `apikey` seul. La preuve 1 (`docs/preuves-0.2.md`) montre
@@ -37,11 +39,9 @@ DELAI_LECTURE_S = 10.0
 DELAI_TOTAL_S = 15.0
 # Une réponse d'administration tient en quelques centaines d'octets : au-delà, ce n'est pas Auth.
 OCTETS_MAX_REPONSE = 64 * 1024
-OCTETS_MAX_MOT_DE_PASSE = 72  # au-delà, bcrypt tronque en silence : Auth refuse, nous aussi, avant l'appel
 MARQUE_CREATEUR = "popote-api"
 CHEMIN_DES_COMPTES = "/auth/v1/admin/users"
 CODES_COMPTE_EXISTANT = frozenset({"email_exists", "user_already_exists"})
-CODE_MOT_DE_PASSE_FAIBLE = "weak_password"
 CODE_COMPTE_INCONNU = "user_not_found"
 # Un code d'Auth est de l'ASCII en minuscules ; tout autre texte ne passe pas dans une exception.
 FORME_D_UN_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -83,10 +83,6 @@ class ReponseAuthInattendue(AuthIndisponible):
 
 class CompteDejaExistant(AuthAdminError):
     """Un compte porte déjà cette adresse (`email_exists`)."""
-
-
-class MotDePasseRefuseParAuth(AuthAdminError):
-    """Le mot de passe est inutilisable : refusé par Auth (`weak_password`) ou non transmissible."""
 
 
 def _transmissible(texte: str) -> bool:
@@ -151,16 +147,16 @@ class AuthAdmin:
     def __repr__(self) -> str:
         return f"AuthAdmin(configure={self.configure})"
 
-    async def cree_compte(self, email: str, mot_de_passe: str | None = None) -> UUID:
+    async def cree_compte(self, email: str) -> UUID:
         """Crée un compte (e-mail confirmé, aucun message envoyé, marque `app_metadata.cree_par`).
 
-        Sans `mot_de_passe`, Auth en tire un aléa que personne ne connaît (`docs/preuves-0.2.md`) : le compte
-        ne se connecte que par le code ou la clé d'accès.
+        Auth tire le mot de passe, un aléa que personne ne connaît (`docs/preuves-0.2.md`) : le compte ne se
+        connecte que par le code ou la clé d'accès.
 
         `email` est déjà normalisé par l'appelant. Rend l'identifiant du compte. Lève `CompteDejaExistant`,
-        `MotDePasseRefuseParAuth`, `AuthIndisponible`. Jamais rejoué : après `AuthIndisponible` le compte
-        peut exister quand même, c'est à l'appelant de compenser ou de contrôler. Une réponse `200` dont
-        l'identifiant est illisible lève `ReponseAuthInattendue` alors que le compte existe.
+        `AuthIndisponible`. Jamais rejoué : après `AuthIndisponible` le compte peut exister quand même, c'est
+        à l'appelant de compenser ou de contrôler. Une réponse `200` dont l'identifiant est illisible lève
+        `ReponseAuthInattendue` alors que le compte existe.
         """
         if not _transmissible(email):
             raise ValueError("Adresse non transmissible à Auth.")
@@ -169,9 +165,6 @@ class AuthAdmin:
             "email_confirm": True,
             "app_metadata": {"cree_par": MARQUE_CREATEUR},
         }
-        if mot_de_passe is not None:
-            self._exige_un_mot_de_passe_transmissible(mot_de_passe)
-            corps["password"] = mot_de_passe
         reponse = await self._appelle("POST", CHEMIN_DES_COMPTES, corps)
         if not reponse.reussi:
             raise self._echec(reponse)
@@ -182,33 +175,20 @@ class AuthAdmin:
                 reponse.status, None, "Réponse d'Auth illisible à la création d'un compte"
             ) from None
 
-    async def change_mot_de_passe(
-        self, identifiant: UUID, mot_de_passe: str, *, confirme_l_email: bool = False
-    ) -> None:
-        """Remplace le mot de passe du compte (et, si demandé, marque son e-mail confirmé : reprise d'un
-        compte sans mot de passe, B10). Lève `MotDePasseRefuseParAuth` ou `AuthIndisponible`.
+    async def neutralise_le_mot_de_passe(self, identifiant: UUID) -> None:
+        """Remplace le mot de passe d'un compte repris par un aléa jeté et confirme son e-mail : plus rien
+        de ce que le compte savait ne le connecte (B10). Lève `AuthIndisponible`, aussi si Auth refuse l'aléa.
 
         Un identifiant que Auth ne connaît pas lève `ReponseAuthInattendue` (`code=user_not_found`).
         """
-        self._exige_un_mot_de_passe_transmissible(mot_de_passe)
-        corps: dict[str, Any] = {"password": mot_de_passe}
-        if confirme_l_email:
-            corps["email_confirm"] = True
+        corps = {"password": mot_de_passe_jete(), "email_confirm": True}
         reponse = await self._appelle("PUT", _chemin_du_compte(identifiant), corps)
         if not reponse.reussi:
             raise self._echec(reponse)
         # Auth rend le compte modifié : sa présence, avec le bon identifiant, distingue un vrai succès
         # d'une page de mandataire ou de portail captif répondue en 200.
         if (reponse.objet_json() or {}).get("id") != str(identifiant):
-            raise ReponseAuthInattendue(reponse.status, None, "Réponse d'Auth illisible au changement")
-
-    async def neutralise_le_mot_de_passe(self, identifiant: UUID) -> None:
-        """Remplace le mot de passe d'un compte repris par un aléa jeté et confirme son e-mail : plus rien
-        de ce que le compte savait ne le connecte. Lève `AuthIndisponible`, aussi si Auth refuse l'aléa."""
-        try:
-            await self.change_mot_de_passe(identifiant, mot_de_passe_jete(), confirme_l_email=True)
-        except MotDePasseRefuseParAuth as erreur:
-            raise AuthIndisponible("Auth a refusé le mot de passe jeté d'un compte repris.") from erreur
+            raise ReponseAuthInattendue(reponse.status, None, "Réponse d'Auth illisible à la neutralisation")
 
     async def supprime_compte(self, identifiant: UUID) -> None:
         """Supprime le compte ; déjà supprimé (`404 user_not_found`) vaut succès. Lève `AuthIndisponible`.
@@ -222,12 +202,6 @@ class AuthAdmin:
             raise self._echec(reponse)
         if reponse.corps and reponse.objet_json() is None:  # un corps vide est admis, une page HTML non
             raise ReponseAuthInattendue(reponse.status, None, "Réponse d'Auth illisible à la suppression")
-
-    @staticmethod
-    def _exige_un_mot_de_passe_transmissible(mot_de_passe: str) -> None:
-        # Le contenu n'entre jamais dans le message : seul le motif est dit.
-        if not _transmissible(mot_de_passe) or len(mot_de_passe.encode()) > OCTETS_MAX_MOT_DE_PASSE:
-            raise MotDePasseRefuseParAuth("Mot de passe non transmissible à Auth (octets, nul ou encodage).")
 
     async def _appelle(self, methode: str, chemin: str, corps: dict[str, Any] | None) -> Retour:
         if self._url is None or self._cle is None:
@@ -256,8 +230,6 @@ class AuthAdmin:
         code = reponse.code_d_auth()
         if code in CODES_COMPTE_EXISTANT:
             return CompteDejaExistant("Un compte existe déjà pour cette adresse.")
-        if code == CODE_MOT_DE_PASSE_FAIBLE:
-            return MotDePasseRefuseParAuth("Auth a refusé le mot de passe.")
         return ReponseAuthInattendue(reponse.status, code, "Auth a refusé l'opération")
 
 

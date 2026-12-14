@@ -6,10 +6,14 @@ que B n'attend PAS passe par `ne_fait_pas_attendre`.
 """
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
+from uuid import UUID
 
 import psycopg
 from _connexions import DSN_API, connecte
+
+from popote_api.infra.db import revendications_personne
 
 Ligne = tuple[object, ...]
 PATIENCE_S = 10.0
@@ -72,3 +76,16 @@ async def ne_fait_pas_attendre[T](
             return await asyncio.wait_for(b(), timeout=5)
         finally:
             a.rollback()
+
+
+def ferme_les_autres_appareils_sans_valider(
+    a: psycopg.Connection[Ligne], personne: UUID, gardee: UUID
+) -> None:
+    """A ferme les autres sessions de la personne comme la route, dans son contexte (verrou de la personne
+    d'abord, sessions et codes en attente révoqués), et ne valide pas."""
+    a.execute(
+        "select set_config('request.jwt.claims', %s, true)",
+        (json.dumps(revendications_personne(personne, None)),),
+    )
+    a.execute("set local role authenticated")
+    a.execute("select public.ferme_les_autres_appareils(%s)", (gardee,))

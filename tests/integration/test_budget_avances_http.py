@@ -1,8 +1,10 @@
 """Les gestes sur une avance par l'API : « C'est ça », annuler, se faire rembourser, la répéter (B9)."""
 
 import re
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -301,3 +303,177 @@ async def test_une_operation_d_ailleurs_ne_se_tranche_pas(monde: Monde) -> None:
             "operation_introuvable",
         )
     assert etat_de(monde, avance) == "confirmed"
+
+
+# ── Valider le brouillon de « C'était pour le foyer ? » (spec Budget § 8.1, critère 30) ─────────────────
+
+
+def aujourd_hui() -> date:
+    return datetime.now(ZoneInfo("Europe/Paris")).date()
+
+
+def depense_perso(monde: Monde, qui: Acteur, centimes: int = -4520, *, du_mois_passe: bool = False) -> UUID:
+    """Un débit du perso de `qui`, du jour, sous « C'était pour le foyer ? ».
+
+    `du_mois_passe` : un débit du mois clos, déjà validé pour soi.
+    """
+    jour = aujourd_hui().replace(day=1) - timedelta(days=1) if du_mois_passe else aujourd_hui()
+    ligne = monde.fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, label_kind, household_question, counted_month, validated_at,"
+        " validated_by)"
+        " select p.household_id, 'personal', p.id, %(jour)s, %(centimes)s, 'CB CARREFOUR', %(cle)s,"
+        " case when %(passe)s then 'validated' else 'to_tell' end, case when %(passe)s then 'unplanned' end,"
+        " case when not %(passe)s then 'for_household' end, date_trunc('month', %(jour)s::date)::date,"
+        " case when %(passe)s then now() end, case when %(passe)s then p.id end"
+        " from public.user_profile p where p.id = %(qui)s returning id",
+        {"jour": jour, "centimes": centimes, "cle": uuid4().bytes * 2, "passe": du_mois_passe, "qui": qui.id},
+    ).fetchone()
+    assert ligne is not None
+    return UUID(str(ligne[0]))
+
+
+def pour_le_foyer(operation: UUID) -> str:
+    return f"{OPERATIONS}/{operation}/household-advances"
+
+
+def euros(centimes: int) -> dict[str, Any]:
+    return {"amount_cents": centimes, "currency": "EUR"}
+
+
+def bloc(monde: Monde, centimes: int = 4520, **champs: Any) -> dict[str, Any]:
+    """Le bloc tel que la personne le valide : l'électricité, à deux, avancée aujourd'hui."""
+    return {
+        "charge_id": str(charge(monde)),
+        "kind": "fixed",
+        "amount": euros(centimes),
+        "incurred_on": aujourd_hui().isoformat(),
+    } | champs
+
+
+def avances_du_foyer(monde: Monde) -> int:
+    ligne = monde.fabrique.admin.execute(
+        "select count(*) from public.budget_advance where household_id ="
+        " (select household_id from public.user_profile where id = %s)",
+        (monde.sam.id,),
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
+
+
+def version_de_l_operation(monde: Monde, operation: UUID) -> int:
+    ligne = monde.fabrique.admin.execute(
+        "select version from public.budget_operation where id = %s", (operation,)
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
+
+
+async def test_valider_le_brouillon_note_l_avance_et_range_l_operation_pour_le_foyer(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+    oui = await monde.sam.ecrit("POST", f"{OPERATIONS}/{operation}/household-answers", {"answer": "yes"})
+    brouillon = oui.json()["advance_draft"]
+    # Le libellé n'évoque aucune charge du foyer : Sam choisit l'électricité, le reste vient du brouillon.
+    assert brouillon["charge_id"] is None
+    corps = {"charge_id": str(charge(monde)), "kind": "fixed"} | {
+        champ: brouillon[champ] for champ in ("amount", "incurred_on")
+    }
+    cle = str(uuid4())
+
+    reponse = await monde.sam.ecrit("POST", pour_le_foyer(operation), corps, cle=cle)
+
+    assert reponse.status_code == 201
+    avance, rangee = reponse.json()["advance"], reponse.json()["operation"]
+    assert (avance["state"], avance["mode"], avance["total"]) == ("confirmed", "deduct", euros(4520))
+    assert (avance["payer"]["is_me"], avance["said_by"]["is_me"]) == (True, True)
+    assert avance["lines"] == [
+        {"kind": "fixed", "charge_id": str(charge(monde)), "label": "Électricité", "amount": euros(4520)}
+    ]
+    assert avance["deduct_month"] is not None  # son prochain virement baisse
+    rangement = (rangee["version"], rangee["status"], rangee["label"]["kind"], rangee["question"])
+    assert (rangee["id"], rangement) == (str(operation), (2, "validated", "for_household", None))
+    liste = await monde.sam.lit(f"{OPERATIONS}?scope=personal")
+    assert liste.status_code == 200
+    genres = [o["label"]["kind"] for o in liste.json()["items"] if o["id"] == str(operation)]
+    assert genres == ["for_household"]
+    rejeu = await monde.sam.ecrit("POST", pour_le_foyer(operation), corps, cle=cle)
+    assert (rejeu.status_code, rejeu.json()) == (201, reponse.json())
+    autre_cle = await monde.sam.ecrit("POST", pour_le_foyer(operation), corps)
+    assert refus(autre_cle) == (409, "deja_pour_le_foyer")
+    assert avances_du_foyer(monde) == 1
+    etat = (await monde.sam.lit(ETAT)).json()
+    assert [(c["person"]["is_me"], c["advanced"]["amount_cents"]) for c in etat["advances"]] == [(True, 4520)]
+
+
+async def test_une_partie_seulement_peut_etre_pour_le_foyer(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+
+    reponse = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde, 3000))
+
+    assert (reponse.status_code, reponse.json()["advance"]["total"]) == (201, euros(3000))
+
+
+async def test_le_bloc_d_une_operation_refuse_ce_que_son_titulaire_ne_peut_pas_noter(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    debit = depense_perso(monde, monde.sam)
+    credit = depense_perso(monde, monde.sam, 2000)
+    du_mois_passe = depense_perso(monde, monde.sam, du_mois_passe=True)
+    demain = (aujourd_hui() + timedelta(days=1)).isoformat()
+    for qui, operation, corps, attendu in (
+        (monde.lea, debit, bloc(monde), (403, "compte_d_un_autre")),
+        (monde.sam, uuid4(), bloc(monde), (404, "operation_introuvable")),
+        (monde.sam, credit, bloc(monde), (422, "etiquette_hors_liste")),
+        (monde.sam, du_mois_passe, bloc(monde), (409, "mois_clos")),
+        (monde.sam, debit, bloc(monde, 4521), (422, "montant_au_dela")),
+        (monde.sam, debit, bloc(monde, incurred_on=demain), (422, "date_invalide")),
+        (monde.sam, debit, bloc(monde, kind="post"), (422, "charge_invalide")),
+        (monde.sam, debit, bloc(monde, charge_id=str(uuid4())), (422, "charge_invalide")),
+        (monde.sam, debit, bloc(monde, charge_id=None), (422, "donnees_invalides")),
+        (monde.sam, debit, bloc(monde, 0), (422, "donnees_invalides")),
+        (monde.sam, debit, bloc(monde, incurred_on="2026-02-30"), (422, "donnees_invalides")),
+    ):
+        assert refus(await qui.ecrit("POST", pour_le_foyer(operation), corps)) == attendu
+    assert avances_du_foyer(monde) == 0
+    assert version_de_l_operation(monde, debit) == 1
+
+
+async def test_pas_deux_fois_une_charge_fixe_deja_passee_ou_deja_avancee(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    debit = depense_perso(monde, monde.sam)
+    monde.fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key, state,"
+        " label_kind, charge_id, counted_month)"
+        " select c.household_id, %(jour)s, -c.amount_cents, 'PRLV ELECTRICITE', %(cle)s, 'proposed', 'fixed',"
+        " c.id,"
+        " date_trunc('month', %(jour)s::date)::date from public.budget_charge c where c.id = %(charge)s",
+        {"jour": aujourd_hui(), "cle": uuid4().bytes * 2, "charge": charge(monde)},
+    )
+
+    passee = await monde.sam.ecrit("POST", pour_le_foyer(debit), bloc(monde))
+
+    assert refus(passee) == (409, "deja_passee")
+    assert passee.json()["paid_on"] == aujourd_hui().isoformat()
+    loyer = bloc(monde, charge_id=str(charge(monde, "Loyer")))
+    await une_avance(monde, monde.sam, await monde.sam.ma_place(), libelle="Loyer")
+    assert refus(await monde.sam.ecrit("POST", pour_le_foyer(debit), loyer)) == (409, "deja_avancee")
+    assert version_de_l_operation(monde, debit) == 1
+
+
+async def test_sans_budget_pose_rien_ne_se_note_et_rien_ne_se_dit_d_une_operation_d_ailleurs(
+    monde: Monde,
+) -> None:
+    debit = depense_perso(monde, monde.sam)
+    corps = {
+        "charge_id": str(uuid4()),
+        "kind": "fixed",
+        "amount": euros(4520),
+        "incurred_on": str(aujourd_hui()),
+    }
+    for qui in (monde.sam, monde.eve):
+        reponse = await qui.ecrit("POST", pour_le_foyer(debit), corps)
+        assert refus(reponse) == (409, "plan_non_pose")
+        assert str(debit) not in reponse.text
+    assert refus(await monde.orpheline.ecrit("POST", pour_le_foyer(debit), corps)) == (403, "aucun_foyer")
+    assert version_de_l_operation(monde, debit) == 1

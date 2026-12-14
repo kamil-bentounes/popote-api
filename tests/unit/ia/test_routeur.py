@@ -1037,6 +1037,51 @@ async def test_une_photo_ne_va_jamais_au_gratuit_ni_a_un_maillon_sans_vision() -
     assert magasin.reserves_de_maillon == []
 
 
+LIBELLE_BANCAIRE = "CB TEMOIN MARCHE"
+ANALYSE_DATEE = {DatedSetting.FREE_GEMINI_ACCEPTED.value, DatedSetting.BANK_IMPACT_ASSESSMENT.value}
+
+
+def tous_les_maillons_repondent() -> SimulatedModel:
+    return simule(**{nom: [reply(PLAT)] for nom in LIENS})
+
+
+async def test_un_libelle_bancaire_attend_l_analyse_d_impact_datee() -> None:
+    modele = tous_les_maillons_repondent()
+
+    issue = await routeur(modele, Magasin()).structure(demande("classer_operations"), Plat)
+
+    assert isinstance(issue, Unavailable)
+    assert modele.sent == []
+
+
+async def test_un_libelle_bancaire_part_au_payant_de_google_hors_lot_sans_rien_laisser_dans_la_trace(
+    sortie: io.StringIO,
+) -> None:
+    modele = tous_les_maillons_repondent()
+    magasin = Magasin(posees=ANALYSE_DATEE)
+
+    issue = servi(
+        await routeur(modele, magasin).structure(demande("classer_operations", texte=LIBELLE_BANCAIRE), Plat)
+    )
+
+    # Le premier maillon de la chaîne s'appelle en lot : l'appel en ligne passe au suivant.
+    assert issue.link == PETIT
+    assert appeles(modele) == [PETIT]
+    ecrit = repr(magasin.traces) + sortie.getvalue()
+    assert "TEMOIN" not in ecrit
+    assert "pâtes" not in ecrit
+
+
+async def test_un_libelle_bancaire_ne_part_ni_a_groq_ni_a_cloudflare_meme_seuls_libres() -> None:
+    modele = tous_les_maillons_repondent()
+    magasin = Magasin(posees=ANALYSE_DATEE, coupes={"gemini_payant"})
+
+    issue = await routeur(modele, magasin).structure(demande("classer_operations"), Plat)
+
+    assert isinstance(issue, Unavailable)
+    assert modele.sent == []
+
+
 async def test_le_filtre_de_capacite_tient_meme_si_la_classe_est_ouverte_par_erreur() -> None:
     config = configuration(retouche={"providers.groq.data_classes": ["D0", "D1", "D2", "D3"]})
     modele = simule(qwen=[reply("Voilà.")], oss=[reply("Voilà.")])

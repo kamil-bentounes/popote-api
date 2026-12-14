@@ -1,6 +1,6 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v4.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v5.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
@@ -90,7 +90,7 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v4.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v5.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 

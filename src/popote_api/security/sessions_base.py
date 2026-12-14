@@ -1,4 +1,4 @@
-"""Les sessions côté base (migration 0139) : créer, faire tourner, fermer, lire.
+"""Les sessions côté base (migration 0139) : ouvrir par un code, faire tourner, fermer, lire.
 
 Le curseur vient de `base.connexion()` ou de `base.service()` (jamais du contexte personne :
 `authenticated` n'a pas l'`execute`). Ici ne passent que des empreintes SHA-256, jamais un jeton. Une seule
@@ -15,33 +15,12 @@ from popote_api.security.appareil import Appareil
 __all__ = [
     "OuvertureParCode",
     "SessionCourante",
-    "cree_session",
     "fait_tourner_session",
     "ferme_session",
     "ouvre_une_session_par_code",
     "session_courante",
     "verrouille_la_personne",
 ]
-
-
-async def cree_session(
-    curseur: Curseur,
-    personne: UUID,
-    empreinte: bytes,
-    appareil: Appareil,
-    *,
-    session_presentee: bytes | None = None,
-) -> UUID:
-    """Crée la session ; ferme la plus ancienne au-delà de 10 actives et la session PRÉSENTÉE si valide."""
-    await curseur.execute(
-        "select public.cree_session(%s, %s, %s, %s, %s) as id",
-        (personne, empreinte, appareil.navigateur, appareil.systeme, session_presentee),
-    )
-    ligne = await curseur.fetchone()
-    if ligne is None:
-        raise RuntimeError("cree_session n'a rien rendu")
-    identifiant: UUID = ligne["id"]
-    return identifiant
 
 
 async def verrouille_la_personne(
