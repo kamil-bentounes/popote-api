@@ -56,6 +56,7 @@ class Pantry:
             fabrique, "select name from public.food where id = %s", self.frozen_spinach
         )["name"]
         self.leek = ciqual("20039")
+        self.raw_rice, self.cooked_rice = ciqual("9100"), ciqual("9104")
         # Des aliments sans voisin : aucun remplaçant.
         self.pasta, self.nutmeg, self.lettuce, self.salt = (
             food
@@ -305,6 +306,18 @@ class TestReplace:
         missing(fabrique, member, session, "serve", pantry.frozen_spinach, "replace", pantry.spinach)
 
         assert substitutions(fabrique, session) == []
+
+    def test_cooked_rice_for_raw_rice_is_offered_and_noted_at_its_cooking_yield(
+        self, fabrique: Fabrique, pantry: Pantry
+    ) -> None:
+        session, member, gratin, _ = kitchen(fabrique, pantry)
+        ingredient(fabrique, gratin, pantry.raw_rice, 200)
+
+        question = missing(fabrique, member, session, "serve", pantry.raw_rice)
+        missing(fabrique, member, session, "serve", pantry.raw_rice, "replace", pantry.cooked_rice)
+
+        assert question["replacement"]["quantities"] == [{"amount": 500, "unit": "g"}]
+        assert (gratin, pantry.raw_rice, pantry.cooked_rice, 500, "g") in substitutions(fabrique, session)
 
     def test_a_food_that_was_not_offered_is_refused(self, fabrique: Fabrique, pantry: Pantry) -> None:
         session, member, _, _ = kitchen(fabrique, pantry)

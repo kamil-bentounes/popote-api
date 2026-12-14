@@ -1210,6 +1210,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
     "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
     "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_remplacement(uuid, uuid, uuid[], uuid)": set(),
     "private.cuisiner_ingredient_mineur(uuid, uuid)": set(),
     "private.cuisiner_prise_n_est_plus_a_reprendre()": set(),
     "private.apprend_le_rayon(uuid, text, integer)": set(),

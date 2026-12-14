@@ -359,8 +359,11 @@ async def report_at_home_out(
     summary="Dire « Pas trouvé » d'une ligne à acheter",
     description=(
         "Pour les sessions que la ligne ne couvre pas encore. `replace` propose un aliment voisin (le même "
-        "sous une autre présentation : surgelé, nature, bio), autant qu'il en fallait, et qui respecte les "
-        "allergies du foyer quand elles sont connues ; il n'écrit rien. `later` (« Je repasserai ») "
+        "sous une autre présentation : surgelé, nature, bio, autant qu'il en fallait ; ou sec pour cuit, au "
+        "rendement de cuisson : 200 g de riz cru pour 500 g de riz cuit, si la recette le pèse), qui "
+        "respecte les allergies du foyer quand elles sont connues, et son régime végétarien ; il n'écrit "
+        "rien. "
+        "`later` (« Je repasserai ») "
         "marque la ligne « à reprendre » : la session ne devient pas prête. `without` (« On fait sans ») : "
         "un ingrédient qui compte (poids inconnu, ou au moins 5 % du poids du plat) rend `remove_recipe` "
         "et ces recettes, sans rien écrire ; un ingrédient mineur quitte la liste et la recette le note ; "
@@ -395,8 +398,8 @@ async def report_shopping_line_not_found(
     operation_id="substitute_shopping_line",
     summary="Dire « D'accord » au remplaçant proposé",
     description=(
-        "Chaque recette des sessions que la ligne ne couvre pas note le remplacement, autant qu'il en "
-        "fallait ; la ligne de l'aliment laisse place à celle du remplaçant, dans son rayon, et le plan de "
+        "Chaque recette des sessions que la ligne ne couvre pas note le remplacement, à la quantité "
+        "proposée ; la ligne de l'aliment laisse place à celle du remplaçant, dans son rayon, et le plan de "
         "ces sessions est à refaire. Remplacer un remplaçant garde l'aliment d'origine ; revenir à lui "
         "efface le remplacement. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
