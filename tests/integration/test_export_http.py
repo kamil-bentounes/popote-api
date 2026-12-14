@@ -45,7 +45,7 @@ Ligne = tuple[object, ...]
 ROUTE = "/api/v1/me/export"
 SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte", "reglages"]
 # Lues dans `tests/integration/ia/test_export.py` : ce foyer n'a pas d'assistant, elles y sont vides.
-SECTIONS_DE_L_ASSISTANT = ["assistant_fils", "assistant_faits", "assistant_usage"]
+SECTIONS_DE_L_ASSISTANT = ["assistant_fils", "assistant_faits", "assistant_usage", "assistant_retours"]
 # Les champs exacts de chaque élément : un champ de plus (une empreinte, une clé, une IP) fait échouer.
 CHAMPS = {
     "donnees": {"table", "data"},
@@ -602,6 +602,7 @@ FONCTIONS = [
     "select * from public.mon_export_assistant_fils(null, null, %s)",
     "select * from public.mon_export_assistant_faits(null, null, %s)",
     "select * from public.mon_export_assistant_usage(null, null, %s)",
+    "select * from public.mon_export_assistant_retours(null, null, %s)",
     "select * from public.mon_export_table('meal_slot', null, %s)",
 ]
 

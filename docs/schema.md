@@ -1014,6 +1014,18 @@ dernier point complet et sa génération, d'où l'API lit les messages et le ré
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
 
+## « Ce n'est pas ça » (migration 0561, plan des évaluations de l'IA I14c)
+
+`ia_retour` (un retour par tour : cause, accord, nœud et maillon retrouvés dans le chemin du tour, sans texte ni
+clé vers le tour, qu'il survit) et `ia_retour_phrase` (la phrase et la réponse masquées, avec l'accord seulement ;
+clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forcée, aucun droit.
+`private.ia_note_un_retour` à `popote_api` seul ; `private.ia_purge_les_retours()` (cron `ia-retours-purge`,
+04:27 UTC : la phrase à 30 jours, le retour à 90) à personne ; `efface_l_ia_de` efface aussi ses retours.
+`mon_export_assistant_retours` (clé `(cree_le, id)`) et la colonne `assistant_retours` de
+`mon_export_assistant_index()`, aux règles de 0325. Tables et fonctions neuves, une colonne de plus à l'index :
+compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
+[ia.md](ia.md), « Ce n'est pas ça ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à

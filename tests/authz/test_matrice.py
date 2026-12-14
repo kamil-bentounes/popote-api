@@ -93,6 +93,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
+    tour: UUID  # un tour répondu de ce fil
     bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
     fait: UUID  # un fait `moi` de `moi` que l'assistant retient : le four (version 1)
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
@@ -2250,6 +2251,17 @@ def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fait) not in reponse.text
 
 
+def _retour_note(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cause": "mauvais_chiffre", "keep_phrase": False, "phrase_kept": False}
+
+
+def _reponse_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "reponse_introuvable"
+    assert str(monde.tour) not in reponse.text
+
+
 def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
     # Le fil de la personne, sans ce tour : la voix n'a rien à dire. Une réponse dite est dans
     # `tests/integration/ia/test_voix_route.py`.
@@ -3259,6 +3271,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
         lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
     ),
+    ("POST", "/api/v1/assistant/retours"): Cas(
+        lambda _: "/api/v1/assistant/retours",
+        _retour_note,
+        _reponse_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(monde.tour), "cause": "mauvais_chiffre"},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(
         lambda _: "/api/v1/assistant/transcriptions",
         _assistant_indisponible,
@@ -4034,6 +4053,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     ).fetchone()
     assert abonnement is not None
     fil, bloc = fabrique.fil_et_son_bloc(moi)
+    tour = fabrique.tour_fini(moi, fil, "un dîner léger")
     fait = fabrique.admin.execute(
         "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
         " modifie_le) values (%s, %s, 'moi', 'materiel', 'four', now() + interval '6 months', now(), now())"
@@ -4192,6 +4212,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         version_du_plan=version,
         abonnement=abonnement[0],
         fil=fil,
+        tour=tour,
         bloc=bloc,
         fait=fait[0],
         complement=complement,

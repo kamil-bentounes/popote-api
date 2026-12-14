@@ -1,6 +1,7 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
 données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a), la limite du foyer (P9) et
-la dictée, la voix de Popote et la lecture d'une étiquette (socle 0.6, J1, J2 et J7).
+« Ce n'est pas ça » sous une réponse (évaluations, I14c), la dictée, la voix de Popote et la lecture d'une
+étiquette (socle 0.6, J1, J2 et J7).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -30,7 +31,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
-from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, voix
+from popote_api.ia import etiquette, faits, fil, limite, reglage, routeur, suivi, voix
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.faits import MAX_FACTS, FactObject
 from popote_api.ia.llm_config import LlmConfig, PresetName
@@ -50,6 +51,8 @@ from popote_api.schemas.assistant import (
     Fact,
     FactChange,
     Facts,
+    Feedback,
+    FeedbackRequest,
     LabelReading,
     ModelOption,
     ModelSettings,
@@ -463,6 +466,65 @@ async def delete_fact(request: Request, member: PersonneDuFoyer, id: UUID) -> Re
     if row is None or not row["deleted"]:
         raise Probleme(404, "fait_introuvable", FACT_NOT_FOUND)
     return Response(status_code=204)
+
+
+FEEDBACK_TURN: Final = (
+    "select t.texte, t.reponse from public.ia_tour t where t.fil_id = %s and t.id = %s and t.etat = 'fini'"
+)
+NOTE_FEEDBACK: Final = (
+    "select issue, phrase_gardee from private.ia_note_un_retour(%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+async def _kept_phrase(member: MembreDuFoyer, body: FeedbackRequest) -> suivi.KeptPhrase | None:
+    """Lue sous la RLS de la personne : le tour d'un autre n'a pas de phrase, et la base le refusera."""
+    names = await session_facts(member)
+    cursor = member.personne.curseur
+    await cursor.execute(FEEDBACK_TURN, (body.thread_id, body.turn_id))
+    turn = await cursor.fetchone()
+    if turn is None or turn["texte"] is None:
+        return None
+    member_names = tuple(name for name in (names["name"], names["other_name"]) if name is not None)
+    return suivi.kept_phrase(turn["texte"], turn["reponse"], member_names)
+
+
+@router.post(
+    "/retours",
+    operation_id="post_assistant_feedback",
+    summary="« Ce n'est pas ça »",
+    description=(
+        "Sous une réponse de Popote : une cause parmi quatre, et l'accord de garder la phrase pour "
+        "apprendre. Le retour se garde sans texte, 90 jours. Avec l'accord, la phrase et la réponse sont "
+        "gardées 30 jours au plus, les prénoms du foyer masqués, les adresses et les identifiants retirés ; "
+        "le renvoyer sans accord les efface. Le même tour renvoyé change la cause et l'accord. Un tour de "
+        "l'autre membre, en cours ou inconnu : `404 reponse_introuvable`."
+    ),
+    response_model=Feedback,
+    responses=reponses_erreur(403, 404, 422),
+)
+async def note_feedback(request: Request, member: PersonneDuFoyer, body: FeedbackRequest) -> Feedback:
+    kept = await _kept_phrase(member, body) if body.keep_phrase else None
+    async with request.app.state.base.connexion() as cursor:
+        await cursor.execute(
+            NOTE_FEEDBACK,
+            (
+                member.foyer,
+                member.personne.id,
+                body.thread_id,
+                body.turn_id,
+                body.cause,
+                body.keep_phrase,
+                None if kept is None else kept.phrase,
+                None if kept is None else kept.answer,
+            ),
+        )
+        row = await cursor.fetchone()
+    issue = None if row is None else row["issue"]
+    if issue == "reponse_introuvable":
+        raise Probleme(404, "reponse_introuvable", "Cette réponse n'existe pas.")
+    if row is None or issue != "note":
+        raise RuntimeError(f"issue inattendue de la base : {issue}")
+    return Feedback(cause=body.cause, keep_phrase=body.keep_phrase, phrase_kept=row["phrase_gardee"])
 
 
 DICTATION_TASK: Final = "transcrire"

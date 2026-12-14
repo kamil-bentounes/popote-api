@@ -49,6 +49,9 @@ TABLES = [
     "public.ia_alerte",
     # Le chemin d'un tour (0560, I14c) : écrit par sa fonction, lu par la vue sous la connexion de l'admin.
     "public.ia_trace",
+    # « Ce n'est pas ça » (0561, I14c) : écrit par sa fonction, sous la connexion de l'API.
+    "public.ia_retour",
+    "public.ia_retour_phrase",
     "public.person_setting",
     # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
     "public.person_food_preference",
@@ -248,6 +251,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_assistant_fils(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_faits(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_usage(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_retours(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_index()": {"authenticated"},
     "private.inscrit_a_export(regclass, text, name[], text)": set(),
     "private.requete_d_export(text, integer)": {"authenticated"},
@@ -627,6 +631,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
     " integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)": {"popote_api"},
     "private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)": {"popote_api"},
+    # « Ce n'est pas ça » (0561, I14c) : noter à `popote_api` seul ; la purge, à personne.
+    "private.ia_note_un_retour(uuid, uuid, uuid, uuid, text, boolean, text, text)": {"popote_api"},
+    "private.ia_purge_les_retours()": set(),
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},

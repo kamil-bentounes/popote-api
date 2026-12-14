@@ -31,6 +31,8 @@ class RetainedThing(StrEnum):
     SENT_NOTIFICATIONS = "sent_notifications"
     ABANDONED_NOTIFICATIONS = "abandoned_notifications"
     MODEL_CALL_LOG = "model_call_log"
+    POPOTE_FEEDBACK = "popote_feedback"
+    KEPT_PHRASES = "kept_phrases"
     ACCOUNT_AFTER_DEPARTURE = "account_after_departure"
     FORGOTTEN_SNAPSHOT = "forgotten_snapshot"
 
@@ -100,6 +102,9 @@ _NOTIFICATIONS = Proof(
     "tests/integration/test_push_prise.py", "test_elle_garde_ce_qui_doit_l_etre_et_efface_le_reste"
 )
 _AI_PLAN = "plan API de l'IA (0.5)"
+_FEEDBACK_PURGE = Proof(
+    "tests/authz/test_ia_retours.py", "test_la_phrase_part_a_trente_jours_et_le_retour_a_quatre_vingt_dix"
+)
 
 RETENTIONS: tuple[Retention, ...] = (
     Retention(
@@ -223,6 +228,21 @@ RETENTIONS: tuple[Retention, ...] = (
         OnAccountDeletion.ANONYMISED,
         BACKUP_DAYS,
         announced_by=_AI_PLAN,
+    ),
+    # « Ce n'est pas ça » : la cause, sans texte ; la phrase et la réponse, seulement avec l'accord.
+    Retention(
+        RetainedThing.POPOTE_FEEDBACK,
+        Duration(RetentionUnit.DAYS, 90),
+        OnAccountDeletion.ERASED_NOW,
+        BACKUP_DAYS,
+        proof=_FEEDBACK_PURGE,
+    ),
+    Retention(
+        RetainedThing.KEPT_PHRASES,
+        Duration(RetentionUnit.DAYS, 30),
+        OnAccountDeletion.ERASED_NOW,
+        BACKUP_DAYS,
+        proof=_FEEDBACK_PURGE,
     ),
     Retention(
         RetainedThing.ACCOUNT_AFTER_DEPARTURE,

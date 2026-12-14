@@ -669,7 +669,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `{section, items, next_cursor}`. Sections, dans l'ordre : `donnees` (`{table, data}`, vivantes ou la copie du départ),
   `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte`, `reglages` (`{table, data}`), `assistant_fils` (ses fils
   avec leurs tours, leurs blocs, leur résumé et leurs messages au format de `GET /threads/{id}`), `assistant_faits`
-  (ses faits « moi »), `assistant_usage` (ses appels de l'assistant, sans contenu), puis `foyer.<table>` pour
+  (ses faits « moi »), `assistant_usage` (ses appels de l'assistant, sans contenu), `assistant_retours` (ses « Ce
+  n'est pas ça », sans la phrase), puis `foyer.<table>` pour
   chaque table rangée au foyer dans le registre (la ligne telle que la personne la lit, aucune sans foyer : G20b) ;
   `sortie`, `compte` et `reglages` tiennent en une page (un curseur y est un `400`). Le curseur porte la clé native de
   la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme

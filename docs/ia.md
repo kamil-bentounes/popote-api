@@ -253,6 +253,31 @@ délai du premier mot depuis le début du tour.
   `declarer_charges`) a ses appels sous son propre graphe, rangés au nœud racine de ce nom.
 - **Pas encore** : la reprise après la validation d'un bloc (`conclusion.py`) n'est pas tracée.
 
+## « Ce n'est pas ça »
+
+Migration 0561, `ia/suivi.py`, `POST /api/v1/assistant/retours` (`api/assistant.py`). Sous une réponse de Popote,
+la personne dit ce qui ne va pas : `mauvais_chiffre`, `mauvais_ecran`, `pas_ce_que_j_ai_dit` ou `autre`, et
+répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par défaut).
+
+- **Le retour, sans texte** (`ia_retour`) : une ligne par tour, sa cause et l'accord, et ce que la base retrouve
+  du chemin du tour : le nœud racine qui a rendu la réponse (celui qui porte le premier mot) et le dernier maillon
+  servi. Renvoyer le même tour change la cause et l'accord, la ligne et sa date restent. Il survit au fil (le
+  rapport de la semaine compte les causes par nœud) ; 90 jours, et il part au départ et avec le compte.
+- **La phrase, seulement avec l'accord** (`ia_retour_phrase`) : le message de la personne et la réponse, passés
+  d'abord au pare-feu de ce qui part vers un modèle (adresses et identifiants retirés, puis prénoms du foyer sous
+  un marqueur commun aux deux textes). Renvoyer sans accord l'efface ; renvoyer avec accord ne la réécrit pas. Le
+  message d'un tour n'est gardé que deux jours : passé ce délai, l'accord n'a plus de phrase à garder
+  (`phrase_kept: false`). La phrase part avec le fil, à 30 jours, et avec le retour.
+- **Qui écrit** : `private.ia_note_un_retour`, à `popote_api` seul. Elle tient le foyer et la personne
+  (`ia_tient_le_membre`), puis le tour, qui doit être à la personne, de ce fil et fini : sinon
+  `404 reponse_introuvable`, sans dire lequel. La route lit le tour sous la RLS de la personne : celui de l'autre
+  membre n'y a pas de phrase. Pas de limite de débit par personne : une ligne par tour au plus, et ses tours sont
+  déjà comptés.
+- **La purge** (`private.ia_purge_les_retours()`, `pg_cron` `ia-retours-purge` à 04:27 UTC) : la phrase à 30
+  jours, le retour à 90.
+- **Pas encore** : la sortie des phrases gardées vers le jeu privé hors dépôt (`ops/ia_exporte_les_retours.py`),
+  leur effacement à la reprise de l'accord et le rapport de la semaine.
+
 ## Les compteurs de maillon
 
 Migration 0312, `ia/maillons.py` (`publish`, `reserve`, `settle`, `recalibrate`, `mark`, par
@@ -659,7 +684,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), ses « Ce n'est pas ça » (0561), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -672,8 +697,8 @@ fait son temps.
 
 ## L'export
 
-La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
-autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, 0561 une quatrième,
+cadrées comme les autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
 
 - **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
   gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
@@ -684,6 +709,8 @@ autres sur la personne de la session (`private.qui_exporte()`), par pages de 500
   comme le reste du foyer hors de cet export.
 - **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
   réservations ne font que sommer ces mêmes appels.
+- **`assistant_retours`** : ses « Ce n'est pas ça » (cause, nœud, maillon, accord, et si une phrase est gardée),
+  sans la phrase : celle-ci est déjà dans le fil tant qu'il vit.
 
 Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
 journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).

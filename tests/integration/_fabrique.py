@@ -214,6 +214,17 @@ class Fabrique:
         )
         return fil[0], UUID(str(bloc[0]))  # type: ignore[arg-type]
 
+    def tour_fini(self, personne: Personne, fil: UUID, texte: str | None, reponse: str = "Noté.") -> UUID:
+        """Un tour répondu du fil : le message de la personne (`None` passé ses deux jours) et la réponse."""
+        tour = uuid4()
+        self._admin.execute(
+            "insert into public.ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte,"
+            " cree_le, fini_le)"
+            " values (%s, %s, %s, repeat('0', 64), 'fini', 'repondu', %s::jsonb, %s, now(), now())",
+            (fil, tour, personne.id, json.dumps({"segments": [{"t": "txt", "v": reponse}]}), texte),
+        )
+        return tour
+
     def nettoie(self) -> None:
         # Pas de clé étrangère de la recette vers le foyer : la suppression du foyer ne l'emporte pas.
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recettes,))

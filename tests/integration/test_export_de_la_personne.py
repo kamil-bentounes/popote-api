@@ -251,6 +251,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     " `assistant_fils`, ses messages lus dans les points de contrôle)",
     ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui",
     (
+        "ia_retour",
+        "person_id",
+    ): "« Ce n'est pas ça » sous une réponse de l'assistant : une cause, effacée au départ, avec le profil"
+    " et à 90 jours ; lu par `GET /me/export` (section `assistant_retours`)",
+    (
         "ia_fait",
         "person_id",
     ): "fait que l'assistant garde de la personne, effacé avec le profil ; lu par `GET /me/export` (section"
