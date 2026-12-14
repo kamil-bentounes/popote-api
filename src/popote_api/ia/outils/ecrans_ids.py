@@ -7,6 +7,8 @@ class ScreenId(StrEnum):
     ROOT = "/"
     SEMAINE = "/semaine"
     FRIGO = "/frigo"
+    COURSES = "/courses"
+    RECETTES = "/recettes"
     CUISINER = "/cuisiner"
     CUISINER_NOUVELLE = "/cuisiner/nouvelle"
     BUDGET = "/budget"

@@ -10322,7 +10322,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -12807,7 +12807,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -17135,7 +17135,7 @@
             "type": "string"
           },
           "where": {
-            "description": "Où il tourne (« États-Unis », « n'importe quel pays »).",
+            "description": "Où il tourne (« États-Unis », « n’importe quel pays »).",
             "title": "Where",
             "type": "string"
           }
@@ -20632,7 +20632,7 @@
         "type": "string"
       },
       "PersonalFact": {
-        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : Champignon de Paris »).",
+        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : champignon de Paris »).",
         "properties": {
           "category": {
             "anyOf": [
@@ -20679,7 +20679,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -26337,7 +26337,7 @@
       },
       "RecapLine": {
         "additionalProperties": false,
-        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel.",
+        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel. `packaged` : un\nproduit vendu avec son étiquette, dont la photo rendrait la ligne exacte ; faux quand l'estimation le dit\nd'un fruit, d'un plat maison ou servi.",
         "properties": {
           "already_noted": {
             "title": "Already Noted",
@@ -26387,6 +26387,11 @@
             ],
             "title": "Mark",
             "type": "string"
+          },
+          "packaged": {
+            "default": true,
+            "title": "Packaged",
+            "type": "boolean"
           },
           "protein_g": {
             "anyOf": [
@@ -29381,6 +29386,8 @@
           "/",
           "/semaine",
           "/frigo",
+          "/courses",
+          "/recettes",
           "/cuisiner",
           "/cuisiner/nouvelle",
           "/budget",
@@ -33540,6 +33547,32 @@
       },
       "ThreadMessage": {
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ask": "#/components/schemas/AskAction",
+                    "go": "#/components/schemas/GoAction"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskAction"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bouton de la réponse, comme au tour.",
+            "title": "Action"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -33576,7 +33609,8 @@
           "role",
           "at",
           "segments",
-          "block_ref"
+          "block_ref",
+          "action"
         ],
         "title": "ThreadMessage",
         "type": "object"

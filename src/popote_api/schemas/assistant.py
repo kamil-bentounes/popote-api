@@ -42,7 +42,7 @@ LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrog
 class ModelOption(Sortie):
     id: str = Field(description=LINK_DESCRIPTION)
     label: str = Field(description="Le fournisseur et le modèle, à montrer tels quels.")
-    where: str = Field(description="Où il tourne (« États-Unis », « n'importe quel pays »).")
+    where: str = Field(description="Où il tourne (« États-Unis », « n’importe quel pays »).")
     kept: str = Field(description="Ce que le fournisseur garde des données, ou en fait.")
     cost_hint_month: Montant | None = Field(
         description="Un mois d'usage fort de la tâche servi par ce modèle, au centime supérieur ; absent "
@@ -218,11 +218,34 @@ class BlockRef(Sortie):
     version: int
 
 
+class GoAction(Sortie):
+    type: Literal["go"]
+    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
+    title: str
+    params: dict[str, str | int]
+
+
+class AskAction(Sortie):
+    type: Literal["ask"]
+    question: str
+    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
+
+
+Action = Annotated[GoAction | AskAction, Field(discriminator="type")]
+
+
 class ThreadMessage(Sortie):
     role: Literal["person", "assistant"]
     at: datetime
     segments: list[Segment]
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+    action: Action | None = Field(description="Le bouton de la réponse, comme au tour.")
+
+    @classmethod
+    def kept(cls, message: Mapping[str, Any]) -> Self:
+        """Un message gardé dans l'état du fil, sans ce que le contrat ne nomme pas. Un message gardé avant
+        que l'état ne garde le bouton n'a pas la clé `action` : il se relit sans bouton."""
+        return cls.model_validate({"action": None} | dict(message))
 
 
 BlockState = Literal["pending", "validated", "abandoned", "expired"]
@@ -447,25 +470,12 @@ class TurnRequest(Entree):
     target: TurnTarget | None = Field(default=None, description="Absente hors de l'écran d'accueil.")
 
 
-class GoAction(Sortie):
-    type: Literal["go"]
-    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
-    title: str
-    params: dict[str, str | int]
-
-
-class AskAction(Sortie):
-    type: Literal["ask"]
-    question: str
-    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
-
-
 class TurnReply(Sortie):
     """La réponse d'un tour : l'événement `fin` du flux, et le corps d'un rejeu du même `turn_id`."""
 
     turn_id: UUID
     segments: list[Segment]
-    action: Annotated[GoAction | AskAction, Field(discriminator="type")] | None = Field(
+    action: Action | None = Field(
         description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
     )
     mode: Literal["normal", "reduced", "rest"] = Field(
@@ -501,7 +511,7 @@ class Fact(Sortie):
     value: Value | None = Field(
         description="La valeur d'une habitude, du matériel ou du rythme ; `null` pour un goût."
     )
-    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : champignon de Paris »).")
     review_at: datetime = Field(
         description="L'écran demande alors « Toujours vrai ? » ; sans réponse 30 jours plus tard, le fait "
         "s'efface. Le confirmer, c'est le corriger sans rien changer."

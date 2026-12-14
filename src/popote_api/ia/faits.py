@@ -3,7 +3,7 @@ texte.
 
 Les listes sont celles de `private.ia_fait_admis` (0324) : en ajouter une valeur est une migration, puis une
 ligne ici. Un goût porte un aliment de la table de référence (`public.food`), jamais le nom qu'un modèle a
-écrit. Le libellé qu'on lit (« N'aime pas : Champignon de Paris, cru ») est composé ici, à la lecture.
+écrit. Le libellé qu'on lit (« N'aime pas : champignon de Paris ») est composé ici, à la lecture.
 """
 
 from collections.abc import Mapping
@@ -85,7 +85,16 @@ SCOPE_LABELS: Final[Mapping[str, str]] = {"moi": "pour toi", "foyer": "pour le f
 
 def label(category: str, object_name: str) -> str:
     """`object_name` : le nom de l'aliment de référence, ou la valeur fermée."""
+    if category in FOOD_CATEGORIES:
+        return f"{CATEGORY_LABELS[category]} : {_everyday(object_name)}"
     return f"{CATEGORY_LABELS[category]} : {VALUE_LABELS.get(object_name, object_name)}"
+
+
+def _everyday(food_name: str) -> str:
+    """« Courgette, pulpe et peau, crue » se dit « courgette » : un goût ne tient ni à la préparation ni à
+    la cuisson que la table de référence précise après la première virgule. Un sigle garde ses capitales."""
+    name = food_name.split(",", 1)[0].strip() or food_name
+    return name if name[1:2].isupper() else name[:1].lower() + name[1:]
 
 
 class FactObject(BaseModel):

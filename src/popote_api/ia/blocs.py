@@ -27,7 +27,8 @@ from popote_api.infra.db import Base
 
 Unit = Literal["g", "piece", "portion"]
 # `compris` : des valeurs de la personne, d'un aliment ou du plat prévu ; `estime` : une valeur au moins
-# vient d'un modèle ; `a_preciser` : il manque la quantité, la ligne pose sa question.
+# vient d'un modèle ou d'une moyenne d'aliments proches ; `a_preciser` : il manque la quantité, la ligne
+# pose sa question.
 Mark = Literal["compris", "estime", "a_preciser"]
 Source = Literal["dit", "foyer", "plat_prevu", "ciqual", "modele"]
 
@@ -76,7 +77,9 @@ class Question(_Closed):
 
 
 class RecapLine(_Closed):
-    """`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel."""
+    """`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel. `packaged` : un
+    produit vendu avec son étiquette, dont la photo rendrait la ligne exacte ; faux quand l'estimation le dit
+    d'un fruit, d'un plat maison ou servi."""
 
     id: UUID
     mark: Mark
@@ -88,6 +91,8 @@ class RecapLine(_Closed):
     food_id: UUID | None
     question: Question | None
     already_noted: bool
+    # Sans avis de l'estimation, l'étiquette reste proposée ; une ligne enregistrée avant ce champ aussi.
+    packaged: bool = True
 
 
 class Total(_Closed):
