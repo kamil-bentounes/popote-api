@@ -15,11 +15,11 @@ les statistiques de `analyze`.
    planification plus exécution, sans le trajet réseau.
 3. La sortie : p50, p95 et p99 (rang le plus proche), puis le plan de l'appel le plus lent. Ce plan ne
    montre que l'appel (durée et pages lues) : une fonction `security definer` ne se déplie pas.
-`mesure(..., voisins=True)` ajoute un autre foyer dont les lignes remplissent les tables lues : le test
-compte, table par table, les lignes qu'un appel lit avec et sans lui (une lecture qui parcourt toute une table
-grandit avec les voisins). Des lignes et non des pages : le compte des pages suit le plan choisi (un parcours
-d'index et un bitmap sur les mêmes lignes du foyer vont de 17 à 368 accès), celui des lignes suit ce qui est
-lu.
+`mesure(..., voisins=n)` ajoute n autres foyers dont les lignes remplissent les tables lues : le test
+compte, table par table, les lignes qu'un appel lit parmi peu et parmi plus de voisins (une lecture qui
+parcourt toute une table grandit avec eux). Des lignes et non des pages : le compte des pages suit le plan
+choisi (un parcours d'index et un bitmap sur les mêmes lignes du foyer vont de 17 à 368 accès), celui des
+lignes suit ce qui est lu.
 
 Usage :
     uv run python ops/mesure_today.py      # la base locale
@@ -163,9 +163,10 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
     "analyze public.portion, public.meal_slot, public.meal_extra, public.meal_entry, public.meal_entry_line",
 )
 
-# Les voisins : un autre foyer, dont les extras et les barquettes remplissent les tables que l'écran lit. Une
-# lecture qui parcourt une table entière grandit avec eux, quand celle qui suit un index ne bouge pas.
-# Paramètres : voisin (le foyer), voisine (sa personne), graine_voisine, jour, lignes_voisines.
+# Un voisin : un autre foyer, dont les cases, les extras et les barquettes remplissent les tables que
+# l'écran lit. Une lecture qui parcourt une table entière grandit avec eux, quand celle qui suit un index ne
+# bouge pas. Paramètres : voisin (le foyer), voisine (sa personne), graine_voisine, jour, lignes_voisines.
+# Le chargement, joué après, en refait les statistiques.
 VOISINAGE: Final[tuple[LiteralString, ...]] = (
     "insert into public.household (id, name) values (%(voisin)s, 'Mesure, les voisins')",
     """
@@ -195,7 +196,6 @@ VOISINAGE: Final[tuple[LiteralString, ...]] = (
            %(jour)s::date - n %% 365 + 4
       from generate_series(1, %(lignes_voisines)s) as n
     """,
-    "analyze public.portion, public.meal_slot, public.meal_extra",
 )
 LIGNES_VOISINES: Final = 2000
 
@@ -244,13 +244,13 @@ class Resultat:
 
 
 def mesure(
-    connexion: psycopg.Connection[Any], maintenant: datetime, *, voisins: bool = False, appels: int = APPELS
+    connexion: psycopg.Connection[Any], maintenant: datetime, *, voisins: int = 0, appels: int = APPELS
 ) -> Resultat:
-    """Charge le foyer (et ses voisins si demandé), mesure, puis annule tout : la base ressort telle qu'elle
+    """Charge le foyer (parmi `voisins` autres), mesure, puis annule tout : la base ressort telle qu'elle
     était entrée."""
     moment = moment_de(maintenant)
     repas = REPAS_BASE[moment.meal]
-    foyer, sam, lea, voisin = uuid4(), uuid4(), uuid4(), uuid4()
+    foyer, sam, lea = uuid4(), uuid4(), uuid4()
     parametres = {
         "foyer": foyer,
         "graine": str(foyer),
@@ -259,14 +259,21 @@ def mesure(
         "jour": moment.day,
         "repas": repas,
         "historique": JOURS_D_HISTORIQUE,
-        "voisin": voisin,
-        "voisine": uuid4(),
-        "graine_voisine": str(voisin),
-        "lignes_voisines": LIGNES_VOISINES,
     }
     with connexion.transaction(force_rollback=True):
         connexion.execute("set local statement_timeout = '30s'; set local lock_timeout = '5s'")
-        for instruction in CHARGEMENT + (VOISINAGE if voisins else ()):
+        for _ in range(voisins):
+            voisin = uuid4()
+            du_voisin = {
+                "voisin": voisin,
+                "voisine": uuid4(),
+                "graine_voisine": str(voisin),
+                "jour": moment.day,
+                "lignes_voisines": LIGNES_VOISINES,
+            }
+            for instruction in VOISINAGE:
+                connexion.execute(instruction, du_voisin)
+        for instruction in CHARGEMENT:
             connexion.execute(instruction, parametres)
         compte = connexion.execute(COMPTE_LE_VOLUME, parametres).fetchone()
         assert compte is not None  # noqa: S101  # un `select` sans `from` rend une ligne

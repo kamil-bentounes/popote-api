@@ -433,12 +433,14 @@ Restait un parcours de toutes les cases de la base, par intermittence : les tâc
 d'un foyer (`private.parts_*`, 0272), que le planificateur compte 1 000 lignes comme toute fonction qui rend une
 table, et choisissait alors de hacher `meal_slot` en entier. La migration 0608 les estime à 20 lignes.
 
-`tests/integration/test_today_perf.py` compte, table par table, les lignes lues par l'écran, seul puis entouré
-de voisins (365 cases, 2 000 extras et 2 000 barquettes d'un autre foyer) ; il tolère 100 lignes de plus. Le
+`tests/integration/test_today_perf.py` compte, table par table, les lignes lues par l'écran parmi 3 foyers
+voisins, puis parmi 6 (chacun 365 cases, 2 000 extras et 2 000 barquettes) ; il tolère 100 lignes de plus.
+Jamais seul : sur une base de CI qui ne porte que le foyer mesuré, parcourir `meal_slot` est le bon plan, et la
+comparaison avec un seul voisin mesurait une bascule de plan (+1 102 lignes en CI). Le
 compte des pages, mesuré d'abord, suivait les bascules de plan sur les seules lignes du foyer (de 1 977 à 6 327
 pages à données égales) ; celui des lignes ne bouge que de 6 entre deux plans. Le test échoue sans l'index
-(+206 000 lignes de `meal_extra`) et sans 0608 (+365 lignes de `meal_slot`, à chacun des 8 passages alternés,
-contre aucun avec 0608).
+(+618 000 lignes de `meal_extra`) et sans 0608 (de +1 096 à +4 380 lignes de `meal_slot`, à chacun des 3
+passages) ; avec les deux, il passe 10 fois sur 10.
 
 Avant et après (14/12/2026), sur la même pile locale et avec le même banc : 25 foyers « Aujourd'hui » et 25
 foyers Budget chargés comme ci-dessus, 50 lecteurs, une lecture toutes les 6 s pendant 2 minutes, k6 2.4.0,
