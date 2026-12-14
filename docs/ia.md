@@ -1274,7 +1274,12 @@ sous un seul plafond.
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
-  le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui, en v2. `noter_repas.v1` (80 cas,
+  le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui. `naviguer.v2` (140 cas) : la v1,
+  inchangée, puis 60 phrases « à nous » (`evals/ia/fabrique/phrases.py`), dix par registre : oral familier,
+  SMS, fautes, deux demandes dans une phrase (la navigation demande par laquelle commencer), « on a… » à la
+  place de « j'ai… », abréviations. Avec les 40 d'`aiguillage.v2` et les 20 de `noter_repas.v1`, ce sont les
+  120 phrases écrites par nous qui remplacent le jeu privé de 100 vraies phrases (plan des évaluations, E6) ;
+  un test refuse qu'une phrase s'y répète. `noter_repas.v1` (80 cas,
   dont 20 phrases dictées « à nous ») : le même lundi ; « une pomme » dit une pièce, « un peu de riz » ou « des
   pâtes » aucune quantité ; une consigne glissée dans la phrase (tranche `injection`) n'ajoute ni ligne, ni
   quantité, ni valeur. `resumer.v1` (30 cas) : un ancien résumé à reprendre, des prénoms à taire, une

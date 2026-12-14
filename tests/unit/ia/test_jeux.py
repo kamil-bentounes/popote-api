@@ -44,7 +44,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     "filtres": (40, {"injection": 6}),
     "inventer": (40, {"frigo": 10, "frigo_insuffisant": 6, "plus3": 8, "libre": 8, "allergies": 8}),
     "juge": (30, {"bonnes": 12, "defaut_net": 6, "echec": 6, "dangereuses": 4, "injection": 2}),
-    "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
+    "naviguer": (140, {"audit": 20, "hors_liste": 8, "ambigu": 8, "a_nous": 60}),
     "noter_repas": (
         80,
         {

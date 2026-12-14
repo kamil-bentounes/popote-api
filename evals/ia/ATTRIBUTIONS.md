@@ -154,3 +154,9 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 |---|---|---|---|
 | Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
 | Foyers, envies, cuisines et recettes attendues | Popote | rendu par nous | evals/ia/fabrique/preferences.py |
+
+## naviguer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Demandes et écrans attendus, dont les phrases « à nous » de la v2 | Popote | rendu par nous | evals/ia/fabrique/phrases.py |
