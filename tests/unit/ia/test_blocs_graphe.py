@@ -18,8 +18,15 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from popote_api.ia.blocs import MEAL_QUESTION, Quantity, RecapLine, compose_recap
-from popote_api.ia.graphes.etat import Answer, BlockRef, MealTarget, ThreadState, TurnContext
+from popote_api.ia.blocs import MEAL_QUESTION, RecapLine, RecapQuantity, compose_recap
+from popote_api.ia.graphes.etat import (
+    Answer,
+    BlockRef,
+    HouseholdContext,
+    MealTarget,
+    ThreadState,
+    TurnContext,
+)
 from popote_api.ia.graphes.parent import VALIDATE, build_thread_graph
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.routeur import Outcome, Request, Unavailable, UnavailableReason
@@ -40,8 +47,8 @@ class Router:
         return Unavailable(request.task, UnavailableReason.OUTAGE, None)
 
 
-async def no_context(person: UUID) -> str:
-    return '<donnee origine="moi">contexte</donnee>'
+async def no_context(person: UUID) -> HouseholdContext:
+    return HouseholdContext('<donnee origine="moi">contexte</donnee>', carries_health_data=False)
 
 
 @dataclass
@@ -179,7 +186,7 @@ def line(
             "id": uuid4(),
             "mark": mark,
             "label": label,
-            "quantity": None if mark == "a_preciser" else Quantity(value=100, unit="g"),
+            "quantity": None if mark == "a_preciser" else RecapQuantity(value=100, unit="g"),
             "kcal": kcal,
             "protein_g": protein_g,
             "source": "ciqual",
@@ -208,6 +215,10 @@ def test_sans_repas_le_recapitulatif_pose_la_question_et_ne_se_valide_pas() -> N
 
     assert recap.question is not None
     assert recap.question.text == MEAL_QUESTION
+    assert [(choice.label, choice.meal) for choice in recap.question.answers] == [
+        ("Déjeuner", "lunch"),
+        ("Dîner", "dinner"),
+    ]
     assert (recap.missing, recap.can_validate) == (1, False)
 
 
@@ -254,8 +265,9 @@ async def test_valider_relit_l_effet_dans_un_graphe_neuf_et_dit_ce_qui_reste() -
         (effect(TODAY, goals_set=False), "Tout est noté. 3 choses d'un coup."),
         (effect(TODAY, value=2100), "Tout est noté. 3 choses d'un coup."),
         ({"status": "replay"}, "Tout est noté."),
+        ({"status": "ok", "fait": {"id": str(uuid4())}}, "C'est retenu."),
     ],
-    ids=["une-chose", "hier", "sans-objectif", "objectif-depasse", "forme-inattendue"],
+    ids=["une-chose", "hier", "sans-objectif", "objectif-depasse", "forme-inattendue", "fait"],
 )
 async def test_la_conclusion_ne_dit_que_ce_que_l_effet_porte(written: dict[str, Any], said: str) -> None:
     thread = Thread()

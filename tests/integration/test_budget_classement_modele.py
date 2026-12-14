@@ -143,6 +143,7 @@ async def test_un_libelle_part_nettoye_avec_la_liste_fermee_en_alias(
 
     [batch] = classifier.ours(household)
     assert batch.person_id == household.f.sam
+    assert sorted(batch.member_names) == sorted(NAMES)
     assert sorted(batch.labels) == ["CB BOULANGERIE", "PRLV SEPA"]
     assert {choice.label for choice in batch.choices} == {"Courses", "Restaurants de", "Loyer"}
     assert sorted(choice.alias for choice in batch.choices) == ["p1", "p2", "p3"]
