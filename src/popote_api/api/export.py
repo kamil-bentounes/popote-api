@@ -158,6 +158,18 @@ SECTIONS: Final = {
         cree_le="instant",
         id="uuid",
     ),
+    "assistant_retours": _paginee(
+        "assistant_retours",
+        "select cree_le, id, item from public.mon_export_assistant_retours(%s, %s, %s)",
+        cree_le="instant",
+        id="uuid",
+    ),
+    "assistant_phrases": _paginee(
+        "assistant_phrases",
+        "select sortie_le, tour_id, item from public.mon_export_assistant_phrases(%s, %s, %s)",
+        sortie_le="instant",
+        tour_id="uuid",
+    ),
     **{f"{PREFIXE_DU_FOYER}{table}": _du_foyer(table) for table in HOUSEHOLD_TABLES},
 }
 PERSONNELLES: Final = [nom for nom, section in SECTIONS.items() if not section.du_foyer]

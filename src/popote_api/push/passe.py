@@ -164,7 +164,7 @@ async def _nettoie(file: File, en_cours: _EnCours, bilan: Bilan) -> None:
                 await file.rend(en_cours.ligne)
             else:
                 resultat = en_cours.resultat or Resultat(Issue.A_REESSAYER, None)
-                await _conclut(file, en_cours.ligne, resultat, bilan)
+                await conclut(file, en_cours.ligne, resultat, bilan)
     except Exception as erreur:
         # La ligne reste prise : passé sa prise (deux minutes), `prend_les_pushs` la reprend.
         journal.warning("Ligne push laissée prise : %s", type(erreur).__name__)
@@ -246,10 +246,10 @@ async def _traite(
         sujet=expediteur.sujet,
         hotes_de_test=expediteur.hotes_de_test,
     )
-    await _conclut(file, ligne, en_cours.resultat, bilan)
+    await conclut(file, ligne, en_cours.resultat, bilan)
 
 
-async def _conclut(file: File, ligne: LigneDue, resultat: Resultat, bilan: Bilan) -> None:
+async def conclut(file: File, ligne: LigneDue, resultat: Resultat, bilan: Bilan) -> None:
     """Compte ce que la base a retenu : une ligne reprise ou classée entre-temps ne compte pas deux fois."""
     match resultat.issue:
         case Issue.ENVOYE:
