@@ -47,6 +47,8 @@ TABLES = [
     "public.ia_reglage_journal",
     # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
     "public.ia_alerte",
+    # Le chemin d'un tour (0560, I14c) : écrit par sa fonction, lu par la vue sous la connexion de l'admin.
+    "public.ia_trace",
     "public.person_setting",
     # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
     "public.person_food_preference",
@@ -621,6 +623,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
     "private.efface_ia_appel(uuid)": set(),
     "private.ia_appel_purge()": set(),
+    # Le chemin d'un tour (0560, I14c) : la trace qui nomme son tour et chaque pas, à `popote_api` seul.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)": {"popote_api"},
+    "private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer)": {"popote_api"},
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},

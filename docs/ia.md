@@ -226,6 +226,30 @@ et coût visé en µ$, durée, issue.
 - **Les métriques sont deux vues** (`security_invoker`, lues par le propriétaire) : `ia_cout_par_noeud` (par jour
   de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
   d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
+- **Le tour** (0560) : `tour_id` porte le `turn_id` du tour qui a fait l'appel ; nul pour un appel hors tour et
+  pour les traces d'avant 0560.
+
+## Le chemin d'un tour
+
+Migration 0560, `ia/chemin.py` (`TurnPath`), `ia/trace.py` (`record_step`), `ia/sse.py`. Une ligne `ia_trace`
+par nœud fini, dans l'ordre du tour : rang (1 à 200), graphe (la branche qui l'a joué, `fil` à la racine), nœud,
+durée, chiffres sans source retirés de la réponse par ce nœud, et, sur le nœud racine qui a rendu la réponse, le
+délai du premier mot depuis le début du tour.
+
+- **Lu dans le flux du graphe** : `Memory.stream` demande aussi le mode `tasks` de LangGraph, qui dit le départ
+  et la fin de chaque nœud, branches comprises. `TurnPath` n'en garde que le nom et l'identifiant de la tâche ;
+  l'état qui les accompagne n'est jamais lu. Le nœud `appeler_modele` dit ses chiffres retirés par un événement
+  `custom` (`chiffre_retire`), que le flux ne relaie pas au client.
+- **Aucune personne, aucun contenu** : le pas n'est nommé que par son tour ; liste de colonnes fermée
+  (`tests/db/ia-trace.test.ts`), noms au motif d'un identifiant. Hors de l'export pour cette raison (voir
+  `domain/export_registry.py`). 90 jours, par la même purge que `ia_appel`.
+- **Discret** : chaque pas s'écrit par `private.ia_trace_le_pas`, dans sa propre transaction, en 2 s au plus. Une
+  écriture qui échoue ne coupe pas le tour : le type de l'erreur va au journal et le reste du chemin n'est pas
+  écrit. Un tour rejoué (même `turn_id`, la réponse gardée) ne joue aucun nœud et n'écrit rien.
+- **La vue `ia_chemin_du_tour`** (`security_invoker`, lue par le propriétaire) : chaque pas avec ses appels
+  (`ia_appel` du même tour, graphe et nœud, écrits après le pas précédent de ce nœud et avant lui). Les noms de
+  nœud des appels sont donc ceux des nœuds du graphe.
+- **Pas encore** : la reprise après la validation d'un bloc (`conclusion.py`) n'est pas tracée.
 
 ## Les compteurs de maillon
 

@@ -32,6 +32,10 @@ CONFIDENCE_FLOOR: Final = 0.6
 QUESTION: Final = "Tu veux aller où ?"
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "naviguer" / "choisir.v1.md"
 WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+# Les nœuds portent le nom que l'appel au modèle trace : le chemin d'un tour range chaque appel dans son pas.
+RESOLVE: Final = "resoudre"
+CHOOSE: Final = "choisir"
+VALIDATE: Final = "valider"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -149,8 +153,8 @@ def build_navigate_graph(
         screen = catalogue.by_keyword(demand) or catalogue.exact(demand)
         return {"choice": None if screen is None else Choice(screens=[screen.id], sure=True, params={})}
 
-    def after_resolve(state: NavigationState) -> Literal["choose", "validate"]:
-        return "choose" if state["choice"] is None else "validate"
+    def after_resolve(state: NavigationState) -> Literal["choisir", "valider"]:
+        return CHOOSE if state["choice"] is None else VALIDATE
 
     async def choose(state: NavigationState, runtime: Runtime[NavigationContext]) -> NavigationState:
         context = runtime.context
@@ -159,7 +163,7 @@ def build_navigate_graph(
             demand = Pseudonyms(context.member_names).mask(state["demand"])
             request = Request(
                 graph="naviguer",
-                node="choisir",
+                node=CHOOSE,
                 task="aiguillage",
                 household_id=household,
                 person_id=context.person,
@@ -188,12 +192,12 @@ def build_navigate_graph(
         return {"action": None}
 
     graph = StateGraph(NavigationState, context_schema=NavigationContext)
-    graph.add_node("resolve", resolve)
-    graph.add_node("choose", choose)
-    graph.add_node("validate", validate)
-    graph.add_edge(START, "resolve")
-    graph.add_conditional_edges("resolve", after_resolve)
-    graph.add_edge("choose", "validate")
-    graph.add_edge("validate", END)
+    graph.add_node(RESOLVE, resolve)
+    graph.add_node(CHOOSE, choose)
+    graph.add_node(VALIDATE, validate)
+    graph.add_edge(START, RESOLVE)
+    graph.add_conditional_edges(RESOLVE, after_resolve)
+    graph.add_edge(CHOOSE, VALIDATE)
+    graph.add_edge(VALIDATE, END)
     # Sans interruption, rien à reprendre : appelé depuis le graphe parent, il hériterait sinon de son saver.
     return graph.compile(checkpointer=False, name="naviguer")

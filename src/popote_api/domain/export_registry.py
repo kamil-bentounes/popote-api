@@ -303,6 +303,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_voix_du_jour": NotExported(
         "réponses dites par la voix de Popote ce jour, effacées le lendemain : un nombre, sans contenu"
     ),
+    "public.ia_trace": NotExported(
+        "chemin d'un tour, sans contenu ni personne : des noms de nœud et des durées, sous le seul"
+        " identifiant du tour"
+    ),
     "public.ia_cache_resultat": NotExported(
         "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"
     ),

@@ -201,6 +201,7 @@ describe('aucun contenu', () => {
       'cout_vise_microusd bigint',
       'duree_ms integer',
       'issue text',
+      'tour_id uuid',
     ])
   })
 
