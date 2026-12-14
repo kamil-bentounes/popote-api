@@ -19,6 +19,7 @@ from popote_api.api import (
     health,
     internes,
     internes_budget,
+    internes_demonstration,
     internes_push,
     invitations_publiques,
     v1,
@@ -218,6 +219,9 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(internes.router)
     app.include_router(internes_push.router)
     app.include_router(internes_budget.router)
+    # Le faux déclencheur des notifications du Budget n'existe que sur l'essai et en local (C14).
+    if settings.env is not Env.prod:
+        app.include_router(internes_demonstration.router)
     app.include_router(codes.router)
     app.include_router(cles_publiques.router)
     app.include_router(connexion.router)
