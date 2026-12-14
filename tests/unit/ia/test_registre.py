@@ -421,6 +421,15 @@ async def test_un_outil_inconnu_ou_hors_de_son_graphe_est_refuse(registry: Regis
     assert refused((await call(registry, "lire_le_frigo", {}, graph="noter_repas")).content)
 
 
+async def test_le_refus_d_un_outil_inconnu_nomme_les_outils_du_graphe(registry: Registry) -> None:
+    """Un modèle qui invente un nom (`lire_la_journee`) se reprend sur un vrai, sans relire son schéma."""
+    content = (await call(registry, "lire_la_journee", {"qui": "l_autre"})).content
+
+    assert all(tool.name in content for tool in registry.tools_for("repondre"))
+    assert "lire_le_frigo" not in (await call(registry, "lire_le_frigo", {}, graph="noter_repas")).content
+    assert "lire_la_journee" not in content
+
+
 # --- calculer -----------------------------------------------------------------------------------------------
 
 

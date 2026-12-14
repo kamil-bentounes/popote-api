@@ -1244,7 +1244,8 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   bloc et le toucher rend `409 avance_refusee`, et rien n'est noté. La réponse donne l'avance notée
   (`advance`, le modèle de `GET /budget/advances`).
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
-  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
+  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, ou les outils du graphe pour un
+  outil inconnu, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
 
