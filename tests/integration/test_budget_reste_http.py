@@ -31,6 +31,7 @@ from popote_api.infra.db import Base
 pytestmark = pytest.mark.integration
 
 RESTE = "/api/v1/budget/leftovers/current"
+BUDGET = "/api/v1/me/budget"
 PROPOSALS = "/api/v1/budget/proposals"
 REGLE = "/api/v1/budget/settings/leftover-rule-proposals"
 
@@ -81,6 +82,7 @@ async def test_la_question_se_lit_a_deux_avec_les_parts_de_chacun(duo: Foyers, l
         (False, euros(3900)), (True, euros(2100))]  # fmt: skip
     assert [p["person"]["is_me"] for p in de_sam.json()["leftover"]["shares"]] == [True, False]
     assert (question["proposer"], question["proposal_id"]) == (None, None)
+    assert (question["proposed_choice"], question["proposed_always"]) == (None, None)
 
     inchange = await lecteurs.lea.client.get(
         RESTE, headers=lecteurs.lea.cookies | {"If-None-Match": de_lea.headers["ETag"]}
@@ -131,9 +133,13 @@ async def test_sam_propose_le_reprendre_et_lea_l_accepte(duo: Foyers, lecteurs: 
     assert proposee.status_code == 201
     lue = proposee.json()["leftover"]
     assert (lue["state"], lue["version"], lue["proposer"]["is_me"]) == ("proposed", 2, True)
+    assert (lue["proposed_choice"], lue["proposed_always"]) == ("take", False)
     assert await la_question(lecteurs.lea) == lue | {"proposer": lue["proposer"] | {"is_me": False}} | {
         "shares": [p | {"person": p["person"] | {"is_me": not p["person"]["is_me"]}} for p in lue["shares"]]
     }
+    du_budget = (await lecteurs.lea.lit(BUDGET)).json()["leftover"]
+    assert (du_budget["state"], du_budget["proposed_choice"], du_budget["proposed_always"]) == (
+        "proposed", "take", False)  # fmt: skip
 
     accord = await lecteurs.lea.ecrit(
         "POST", f"{PROPOSALS}/{lue['proposal_id']}/answers", {"answer": "accept"}
@@ -142,6 +148,7 @@ async def test_sam_propose_le_reprendre_et_lea_l_accepte(duo: Foyers, lecteurs: 
     decidee = await la_question(lecteurs.sam)
     assert (decidee["state"], decidee["choice"], decidee["by_rule"], decidee["proposal_id"]) == (
         "decided", "take", False, None)  # fmt: skip
+    assert (decidee["proposed_choice"], decidee["proposed_always"]) == (None, None)
 
 
 async def test_un_non_se_lit_chez_celui_qui_a_propose(duo: Foyers, lecteurs: Lecteurs) -> None:

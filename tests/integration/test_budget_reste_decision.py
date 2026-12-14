@@ -173,7 +173,10 @@ def test_proposer_le_reprendre_ouvre_une_proposition_que_les_deux_lisent(duo: Fo
         False,
         True,
     )
-    assert etat(duo, duo.lea, LE_2_DECEMBRE)["leftover"]["state"] == "proposed"
+    assert (de_lea["proposed_choice"], de_lea["proposed_always"]) == ("take", False)
+    du_budget = etat(duo, duo.lea, LE_2_DECEMBRE)["leftover"]
+    assert (du_budget["state"], du_budget["proposed_choice"], du_budget["proposed_always"]) == (
+        "proposed", "take", False)  # fmt: skip
 
 
 def test_proposer_sur_une_version_perimee_est_refuse(duo: Foyers) -> None:
@@ -210,6 +213,8 @@ def test_l_auteur_change_sa_proposition_l_ancienne_est_retiree(duo: Foyers) -> N
     assert (seconde["status"], seconde["version"]) == ("ok", 3)
     assert proposition(duo, premiere["proposal_id"])[1] == "withdrawn"
     assert proposition(duo, seconde["proposal_id"]) == ("leftover", "open", "deduct", True, None)
+    de_lea = question(duo, duo.lea)
+    assert (de_lea["proposed_choice"], de_lea["proposed_always"]) == ("deduct", True)
 
 
 def test_l_autre_ne_propose_pas_par_dessus_une_proposition_ouverte(duo: Foyers) -> None:
@@ -253,6 +258,7 @@ def test_non_rend_la_question_et_l_auteur_lit_le_refus(duo: Foyers) -> None:
     de_sam = question(duo, instant=LE_3_DECEMBRE)
     assert (de_sam["state"], de_sam["version"], de_sam["proposal_id"], de_sam["proposer"]) == (
         "to_decide", 3, None, None)  # fmt: skip
+    assert (de_sam["proposed_choice"], de_sam["proposed_always"]) == (None, None)
     assert (de_sam["last_refusal"]["choice"], de_sam["last_refusal"]["by"]["is_me"]) == ("take", False)
     assert question(duo, duo.lea, LE_3_DECEMBRE)["last_refusal"]["by"]["is_me"] is True
     assert ligne(duo)[:2] == ("to_decide", None)
@@ -289,6 +295,7 @@ def test_le_reprendre_met_les_parts_de_cote_sans_changer_un_virement(duo: Foyers
     assert (lu["review"]["state"], lu["review"]["reason"]) == ("done", "review")
     courante = question(duo, duo.lea, LE_3_DECEMBRE)
     assert (courante["state"], courante["choice"], courante["proposal_id"]) == ("decided", "take", None)
+    assert (courante["proposed_choice"], courante["proposed_always"]) == (None, None)
 
 
 def test_l_ecart_d_arrondi_va_au_coussin(duo: Foyers) -> None:

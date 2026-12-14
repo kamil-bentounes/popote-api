@@ -234,6 +234,69 @@ def test_deux_le_mien_contestent_et_n_attribuent_rien(deux_de_372: Foyers) -> No
     assert etats(f) == ["tied", "tied"]
 
 
+def a_departager(duo: Foyers, qui: UUID) -> list[tuple[str, Any, list[dict[str, Any]]]]:
+    """Les virements de novembre lus par `qui` (B1), le sien d'abord : état, place, crédits à départager."""
+    return [(t["state"], t["seat_id"], t["tied_credits"]) for t in etat(duo, qui, VENDREDI_13)["transfers"]]
+
+
+def credit(op: UUID, jour: str, ma_reponse: str | None) -> dict[str, Any]:
+    return {"operation_id": str(op), "date": jour, "my_answer": ma_reponse}
+
+
+def test_b1_donne_a_chacun_le_credit_a_departager_et_sa_place_pour_repondre(deux_de_372: Foyers) -> None:
+    f = deux_de_372
+    op = arrive(f, 37200, "VIREMENT RECU")
+    sam, lea = str(f.place_sam), str(f.place_lea)
+    assert a_departager(f, f.sam) == [
+        ("tied", sam, [credit(op, "2026-11-02", None)]),
+        ("tied", lea, [credit(op, "2026-11-02", None)]),
+    ]
+
+    attribue(f, f.sam, op, None)
+    assert a_departager(f, f.sam) == [
+        ("tied", sam, [credit(op, "2026-11-02", "not_mine")]),
+        ("tied", lea, [credit(op, "2026-11-02", "not_mine")]),
+    ]
+    assert a_departager(f, f.lea) == [
+        ("tied", lea, [credit(op, "2026-11-02", None)]),
+        ("tied", sam, [credit(op, "2026-11-02", None)]),
+    ]
+
+    attribue(f, f.lea, op, f.place_lea)
+    assert a_departager(f, f.lea) == [("received", lea, []), ("partly_received", sam, [])]
+
+
+def test_deux_le_mien_se_lisent_chacun_chez_soi(deux_de_372: Foyers) -> None:
+    f = deux_de_372
+    op = arrive(f, 37200, "VIREMENT RECU")
+    attribue(f, f.sam, op, f.place_sam)
+    attribue(f, f.lea, op, f.place_lea)
+    assert [c for *_, c in a_departager(f, f.sam)] == [[credit(op, "2026-11-02", "mine")]] * 2
+    assert [c for *_, c in a_departager(f, f.lea)] == [[credit(op, "2026-11-02", "mine")]] * 2
+
+
+def test_deux_credits_a_departager_se_lisent_du_plus_ancien_au_plus_recent(deux_de_372: Foyers) -> None:
+    f = deux_de_372
+    second = arrive(f, 37200, "VIREMENT RECU", le="2026-11-04")
+    premier = arrive(f, 37200, "VIREMENT RECU", le="2026-11-03")
+    attendus = [credit(premier, "2026-11-03", None), credit(second, "2026-11-04", None)]
+    assert [c for *_, c in a_departager(f, f.sam)] == [attendus, attendus]
+
+
+def test_un_virement_sans_question_n_a_rien_a_departager(sam_et_lea: Foyers) -> None:
+    f = sam_et_lea
+    arrive(f, 37200, "VIREMENT RECU")
+    assert [(place, credits) for _, place, credits in a_departager(f, f.sam)] == [
+        (str(f.place_sam), []),
+        (str(f.place_lea), []),
+    ]
+    prevision = etat(f, f.sam, VENDREDI_13)["next_transfers"]
+    assert [(t["forecast"], t["seat_id"], t["tied_credits"]) for t in prevision] == [
+        (True, str(f.place_sam), []),
+        (True, str(f.place_lea), []),
+    ]
+
+
 def test_une_reponse_se_change_et_reste_une_seule_ligne(deux_de_372: Foyers) -> None:
     f = deux_de_372
     op = arrive(f, 37200, "VIREMENT RECU")
