@@ -889,6 +889,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_remplace(text, uuid, integer)": {"authenticated"},
     "public.cuisiner_finit_les_courses(uuid, text)": {"authenticated"},
     "public.cuisiner_en_ai(text, integer)": {"authenticated"},
+    "public.cuisiner_ajuste_un_brouillon(uuid, integer, uuid, jsonb, jsonb)": {"authenticated"},
+    "private.cuisiner_oublie_l_ajustement()": set(),
     "private.operations_de_courses_candidates(uuid, timestamp with time zone, integer)": set(),
     "private.operation_de_courses_existe(uuid, uuid)": set(),
     "private.cuisiner_aliments_de_la_session(uuid)": set(),

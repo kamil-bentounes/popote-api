@@ -1409,10 +1409,11 @@ def _invention_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> Non
 
 
 def _ajustement_d_un_brouillon_lu(monde: Monde, reponse: httpx.Response) -> None:
-    # Le brouillon de `moi` est lu d'un texte : il ne s'ajuste pas en parlant, refusé avant d'inventer
-    # (`InventeurInterdit`) ; l'autre foyer ne le trouve pas. Le reste : `test_recipe_inventions_http.py`.
+    # Le brouillon de `moi` est lu d'un texte, encore vide : rien à corriger, refusé avant d'appeler le
+    # modèle (`CorrecteurInterdit`) ; l'autre foyer ne le trouve pas. Le reste :
+    # `test_recipe_fixes_http.py` et `test_recipe_inventions_http.py`.
     assert reponse.status_code == 409
-    assert reponse.json()["code"] == "pas_une_invention"
+    assert reponse.json()["code"] == "brouillon_vide"
 
 
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
@@ -4081,6 +4082,13 @@ class InventeurInterdit:
         raise AssertionError("l'autorisation aurait dû refuser avant d'inventer")
 
 
+class CorrecteurInterdit:
+    """Un modèle présent, que la matrice ne doit jamais atteindre : l'autorisation refuse avant."""
+
+    async def fix(self, *_: object, **__: object) -> NoReturn:
+        raise AssertionError("l'autorisation aurait dû refuser avant de corriger")
+
+
 def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID]:
     """Le plan du foyer de `moi`, sa place et une charge : ce que les routes du Budget désignent."""
     admin = fabrique.admin
@@ -4581,6 +4589,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch, stockage: FakeStorage) -
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
     app.state.recipe_inventor = InventeurInterdit()
+    app.state.recipe_fixer = CorrecteurInterdit()
     app.state.stockage = Stockage(
         "https://projet.supabase.co",
         SecretStr("sb_secret_" + "k" * 30),

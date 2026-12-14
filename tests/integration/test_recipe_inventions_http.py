@@ -519,6 +519,7 @@ async def test_an_adjustment_rewrites_the_invented_recipe_and_counts_as_an_inven
 ) -> None:
     kitchen = _kitchen(fabrique, foods)
     draft, version = await _invented(invention, kitchen.member)
+    _, _, gruyere, salt = (await _draft(invention, kitchen.member, draft))["ingredients"]
     invention.inventor.outcomes = [WITHOUT_GRUYERE]
 
     response = await _adjust(invention, kitchen.member, draft, version, "Sans gruyère")
@@ -529,6 +530,23 @@ async def test_an_adjustment_rewrites_the_invented_recipe_and_counts_as_an_inven
         "version": version + 1,
         "to_buy": [],
         "allergy_notice": "unknown",
+        "changes": [
+            {"part": "title", "before": WITH_GRUYERE.title, "after": WITHOUT_GRUYERE.title},
+            {
+                "part": "ingredient",
+                "change": "removed",
+                "id": gruyere["id"],
+                "before": gruyere["text"],
+                "after": None,
+            },
+            {
+                "part": "ingredient",
+                "change": "removed",
+                "id": salt["id"],
+                "before": salt["text"],
+                "after": None,
+            },
+        ],
     }
     assert response.headers["ETag"] == f'"v{version + 1}"'
     pantry = ("Jambon blanc du test", "Courgette du marché")
@@ -644,6 +662,7 @@ async def test_a_twin_adjustment_written_meanwhile_is_replayed_and_gives_the_inv
         "version": version + 1,
         "to_buy": [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}],
         "allergy_notice": "unknown",
+        "changes": [],
     }
     assert response.headers["ETag"] == f'"v{version + 1}"'
     assert (await _draft(invention, kitchen.member, draft))["title"] == WITH_GRUYERE.title
@@ -651,26 +670,20 @@ async def test_a_twin_adjustment_written_meanwhile_is_replayed_and_gives_the_inv
 
 
 @pytest.mark.parametrize(
-    ("state", "source", "code"),
-    [
-        ("ready", "manual", "pas_une_invention"),
-        ("ready", "text", "pas_une_invention"),
-        ("reading", "invented", "brouillon_non_lu"),
-        ("failed", "invented", "brouillon_non_lu"),
-        ("kept", "invented", "brouillon_garde"),
-    ],
+    ("state", "code"),
+    [("reading", "brouillon_non_lu"), ("failed", "brouillon_non_lu"), ("kept", "brouillon_garde")],
 )
-async def test_only_a_ready_invented_draft_is_adjusted(
-    invention: Invention, fabrique: Fabrique, state: str, source: str, code: str
+async def test_only_a_ready_draft_is_adjusted(
+    invention: Invention, fabrique: Fabrique, state: str, code: str
 ) -> None:
     sam = _member(fabrique)
     draft = uuid4()
     fabrique.admin.execute(
         "insert into public.recipe_draft"
         " (id, household_id, person_id, state, source_kind, invention_scope, lease_until)"
-        " values (%s, %s, %s, %s, %s, case when %s = 'invented' then 'free' end,"
+        " values (%s, %s, %s, %s, 'invented', 'free',"
         " case when %s = 'reading' then now() + interval '1 minute' end)",
-        (draft, sam.household, sam.person, state, source, source, state),
+        (draft, sam.household, sam.person, state, state),
     )
 
     response = await _adjust(invention, sam, draft, 1)
