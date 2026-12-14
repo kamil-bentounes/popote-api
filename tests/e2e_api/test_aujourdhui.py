@@ -495,4 +495,5 @@ async def test_rien_de_prevu_met_la_tuile_cuisiner_en_avant(journee: Journee) ->
     ecran = await journee.lit(journee.sam)
     assert (ecran["meal_row"]["state"], ecran["meal_row"]["dish"]) == ("nothing_planned", None)
     assert ecran["worlds"]["week"]["state"] == "nothing_planned"
-    assert (ecran["worlds"]["kitchen"]["state"], ecran["worlds"]["kitchen"]["highlight"]) == ("suggest", True)
+    assert ecran["worlds"]["kitchen"]["state"] == "new_session"
+    assert ecran["worlds"]["kitchen"]["highlight"] is True
