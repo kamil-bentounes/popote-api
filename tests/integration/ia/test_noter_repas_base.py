@@ -87,10 +87,14 @@ def homes(fabrique: Fabrique) -> Homes:
     return Homes(sam, lea, eve, yogurt, dish, elsewhere_dish, _today(fabrique))
 
 
-def _counts(fabrique: Fabrique) -> dict[str, int]:
+def _counts(fabrique: Fabrique, homes: Homes) -> dict[str, int]:
+    """Les lignes des deux foyers du test : les autres bancs écrivent au repas en parallèle."""
     counts = {}
     for table in MEAL_TABLES:
-        row = fabrique.admin.execute(f"select count(*) from public.{table}").fetchone()  # noqa: S608
+        row = fabrique.admin.execute(
+            f"select count(*) from public.{table} where household_id = any(%s)",  # noqa: S608
+            ([homes.sam.foyer_id, homes.eve.foyer_id],),
+        ).fetchone()
         assert row is not None
         counts[table] = row[0]
     return counts
@@ -196,11 +200,11 @@ async def test_le_recapitulatif_attend_dans_un_bloc_et_rien_ne_s_ecrit_au_repas(
     branch = meal_branch(
         build_meal_graph(Router(), DatabaseFoodFinder(base), DatabaseBlocks(base)), _never_reduced
     )
-    before = _counts(fabrique)
+    before = _counts(fabrique, homes)
 
     update = await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=context))
 
-    assert _counts(fabrique) == before
+    assert _counts(fabrique, homes) == before
     ((state, version, day, content, can_validate),) = _blocks(fabrique, context.thread)
     assert (state, version, day, can_validate) == ("attente", 1, homes.today, True)
     assert update["pending_block"] == {"id": update["pending_block"]["id"], "version": 1}
