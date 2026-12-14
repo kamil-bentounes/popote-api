@@ -243,6 +243,42 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
     assert corps["journey"]["energy"] == {"value": 90, "goal": None}
 
 
+async def test_une_cuisine_a_ranger_depuis_plus_d_une_heure_fait_la_tuile_et_la_chose_a_faire(
+    ecran: Ecran,
+) -> None:
+    session = uuid4()
+    ecran.fabrique.admin.execute(
+        "insert into public.cook_session (id, household_id, target_servings, created_on)"
+        " values (%s, %s, 10, %s)",
+        (session, ecran.foyer, ecran.jour),
+    )
+    ecran.fabrique.admin.execute(
+        "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+        " values (%s, %s, 'Chili', 6, 0)",
+        (session, ecran.fabrique.recette(ecran.foyer)),
+    )
+    for etat in ("ready", "cooking", "to_store"):
+        ecran.fabrique.admin.execute(
+            "update public.cook_session set state = %s where id = %s", (etat, session)
+        )
+    fin = ecran.fabrique.admin.execute(
+        "update public.cook_session set ended_at = now() - interval '90 minutes' where id = %s"
+        " returning ended_at",
+        (session,),
+    ).fetchone()[0]
+    ecran.a(19)
+
+    reponse = await ecran.lit(ecran.lea)
+
+    assert reponse.status_code == 200, reponse.text
+    corps = reponse.json()
+    assert corps["worlds"]["kitchen"] == {"state": "to_store", "portions": 6, "since_minutes": 90}
+    assert corps["chore"]["kind"] == "to_store"
+    assert corps["chore"]["session_id"] == str(session)
+    assert corps["chore"]["portions"] == 6
+    assert datetime.fromisoformat(corps["chore"]["since"]) == fin
+
+
 def test_les_codes_de_repas_de_l_api_sont_le_miroir_de_ceux_de_la_base(fabrique: Fabrique) -> None:
     for repas, code_de_la_base in REPAS_BASE.items():
         ligne = fabrique.admin.execute(
