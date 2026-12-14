@@ -54,26 +54,27 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
   fournisseur) sans ses taux (`neurons`) ;
 - un plafond du jour (`caps`, par foyer) au-dessus de celui du mois.
 
-Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
-dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
-chaque empreinte citée y existe. **Un maillon sans admission est écarté sans erreur** (`admitted_chain`).
-Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution. Un palier
-inactif peut nommer la ligne datée qui l'ouvre (`activated_by`, une des lignes `ia_*_le`) : le gratuit de
-Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand l'administrateur accepte ses conditions ; un palier
-actif qui en nomme une est refusé.
+Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé dans
+`evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que chaque
+empreinte citée y existe et prouve l'admission (`admission_errors` : réel, accepté, étage 1 entier, même
+tâche, même maillon, même réflexion ; le jeu `repondre` prouve ses deux niveaux). **Un maillon sans admission
+est écarté sans erreur** (`admitted_chain`). Une clé absente n'est jamais une erreur de chargement : son
+palier est « absent » à l'exécution. Un palier inactif peut nommer la ligne datée qui l'ouvre (`activated_by`,
+une des lignes `ia_*_le`) : le gratuit de Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand
+l'administrateur accepte ses conditions ; un palier actif qui en nomme une est refusé.
 
 Écarts au plan : les clés sont en anglais ; l'adaptateur et le secret ne s'écrivent pas, ils découlent du
 palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
 jetons) et les limites sont portés par le maillon, puisque le même modèle coûte 0 au palier gratuit.
 
-**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur
-maillon au moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`,
-les plafonds de 1 $ par jour et 15 $ par mois. **Aucun maillon n'est admis** : les admissions arrivent avec
-les rapports d'évaluation. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux
-jetons de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la
-minute, l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à
-l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour
-`repondre` au petit et au fort.
+**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur maillon au
+moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`, les plafonds de
+1 $ par jour et 15 $ par mois. Les maillons admis, et les rapports qui les prouvent, sont dans la matrice
+d'`evals/ia/baselines.md`. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux jetons
+de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la minute,
+l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à l'exécution ;
+un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour `repondre` au petit et
+au fort.
 
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
 (`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
