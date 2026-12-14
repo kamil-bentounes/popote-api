@@ -24,6 +24,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
 from psycopg import sql
 
+from popote_api.api.budget_avances import lit_l_avance
 from popote_api.domain.moment import REPAS_BASE, moment_de
 from popote_api.errors import Probleme, reponse, reponses_erreur
 from popote_api.ia import conclusion, recomposition
@@ -31,6 +32,7 @@ from popote_api.ia.blocs import DatabaseBlocks, MealRecap, RecapQuantity
 from popote_api.ia.rapprochement import Correction, DatabaseFoodFinder, recompose
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.assistant import (
+    AdvanceRefusal,
     Block,
     BlockModification,
     BlockValidated,
@@ -66,6 +68,14 @@ _CHARGE_REFUSALS: Final[Mapping[ChargeRefusal, str]] = {
     "plan_non_modifiable": "Le budget est en pause. Rien n'est posé.",
     "sans_plan": "Le budget n'est pas encore commencé. Rien n'est posé.",
 }
+_ADVANCE_REFUSALS: Final[Mapping[AdvanceRefusal, str]] = {
+    "deja_passee": "Ligne {line} : cette charge est passée sur le compte joint entre-temps. Rien n'est noté.",
+    "deja_avancee": "Ligne {line} : cette charge a été avancée entre-temps. Rien n'est noté.",
+    "budget_non_pose": "Le budget n'est plus posé. Rien n'est noté.",
+    "date_invalide": "Ce jour n'est plus dans le mois en cours. Rien n'est noté.",
+    "place_sans_personne": "L'autre place du budget n'a plus personne. Rien n'est noté.",
+    "charge_invalide": "Une de ces charges a été retirée du budget entre-temps. Rien n'est noté.",
+}
 _BLOCK_OF_THE_PERSON: Final = sql.SQL(
     "select {columns} from public.ia_bloc b"
     " where b.id = %s and b.fil_id = %s and exists (select from public.ia_fil f where f.id = b.fil_id"
@@ -87,7 +97,7 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
 @router.post(
     "/{id}/blocks/{block_id}/validations",
     operation_id="validate_thread_block",
-    summary="Valider ou abandonner un bloc",
+    summary="Valider, faire rembourser ou abandonner un bloc",
     description=(
         "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, "
         "comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la "
@@ -99,7 +109,10 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
         "vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même. Un bloc "
         "`charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 "
         "charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à "
-        "redire."
+        "redire. Un bloc `depense` ou `avance` note la dépense ou l'avance (`advance`) : `valider` la retire "
+        "du prochain virement de qui a payé, `rembourser` la fait rendre par le joint (`422 "
+        "action_hors_liste` pour un autre genre). Le Budget la refuse (passée ou avancée entre-temps, mois "
+        "écoulé) : `409 avance_refusee`, avec `reason` et `line`, et rien n'est noté."
     ),
     response_model=BlockValidated,
     responses={
@@ -108,12 +121,14 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
             "model": ProblemeDesCharges,
             "description": f"{_REFUSALS_409}, le repas ou le réglage a changé (`moment_change`, "
             "`reglage_change`), la couleur vient d'être prise (`couleur_prise`) ou le Budget refuse une "
-            "charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
+            "charge, une dépense ou une avance (`charges_refusees`, `avance_refusee`, avec `reason` et "
+            "`line`) : avec le bloc.",
         },
         410: {"model": ProblemeDuBloc, "description": "Le bloc est échu (`bloc_expire`), avec lui."},
         422: {
             "model": ProblemeDuBloc,
-            "description": "Il manque une donnée au bloc (`bloc_incomplet`), avec lui ; ou corps invalide.",
+            "description": "Il manque une donnée au bloc (`bloc_incomplet`), avec lui ; `rembourser` hors "
+            "d'une dépense ou d'une avance (`action_hors_liste`) ; ou corps invalide.",
         },
         **reponses_erreur(403),
     },
@@ -147,13 +162,16 @@ async def validate_block(
         return _refused(request, reason or "moment_change", block)
     if issue in _REFUSALS:
         return _refused(request, issue, block)
-    if issue == "charges_refusees":
+    if issue == "action_hors_liste":
+        raise Probleme(422, issue, "Seule une dépense ou une avance se fait rembourser.")
+    if issue in {"charges_refusees", "avance_refusee"}:
         reason, line = outcome["motif"], outcome["ligne"]
+        refusals = _CHARGE_REFUSALS if issue == "charges_refusees" else _ADVANCE_REFUSALS
         return reponse(
             request,
             409,
             issue,
-            _CHARGE_REFUSALS[reason].format(line=line),
+            refusals[reason].format(line=line),
             extensions={"block": block.model_dump(mode="json"), "reason": reason, "line": line},
         )
     if outcome["conclusion"]:
@@ -174,10 +192,15 @@ async def validate_block(
                 ),
             ),
         )
-    noted = issue == "valide" and block.kind == "recapitulatif"
+    validated = issue == "valide"
     return BlockValidated(
         block=block,
-        meal_entry=MealEntryNoted.from_result(row["resultat"], instant) if noted else None,
+        meal_entry=MealEntryNoted.from_result(row["resultat"], instant)
+        if validated and block.kind == "recapitulatif"
+        else None,
+        advance=await lit_l_avance(cursor, UUID(row["resultat"]["avance"]["id"]))
+        if validated and block.kind in {"depense", "avance"}
+        else None,
     )
 
 

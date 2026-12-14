@@ -652,6 +652,91 @@
         "title": "AdjustmentResult",
         "type": "object"
       },
+      "AdvanceBlock": {
+        "description": "Des charges à deux payées d'un compte personnel ; les mêmes deux gestes que la dépense.",
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MoneyContent"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "avance",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "AdvanceBlock",
+        "type": "object"
+      },
       "AisleChange": {
         "additionalProperties": false,
         "properties": {
@@ -2307,10 +2392,23 @@
       },
       "BlockValidated": {
         "properties": {
+          "advance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Avance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La dépense ou l'avance notée, telle que `GET /budget/advances` la montre aujourd'hui ; `null` pour un bloc abandonné ou d'un autre genre."
+          },
           "block": {
             "discriminator": {
               "mapping": {
+                "avance": "#/components/schemas/AdvanceBlock",
                 "charges": "#/components/schemas/ChargesBlock",
+                "depense": "#/components/schemas/ExpenseBlock",
                 "fait": "#/components/schemas/FactBlock",
                 "recapitulatif": "#/components/schemas/RecapBlock",
                 "reglage": "#/components/schemas/SettingBlock"
@@ -2329,6 +2427,12 @@
               },
               {
                 "$ref": "#/components/schemas/SettingBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ExpenseBlock"
+              },
+              {
+                "$ref": "#/components/schemas/AdvanceBlock"
               }
             ],
             "title": "Block"
@@ -2347,7 +2451,8 @@
         },
         "required": [
           "block",
-          "meal_entry"
+          "meal_entry",
+          "advance"
         ],
         "title": "BlockValidated",
         "type": "object"
@@ -2356,8 +2461,10 @@
         "additionalProperties": false,
         "properties": {
           "action": {
+            "description": "`rembourser` (« Me rembourser plutôt ») : pour une dépense ou une avance seulement, notée sans rien retirer du virement ; le joint la rend.",
             "enum": [
               "valider",
+              "rembourser",
               "abandonner"
             ],
             "title": "Action",
@@ -10028,6 +10135,91 @@
         "title": "ExcludedFood",
         "type": "object"
       },
+      "ExpenseBlock": {
+        "description": "Une dépense d'un poste, en liquide ou non : « Valider » la retire du virement, « rembourser » la fait\nrendre par le joint.",
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MoneyContent"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "depense",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "ExpenseBlock",
+        "type": "object"
+      },
       "ExtraPortion": {
         "additionalProperties": false,
         "description": "« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23).",
@@ -17163,6 +17355,137 @@
         "title": "Monde",
         "type": "string"
       },
+      "MoneyContent": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `depense` ou `avance`, sans la demande que la validation rejoue.",
+        "properties": {
+          "carried": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cash": {
+            "title": "Cash",
+            "type": "boolean"
+          },
+          "deduct_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deduct Month"
+          },
+          "incurred_on": {
+            "format": "date",
+            "title": "Incurred On",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "owed": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "payer": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "state": {
+            "enum": [
+              "confirmed",
+              "pending_confirmation"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/popote_api__ia__segments__Segment"
+            },
+            "title": "Summary",
+            "type": "array"
+          },
+          "transfer_after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transfer_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "payer",
+          "incurred_on",
+          "lines",
+          "cash",
+          "place",
+          "owed",
+          "state",
+          "deduct_month",
+          "transfer_before",
+          "transfer_after",
+          "carried",
+          "summary"
+        ],
+        "title": "MoneyContent",
+        "type": "object"
+      },
+      "MoneyLine": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "amount"
+        ],
+        "title": "MoneyLine",
+        "type": "object"
+      },
       "Montant": {
         "additionalProperties": false,
         "description": "Une somme d'argent : des centimes entiers (négatif pour un avoir) et la devise, toujours l'euro.",
@@ -23177,14 +23500,16 @@
         "type": "object"
       },
       "ProblemeDesCharges": {
-        "description": "`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée.",
+        "description": "`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée.\n`avance_refusee` : le Budget refuse une dépense ou une avance ; rien n'est noté.",
         "properties": {
           "block": {
             "anyOf": [
               {
                 "discriminator": {
                   "mapping": {
+                    "avance": "#/components/schemas/AdvanceBlock",
                     "charges": "#/components/schemas/ChargesBlock",
+                    "depense": "#/components/schemas/ExpenseBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock",
                     "reglage": "#/components/schemas/SettingBlock"
@@ -23203,6 +23528,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/SettingBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExpenseBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdvanceBlock"
                   }
                 ]
               },
@@ -23252,7 +23583,7 @@
                 "type": "null"
               }
             ],
-            "description": "La ligne refusée, à partir de 1 ; pour `charges_refusees`.",
+            "description": "La ligne refusée, à partir de 1 ; pour `charges_refusees`, et pour `avance_refusee` quand le refus vient d'une ligne (`deja_passee`, `deja_avancee`).",
             "title": "Line"
           },
           "reason": {
@@ -23268,10 +23599,21 @@
                 "type": "string"
               },
               {
+                "enum": [
+                  "deja_passee",
+                  "deja_avancee",
+                  "budget_non_pose",
+                  "date_invalide",
+                  "place_sans_personne",
+                  "charge_invalide"
+                ],
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "Présent pour `charges_refusees`.",
+            "description": "Présent pour `charges_refusees` et `avance_refusee`.",
             "title": "Reason"
           },
           "status": {
@@ -23375,7 +23717,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "avance": "#/components/schemas/AdvanceBlock",
                     "charges": "#/components/schemas/ChargesBlock",
+                    "depense": "#/components/schemas/ExpenseBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock",
                     "reglage": "#/components/schemas/SettingBlock"
@@ -23394,6 +23738,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/SettingBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExpenseBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdvanceBlock"
                   }
                 ]
               },
@@ -33023,7 +33373,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "avance": "#/components/schemas/AdvanceBlock",
                     "charges": "#/components/schemas/ChargesBlock",
+                    "depense": "#/components/schemas/ExpenseBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock",
                     "reglage": "#/components/schemas/SettingBlock"
@@ -33042,6 +33394,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/SettingBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExpenseBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdvanceBlock"
                   }
                 ]
               },
@@ -33076,7 +33434,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "avance": "#/components/schemas/AdvanceBlock",
                     "charges": "#/components/schemas/ChargesBlock",
+                    "depense": "#/components/schemas/ExpenseBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock",
                     "reglage": "#/components/schemas/SettingBlock"
@@ -33095,6 +33455,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/SettingBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExpenseBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AdvanceBlock"
                   }
                 ]
               },
@@ -114309,7 +114675,9 @@
                 "schema": {
                   "discriminator": {
                     "mapping": {
+                      "avance": "#/components/schemas/AdvanceBlock",
                       "charges": "#/components/schemas/ChargesBlock",
+                      "depense": "#/components/schemas/ExpenseBlock",
                       "fait": "#/components/schemas/FactBlock",
                       "recapitulatif": "#/components/schemas/RecapBlock",
                       "reglage": "#/components/schemas/SettingBlock"
@@ -114328,6 +114696,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/SettingBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ExpenseBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdvanceBlock"
                     }
                   ],
                   "title": "Response Modify Thread Block"
@@ -114586,7 +114960,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/validations": {
       "post": {
-        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `reglage` applique le réglage (« C'est réglé. ») ; s'il a changé depuis le bloc (`409 reglage_change`), ou si la couleur vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire.",
+        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `reglage` applique le réglage (« C'est réglé. ») ; s'il a changé depuis le bloc (`409 reglage_change`), ou si la couleur vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire. Un bloc `depense` ou `avance` note la dépense ou l'avance (`advance`) : `valider` la retire du prochain virement de qui a payé, `rembourser` la fait rendre par le joint (`422 action_hors_liste` pour un autre genre). Le Budget la refuse (passée ou avancée entre-temps, mois écoulé) : `409 avance_refusee`, avec `reason` et `line`, et rien n'est noté.",
         "operationId": "validate_thread_block",
         "parameters": [
           {
@@ -114707,7 +115081,7 @@
                 }
               }
             },
-            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas ou le réglage a changé (`moment_change`, `reglage_change`), la couleur vient d'être prise (`couleur_prise`) ou le Budget refuse une charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
+            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas ou le réglage a changé (`moment_change`, `reglage_change`), la couleur vient d'être prise (`couleur_prise`) ou le Budget refuse une charge, une dépense ou une avance (`charges_refusees`, `avance_refusee`, avec `reason` et `line`) : avec le bloc.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -114779,7 +115153,7 @@
                 }
               }
             },
-            "description": "Il manque une donnée au bloc (`bloc_incomplet`), avec lui ; ou corps invalide.",
+            "description": "Il manque une donnée au bloc (`bloc_incomplet`), avec lui ; `rembourser` hors d'une dépense ou d'une avance (`action_hors_liste`) ; ou corps invalide.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -114873,7 +115247,7 @@
             "session": []
           }
         ],
-        "summary": "Valider ou abandonner un bloc",
+        "summary": "Valider, faire rembourser ou abandonner un bloc",
         "tags": [
           "assistant"
         ]

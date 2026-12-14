@@ -705,7 +705,7 @@ un réglage proposé.
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
-  `proposer_fait` et `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  `proposer_fait`, `proposer_reglage` et `proposer_avance`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -1230,6 +1230,18 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   un fait et un écran proposés dans le même tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
   écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
   vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
+- **`proposer_avance`** (spec Budget § 9, 0604) propose de noter une dépense en liquide (bloc `depense`, une
+  ligne d'un poste, le lieu en quelques mots) ou des charges à deux payées de son propre compte (bloc `avance`,
+  dix lignes au plus), par la personne qui parle ou par l'autre membre. Le modèle nomme les charges par leur
+  libellé et les montants en euros ; le serveur les trouve et essaie l'avance sans rien garder
+  (`ia_recapitule_une_avance`), puis écrit le récapitulatif par un gabarit (`ia/gabarits_argent.py`) : ce que
+  le joint doit, et le virement d'où il se retire, « A au lieu de B », avec le report sur le mois suivant. Une
+  charge inconnue ou nommée deux fois, un jour hors du mois retourne au modèle ; une charge déjà passée sur le
+  joint ou déjà avancée, un budget pas posé se disent par la phrase du serveur, sans bloc. Le bloc se valide
+  (`valider` : retirée du prochain virement de qui a payé) ou se fait rembourser (`rembourser` : le joint rend
+  la somme) ; dite pour l'autre, l'avance attend sa confirmation dans son Budget. Un refus du Budget entre le
+  bloc et le toucher rend `409 avance_refusee`, et rien n'est noté. La réponse donne l'avance notée
+  (`advance`, le modèle de `GET /budget/advances`).
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les

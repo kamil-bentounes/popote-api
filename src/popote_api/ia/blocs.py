@@ -2,9 +2,10 @@
 
 Un bloc vit dans `ia_bloc` (0317), un seul en attente par fil : le nouveau remplace l'ancien. Sa charge est
 écrite par le serveur, jamais par le client, et la validation (`public.ia_valide_le_bloc`, I13b) la relit
-pour écrire : la cible et les lignes qui s'écrivent, ou le réglage (`gabarits_reglage.py`), sont ceux que la
-personne a vus. Les fonctions qui font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec
-la personne et le foyer de la session ; le résultat d'une validation se lit sous la RLS de la personne.
+pour écrire : la cible et les lignes qui s'écrivent, le réglage (`gabarits_reglage.py`), la dépense ou
+l'avance (`gabarits_argent.py`) sont ceux que la personne a vus. Les fonctions qui font bouger un bloc sont
+réservées à `popote_api` (`base.connexion()`), avec la personne et le foyer de la session ; le résultat
+d'une validation se lit sous la RLS de la personne.
 """
 
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from popote_api.domain.budget.catalogue import CODES, Nature, Periode
 from popote_api.domain.moment import Repas
 from popote_api.ia.faits import FactContent
+from popote_api.ia.gabarits_argent import ProposedMoney
 from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
 from popote_api.infra.db import Base
@@ -198,6 +200,10 @@ class DatabaseBlocks:
     async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
         """Un bloc `reglage` en attente, à la version 1 ; celui qui attendait est abandonné."""
         return await self._create(turn, "reglage", setting.model_dump(mode="json"), setting.can_validate)
+
+    async def create_money(self, turn: TurnContext, money: ProposedMoney) -> BlockRef:
+        """Un bloc `depense` ou `avance` en attente : sa charge garde la demande que la validation rejoue."""
+        return await self._create(turn, money.kind, money.charge(), True)
 
     async def _create(
         self, turn: TurnContext, kind: str, content: Mapping[str, Any], can_validate: bool
