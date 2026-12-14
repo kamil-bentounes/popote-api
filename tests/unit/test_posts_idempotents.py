@@ -66,6 +66,7 @@ PUT_SANS_CLE: dict[str, str] = {
     "PUT /api/v1/budget/share": "règle de partage : publiée sans clé",
     "PUT /api/v1/budget/bank-connections/{id}/accounts": "comptes d'un accès : publiés sans clé",
     "PUT /api/v1/me/push-settings/{world}": "interrupteur push : le front l'envoie sans clé, sans `If-Match`",
+    "PUT /api/v1/recipes/{id}/photo": "photo du plat : rejouer la garde de nouveau, sous un nom neuf",
 }
 PREFIXE = "/api/v1/"
 

@@ -57,6 +57,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/lectures.py",
     # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
     "security/classement_modele.py",
+    # Le relais copie l'image d'un site sous `catalogue/`, que la garde de 0269 réserve au service (R13b).
+    "api/images.py",
 }
 # Idem pour `connexion()` : la connexion, les limites et les sessions ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.

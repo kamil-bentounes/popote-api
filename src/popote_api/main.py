@@ -23,6 +23,7 @@ from popote_api.api import (
     invitations_publiques,
     v1,
 )
+from popote_api.api.images import SiteImages
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
@@ -44,6 +45,7 @@ from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.infra.stockage import cree_stockage
+from popote_api.infra.storage import create_storage
 from popote_api.push.envoi import nouveau_client
 from popote_api.routes_publiques import ROUTES_PUBLIQUES
 from popote_api.security import retour_banque
@@ -98,8 +100,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             )
         if not auth_admin.configure:
             avertissements.warning(
-                "POPOTE_SUPABASE_URL ou POPOTE_SUPABASE_SECRET_KEY absente : l'administration d'Auth et "
-                "la lecture des photos de l'export sont indisponibles (503)."
+                "POPOTE_SUPABASE_URL ou POPOTE_SUPABASE_SECRET_KEY absente : l'administration d'Auth, les "
+                "images des recettes et la lecture des photos de l'export sont indisponibles (503)."
             )
         if settings.public_base_url is None and settings.relais_exige:
             avertissements.warning(
@@ -175,7 +177,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.horloge_unix = time.time  # l'instant de la signature interne ; les tests la remplacent
     app.state.sonde = SondeBase(base.repond if settings.database_url else None)
     app.state.auth_admin = auth_admin
-    app.state.stockage = cree_stockage(settings)
+    app.state.stockage = cree_stockage(settings)  # lit en flux une photo de l'export
+    app.state.storage = create_storage(settings)  # pose, lit et retire l'image d'une recette
     app.state.mails = mails
     app.state.plan_worker = plan_worker
     # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; « Ranger »
@@ -189,6 +192,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.recipe_inventor = None if assistant is None else assistant.recipe_inventor(base)
     app.state.page_reader = read_page
+    # Sans hôte admis, l'image d'un site ne se lit pas : la carte se montre sans photo.
+    app.state.site_images = SiteImages(settings.hotes_des_images_admis)
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
     # Sans clé de modèle, rien ne part au modèle ; avec, rien non plus tant que `budget_classement_par_modele`
