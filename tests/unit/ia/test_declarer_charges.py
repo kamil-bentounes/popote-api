@@ -9,6 +9,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -473,6 +474,18 @@ async def test_un_code_hors_du_catalogue_ne_passe_pas() -> None:
 
     [charge] = budget.blocks[result["pending_block"]["id"]].lines
     assert charge.code is None
+
+
+async def test_une_autre_version_de_la_consigne_part_au_modele(tmp_path: Path) -> None:
+    prompt = tmp_path / "ranger.v2.md"
+    prompt.write_text("Consigne v2. $themes", encoding="utf-8")
+    router = Router(replies=[said()])
+    branch = build_charges_branch(router, Budget(), Budget(), CATALOGUE, prompt)
+
+    await branch({"demand": "rien"}, runtime=Runtime(context=context()))
+
+    [request] = router.requests
+    assert request.system.startswith("Consigne v2. 1. Logement")
 
 
 # --- Sans brouillon, sans modèle ----------------------------------------------------------------------------
