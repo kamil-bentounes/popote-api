@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
@@ -224,3 +226,88 @@ def test_les_variables_scaleway_sont_exigees(banc: Banc) -> None:
     poste = banc.poste()
     poste.environnement = {}
     assert pose.lance(["--cible", "essai", "--application", "production"], poste) == 2
+
+
+@pytest.fixture(scope="module")
+def cle_enregistree() -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(65537, 3072)
+
+
+def ecrit_la_cle(dossier: Path, cle: rsa.RSAPrivateKey, mode: int = 0o600) -> Path:
+    """La clé au format PKCS#1 d'OpenSSL, précédée d'une ligne vide : la pose doit la rendre canonique."""
+    chemin = dossier / "application.pem"
+    chemin.write_bytes(
+        b"\n"
+        + cle.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    chemin.chmod(mode)
+    return chemin
+
+
+def test_la_cle_enregistree_est_posee_sans_certificat_ni_presse_papiers(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 0
+    posee = base64.b64decode(banc.serveurs.secrets["POPOTE_BANK_PRIVATE_KEY_B64"])
+    assert posee.startswith(b"-----BEGIN PRIVATE KEY-----")
+    relue = serialization.load_pem_private_key(posee, None)
+    assert isinstance(relue, rsa.RSAPrivateKey)
+    assert relue.private_numbers() == cle_enregistree.private_numbers()
+    assert {"POPOTE_BANK_VAULT_KEY", "POPOTE_BANK_DEDUPE_KEY"} <= set(banc.serveurs.secrets)
+    assert banc.copies == []
+    assert banc.presse_papiers_vide == 0
+    assert chemin.read_bytes().strip().decode() not in "\n".join(banc.sorties)
+
+
+def test_une_cle_enregistree_qui_ne_correspond_pas_n_est_pas_posee(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    banc.serveurs.application_active = False
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 1
+    assert ecritures(banc) == []
+
+
+@pytest.mark.parametrize("a_blanc", [[], ["--a-blanc"]])
+def test_une_cle_lisible_par_d_autres_est_refusee_avant_tout_appel(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path, a_blanc: list[str]
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree, 0o644)
+    arguments = ["--cible", "essai", "--application", "production", "--cle", str(chemin), *a_blanc]
+    assert banc.lance(*arguments) == 2
+    assert ecritures(banc) == []
+    assert all(hote == "api.scaleway.com" for hote, _, _ in banc.serveurs.requetes)
+    assert any("chmod 600" in ligne for ligne in banc.sorties)
+
+
+@pytest.mark.parametrize(
+    "contenu",
+    [
+        b"ce n'est pas une cle",
+        ec.generate_private_key(ec.SECP256R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+    ],
+)
+def test_un_fichier_qui_n_est_pas_une_cle_rsa_est_refuse(banc: Banc, tmp_path: Path, contenu: bytes) -> None:
+    chemin = tmp_path / "application.pem"
+    chemin.write_bytes(contenu)
+    chemin.chmod(0o600)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 2
+    assert ecritures(banc) == []
+
+
+def test_a_blanc_avec_la_cle_enregistree_ne_fait_que_lire(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    arguments = ["--cible", "essai", "--application", "production", "--cle", str(chemin), "--a-blanc"]
+    assert banc.lance(*arguments) == 0
+    assert ecritures(banc) == []
+    assert all(hote == "api.scaleway.com" for hote, _, _ in banc.serveurs.requetes)
+    assert any("clé enregistrée" in ligne for ligne in banc.sorties)

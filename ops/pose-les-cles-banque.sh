@@ -3,6 +3,7 @@
 #   bash ops/pose-les-cles-banque.sh --cible essai --application production --a-blanc   (lecture seule)
 #   bash ops/pose-les-cles-banque.sh --cible essai --application production             (pose)
 #   bash ops/pose-les-cles-banque.sh --cible essai --application production --tourne   (clé privée)
+#   ... --cle ~/.config/popote/banque/<uuid>.pem   (clé déjà enregistrée chez Enable Banking, chmod 600)
 # Seules deux variables de secrets.env passent au script ; le reste n'entre pas dans son environnement.
 set -euo pipefail
 set -a; . ~/.config/popote/secrets.env; set +a

@@ -12,9 +12,12 @@ Ce que le script fait, dans l'ordre :
    conteneur) et `POPOTE_BANK_APP_ID`, `POPOTE_BANK_PROVIDER` (variables), puis relit le conteneur : les
    autres secrets n'ont pas bougé ;
 5. vide le presse-papiers.
+`--cle <fichier>` remplace l'étape 1 : la clé privée est celle dont le certificat est déjà enregistré chez
+Enable Banking, lue dans un fichier ordinaire à soi que personne d'autre ne peut lire (chmod 600) ; rien ne
+passe par le presse-papiers. Elle est posée au format PKCS#8, celui des clés que le script génère.
 `--tourne` ne remplace que la clé privée de l'application (nouveau certificat à coller) : Scaleway ne rend
 jamais la valeur d'un secret, donc la clé de chiffrement ne peut pas passer en « précédente » par ce script.
-`--a-blanc` ne fait que lire le conteneur et dit ce qui serait fait.
+`--a-blanc` ne fait que lire le conteneur (et le fichier de `--cle`) et dit ce qui serait fait.
 
 Rien de secret ne s'affiche ni ne s'écrit sur le disque. Variables lues : `SCW_SECRET_KEY` et
 `SCW_DEFAULT_PROJECT_ID` (par le lanceur `pose-les-cles-banque.sh`).
@@ -29,6 +32,7 @@ import secrets
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -39,6 +43,7 @@ from banque_essai import (
     EssaiError,
     Moyens,
     copie_dans_le_presse_papiers_de_windows,
+    lis_le_fichier_de_cle,
     moyens_reels,
 )
 from cryptography import x509
@@ -86,12 +91,32 @@ def certificat_auto_signe(cle: rsa.RSAPrivateKey, maintenant: datetime.datetime)
     return certificat.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
 
+def en_pkcs8(cle: rsa.RSAPrivateKey) -> bytes:
+    return cle.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+
+
+def cle_enregistree(chemin: Path) -> bytes:
+    """La clé du fichier, au format que l'API attend ; sa taille est vérifiée avec l'application."""
+    try:
+        cle = serialization.load_pem_private_key(lis_le_fichier_de_cle(chemin), None)
+    except (ValueError, TypeError):
+        raise AccesError("le fichier ne contient pas une clé privée PEM non chiffrée") from None
+    if not isinstance(cle, rsa.RSAPrivateKey):
+        raise AccesError("le fichier ne contient pas une clé RSA")
+    return en_pkcs8(cle)
+
+
 def lis_les_arguments(argv: Sequence[str]) -> argparse.Namespace:
     analyseur = argparse.ArgumentParser(description="Pose les clés de la banque dans le conteneur de l'API.")
     analyseur.add_argument("--cible", required=True, choices=("essai", "prod"))
     analyseur.add_argument("--application", required=True, choices=tuple(ENVIRONNEMENT_DE_L_APPLICATION))
     analyseur.add_argument("--a-blanc", action="store_true")
     analyseur.add_argument("--tourne", action="store_true", help="remplace seulement la clé privée")
+    analyseur.add_argument(
+        "--cle", type=Path, help="clé privée déjà enregistrée chez Enable Banking (fichier PEM, chmod 600)"
+    )
     return analyseur.parse_args(argv)
 
 
@@ -114,20 +139,22 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
     elif deja_posees:
         raise AccesError("les clés de chiffrement et de dédoublonnage sont déjà posées : utiliser --tourne")
     secrets_a_poser = SECRETS_POSES[:1] if arguments.tourne else SECRETS_POSES
+    pem = cle_enregistree(arguments.cle) if arguments.cle is not None else None
     if arguments.a_blanc:
         sortie(f"À blanc : secrets du conteneur aujourd'hui : {sorted(secrets_avant)}")
+        if pem is not None:
+            sortie("À blanc : la clé enregistrée est lisible de toi seul et c'est une clé RSA.")
         sortie(
             f"À blanc, poserait {', '.join(secrets_a_poser)} puis relirait le conteneur (rien n'est modifié)."
         )
         return
-    cle = rsa.generate_private_key(65537, TAILLE_DE_CLE)
-    pem = cle.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    )
-    certificat = certificat_auto_signe(cle, datetime.datetime.now(datetime.UTC))
+    presse_papiers_utilise = pem is None
     try:
-        poste.copie(certificat)
-        sortie("Le certificat (public) est dans le presse-papiers : colle-le dans « certificate ».")
+        if pem is None:
+            cle = rsa.generate_private_key(65537, TAILLE_DE_CLE)
+            pem = en_pkcs8(cle)
+            poste.copie(certificat_auto_signe(cle, datetime.datetime.now(datetime.UTC)))
+            sortie("Le certificat (public) est dans le presse-papiers : colle-le dans « certificate ».")
         application = _demande_l_application(
             poste, rotation=arguments.tourne, deja=variables.get("POPOTE_BANK_APP_ID")
         )
@@ -157,10 +184,11 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
             )
         sortie("Clés posées (appliquées au prochain déploiement), les autres secrets intacts.")
     finally:
-        try:
-            poste.moyens.vide_le_presse_papiers()
-        except EssaiError:
-            sortie("ATTENTION : presse-papiers non vidé (il ne contenait que le certificat public).")
+        if presse_papiers_utilise:
+            try:
+                poste.moyens.vide_le_presse_papiers()
+            except EssaiError:
+                sortie("ATTENTION : presse-papiers non vidé (il ne contenait que le certificat public).")
 
 
 def _corps_de_pose(
