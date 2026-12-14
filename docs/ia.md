@@ -882,6 +882,51 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
 
+## Les graphes des recettes : `lire_une_recette` et `inventer_une_recette`
+
+Deux appels sans outil, donc sans `StateGraph` (`ia/graphes/lire_une_recette.py`, `ia/graphes/inventer_une_recette.py`),
+servis par `POST /recipe-readings`, `POST /recipe-inventions` et `POST /recipe-drafts/{id}/adjustments` (voie Cuisiner
+R8 et R10). Le principe des deux : **le modèle désigne ou propose des mots, le serveur lit**. Aucune quantité, aucun
+aliment, aucune durée ni aucune valeur qu'il écrit n'est crue sans passer par les règles qui lisent une recette écrite à
+la main (`domain/recipes/reading.py`) et les référentiels.
+
+| Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
+|---|---|---|---|---|
+| `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v2.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v2.md` |
+
+- **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
+  donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
+  (`redact_contacts`), prénoms du foyer remplacés par un marqueur (`Pseudonyms`). Le modèle rend des **pointeurs**
+  (`RecipePointers`) : le titre, le segment qui écrit les parts, chaque ingrédient (son segment et ses mots), chaque
+  étape (un intervalle de segments), le début de chaque recette d'un texte qui en contient plusieurs (deux ou trois).
+  `written_by_pointers` ne garde que les mots contenus dans le segment pointé, les étapes dans la source et dans
+  l'ordre, et les parts seulement si le segment les écrit : une consigne cachée dans la source n'ajoute ni ingrédient,
+  ni quantité, ni étape, ni nombre de parts. Le texte part entier ; trop long pour la tâche (12 000 jetons), la lecture
+  est « trop grande », jamais tronquée. Une page qui publie sa recette (JSON-LD) se lit sans modèle.
+- **Inventer** : l'envie, la recette à ajuster et les titres déjà proposés partent comme des données ; le périmètre
+  (`fridge`, `plus3`, `free`) et les aliments du stock (60 au plus, s'il le demande) sont écrits par le serveur. Le
+  modèle rend un titre, des lignes et des étapes en mots, pour 4 parts. Le serveur les lit, puis les juge
+  (`domain/recipes/invention.py`) : lecture complète, aucun allergène du foyer ni aliment à l'allergène inconnu, aucun
+  aliment hors du périmètre, parts vraisemblables. Une recette qui ne tient pas est **redemandée une fois**, avec la
+  raison écrite par le serveur, puis refusée (`409 invention_non_tenue`). Ses étapes passent les bornes « à vérifier »
+  (`domain/recipes/plausibility.py` : four de 50 à 300 °C, cuisson minimale d'une volaille, d'un porc, d'un haché,
+  d'un poisson ou d'un œuf…) : une étape hors bornes demande un regard avant de garder.
+- **Les allergies ne partent jamais.** Le serveur les lit par `public.cuisiner_allergies_du_foyer()` (0500) et juge
+  après coup. Une reprise pour un allergène nomme seulement l'aliment à éviter, sans dire pourquoi, et porte tout de
+  même `carries_health_data` (classe D5) : seuls les maillons qui reçoivent la santé la servent. Les aliments que
+  les règles disent sans allergène attendent encore leur relecture ([allergenes.md](allergenes.md), « À relire »).
+- **Deux quotas** : celui du mois de Cuisiner, par foyer (`ia/quota_cuisiner.py`, 0267 : `read`, `invent`, `ticket`,
+  plafonds `POPOTE_CUISINER_*_PAR_MOIS`), pris avant l'appel dans une courte transaction et rendu si la lecture ou
+  l'invention n'aboutit pas ; puis celui de la dépense, à chaque appel au modèle (voir [Le quota de
+  dépense](#le-quota-de-dépense)). Le kill switch (`assistant_actif`) ou une chaîne sans maillon disponible :
+  `503 assistant_indisponible` ; la limite de l'assistant : `429 limite_assistant` jusqu'à `back_at`. Dans les deux
+  cas, l'usage du mois est rendu et le brouillon écrit `failed`.
+- **Ce qui reste** : le brouillon ne garde que les lignes et les étapes retenues, jamais le texte source ni l'envie ;
+  la trace `ia_appel` n'a aucun contenu (voir [La trace des appels](#la-trace-des-appels)).
+- **Preuve** : `tests/e2e_api/test_recettes_cuisiner.py` (l'injection, les liens refusés, l'invention, l'allergie, le
+  quota sous cinquante lectures simultanées, la panne du fournisseur), avec un modèle doublé.
+
 ## Le réglage de modèle par tâche
 
 Le foyer choisit un **préréglage** (`presets` de `llm-config.yaml`) et, s'il le veut, le **premier maillon**
