@@ -153,7 +153,6 @@ def test_la_cle_du_couple_de_connexion_depend_de_l_adresse_et_de_l_ip_et_n_est_a
     assert cle != e.cle_couple_de_connexion_requise("b@x.fr", "1.2.3.4")
     assert len(cle) == 32
     assert cle not in {e.cle_compte("a@x.fr"), e.cle_ip("1.2.3.4"), e.cle_paire_de_code("a@x.fr", "1.2.3.4")}
-    assert cle != e.cle_reinitialisation("a@x.fr", "1.2.3.4")
 
 
 def test_sans_poivre_la_cle_du_couple_de_connexion_refuse() -> None:

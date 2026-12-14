@@ -84,18 +84,6 @@ async def liberer_le_couple(curseur: Curseur, cle_couple: bytes, cle_compte: byt
     await curseur.execute("select public.libere_le_couple(%s, %s)", (cle_couple, cle_compte))
 
 
-async def prendre_un_creneau_de_reinitialisation(curseur: Curseur, cle: bytes, reglages: Settings) -> int:
-    """0 si la demande peut partir, sinon l'attente en secondes. `cle` : `Empreintes.cle_reinitialisation`."""
-    await curseur.execute(
-        "select public.prend_un_creneau_reinit(%s, %s, %s) as attente_s",
-        (cle, reglages.reinitialisation_essais, reglages.reinitialisation_fenetre_s),
-    )
-    ligne = await curseur.fetchone()
-    if ligne is None:
-        raise RuntimeError("prend_un_creneau_reinit n'a rien rendu")
-    return int(ligne["attente_s"])
-
-
 async def prendre_les_creneaux_de_demande(
     curseur: Curseur, cle_ip: bytes, cle_paire: bytes, cle_compte: bytes, reglages: Settings
 ) -> int:
