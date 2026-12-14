@@ -63,6 +63,7 @@ from popote_api.ia.evals.rapport import (
     verdict,
     write_report,
 )
+from popote_api.ia.evals.remplacement import Replacing
 from popote_api.ia.evals.sujets import Subject, subject_for
 from popote_api.ia.llm_config import LlmConfig, ThinkingLevel, load_llm_config, model_id_of, tier_of
 
@@ -83,6 +84,7 @@ _MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Su
     "juge": lambda media, prompt, config: Grading(prompt),
     "inventer": lambda media, prompt, config: Inventing(prompt),
     "preferences": lambda media, prompt, config: AllergenSafety(prompt),
+    "remplacer": lambda media, prompt, config: Replacing(prompt),
     # La configuration exige une durée maximale de toute tâche audio.
     "dictee": lambda media, prompt, config: Dictation(
         media, config.tasks[audio.TASK].max_audio_seconds or 0, prompt
