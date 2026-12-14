@@ -107,8 +107,10 @@ SUPPRESSION_INCOMPLETE: Final = (
         "quotidienne l'enverra. Si Auth ne répond pas : `503 suppression_incomplete`, les données et les "
         "sessions sont parties, le compte Auth reste sans aucun accès et sa suppression se termine seule "
         "(`POST /internal/accounts/deletions`). Le cookie est vidé dans les deux cas. Sans "
-        "`Idempotency-Key` : la table d'idempotence référence le profil, qui n'existe plus ; un second "
-        "`DELETE` avec le même cookie rend `401`."
+        "`Idempotency-Key` : la table d'idempotence référence le profil, qui n'existe plus. Si la réponse "
+        "se perd, un second `DELETE` (ou toute requête) avec le même cookie rend `401 compte_supprime` "
+        "pendant 30 jours, quand la session était ouverte à la suppression ; un jeton inventé ou déjà "
+        "refusé rend `401 pas_de_session`."
     ),
     status_code=204,
     response_class=Response,

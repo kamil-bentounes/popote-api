@@ -51,6 +51,9 @@ DELAI_CONNEXION_S = 3.0
 DELAI_LECTURE_S = 10.0
 DELAI_TOTAL_S = 15.0
 OCTETS_MAX_REPONSE = 1024 * 1024
+# Toute la liste du bac à sable dépassait déjà 1 Mio le 14/12 ; celle d'un pays n'est lue qu'une fois par
+# jour (`banque_liste`) : elle a sa borne, avec la marge que le relevé `octets_de_la_liste_fr` surveille.
+OCTETS_MAX_LISTE_DE_BANQUES = 8 * 1024 * 1024
 REPRISES_MAX = 2
 ATTENTE_DE_BASE_S = 0.2
 LONGUEUR_MAX_DU_LIBELLE = 140
@@ -384,7 +387,9 @@ class EnableBanking:
         return "EnableBanking(...)"
 
     async def banques(self, country: str) -> tuple[BanqueDeLaListe, ...]:
-        contenu = await self._appelle("GET", "/aspsps", params={"country": country})
+        contenu = await self._appelle(
+            "GET", "/aspsps", params={"country": country}, octets_max=OCTETS_MAX_LISTE_DE_BANQUES
+        )
         return tuple(
             BanqueDeLaListe(
                 name=b.name,
@@ -516,6 +521,7 @@ class EnableBanking:
         corps: Mapping[str, Any] | None = None,
         psu: EnTetesPsu | None = None,
         avec_session: bool = False,
+        octets_max: int = OCTETS_MAX_REPONSE,
     ) -> Any:
         """Une requête, reprise si c'est une lecture, dans une échéance totale. Rend le JSON du succès."""
         lecture = methode == "GET"
@@ -526,7 +532,9 @@ class EnableBanking:
                 for essai in range(essais):
                     dernier = essai == essais - 1
                     try:
-                        statut, octets = await self._une_requete(methode, chemin, params, corps, en_tetes_psu)
+                        statut, octets = await self._une_requete(
+                            methode, chemin, params, corps, en_tetes_psu, octets_max
+                        )
                     except (httpx.HTTPError, httpx.InvalidURL) as erreur:
                         if dernier:
                             raise BanqueIndisponible("Le prestataire est injoignable.") from erreur
@@ -554,6 +562,7 @@ class EnableBanking:
         params: Mapping[str, str] | None,
         corps: Mapping[str, Any] | None,
         en_tetes_psu: dict[str, str],
+        octets_max: int,
     ) -> tuple[int, bytes]:
         en_tetes = {
             "Authorization": f"Bearer {self._signataire.jeton()}",
@@ -579,7 +588,7 @@ class EnableBanking:
                 lu = bytearray()
                 async for morceau in reponse.aiter_bytes():
                     lu += morceau
-                    if len(lu) > OCTETS_MAX_REPONSE:
+                    if len(lu) > octets_max:
                         raise ReponseInattendue(
                             "Réponse du prestataire trop grosse.", status=reponse.status_code
                         )

@@ -66,6 +66,21 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(r.preparation).toMatch(/hach/)
   })
 
+  it('garde « frais » ou « haché » quand CIQUAL en fait le nom de l’aliment', () => {
+    for (const [ligne, aliment] of [
+      ['20 cl de crème fraîche', 'crème fraîche'],
+      ['100 g de fromage frais', 'fromage frais'],
+      ['2 steaks hachés', 'steaks hachés'],
+      ['500 g de viande hachée', 'viande hachée'],
+      ['400 g de bœuf haché', 'bœuf haché'],
+    ]) {
+      expect(a(ligne), ligne).toMatchObject({ aliment, preparation: null })
+    }
+    expect(a('20 g de persil frais')).toMatchObject({ aliment: 'persil', preparation: 'frais' })
+    expect(a('1 oignon haché')).toMatchObject({ aliment: 'oignon', preparation: 'haché' })
+    expect(a('2 carottes coupées en dés')).toMatchObject({ aliment: 'carottes', preparation: 'coupées en dés' })
+  })
+
   it('retire les alternatives entre parenthèses', () => {
     expect(a('1 oignon (ou 2 échalotes)').aliment).toBe('oignon')
   })

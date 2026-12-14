@@ -116,8 +116,8 @@
  },
  {
   "ecrit": "crème fraîche",
-  "code": "19415",
-  "confiance": 0.756
+  "code": "19410",
+  "confiance": 0.999
  },
  {
   "ecrit": "crème liquide",
@@ -556,8 +556,8 @@
  },
  {
   "ecrit": "bouillon de volaille",
-  "code": "11174",
-  "confiance": 0.81
+  "code": "25947",
+  "confiance": 1
  },
  {
   "ecrit": "vin blanc",
@@ -592,27 +592,27 @@
  {
   "ecrit": "poulet",
   "code": "36017",
-  "confiance": 0.734
+  "confiance": 1
  },
  {
   "ecrit": "blanc de poulet",
   "code": "36017",
-  "confiance": 0.734
- },
- {
-  "ecrit": "cuisses de poulet",
-  "code": "36024",
-  "confiance": 0.747
- },
- {
-  "ecrit": "bœuf haché",
-  "code": "6250",
   "confiance": 1
  },
  {
+  "ecrit": "cuisses de poulet",
+  "code": "36002",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "bœuf haché",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
   "ecrit": "steak haché",
-  "code": "28927",
-  "confiance": 0.5
+  "code": "6254",
+  "confiance": 0.837
  },
  {
   "ecrit": "porc",
@@ -621,8 +621,8 @@
  },
  {
   "ecrit": "lardons",
-  "code": "16530",
-  "confiance": 0.675
+  "code": "28720",
+  "confiance": 1
  },
  {
   "ecrit": "jambon",
@@ -775,24 +775,104 @@
   "confiance": 1
  },
  {
-  "ecrit": "creme fraiche",
-  "code": "19415",
-  "confiance": 0.756
- },
- {
   "ecrit": "gruyere",
   "code": "12115",
   "confiance": 0.9
  },
  {
-  "ecrit": "filet de poulet",
+  "ecrit": "blanc poulet",
   "code": "36017",
-  "confiance": 0.734
+  "confiance": 1
  },
  {
-  "ecrit": "escalope de poulet",
+  "ecrit": "filet poulet",
   "code": "36017",
-  "confiance": 0.734
+  "confiance": 1
+ },
+ {
+  "ecrit": "escalope poulet",
+  "code": "36017",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cuisse poulet",
+  "code": "36002",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "pilon poulet",
+  "code": "36022",
+  "confiance": 1
+ },
+ {
+  "ecrit": "escalope dinde",
+  "code": "36304",
+  "confiance": 1
+ },
+ {
+  "ecrit": "escalope veau",
+  "code": "6521",
+  "confiance": 1
+ },
+ {
+  "ecrit": "magret",
+  "code": "36206",
+  "confiance": 1
+ },
+ {
+  "ecrit": "magret canard",
+  "code": "36206",
+  "confiance": 1
+ },
+ {
+  "ecrit": "steak hache",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "viande hachee",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "boeuf hache",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "lardon",
+  "code": "28720",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme fraiche",
+  "code": "19410",
+  "confiance": 0.999
+ },
+ {
+  "ecrit": "creme epaisse",
+  "code": "19410",
+  "confiance": 0.999
+ },
+ {
+  "ecrit": "creme legere",
+  "code": "19436",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "bouillon volaille",
+  "code": "25947",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon boeuf",
+  "code": "25930",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon legume",
+  "code": "25948",
+  "confiance": 1
  },
  {
   "ecrit": "pates",
@@ -900,24 +980,74 @@
   "confiance": 0.9
  },
  {
-  "ecrit": "creme fraiche epaisse",
-  "code": "19415",
-  "confiance": 0.756
- },
- {
-  "ecrit": "poulet filet sans peau cru",
-  "code": "36017",
-  "confiance": 0.734
- },
- {
-  "ecrit": "lard fume",
-  "code": "16530",
-  "confiance": 0.675
- },
- {
   "ecrit": "pomme de terre chair ferme",
   "code": "4008",
   "confiance": 0.9
+ },
+ {
+  "ecrit": "poulet filet",
+  "code": "36017",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poulet cuisse peau",
+  "code": "36002",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "poulet pilon",
+  "code": "36022",
+  "confiance": 1
+ },
+ {
+  "ecrit": "dinde escalope",
+  "code": "36304",
+  "confiance": 1
+ },
+ {
+  "ecrit": "veau escalope",
+  "code": "6521",
+  "confiance": 1
+ },
+ {
+  "ecrit": "canard magret",
+  "code": "36206",
+  "confiance": 1
+ },
+ {
+  "ecrit": "boeuf hache 15",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "lardon fume cru",
+  "code": "28720",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme de lait 30 mg epaisse rayon frais",
+  "code": "19410",
+  "confiance": 0.999
+ },
+ {
+  "ecrit": "creme de lait 15 a 20 mg legere fluide",
+  "code": "19436",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "bouillon de volaille deshydrate reconstitue",
+  "code": "25947",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon de boeuf deshydrate reconstitue",
+  "code": "25930",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon de legumes deshydrate reconstitue",
+  "code": "25948",
+  "confiance": 1
  },
  {
   "ecrit": "beurre 82 mg doux",

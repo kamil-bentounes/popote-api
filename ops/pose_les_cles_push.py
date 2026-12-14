@@ -5,14 +5,16 @@ Ce que le script fait, dans l'ordre :
 1. trouve le conteneur `api` du projet de l'essai et le refuse si `POPOTE_ENV` n'y vaut pas `essai` : la prod
    est un autre geste, au jour J, avec ses propres variables ;
 2. éprouve le `PATCH` des secrets sur un conteneur jetable (`popote-jetable-vapid`, privé, sans instance) :
-   deux secrets factices, un troisième en `PATCH`, relecture. Si le `PATCH` remplaçait la collection au lieu
-   de la compléter, poser la clé effacerait les autres secrets de l'essai, et leurs valeurs ne se relisent
-   pas : le script s'arrête alors sans écrire sur l'essai. Le jetable est effacé dans tous les cas ;
+   deux secrets factices, un troisième en `PATCH` une fois sa création finie (avant, Scaleway répond 409),
+   relecture. Si le `PATCH` remplaçait la collection au lieu de la compléter, poser la clé effacerait les
+   autres secrets de l'essai, et leurs valeurs ne se relisent pas : le script s'arrête alors sans écrire sur
+   l'essai. Le jetable est effacé dans tous les cas ;
 3. génère en mémoire une paire P-256 : la privée (32 octets) va en secret `POPOTE_VAPID_PRIVATE_KEY`, la
    publique (65 octets) et le sujet en variables, avec toutes les variables déjà là (le `PATCH` remplace la
    carte des variables) ; puis relit : les autres secrets et variables n'ont pas bougé ;
-4. attend la fin du redéploiement que le `PATCH` déclenche, puis lit `GET /api/healthz` sur l'adresse du
-   conteneur : l'API démarre avec ces clés (elle refuse de démarrer sur une paire incohérente).
+4. attend la fin du redéploiement que le `PATCH` déclenche, puis lit `GET /api/healthz` à l'adresse publique
+   (`POPOTE_PUBLIC_BASE_URL` ; l'adresse du conteneur répond 404 sans l'en-tête du relais) : l'API démarre
+   avec ces clés (elle refuse de démarrer sur une paire incohérente).
 Il ne teste pas l'envoi d'une notification : l'API exige une session (preuve de bout en bout : N14).
 
 `--a-blanc` ne fait que lire. `--epreuve` ne joue que l'étape 2. `--tourne` remplace des clés déjà posées :
@@ -32,6 +34,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from banque_essai import AccesError, EcartError, EssaiError
@@ -70,7 +73,23 @@ def genere_la_paire() -> tuple[str, str]:
     return str(b64urlencode(scalaire)), str(b64urlencode(point))
 
 
-def eprouve_le_patch_des_secrets(scaleway: Scaleway, espace: str, sortie: Callable[[str], None]) -> None:
+def _attends_que_le_jetable_accepte(
+    scaleway: Scaleway, jetable: str, attend: Callable[[float], None]
+) -> None:
+    """Scaleway refuse un `PATCH` (409) tant que le conteneur est en création ou en déploiement."""
+    for _ in range(TENTATIVES):
+        if scaleway.lis(jetable).get("status") not in ("pending", "creating", "deploying"):
+            return
+        attend(INTERVALLE_S)
+    raise EcartError("le conteneur jetable est encore en création après dix minutes")
+
+
+def eprouve_le_patch_des_secrets(
+    scaleway: Scaleway,
+    espace: str,
+    sortie: Callable[[str], None],
+    attend: Callable[[float], None],
+) -> None:
     factices = {f"POPOTE_EPREUVE_{rang}": secrets.token_urlsafe(16) for rang in (1, 2)}
     statut, cree = scaleway.appelle(
         "POST",
@@ -93,6 +112,7 @@ def eprouve_le_patch_des_secrets(scaleway: Scaleway, espace: str, sortie: Callab
         )
     jetable = cree["id"]
     try:
+        _attends_que_le_jetable_accepte(scaleway, jetable, attend)
         _, avant = scaleway.etat(jetable)
         troisieme = {"key": "POPOTE_EPREUVE_3", "value": secrets.token_urlsafe(16)}
         statut, _ = scaleway.appelle(
@@ -136,7 +156,13 @@ def attends_le_redeploiement(scaleway: Scaleway, conteneur: str, vu: Mapping[str
         commence = commence or vu.get("status") != "ready"
     else:
         raise EcartError("clés posées, mais le redéploiement est encore en cours après dix minutes")
-    _lis_la_sante(str(vu.get("domain_name") or ""), poste.transport)
+    # L'API répond 404 à tout appel direct sans l'en-tête du relais : la santé se lit à l'adresse publique.
+    publique = urlsplit(str((vu.get("environment_variables") or {}).get("POPOTE_PUBLIC_BASE_URL") or ""))
+    if publique.scheme != "https" or not publique.hostname:
+        raise EcartError(
+            "clés posées, mais POPOTE_PUBLIC_BASE_URL n'est pas une origine https : santé non lue"
+        )
+    _lis_la_sante(publique.netloc, poste.transport)
 
 
 def _lis_la_sante(domaine: str, transport: httpx.BaseTransport | None) -> None:
@@ -182,7 +208,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
     if variables.get("POPOTE_ENV") != "essai":
         raise AccesError("le conteneur trouvé n'est pas celui de l'essai : rien n'est fait")
     if arguments.epreuve:
-        eprouve_le_patch_des_secrets(scaleway, api["namespace_id"], sortie)
+        eprouve_le_patch_des_secrets(scaleway, api["namespace_id"], sortie, poste.attend)
         return
     if PRIVEE in secrets_avant and not arguments.tourne:
         raise AccesError("clés déjà posées ; --tourne les remplace, et invalide tous les abonnements")
@@ -196,7 +222,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
             f"{SUJET} (variables), relirait le conteneur puis le redéploierait (rien n'est modifié)."
         )
         return
-    eprouve_le_patch_des_secrets(scaleway, api["namespace_id"], sortie)
+    eprouve_le_patch_des_secrets(scaleway, api["namespace_id"], sortie, poste.attend)
     privee, publique = genere_la_paire()
     # Relu juste avant d'écrire : le PATCH remplace les variables, une édition entre-temps serait perdue.
     variables, secrets_avant = scaleway.etat(api["id"])

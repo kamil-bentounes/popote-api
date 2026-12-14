@@ -57,6 +57,8 @@ class FauxEnableBanking:
     rejeu_accepte: bool = False
     suppression_refusee: bool = False
     banques: list[dict[str, Any]] = field(default_factory=list)
+    pays_demandes: list[str | None] = field(default_factory=list)
+    octets_de_la_liste: int = 0
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         chemin = requete.url.path
@@ -76,7 +78,7 @@ class FauxEnableBanking:
                 },
             )
         if chemin == "/aspsps":
-            return httpx.Response(200, json={"aspsps": self.banques or [self.mock()]})
+            return self.liste_de(requete.url.params.get("country"))
         if chemin == "/auth":
             return httpx.Response(
                 200, json={"url": "https://banque.enablebanking.com/x", "authorization_id": "a"}
@@ -125,9 +127,20 @@ class FauxEnableBanking:
             corps["continuation_key"] = "suite-secrete"
         return httpx.Response(200, json=corps)
 
+    def liste_de(self, pays: str | None) -> httpx.Response:
+        self.pays_demandes.append(pays)
+        if pays is None:
+            # Toute la liste du bac à sable dépasse 1 Mio (relevé du 14/12) : le Mock y est une fois par pays.
+            reponse = httpx.Response(200, json={"aspsps": [self.mock("FI")] * 20_000})
+        else:
+            banques = self.banques or [self.mock(pays)]
+            reponse = httpx.Response(200, json={"aspsps": [b for b in banques if b["country"] == pays]})
+        self.octets_de_la_liste = len(reponse.content)
+        return reponse
+
     @staticmethod
-    def mock() -> dict[str, Any]:
-        return {"name": "Mock ASPSP", "country": "FI", "maximum_consent_validity": 86_400 * 90}
+    def mock(pays: str) -> dict[str, Any]:
+        return {"name": "Mock ASPSP", "country": pays, "maximum_consent_validity": 86_400 * 90}
 
 
 @dataclass
@@ -273,6 +286,14 @@ class TestReel:
         assert "avant\n" in preuves
         assert preuves.endswith("apres\n")
 
+    def test_la_taille_de_la_liste_de_france_est_relevee(self, poste: Poste, tmp_path: Path) -> None:
+        poste.faux.environnement = "PRODUCTION"
+        poste.faux.banques = self.banques()
+        lance(poste, tmp_path, "--reel")
+        preuves = (tmp_path / "preuves.md").read_text(encoding="utf-8")
+        assert poste.faux.pays_demandes == ["FR"]
+        assert f"| contrat | `octets_de_la_liste_fr` | {poste.faux.octets_de_la_liste} |" in preuves
+
     def test_refuse_une_application_de_bac_a_sable(self, poste: Poste, tmp_path: Path) -> None:
         assert lance(poste, tmp_path, "--reel") == 2
         assert poste.faux.requetes == [("GET", "/application")]
@@ -292,6 +313,15 @@ class TestBacASable:
         assert "| N6 | `operations_sans_booking_date_compte_0` | 2 |" in preuves
         assert "| N12 | `comptes_sans_uid` | 0 |" in preuves
         assert "| N13 | `limite_atteinte` | non |" in preuves
+
+    def test_le_mock_se_cherche_dans_la_liste_d_un_pays_qui_tient_sous_la_borne(
+        self, poste: Poste, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        prepare_le_retour(poste, monkeypatch)
+        assert lance(poste, tmp_path, "--bac-a-sable") == 0
+        assert poste.faux.pays_demandes == ["FR"]
+        preuves = (tmp_path / "preuves.md").read_text(encoding="utf-8")
+        assert f"| contrat | `octets_de_la_liste_fr` | {poste.faux.octets_de_la_liste} |" in preuves
 
     def test_session_supprimee_meme_si_le_parcours_echoue(
         self, poste: Poste, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

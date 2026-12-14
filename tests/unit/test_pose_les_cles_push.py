@@ -22,6 +22,7 @@ API = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 JETABLE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 ESPACE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 DOMAINE = "popoteessai-api.functions.fnc.fr-par.scw.cloud"
+PUBLIC = "essai.popote.example"
 CLE_SCALEWAY = "scw-cle-secrete-de-test"
 AUTRE_SECRET = "valeur-d-un-autre-secret"
 
@@ -58,6 +59,7 @@ class FauxScaleway:
     patch_abime_un_secret: bool = False
     patch_api_refuse: bool = False
     statuts_apres_deploiement: list[str] = field(default_factory=lambda: ["pending", "ready"])
+    statuts_du_jetable: list[str] = field(default_factory=lambda: ["created"])
     sante: int = 200
     requetes: list[tuple[str, str, str, Any]] = field(default_factory=list)
     entetes_de_sante: list[httpx.Headers] = field(default_factory=list)
@@ -65,16 +67,19 @@ class FauxScaleway:
     def __post_init__(self) -> None:
         self.conteneurs[API] = Conteneur(
             "api",
-            variables={"POPOTE_ENV": "essai", "AUTRE": "v"},
+            variables={"POPOTE_ENV": "essai", "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC}/", "AUTRE": "v"},
             secrets={"POPOTE_INTERNAL_SECRET": AUTRE_SECRET},
         )
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
         self.requetes.append((requete.url.host, requete.method, requete.url.path, corps))
-        if requete.url.host == DOMAINE:
+        if requete.url.host == PUBLIC:
             self.entetes_de_sante.append(requete.headers)
             return httpx.Response(self.sante if requete.url.path == "/api/healthz" else 404)
+        if requete.url.host == DOMAINE:
+            # Sans l'en-tête du relais, l'API répond 404 à tout appel direct.
+            return httpx.Response(404)
         chemin = requete.url.path.removeprefix("/containers/v1beta1/regions/fr-par/containers")
         identifiant, _, action = chemin.strip("/").partition("/")
         match requete.method, identifiant, action:
@@ -88,7 +93,7 @@ class FauxScaleway:
                 self.conteneurs[JETABLE] = Conteneur(
                     corps["name"],
                     secrets={s["key"]: s["value"] for s in corps["secret_environment_variables"]},
-                    statuts=["created"],
+                    statuts=list(self.statuts_du_jetable),
                 )
                 return httpx.Response(200, json=self.conteneurs[JETABLE].vu(JETABLE))
             case "GET", _, "" if identifiant in self.conteneurs:
@@ -104,6 +109,8 @@ class FauxScaleway:
         if identifiant == API and self.patch_api_refuse:
             return httpx.Response(500, json={})
         conteneur = self.conteneurs[identifiant]
+        if conteneur.statuts[0] in ("pending", "creating", "deploying"):
+            return httpx.Response(409, json={})
         recus = {s["key"]: s["value"] for s in corps.get("secret_environment_variables", [])}
         conteneur.secrets = recus if self.patch_remplace_les_secrets else conteneur.secrets | recus
         if "environment_variables" in corps:
@@ -185,6 +192,7 @@ def test_pose_la_privee_en_secret_et_garde_toute_la_carte_des_variables(banc: Ba
     # La carte complète : on ne suppose pas que le `PATCH` fusionne les variables.
     assert corps["environment_variables"] == {
         "POPOTE_ENV": "essai",
+        "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC}/",
         "AUTRE": "v",
         pose.PUBLIQUE: api.variables[pose.PUBLIQUE],
         pose.SUJET: "mailto:bonjour@notre-popote.fr",
@@ -306,12 +314,41 @@ def test_un_jetable_qui_traine_arrete_avant_toute_ecriture_sur_l_api(banc: Banc)
     assert "popote-jetable-vapid" in banc.sortie()
 
 
+def test_l_epreuve_attend_que_le_jetable_soit_cree_avant_son_patch(banc: Banc) -> None:
+    banc.scaleway.statuts_du_jetable = ["pending", "creating", "deploying", "created"]
+    assert banc.lance("--epreuve") == 0
+    assert banc.attentes == [pose.INTERVALLE_S] * 2
+    assert banc.scaleway.ecritures() == [("POST", "projet"), ("PATCH", "jetable"), ("DELETE", "jetable")]
+
+
+def test_un_jetable_qui_reste_en_creation_est_efface_sans_ecrire_sur_l_api(banc: Banc) -> None:
+    banc.scaleway.statuts_du_jetable = ["creating"]
+    assert banc.lance() == 1
+    assert "création" in banc.sortie()
+    assert banc.attentes == [pose.INTERVALLE_S] * pose.TENTATIVES
+    assert banc.scaleway.ecritures() == [("POST", "projet"), ("DELETE", "jetable")]
+
+
+@pytest.mark.parametrize("adresse", [None, "", "http://essai.popote.example", "https://"])
+def test_sans_adresse_publique_en_https_la_sante_n_est_pas_lue_et_c_est_dit(
+    banc: Banc, adresse: str | None
+) -> None:
+    if adresse is None:
+        del banc.scaleway.api.variables["POPOTE_PUBLIC_BASE_URL"]
+    else:
+        banc.scaleway.api.variables["POPOTE_PUBLIC_BASE_URL"] = adresse
+    assert banc.lance() == 1
+    sortie = banc.sortie()
+    assert "POPOTE_PUBLIC_BASE_URL" in sortie and "posées" in sortie
+    assert not {PUBLIC, DOMAINE} & {hote for hote, *_ in banc.scaleway.requetes}
+
+
 def test_un_secret_abime_par_la_pose_arrete_le_script(banc: Banc) -> None:
     banc.scaleway.patch_abime_un_secret = True
     assert banc.lance() == 1
     assert "préviens-moi" in banc.sortie()
     assert banc.attentes == []
-    assert DOMAINE not in {hote for hote, *_ in banc.scaleway.requetes}
+    assert PUBLIC not in {hote for hote, *_ in banc.scaleway.requetes}
 
 
 def test_une_pose_refusee_n_attend_pas_de_redeploiement(banc: Banc) -> None:
@@ -324,7 +361,8 @@ def test_attend_la_fin_du_redeploiement_du_patch_puis_lit_la_sante(banc: Banc) -
     banc.scaleway.statuts_apres_deploiement = ["pending", "upgrading", "ready"]
     assert banc.lance() == 0
     assert banc.attentes == [pose.INTERVALLE_S] * 2
-    assert banc.scaleway.requetes[-1][:3] == (DOMAINE, "GET", "/api/healthz")
+    assert banc.scaleway.requetes[-1][:3] == (PUBLIC, "GET", "/api/healthz")
+    assert DOMAINE not in {hote for hote, *_ in banc.scaleway.requetes}
     # La clé Scaleway ne part jamais vers le conteneur.
     assert "x-auth-token" not in banc.scaleway.entetes_de_sante[0]
 

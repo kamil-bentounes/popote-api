@@ -1,5 +1,5 @@
 {
-  "_note": "Tables construites à la main. Aucune base ouverte ne les fournit telles quelles. Valeurs issues de références culinaires standard et des poids de portions USDA FoodData Central. Chacune est corrigeable, et les corrections des foyers les enrichissent à l'usage. unit_weight : poids unitaires de référence (USDA FoodData Central, taille « medium », et références culinaires françaises). Ce sont des ordres de grandeur par lesquels on commence ; la pesée du foyer les remplace dès trois observations (§5.2.1).",
+  "_note": "Tables construites à la main. Aucune base ouverte ne les fournit telles quelles. Valeurs issues de références culinaires standard et des poids de portions USDA FoodData Central. Chacune est corrigeable, et les corrections des foyers les enrichissent à l'usage. unit_weight : poids unitaires de référence (USDA FoodData Central, taille « medium », et références culinaires françaises). Ce sont des ordres de grandeur par lesquels on commence ; la pesée du foyer les remplace dès trois observations (§5.2.1). density : les six premières lignes viennent de références culinaires ; les suivantes portent leur source (_source), le plus souvent la mesure ménagère de l'USDA FoodData Central (SR Legacy) rapportée au millilitre et arrondie au centième.",
   "unit_conversion": [
     {
       "unit_label": "c. à soupe",
@@ -177,6 +177,216 @@
       "ciqual_code": "9436",
       "grams_per_ml": 0.55,
       "_nom": "farine T55"
+    },
+    {
+      "ciqual_code": "19415",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait, 30% MG, semi-épaisse, UHT",
+      "_source": "USDA FDC 170859 (Cream, fluid, heavy whipping) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19410",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait, 30% MG, épaisse, rayon frais",
+      "_source": "USDA FDC 170859 (Cream, fluid, heavy whipping) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19430",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait, 15 à 20% MG, légère, semi-épaisse, UHT",
+      "_source": "USDA FDC 170859 (Cream, fluid, heavy whipping) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19431",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait, 15 à 20% MG, légère, épaisse, rayon frais",
+      "_source": "USDA FDC 170859 (Cream, fluid, heavy whipping) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19402",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait ou spécialité à base de crème légère, teneur en matière grasse inconnue (aliment moyen)",
+      "_source": "USDA FDC 170859 (Cream, fluid, heavy whipping) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19436",
+      "grams_per_ml": 1.01,
+      "_nom": "Crème de lait, 15 à 20% MG, légère, fluide, rayon frais",
+      "_source": "USDA FDC 170857 (Cream, fluid, light (coffee cream or table cream)) : 240 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11104",
+      "grams_per_ml": 1.08,
+      "_nom": "Sauce soja, préemballée",
+      "_source": "USDA FDC 174277 (Soy sauce made from soy and wheat (shoyu)) : 255 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "25947",
+      "grams_per_ml": 1.02,
+      "_nom": "Bouillon de volaille, déshydraté reconstitué",
+      "_source": "USDA FDC 172924 (Soup, chicken broth or bouillon, dry, prepared with water) : 241 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "25930",
+      "grams_per_ml": 1.01,
+      "_nom": "Bouillon de boeuf, déshydraté reconstitué",
+      "_source": "USDA FDC 172922 (Soup, beef broth or bouillon, powder, prepared with water) : 240 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "25948",
+      "grams_per_ml": 1.0,
+      "_nom": "Bouillon de légumes, déshydraté reconstitué",
+      "_source": "densité de l'eau : CIQUAL 25948 compte moins de 2 g de protéines, glucides, lipides et sel pour 100 g ; la mesure USDA FDC 171583 (221 g la tasse) pèse moins que l'eau et n'est pas retenue"
+    },
+    {
+      "ciqual_code": "19023",
+      "grams_per_ml": 1.03,
+      "_nom": "Lait entier, UHT",
+      "_source": "USDA FDC 171265 (Milk, whole, 3.25% milkfat) : 244 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19024",
+      "grams_per_ml": 1.03,
+      "_nom": "Lait entier, pasteurisé",
+      "_source": "USDA FDC 171265 (Milk, whole, 3.25% milkfat) : 244 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19042",
+      "grams_per_ml": 1.03,
+      "_nom": "Lait demi-écrémé, pasteurisé",
+      "_source": "USDA FDC 171265 (Milk, whole, 3.25% milkfat) : 244 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19050",
+      "grams_per_ml": 1.04,
+      "_nom": "Lait écrémé, UHT",
+      "_source": "USDA FDC 171269 (Milk, nonfat, fluid) : 245 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "19051",
+      "grams_per_ml": 1.04,
+      "_nom": "Lait écrémé, pasteurisé",
+      "_source": "USDA FDC 171269 (Milk, nonfat, fluid) : 245 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "5215",
+      "grams_per_ml": 0.99,
+      "_nom": "Vin blanc (sec)",
+      "_source": "USDA FDC 174837 (Alcoholic beverage, wine, table, white) et 173190 (red) : 29,4 g le fl oz de 29,57 ml"
+    },
+    {
+      "ciqual_code": "5214",
+      "grams_per_ml": 0.99,
+      "_nom": "Vin rouge",
+      "_source": "USDA FDC 174837 (Alcoholic beverage, wine, table, white) et 173190 (red) : 29,4 g le fl oz de 29,57 ml"
+    },
+    {
+      "ciqual_code": "5210",
+      "grams_per_ml": 0.99,
+      "_nom": "Vin (aliment moyen)",
+      "_source": "USDA FDC 174837 (Alcoholic beverage, wine, table, white) et 173190 (red) : 29,4 g le fl oz de 29,57 ml"
+    },
+    {
+      "ciqual_code": "11018",
+      "grams_per_ml": 1.01,
+      "_nom": "Vinaigre",
+      "_source": "USDA FDC 172237 (Vinegar, distilled) : 238 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11090",
+      "grams_per_ml": 1.01,
+      "_nom": "Vinaigre de cidre",
+      "_source": "USDA FDC 173469 (Vinegar, cider) : 239 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11220",
+      "grams_per_ml": 1.01,
+      "_nom": "Vinaigre de vin rouge",
+      "_source": "USDA FDC 172240 (Vinegar, red wine) : 239 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11091",
+      "grams_per_ml": 1.08,
+      "_nom": "Vinaigre balsamique",
+      "_source": "USDA FDC 172241 (Vinegar, balsamic) : 255 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2007",
+      "grams_per_ml": 1.03,
+      "_nom": "Jus de citron, maison",
+      "_source": "USDA FDC 167747 (Lemon juice, raw) : 244 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2028",
+      "grams_per_ml": 1.03,
+      "_nom": "Jus de citron, pur jus",
+      "_source": "USDA FDC 167747 (Lemon juice, raw) : 244 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2030",
+      "grams_per_ml": 1.02,
+      "_nom": "Jus de citron vert, maison",
+      "_source": "USDA FDC 168156 (Lime juice, raw) : 242 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2031",
+      "grams_per_ml": 1.02,
+      "_nom": "Jus de citron vert, pur jus",
+      "_source": "USDA FDC 168156 (Lime juice, raw) : 242 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "18041",
+      "grams_per_ml": 0.96,
+      "_nom": "Lait de coco ou Crème de coco",
+      "_source": "USDA FDC 170173 (Nuts, coconut milk, canned) : 226 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "17440",
+      "grams_per_ml": 0.92,
+      "_nom": "Huile de tournesol",
+      "_source": "USDA FDC 171025 (Oil, sunflower) : 218 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "17130",
+      "grams_per_ml": 0.92,
+      "_nom": "Huile de colza",
+      "_source": "USDA FDC 172336 (Oil, canola) : 218 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "31034",
+      "grams_per_ml": 1.33,
+      "_nom": "Sirop d'érable",
+      "_source": "USDA FDC 169661 (Syrups, maple) : 315 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "20260",
+      "grams_per_ml": 1.04,
+      "_nom": "Tomate, coulis, appertisé (purée de tomates mi-réduite à 11%)",
+      "_source": "USDA FDC 170054 (Tomato products, canned, sauce) : 245 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "18900",
+      "grams_per_ml": 1.03,
+      "_nom": "Boisson au soja, nature, non enrichie, préemballée",
+      "_source": "USDA FDC 172446 (Soymilk, original and vanilla, unfortified) : 243 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2070",
+      "grams_per_ml": 1.05,
+      "_nom": "Jus d'orange, pur jus",
+      "_source": "USDA FDC 169098 (Orange juice, raw) : 248 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2012",
+      "grams_per_ml": 1.05,
+      "_nom": "Jus d'orange, à base de concentré",
+      "_source": "USDA FDC 169098 (Orange juice, raw) : 248 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "2013",
+      "grams_per_ml": 1.05,
+      "_nom": "Jus d'orange, maison",
+      "_source": "USDA FDC 169098 (Orange juice, raw) : 248 g la tasse de 236,6 ml"
     }
   ],
   "typical_quantity": [
@@ -1295,6 +1505,27 @@
       "label": "tranche de pain de mie",
       "grams": 30,
       "confidence": 0.7
+    },
+    {
+      "ciqual_code": "36022",
+      "label": "pilon de poulet",
+      "grams": 110,
+      "confidence": 0.5,
+      "_source": "USDA FDC 172378 (Chicken, broilers or fryers, leg, meat and skin, raw) : 111 g « 1 drumstick with skin »"
+    },
+    {
+      "ciqual_code": "6521",
+      "label": "escalope de veau",
+      "grams": 120,
+      "confidence": 0.5,
+      "_source": "référence culinaire, comme l'escalope de dinde"
+    },
+    {
+      "ciqual_code": "36206",
+      "label": "magret de canard",
+      "grams": 350,
+      "confidence": 0.5,
+      "_source": "magret du commerce, 300 à 400 g"
     }
   ],
   "cooking_yield": {

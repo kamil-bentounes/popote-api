@@ -19,7 +19,14 @@ from popote_api.domain.recipes.food_recognition import (
     named_in_text,
     recognize,
 )
-from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, LineState, weigh
+from popote_api.domain.recipes.quantity import (
+    SURE_CONFIDENCE,
+    Food,
+    HouseholdWeights,
+    IngredientLine,
+    LineState,
+    weigh,
+)
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -126,6 +133,63 @@ def test_chaque_synonyme_pointe_vers_un_aliment_qui_existe(index: FoodIndex) -> 
     lost = [f"{key} → {target}" for key, target in SYNONYMS.items() if recognize(target, index) is None]
 
     assert lost == []
+
+
+# Le riz et les lentilles se pèsent secs ou cuits selon la recette ; CIQUAL n'a qu'un coulis de tomates,
+# appertisé et nommé en purée, et aucune eau de fleur d'oranger : là, la personne confirme.
+_LEFT_TO_CONFIRM = (
+    "coulis de tomate",
+    "coulis de tomates",
+    "eau de fleur d oranger",
+    "lentille",
+    "lentilles",
+    "riz",
+    "sauce tomate",
+)
+
+
+def test_un_synonyme_mene_a_un_aliment_sur_sauf_la_ou_la_recette_laisse_un_doute(index: FoodIndex) -> None:
+    """Un synonyme est une décision écrite : la ligne qu'il reconnaît n'a pas à être confirmée."""
+    unsure = []
+    for key in SYNONYMS:
+        found = recognize(key, index)
+        if found is None or found.confidence < SURE_CONFIDENCE:
+            unsure.append(key)
+
+    assert sorted(unsure) == sorted(_LEFT_TO_CONFIRM)
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("poulet", "Poulet, filet, sans peau, cru"),
+        ("blancs de poulet", "Poulet, filet, sans peau, cru"),
+        ("filet de poulet", "Poulet, filet, sans peau, cru"),
+        ("escalopes de poulet", "Poulet, filet, sans peau, cru"),
+        ("cuisses de poulet", "Poulet, cuisse, viande et peau, cru"),
+        ("pilons de poulet", "Poulet, pilon, cru"),
+        ("escalopes de dinde", "Dinde, escalope, crue"),
+        ("escalope de veau", "Veau, escalope, crue"),
+        ("magrets de canard", "Canard, magret, cru"),
+        ("steaks hachés", "Boeuf, steak haché 15% MG, cru"),
+        ("viande hachée", "Boeuf, steak haché 15% MG, cru"),
+        ("bœuf haché", "Boeuf, steak haché 15% MG, cru"),
+        ("lardons", "Lardon fumé, cru"),
+        ("crème fraîche", "Crème de lait, 30% MG, épaisse, rayon frais"),
+        ("crème fraîche épaisse", "Crème de lait, 30% MG, épaisse, rayon frais"),
+        # Le bouillon d'une recette est le liquide, pas la poudre : 1 l de poudre pèserait les macros de 1 kg.
+        ("bouillon de volaille", "Bouillon de volaille, déshydraté reconstitué"),
+        ("bouillon de bœuf", "Bouillon de boeuf, déshydraté reconstitué"),
+        ("bouillon de légumes", "Bouillon de légumes, déshydraté reconstitué"),
+    ],
+)
+def test_reconnait_sans_doute_les_viandes_et_les_liquides_de_base(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
 _EXPECTED = json.loads(
