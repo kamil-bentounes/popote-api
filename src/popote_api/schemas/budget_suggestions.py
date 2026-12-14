@@ -1,7 +1,8 @@
 """Les corps de « Je l'ajoute à tes charges ? » et de « C'était pour le foyer ? » (B15, D43).
 
 Une suggestion ne garde ni le libellé de la banque ni un nom : son nom vient du catalogue, par le code de
-l'enseigne reconnue. Le brouillon d'avance n'est qu'une proposition à valider : rien n'est écrit.
+l'enseigne reconnue. Le brouillon d'avance n'est qu'une proposition : rien n'est écrit avant que la personne
+valide le bloc, tel quel ou modifié.
 """
 
 from datetime import date
@@ -10,8 +11,10 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.formats import Montant
+from popote_api.errors import ProblemDetails
+from popote_api.formats import Jour, Montant
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.budget_avances import Avance
 from popote_api.schemas.budget_mise_en_place import Charge, MontantDeCharge, Nature, Periode
 from popote_api.schemas.budget_operations import Operation
 
@@ -78,3 +81,27 @@ class ReponseRendue(Sortie):
         description="L'opération ; rangée ailleurs après `no`, inchangée après `yes`."
     )
     advance_draft: BrouillonDAvance | None = Field(description="Le brouillon du bloc d'avance, après `yes`.")
+
+
+class AvanceDuBrouillon(Entree):
+    """Le bloc d'avance validé : le brouillon de `yes`, que la personne a pu modifier."""
+
+    charge_id: UUID = Field(
+        description="La charge à deux avancée ; nulle dans le brouillon : à choisir avant."
+    )
+    kind: Nature = Field(description="La nature de cette charge.")
+    amount: MontantDeCharge = Field(
+        description="Au plus le montant de l'opération : une partie seulement peut être pour le foyer."
+    )
+    incurred_on: Jour = Field(description="Le jour de la dépense, du début du suivi à aujourd'hui.")
+
+
+class AvanceDepuisLOperation(Sortie):
+    advance: Avance = Field(description="L'avance notée, confirmée : elle se retire du prochain virement.")
+    operation: Operation = Field(description="L'opération, validée « pour le foyer ».")
+
+
+class ProblemeDejaPassee(ProblemDetails, Sortie):
+    """Le `409` de « Pas deux fois » : `deja_passee` dit le jour où la charge est passée sur le joint."""
+
+    paid_on: Jour | None = Field(None, description="Présent pour `deja_passee`.")

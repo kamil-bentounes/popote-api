@@ -1666,6 +1666,14 @@ def _reponse_pour_le_foyer_rendue(monde: Monde, reponse: httpx.Response) -> None
     assert reponse.json()["operation"]["id"] == str(monde.perso)
 
 
+def _avance_sans_budget_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Le plan de chaque foyer est un brouillon : le refus est le sien, et rien de l'opération ne passe. Le
+    # périmètre, budget posé, est éprouvé dans `tests/integration/test_budget_avances_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plan_non_pose"
+    assert str(monde.perso) not in reponse.text
+
+
 def _reponse_au_lien_rendue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["id"], reponse.json()["label"]["kind"]) == (str(monde.lien), "transfer_to_joint")
@@ -2859,6 +2867,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reponse_pour_le_foyer_rendue,
         _operation_introuvable,
         lambda _: {"answer": "no"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/household-advances"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.perso}/household-advances",
+        _avance_sans_budget_pose,
+        _avance_sans_budget_pose,
+        lambda monde: {
+            "charge_id": str(monde.charge),
+            "kind": "fixed",
+            "amount": {"amount_cents": 1800, "currency": "EUR"},
+            "incurred_on": "2026-12-03",
+        },
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/operations/{id}/transfer-link-answers"): Cas(
