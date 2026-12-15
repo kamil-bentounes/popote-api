@@ -221,7 +221,8 @@ async def _recompose(base: Base, household: UUID, person: UUID, block: Mapping[s
         "repas que le bloc demande (`meal`, du jour du bloc). Le serveur recompose le récapitulatif sans "
         "modèle, le plat prévu relu du planning, et rend sa version suivante. Une ligne qui n'est pas dans "
         "le bloc, ou un bloc qui n'est pas un récapitulatif : `422 action_hors_liste` ; plus aucune ligne : "
-        "`422 bloc_vide` (abandonner le bloc pour ne rien noter)."
+        "`422 bloc_vide` (abandonner le bloc pour ne rien noter). Une modification qui ne change rien (ni "
+        "repas, ni ligne, ou une ligne sans rien à changer) : `422 donnees_invalides`, la version reste."
     ),
     response_model=Block,
     responses={

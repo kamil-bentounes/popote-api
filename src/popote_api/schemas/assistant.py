@@ -402,18 +402,34 @@ class LineCorrection(Entree):
     kcal: int | None = Field(default=None, ge=0, le=MAX_KCAL)
     protein_g: float | None = Field(default=None, ge=0, le=MAX_PROTEIN_G, allow_inf_nan=False)
 
+    @model_validator(mode="after")
+    def _changes_something(self) -> "LineCorrection":
+        if not self.remove and self.quantity is None and self.kcal is None and self.protein_g is None:
+            raise ValueError("une correction retire la ligne ou change sa quantité ou ses valeurs")
+        return self
+
 
 class BlockModification(Entree):
     version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
     meal: Repas | None = Field(
         default=None, description="Le repas du récapitulatif, quand il le demande ou qu'il faut le changer."
     )
-    lines: list[LineCorrection] = Field(max_length=MAX_LINES, description="Une correction par ligne au plus.")
+    lines: list[LineCorrection] = Field(
+        max_length=MAX_LINES,
+        description="Une correction par ligne au plus ; vide seulement quand `meal` est donné.",
+    )
 
     @model_validator(mode="after")
     def _one_correction_per_line(self) -> "BlockModification":
         if len({line.id for line in self.lines}) != len(self.lines):
             raise ValueError("une ligne ne se corrige qu'une fois par modification")
+        return self
+
+    @model_validator(mode="after")
+    def _corrects_something(self) -> "BlockModification":
+        # Sans rien à corriger, la version suivante ne ferait que périmer celle que l'écran tient.
+        if self.meal is None and not self.lines:
+            raise ValueError("une modification donne le repas ou corrige une ligne")
         return self
 
 
