@@ -163,3 +163,36 @@ def test_les_pages_suivent_l_ordre_des_courantes_sans_sauter_ni_repeter() -> Non
         "La Banque Postale",
         *(f"Banque {rang:02d}" for rang in range(6)),
     ]
+
+
+def test_les_caisses_sans_groupe_d_une_banque_courante_tiennent_en_une_entree() -> None:
+    # Le prestataire en production rend `group` nul pour chaque caisse : chacune prenait le rang de sa banque,
+    # et 40 caisses du Crédit Agricole repoussaient BNP Paribas au 41e rang.
+    liste = (
+        banque("Crédit Agricole Alpes Provence"),
+        banque("Crédit Agricole Alsace Vosges"),
+        banque("Caisse d'Epargne CEPAC"),
+        banque("Caisse d'Epargne Bretagne Pays de Loire"),
+        banque("Société Générale Professionnels"),
+        banque("BNP Paribas"),
+        banque("Banque d'exemple"),
+    )
+    assert [(e.name, e.group, e.entities_count) for e in entrees(liste, groupe=None, recherche=None)] == [
+        ("Crédit Agricole", "Crédit Agricole", 2),
+        ("BNP Paribas", None, 1),
+        ("Société Générale Professionnels", None, 1),
+        ("Caisse d'Épargne", "Caisse d'Épargne", 2),
+        ("Banque d'exemple", None, 1),
+    ]
+    assert noms(entrees(liste, groupe="Crédit Agricole", recherche=None)) == [
+        "Crédit Agricole Alpes Provence",
+        "Crédit Agricole Alsace Vosges",
+    ]
+    assert noms(entrees(liste, groupe=None, recherche="cepac")) == ["Caisse d'Épargne"]
+
+
+def test_une_caisse_sans_groupe_rejoint_le_groupe_que_le_prestataire_donne_a_sa_banque() -> None:
+    liste = (banque("Crédit Agricole Alpes", "Crédit Agricole"), banque("Crédit Agricole Midi"))
+    assert [(e.name, e.entities_count) for e in entrees(liste, groupe=None, recherche=None)] == [
+        ("Crédit Agricole", 2)
+    ]
