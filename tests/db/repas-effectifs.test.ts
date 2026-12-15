@@ -290,6 +290,17 @@ describe('« passé » et « à noter » (D17 : le midi à 15 h, le soir à minu
     await c.query(`update public.user_profile set created_at = '2026-11-18T19:00:00+01:00' where id = $1`, [lea])
     expect(await aRattraper(MAINTENANT, lea)).toEqual([])
   }))
+
+  it('un jour que je marque « je ne note pas ce jour » n’a plus rien à noter, pour moi seulement', () =>
+    annule(async () => {
+      await c.query(`insert into public.day_not_noted (person_id, day, created_at) values ($1, '2026-11-17', $2)`,
+        [sam.userId, MAINTENANT])
+      const aNoter = (await effectifs('2026-11-16', '2026-11-17')).filter(r => r.needs_noting)
+      expect(aNoter.map(r => `${r.person_id === lea ? 'Léa' : 'Sam'} ${r.day} ${r.meal}`).sort()).toEqual([
+        'Léa 2026-11-16 dejeuner', 'Léa 2026-11-16 diner', 'Léa 2026-11-17 dejeuner', 'Léa 2026-11-17 diner',
+        'Sam 2026-11-16 dejeuner', 'Sam 2026-11-16 diner',
+      ])
+    }))
 })
 
 describe('le rattrapage : `repas_a_rattraper` (bulle 4 et S4, D22)', () => {

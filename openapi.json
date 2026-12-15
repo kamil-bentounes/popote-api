@@ -16104,7 +16104,7 @@
         "description": "Le repas d'un membre, lu sur sa case ; une case qui n'existe pas encore est rendue en version 0.",
         "properties": {
           "needs_noting": {
-            "description": "Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté, fini après l'arrivée de la personne au foyer.",
+            "description": "Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté, fini après l'arrivée de la personne au foyer, d'un jour qu'elle n'a pas marqué « je ne note pas ce jour ».",
             "title": "Needs Noting",
             "type": "boolean"
           },
