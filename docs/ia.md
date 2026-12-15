@@ -1130,8 +1130,8 @@ la main (`domain/recipes/reading.py`) et les référentiels.
 
 | Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
 |---|---|---|---|---|
-| `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v2.md` |
-| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v4.md` |
+| `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v3.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v5.md` |
 
 - **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
   donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
@@ -1144,10 +1144,12 @@ la main (`domain/recipes/reading.py`) et les référentiels.
   est « trop grande », jamais tronquée. Une page qui publie sa recette (JSON-LD) se lit sans modèle.
 - **Inventer** : l'envie, la recette à ajuster et les titres déjà proposés partent comme des données ; le périmètre
   (`fridge`, `plus3`, `free`) et les aliments du stock (60 au plus, s'il le demande) sont écrits par le serveur. Le
-  modèle rend un titre, des lignes et des étapes en mots, pour 4 parts. Le serveur les lit, puis les juge
+  modèle rend un titre, des lignes et des étapes en mots, pour 4 parts ; ses nombres décimaux prennent la virgule
+  (`written_by_model`). Le serveur les lit, puis les juge
   (`domain/recipes/invention.py`) : lecture complète, aucun allergène du foyer ni aliment à l'allergène inconnu, aucun
   aliment hors du périmètre, parts vraisemblables. Une recette qui ne tient pas est **redemandée une fois**, avec la
-  raison écrite par le serveur, puis refusée (`409 invention_non_tenue`). Ses étapes passent les bornes « à vérifier »
+  raison écrite par le serveur (une lecture incomplète cite, comme une donnée du modèle, la première ligne ou étape
+  qu'il n'a pas pu lire), puis refusée (`409 invention_non_tenue`). Ses étapes passent les bornes « à vérifier »
   (`domain/recipes/plausibility.py` : four de 50 à 300 °C, cuisson minimale d'une volaille, d'un porc, d'un haché,
   d'un poisson ou d'un œuf…) : une étape hors bornes demande un regard avant de garder.
 - **Les allergies ne partent jamais.** Le serveur les lit par `public.cuisiner_allergies_du_foyer()` (0500) et juge
@@ -1590,7 +1592,7 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
-- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v4.md`) : le graphe
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v5.md`) : le graphe
   `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
   recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
   allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et

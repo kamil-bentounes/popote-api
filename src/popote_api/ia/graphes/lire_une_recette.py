@@ -41,7 +41,7 @@ from popote_api.infra.photos import PreparedPhoto
 
 GRAPH: Final = "lire_une_recette"
 NODE: Final = "cuisiner_lire"  # sa tâche, `lire_recette_texte`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire.v2.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire.v3.md"
 PHOTO_NODE: Final = "cuisiner_lire_photo"
 PHOTO_TASK: Final = "lire_recette_photo"
 PHOTO_PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire_photo.v1.md"

@@ -748,7 +748,7 @@
       "verb": "mixer",
       "appliance_type": "blender",
       "base_minutes": 2,
-      "load_type": "passif",
+      "load_type": "actif",
       "scaling": "constant"
     },
     {

@@ -93,12 +93,10 @@ QUANTITE_HORS_DOMAINE: Final = (
 )
 ENERGIE_HORS_DOMAINE: Final = "Plus de 10 000 kcal en tout."
 HABITUDE_INTROUVABLE: Final = "Cette habitude n'existe pas."
-HABITUDE_PERIMEE: Final = (
-    "Cette habitude a changé depuis que vous l'avez lue : relisez-la avant de réessayer."
-)
+HABITUDE_PERIMEE: Final = "Cette habitude a changé depuis que tu l'as lue : relis-la avant de réessayer."
 HABITUDE_OBSOLETE: Final = (
     "Un aliment de cette habitude a été retiré, a changé d'unité ou de poids, ou la porte au-delà de "
-    "10 000 kcal : enregistrez-la de nouveau."
+    "10 000 kcal : enregistre-la de nouveau."
 )
 POPOTE_AU_REPOS: Final = "Popote se repose : pas de dosage pour l'instant."
 

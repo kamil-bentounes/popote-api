@@ -20,6 +20,7 @@ from popote_api.ia.evals.jeux import load_dataset
 ROOT: Final = Path(__file__).parents[3]
 sys.path.insert(0, str(ROOT / "evals" / "ia" / "fabrique"))
 
+import commons  # noqa: E402
 import tickets  # noqa: E402
 from deformation import photograph  # noqa: E402
 
@@ -29,7 +30,10 @@ ATTRIBUTIONS: Final = ROOT / "evals" / "ia" / "ATTRIBUTIONS.md"
 ADMITTED_LICENSES: Final = frozenset(
     {
         "CC0 1.0",
+        "CC BY 2.0",
+        "CC BY 3.0",
         "CC BY 4.0",
+        "CC BY-SA 2.0",
         "CC BY-SA 3.0",
         "CC BY-SA 4.0",
         "ODbL 1.0",
@@ -241,6 +245,10 @@ def test_chaque_jeu_a_fichiers_cite_ses_sources_sous_une_licence_admise() -> Non
 
     assert with_files <= {name for name, rows in sections.items() if rows}
     assert {name: refused for name, rows in sections.items() if (refused := _refused(rows))} == {}
+
+
+def test_chaque_licence_que_commons_retient_est_admise() -> None:
+    assert set(commons.LICENSES.values()) <= ADMITTED_LICENSES
 
 
 @pytest.mark.parametrize(

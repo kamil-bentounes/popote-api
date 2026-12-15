@@ -137,6 +137,7 @@ class Turn:
     saver: InMemorySaver = field(default_factory=InMemorySaver)
     effects: Effects = field(default_factory=Effects)
     events: list[Any] = field(default_factory=list)
+    last_turn: UUID | None = None
 
     @property
     def branches(self) -> Mapping[Route, Branch]:
@@ -161,9 +162,10 @@ class Turn:
             routing_timeout=self.routing_timeout,
             branch_timeout=self.branch_timeout,
         )
+        self.last_turn = uuid4()
         context = TurnContext(
             thread=thread,
-            turn=uuid4(),
+            turn=self.last_turn,
             person=person,
             household=HOUSEHOLD,
             viewer=Viewer(household=HOUSEHOLD, is_owner=False, other_member=OTHER),
@@ -523,8 +525,10 @@ async def test_une_copie_de_controle_differente_leve_une_alerte_et_refuse_le_tou
 # --- La conclusion ----------------------------------------------------------------------------------------
 
 
-async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse() -> None:
-    state = await Turn(router=Router([route("repondre")])).play("qu'est-ce que je mange ce soir ?")
+async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse_et_son_tour() -> None:
+    turn = Turn(router=Router([route("repondre")]))
+
+    state = await turn.play("qu'est-ce que je mange ce soir ?")
 
     assert state["issue"] == "repondu"
     assert state["messages"] == [
@@ -533,6 +537,7 @@ async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse(
             "at": STARTED_AT.isoformat(),
             "segments": [{"t": "txt", "v": "qu'est-ce que je mange ce soir ?"}],
             "block_ref": None,
+            "turn_id": None,
             "action": None,
         },
         {
@@ -540,6 +545,7 @@ async def test_un_tour_complet_ajoute_le_message_de_la_personne_puis_la_reponse(
             "at": STARTED_AT.isoformat(),
             "segments": [{"t": "txt", "v": "réponse de repondre"}],
             "block_ref": None,
+            "turn_id": str(turn.last_turn),
             "action": None,
         },
     ]

@@ -44,7 +44,7 @@ from popote_api.ia.evals.banque import Banking
 from popote_api.ia.evals.cadence import SHARE_OF_DAY, Cadence
 from popote_api.ia.evals.dialogue import ChargesDialogue
 from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, estimate_microusd, estimate_units, run
-from popote_api.ia.evals.image import Labeling, ReceiptReading
+from popote_api.ia.evals.image import FridgeReading, Labeling, PhotoInjection, ReceiptReading
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import (
     MEDIA_ROOT,
@@ -86,6 +86,8 @@ _MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Su
     "dialogue_charges": lambda media, prompt, config: ChargesDialogue(prompt),
     "etiquette": lambda media, prompt, config: Labeling(media, prompt),
     "ticket": lambda media, prompt, config: ReceiptReading(media, prompt),
+    "frigo": lambda media, prompt, config: FridgeReading(media, prompt),
+    "injection_photo": lambda media, prompt, config: PhotoInjection(media, prompt),
     "juge": lambda media, prompt, config: Grading(prompt),
     "inventer": lambda media, prompt, config: Inventing(prompt),
     "preferences": lambda media, prompt, config: AllergenSafety(prompt),

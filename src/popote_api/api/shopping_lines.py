@@ -203,9 +203,10 @@ async def uncheck_shopping_line(
         "L'article devient une ligne à acheter, dans le rayon deviné de son nom : un nom courant prend "
         "son nom de liste (« sopalin » : « Essuie-tout », en entretien), sinon le rayon d'un aliment du même "
         "nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un "
-        "article déjà à acheter rend `200` `already_on_list` ; un article pris ou retiré revient à acheter, "
-        "avec cette quantité. `id` identifie le geste : renvoyé, même sous une autre clé d'idempotence, il "
-        "n'ajoute rien de plus."
+        "article déjà à acheter rend `200` `already_on_list`, comme un article qu'un menu demande encore "
+        "sous ce nom, au singulier comme au pluriel (« courgettes » : la ligne « Courgette ») ; un article "
+        "pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé, même sous "
+        "une autre clé d'idempotence, il n'ajoute rien de plus."
     ),
     status_code=201,
     response_model=AddedLine,

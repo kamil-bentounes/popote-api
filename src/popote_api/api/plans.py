@@ -254,38 +254,58 @@ async def set_cooking_crew(
     cooks = [cook.model_dump(mode="json") for cook in change.cooks]
     appliances = [appliance.model_dump(mode="json") for appliance in change.appliances]
     result = await _set_crew(member, (session_id, version, Jsonb(cooks), Jsonb(appliances)))
-    if result["status"] == "version_perimee":
-        raise Probleme(
-            412,
-            "precondition_echouee",
-            "L'équipage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
-            headers={"ETag": etag_de_version(result["version"])},
-        )
+    match result["status"]:
+        case "ok":
+            pass
+        case "version_perimee":
+            raise Probleme(
+                412,
+                "precondition_echouee",
+                "L'équipage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+                headers={"ETag": etag_de_version(result["version"])},
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "La cuisine est lancée ou la session est close : l'équipage ne change plus.",
+                extensions={"state": result["state"]},
+            )
+        case status:
+            msg = f"Statut inattendu de la base : {status}."
+            raise RuntimeError(msg)
     crew = await _crew(member, session_id)
     response.headers["ETag"] = etag_de_version(crew.version)
     return crew
 
 
 async def _set_crew(member: MembreDuFoyer, parameters: tuple[Any, ...]) -> dict[str, Any]:
+    """La réponse de `cuisiner_pose_l_equipage`, ses refus communs (`REFUSALS`) levés."""
     curseur = member.personne.curseur
     await curseur.execute(SET_CREW, parameters)
     row = await curseur.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
-    status = result["status"]
-    if status in REFUSALS:
-        raise REFUSALS[status]
-    if status == "session_etat_incompatible":
-        raise Probleme(
-            409,
-            "session_etat_incompatible",
-            "La cuisine est lancée ou la session est close : l'équipage ne change plus.",
-            extensions={"state": result["state"]},
-        )
-    if status not in {"ok", "version_perimee"}:
-        msg = f"Statut inattendu de la base : {status}."
-        raise RuntimeError(msg)
+    if result["status"] in REFUSALS:
+        raise REFUSALS[result["status"]]
     return result
+
+
+async def _pose_the_crew_shown(member: MembreDuFoyer, session_id: UUID) -> None:
+    """Un plan demandé sans équipage posé se calcule avec celui que montre `GET …/crew` : la demande le pose,
+    comme l'aurait fait l'écran, dans sa transaction."""
+    crew = await _crew(member, session_id)
+    if crew.source == "session":
+        return
+    cooks = [
+        {"person_id": str(cook.person_id)} if cook.person_id else {"name": cook.name} for cook in crew.cooks
+    ]
+    appliances = [appliance.model_dump(mode="json") for appliance in crew.appliances]
+    result = await _set_crew(member, (session_id, crew.version, Jsonb(cooks), Jsonb(appliances)))
+    if result["status"] == "version_perimee":
+        raise _plan_refused({"status": "entrees_perimees"})
+    if result["status"] != "ok":
+        raise _plan_refused(result)
 
 
 @requests_router.post(
@@ -295,7 +315,8 @@ async def _set_crew(member: MembreDuFoyer, parameters: tuple[Any, ...]) -> dict[
     description=(
         "Pendant les courses ou une fois la session prête : met en file le calcul du plan des entrées "
         "actuelles (menu, équipage) et rend `202` avec le travail et son adresse (`Location`), à relire "
-        "jusqu'à `done`. Une demande pendant qu'un calcul des mêmes entrées est en file ou en cours rend ce "
+        "jusqu'à `done`. Sans équipage posé, la demande pose d'abord celui que montre `GET …/crew`. "
+        "Une demande pendant qu'un calcul des mêmes entrées est en file ou en cours rend ce "
         "travail-là. Si le plan courant répond déjà aux entrées : `200` avec sa version, sans calcul. "
         "`409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; "
         "`409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` "
@@ -325,6 +346,7 @@ async def request_cooking_plan(
     session_id: Annotated[UUID, Path(alias="id")],
     demand: PlanRequest,
 ) -> PlanJob | JSONResponse:
+    await _pose_the_crew_shown(member, session_id)
     curseur = member.personne.curseur
     await curseur.execute(EPOCH, (session_id,))
     session = await curseur.fetchone()

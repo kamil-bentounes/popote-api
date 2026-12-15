@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from _client import application_de_test, client_de, cookie
+from _client import NOM_DU_COOKIE, application_de_test, client_de, cookie
 from _connexions import DSN_API, DSN_API_DISTANT
 from _fabrique import Fabrique, jeton_et_empreinte
 from fastapi import APIRouter, HTTPException
@@ -325,3 +325,47 @@ async def test_une_fois_la_session_validee_les_refus_de_la_route_gardent_leur_st
         absent_ = await client.get("/api/v1/essai/absent", headers=entetes)
     assert (mauvais_type.status_code, mauvais_type.json()["code"]) == (422, "donnees_invalides")
     assert (absent_.status_code, absent_.json()["code"]) == (404, "introuvable")
+
+
+async def test_un_refus_d_avant_la_session_garde_son_statut_quand_le_cookie_ouvre_une_session(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique
+) -> None:
+    """FastAPI lit le JSON et le routeur répond avant la dépendance : un `401` dirait à une personne
+    connectée qu'elle ne l'est plus, et le front la déconnecterait."""
+    entetes = cookie(fabrique.session(fabrique.personne(fabrique.foyer()).id))
+    ecriture = entetes | {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+    json_casse = ecriture | {"Content-Type": "application/json"}
+    async with client_de(application_de_test(base, monkeypatch, routeur)) as client:
+        casse = await client.post("/api/v1/essai/ecrit", content=b"{pas du json", headers=json_casse)
+        inconnue = await client.get("/api/v1/essai/inconnue", headers=entetes)
+        methode = await client.delete("/api/v1/essai/ecrit", headers=ecriture)
+    assert (casse.status_code, casse.json()["code"]) == (422, "donnees_invalides")
+    assert [erreur["pointer"] for erreur in casse.json()["errors"]] == [""]
+    assert (inconnue.status_code, inconnue.json()["code"]) == (404, "introuvable")
+    assert (methode.status_code, methode.headers["allow"]) == (405, "POST")
+
+
+async def test_un_refus_d_avant_la_session_reste_un_401_sans_session_ouverte(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique
+) -> None:
+    fermee = fabrique.session(fabrique.personne(fabrique.foyer()).id, revoquee=True)
+    jeton_invente, _ = jeton_et_empreinte()
+    origine = {
+        "Origin": "http://localhost:5173",
+        "X-Popote-Client": "web",
+        "Content-Type": "application/json",
+    }
+    cookies = {
+        "aucun": {},
+        "invente": {"Cookie": f"{NOM_DU_COOKIE}={jeton_invente}"},
+        "mal_forme": {"Cookie": f"{NOM_DU_COOKIE}=pas-un-jeton"},
+        "fermee": cookie(fermee),
+    }
+    async with client_de(application_de_test(base, monkeypatch, routeur)) as client:
+        statuts = {
+            nom: (await client.post("/api/v1/essai/ecrit", content=b"{pas", headers=c | origine)).json()[
+                "code"
+            ]
+            for nom, c in cookies.items()
+        }
+    assert statuts == dict.fromkeys(cookies, "pas_de_session")

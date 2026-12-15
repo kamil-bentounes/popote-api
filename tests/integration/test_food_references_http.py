@@ -1,7 +1,8 @@
 """`GET /api/v1/food-references` de bout en bout : accents, préfixes, ordre, bornes, cache. Données inventées.
 
 Chaque test pose ses aliments sous un mot inventé de consonnes seules (ni s, ni t, ni x, ni z) : le
-radicaliseur français le laisse tel quel, et la recherche ne trouve que les lignes du test.
+radicaliseur français le laisse tel quel, et la recherche ne trouve que les lignes du test. Un nom réel tapé
+avec lui trouve aussi le référentiel, après les lignes du test, qui ont tous les mots.
 """
 
 import secrets
@@ -68,25 +69,51 @@ async def _noms(
 async def test_les_accents_et_la_casse_ne_comptent_ni_dans_le_nom_ni_dans_la_recherche(
     application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
 ) -> None:
-    aliments(f"Crème fraîche {mot}", f"PATES {mot}")
-    assert await _noms(application, entetes, q=f"creme FRAICHE {mot}") == [f"Crème fraîche {mot}"]
-    assert await _noms(application, entetes, q=f"pâtes {mot}") == [f"PATES {mot}"]
+    # Le mot seul, plus court, passerait d'abord si un mot accentué n'était pas trouvé.
+    aliments(f"Crème fraîche {mot}", f"PATES {mot}", mot)
+    assert (await _noms(application, entetes, q=f"creme FRAICHE {mot}"))[0] == f"Crème fraîche {mot}"
+    assert (await _noms(application, entetes, q=f"pâtes {mot}"))[0] == f"PATES {mot}"
 
 
 async def test_une_ligature_tapee_trouve_le_nom_ecrit_en_deux_lettres(
     application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
 ) -> None:
-    aliments(f"Oeuf dur {mot}", f"Boeuf {mot}")
-    assert await _noms(application, entetes, q=f"Œuf {mot}") == [f"Oeuf dur {mot}"]
-    assert await _noms(application, entetes, q=f"bœuf {mot}") == [f"Boeuf {mot}"]
+    aliments(f"Oeuf dur {mot}", f"Boeuf {mot}", mot)
+    assert (await _noms(application, entetes, q=f"Œuf {mot}"))[0] == f"Oeuf dur {mot}"
+    assert (await _noms(application, entetes, q=f"bœuf {mot}"))[0] == f"Boeuf {mot}"
 
 
-async def test_chaque_mot_tape_est_un_debut_de_mot_et_tous_doivent_se_trouver(
+async def test_chaque_mot_tape_est_un_debut_de_mot(
     application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
 ) -> None:
-    aliments(f"Courgette crue {mot}", f"Courge {mot}", f"Concombre {mot}")
-    assert await _noms(application, entetes, q=f"courg {mot}") == [f"Courge {mot}", f"Courgette crue {mot}"]
-    assert await _noms(application, entetes, q=f"courg cru {mot[:6]}") == [f"Courgette crue {mot}"]
+    aliments(f"{mot}ette crue", f"{mot}e", "Concombre")
+    assert await _noms(application, entetes, q=mot) == [f"{mot}e", f"{mot}ette crue"]
+
+
+async def test_les_noms_qui_ont_le_plus_de_mots_tapes_passent_d_abord(
+    application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
+) -> None:
+    # « fromage râpé » ne trouvait que le seul nom qui avait les deux mots. Aucun de ces noms n'est assez
+    # proche de la recherche pour que la lecture d'une ligne le rattache sans demander.
+    second, third, fourth = mot[::-1], mot[1:] + mot[0], mot[2:] + mot[:2]
+    aliments(f"Spécialité {mot} ou {second} {third}", f"{second} {third} {fourth}", mot)
+    assert await _noms(application, entetes, q=f"{mot} {second} {third}") == [
+        f"Spécialité {mot} ou {second} {third}",
+        f"{second} {third} {fourth}",
+        mot,
+    ]
+
+
+async def test_un_nom_qui_commence_par_le_mot_entier_passe_avant_un_debut_de_mot(
+    application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
+) -> None:
+    # « lait » rendait « Laitue, crue » avant « Lait écrémé, UHT », plus long.
+    aliments(f"{mot}ue, crue", f"{mot} écrémé, UHT", f"{mot}, entier")
+    assert await _noms(application, entetes, q=mot) == [
+        f"{mot}, entier",
+        f"{mot} écrémé, UHT",
+        f"{mot}ue, crue",
+    ]
 
 
 async def test_le_nom_qui_commence_par_la_recherche_passe_d_abord_puis_le_plus_court(
@@ -122,6 +149,41 @@ async def test_un_aliment_rend_son_identifiant_et_son_nom(
     [aliment_id] = aliments(f"Poireau {mot}")
     reponse = await application.get(URL, params={"q": mot}, headers=entetes)
     assert reponse.json() == {"items": [{"id": str(aliment_id), "name": f"Poireau {mot}"}]}
+
+
+# Le référentiel semé (`npm run seed`) : les mots de tous les jours de l'essai du 14/12 (#1198).
+@pytest.mark.parametrize(
+    ("q", "en_tete"),
+    [
+        ("crème fraîche", "Crème de lait"),
+        ("crème liquide", "Crème de lait"),
+        ("crème", "Crème de lait"),
+        ("farine", "Farine de blé"),
+        ("oeufs", "Oeuf, cru"),
+    ],
+)
+async def test_un_mot_de_tous_les_jours_trouve_d_abord_l_aliment_que_la_ligne_reconnaitrait(
+    application: httpx.AsyncClient, entetes: dict[str, str], q: str, en_tete: str
+) -> None:
+    noms = await _noms(application, entetes, q=q)
+    assert noms[0].startswith(en_tete), noms
+    assert len(set(noms)) == len(noms) <= 20
+
+
+async def test_limit_compte_aussi_les_aliments_reconnus(
+    application: httpx.AsyncClient, entetes: dict[str, str]
+) -> None:
+    assert await _noms(application, entetes, q="oeufs", limit=1) == ["Oeuf, cru"]
+
+
+async def test_un_aliment_retire_ou_renomme_ne_se_trouve_plus(
+    application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, fabrique: Fabrique, mot: str
+) -> None:
+    [retire, renomme] = aliments(mot, f"{mot}e")
+    assert await _noms(application, entetes, q=mot) == [mot, f"{mot}e"]
+    fabrique.admin.execute("delete from public.food where id = %s", (retire,))
+    fabrique.admin.execute("update public.food set name = %s where id = %s", (f"{mot}ette", renomme))
+    assert await _noms(application, entetes, q=mot) == [f"{mot}ette"]
 
 
 @pytest.mark.parametrize(

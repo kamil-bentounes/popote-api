@@ -64,6 +64,7 @@ def recipe(number: int, **changes: object) -> Candidate:
         main_food=None,
         stock=(),
         minutes=30,
+        ready_minutes=30,
         protein_grams=None,
         energy_kcal=None,
         liked=False,
@@ -132,8 +133,13 @@ class TestExcluded:
         candidates = [recipe(1, ingredients=with_spinach), recipe(2, ingredients=(Ingredient(RICE, None),))]
         assert first_choices(candidates, context) == [2]
 
-    def test_a_recipe_longer_than_the_time_limit_never_is_offered(self) -> None:
-        candidates = [recipe(1, minutes=31), recipe(2, minutes=30), recipe(3, minutes=5)]
+    def test_a_recipe_not_ready_within_the_time_limit_never_is_offered(self) -> None:
+        # Une terrine : 4 min pour toi, mais 3 h 16 en tout (bain-marie, puis au frais).
+        candidates = [
+            recipe(1, minutes=4, ready_minutes=196),
+            recipe(2, minutes=10, ready_minutes=30),
+            recipe(3, minutes=5, ready_minutes=5),
+        ]
         assert first_choices(candidates, filtered(max_minutes=30)) == [3, 2]
 
     def test_without_known_allergies_nothing_is_filtered(self) -> None:
@@ -323,8 +329,8 @@ class TestReasons:
     def test_freezes_well(self) -> None:
         assert self.reason(recipe(1, freezable=True)) == FreezesWell()
 
-    def test_otherwise_its_minutes(self) -> None:
-        assert self.reason(recipe(1, minutes=45, freezable=False)) == Quick(45)
+    def test_otherwise_the_time_it_is_ready_in(self) -> None:
+        assert self.reason(recipe(1, minutes=4, ready_minutes=196, freezable=False)) == Quick(196)
 
 
 class TestAllFreeze:
