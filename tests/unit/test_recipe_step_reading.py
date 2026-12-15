@@ -134,3 +134,17 @@ def test_un_verbe_en_er_ne_se_lit_pas_dans_le_nom_qui_porte_son_radical(reader: 
 
     assert (step.verb, step.appliance, step.nature) == ("verser", None, StepNature.HANDS)
     assert reader.read("Faites gratiner 10 min.").verb == "gratiner"
+
+
+def test_le_verbe_de_tete_l_emporte_sur_un_participe_qui_le_suit(reader: StepReader) -> None:
+    """« cuit » décrit le cabillaud, « Mixez » est le geste : deux verbes à appareil en tête de phrase, le
+    premier écrit est l'impératif."""
+    step = reader.read("Mixez le cabillaud cuit avec les pommes de terre.")
+
+    assert (step.verb, step.appliance, step.nature, step.minutes) == (
+        "mixer",
+        "blender",
+        StepNature.HANDS,
+        Decimal(2),
+    )
+    assert reader.read("Faites cuire le riz mixé.").verb == "cuire"

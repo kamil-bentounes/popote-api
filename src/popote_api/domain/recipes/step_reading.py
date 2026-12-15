@@ -10,6 +10,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - une durée, une température ou des grammes ne s'écrivent qu'en chiffres 0 à 9 ;
 - un verbe du référentiel est un texte, pas un motif : ses caractères spéciaux sont échappés ;
 - un verbe en -er ne se lit pas dans le nom qui porte son radical (« plat à gratin » n'est pas « gratiner ») ;
+- deux verbes à appareil en tête de phrase : le premier écrit est le geste (« mixez le cabillaud cuit » est
+  mixer, pas cuire) ;
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue.
 """
@@ -172,7 +174,8 @@ class StepReader:
 
     def _verb(self, folded: str) -> str | None:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
-        puis celui de tête de phrase."""
+        puis celui de tête de phrase. Deux verbes à appareil en tête : le premier écrit est l'impératif, celui
+        qui le suit décrit un aliment (« mixez le cabillaud cuit »)."""
         head = " ".join(re.split(r"\s+", folded)[:_HEAD_WORDS])
         found = [verb for verb in self._verbs if verb.pattern.search(folded)]
         at_head = [verb for verb in found if verb.pattern.search(head)]
@@ -180,7 +183,7 @@ class StepReader:
             (
                 verb
                 for candidates in (
-                    [verb for verb in at_head if verb.uses_appliance],
+                    _in_written_order([verb for verb in at_head if verb.uses_appliance], head),
                     [verb for verb in found if verb.uses_appliance],
                     at_head,
                     found,
@@ -199,6 +202,13 @@ class StepReader:
                 if _catalogue_appliance(row.appliance_type) == written_appliance:
                     return row
         return next((row for row in rows if row.appliance_type is None), rows[0] if rows else None)
+
+
+def _in_written_order(verbs: Iterable[_Verb], text: str) -> list[_Verb]:
+    """Ceux qui se lisent dans `text`, dans l'ordre où ils y sont écrits ; au même endroit, l'ordre reçu (le
+    plus long d'abord)."""
+    positions = [(match.start(), verb) for verb in verbs if (match := verb.pattern.search(text))]
+    return [verb for _, verb in sorted(positions, key=lambda position_and_verb: position_and_verb[0])]
 
 
 def _fold(text: str) -> str:
