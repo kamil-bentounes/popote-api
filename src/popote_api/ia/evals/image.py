@@ -12,7 +12,7 @@ from typing import Annotated, Any, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from popote_api.domain.receipt import Receipt, ReceiptLine, needs_check
-from popote_api.domain.recipes.reading import written_by_transcription
+from popote_api.domain.recipes.reading import without_step_number, written_by_transcription
 from popote_api.ia import etiquette
 from popote_api.ia.adaptateurs.base import Call, Message, ModelClient, Reply, reply
 from popote_api.ia.evals.jeux import BLOCKING_SLICES, Case, Media
@@ -381,7 +381,7 @@ class RecipePhotoReading:
 def _recipe_measures(expected: RecipeExpected, said: lire_une_recette.TranscribedRecipe) -> dict[str, bool]:
     kept = written_by_transcription(said.title, said.servings, said.ingredients, said.steps)
     return reading_measures(expected, kept) | {
-        "etapes": fold(" ".join(kept.steps)) == fold(" ".join(expected.etapes))
+        "etapes": fold(" ".join(kept.steps)) == fold(" ".join(map(without_step_number, expected.etapes)))
     }
 
 
