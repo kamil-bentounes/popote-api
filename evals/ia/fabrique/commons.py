@@ -98,6 +98,9 @@ def photo_of(page: Mapping[str, Any]) -> Photo | None:
 
 def download(photo: Photo) -> bytes:
     content = off.download(photo.url)
+    # Wikimedia ne publie que le SHA-1 du fichier : il dit que l'octet téléchargé est celui qui a été relu,
+    # il ne protège rien. semgrep, qui le refuse partout, est écarté pour cette seule ligne.
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     if hashlib.sha1(content, usedforsecurity=False).hexdigest() != photo.sha1:
         raise ValueError(f"{photo.title} : le fichier n'est plus celui qui a été relu")
     return reduced(content)
