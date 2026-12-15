@@ -134,3 +134,15 @@ def test_un_verbe_en_er_ne_se_lit_pas_dans_le_nom_qui_porte_son_radical(reader: 
 
     assert (step.verb, step.appliance, step.nature) == ("verser", None, StepNature.HANDS)
     assert reader.read("Faites gratiner 10 min.").verb == "gratiner"
+
+
+def test_le_geste_de_tete_passe_avant_un_participe_qui_decrit_l_aliment(reader: StepReader) -> None:
+    """« cuit » qualifie le cabillaud : le geste est de mixer, deux minutes au blender, pas une cuisson."""
+    step = reader.read("Mixez le cabillaud cuit avec les pommes de terre.")
+
+    assert (step.verb, step.appliance, step.minutes, step.nature) == (
+        "mixer",
+        "blender",
+        Decimal(2),
+        StepNature.HANDS,
+    )

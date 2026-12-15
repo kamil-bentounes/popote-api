@@ -10,6 +10,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - une durée, une température ou des grammes ne s'écrivent qu'en chiffres 0 à 9 ;
 - un verbe du référentiel est un texte, pas un motif : ses caractères spéciaux sont échappés ;
 - un verbe en -er ne se lit pas dans le nom qui porte son radical (« plat à gratin » n'est pas « gratiner ») ;
+- en tête de phrase, entre deux verbes à appareil, le premier écrit l'emporte sur un participe qui le
+  suit (« mixez le cabillaud cuit » est un geste au blender, pas une cuisson) ;
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue.
 """
@@ -172,15 +174,18 @@ class StepReader:
 
     def _verb(self, folded: str) -> str | None:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
-        puis celui de tête de phrase."""
+        puis celui de tête de phrase. Entre deux verbes à appareil de tête, le premier écrit gagne :
+        l'impératif ouvre la phrase, un participe qui le suit qualifie l'aliment (« mixez le cabillaud
+        cuit »)."""
         head = " ".join(re.split(r"\s+", folded)[:_HEAD_WORDS])
         found = [verb for verb in self._verbs if verb.pattern.search(folded)]
-        at_head = [verb for verb in found if verb.pattern.search(head)]
+        starts = {verb: match.start() for verb in found if (match := verb.pattern.search(head))}
+        at_head = list(starts)
         chosen = next(
             (
                 verb
                 for candidates in (
-                    [verb for verb in at_head if verb.uses_appliance],
+                    sorted((verb for verb in at_head if verb.uses_appliance), key=starts.__getitem__),
                     [verb for verb in found if verb.uses_appliance],
                     at_head,
                     found,
