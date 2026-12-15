@@ -230,6 +230,22 @@ describe('cocher une ligne (§ 9.2)', () => {
     expect(await lineOf(foodKey(rice))).toMatchObject({ state: 'checked', checked_by: sam.userId })
   }))
 
+  it('la coche d’une session rangée ne s’ajoute pas à celle d’une session ouverte après', rolledBack(async () => {
+    const tomato = await addFood(owner, 'Tomate', 'légumes')
+    const recipe = await addRecipe(owner, sam.householdId, [{ food: tomato, qty: 400, unit: 'g' }])
+    const stored = await addSession(owner, sam.householdId, 'stored', [{ recipe, servings: 4 }], hoursAgo(5))
+    await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, hoursAgo(2)])
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, food_id, label, taken, checked_by, checked_at)
+       values ($1, $2, $3, 'Tomate', '[{"amount": 400, "unit": "g"}]', $4, $5)`,
+      [sam.householdId, foodKey(tomato), tomato, sam.userId, hoursAgo(3)])
+    await menu([{ food: tomato, qty: 300, unit: 'g' }])
+    expect(await checkAs(lea, foodKey(tomato), [{ amount: 300, unit: 'g' }], 1))
+      .toEqual({ status: 'ok', version: 2, ready: [] })
+    expect(await lineOf(foodKey(tomato))).toMatchObject({ state: 'checked', taken: [{ amount: 300, unit: 'g' }],
+      checked_by: lea })
+  }))
+
   it('le dernier article d’une session la rend prête, et le dit', rolledBack(async () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
     const onion = await addFood(owner, 'Oignon', 'légumes')
