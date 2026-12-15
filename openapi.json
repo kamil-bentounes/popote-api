@@ -6283,6 +6283,15 @@
             "title": "Timers",
             "type": "array"
           },
+          "undoable_dones": {
+            "description": "Les clés des « Fait » de la personne qu'« Annuler » réussirait encore (`POST …/gesture-cancellations`) : ni une étape qui en dépend finie, ni donnée à un cuisinier. Vide hors de la cuisson.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Undoable Dones",
+            "type": "array"
+          },
           "waiting_for": {
             "description": "Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan.",
             "items": {
@@ -6307,6 +6316,7 @@
           "timers",
           "finished",
           "forced_finish",
+          "undoable_dones",
           "server_now",
           "sync_token"
         ],

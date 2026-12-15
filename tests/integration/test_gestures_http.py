@@ -14,7 +14,7 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from test_kitchen_cards import cook_ids, step
-from test_kitchen_http import crew
+from test_kitchen_http import crew, read_kitchen
 from test_plan_current_http import household_of
 from test_plan_jobs_http import WRITE
 
@@ -297,6 +297,21 @@ class TestCancellation:
         )
         assert problem["kitchen"]["current"]["step_id"] == "guest_later"
         assert step_state(fabrique, session, "guest")[0] == "done"
+
+    async def test_the_kitchen_offers_to_undo_only_the_dones_that_still_can_be(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # « après » attend la carte du cuisinier sans compte : une fois donnée, ce « Fait » ne s'annule plus.
+        session, _, headers, guest = crew(fabrique)
+        step(fabrique, session, "after", 0, 1, depends_on=("guest",))
+        too_late = await pressed(application, headers, session, target_id="guest", cook_id=str(guest))
+        in_time = await pressed(application, headers, session, target_id="after")
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["undoable_dones"] == [str(in_time)]
+        assert (await cancel(application, headers, session, {"key": str(too_late)})).status_code == 409
 
     async def test_a_paused_session_is_refused_with_its_state(
         self, application: httpx.AsyncClient, fabrique: Fabrique

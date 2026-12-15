@@ -1,4 +1,5 @@
-"""Annuler un « Fait » (spec § 11.2, K11 ; critères 14, 31), par `public.cuisiner_annule_un_fait`.
+"""Annuler un « Fait » (spec § 11.2, K11 ; critères 14, 31), par `public.cuisiner_annule_un_fait`, et les
+« Fait » qu'« Annuler » peut encore défaire, par `public.cuisiner_faits_annulables`.
 
 L'étape redevient à faire tant qu'aucune étape qui en dépend n'a été donnée à un cuisinier ; les minuteurs
 qu'elle avait libérés s'arrêtent. Chaque cas appelle la fonction comme la personne, à l'heure qu'il règle.
@@ -21,6 +22,7 @@ from test_step_done import call, crew, done, steps, written
 pytestmark = pytest.mark.integration
 
 UNDO = "select public.cuisiner_annule_un_fait(%s, %s)"
+UNDOABLE = "select public.cuisiner_faits_annulables(%s)"
 LATER = NOW + timedelta(minutes=1)
 
 
@@ -29,6 +31,11 @@ def undo(
 ) -> dict[str, Any]:
     result: dict[str, Any] = call(fabrique.admin, person, UNDO, session, key, now=now)
     return result
+
+
+def undoable(fabrique: Fabrique, person: UUID, session: UUID, *, now: datetime = LATER) -> set[UUID]:
+    keys: list[UUID] = call(fabrique.admin, person, UNDOABLE, session, now=now)
+    return set(keys)
 
 
 def chopped(fabrique: Fabrique) -> tuple[UUID, UUID, UUID, UUID]:
@@ -214,6 +221,55 @@ class TestTooLate:
         finish(fabrique, session, "serve", state="dropped")
 
         assert undo(fabrique, member, session, key)["status"] == "ok"
+
+
+class TestUndoable:
+    """« Annuler » n'est offert que s'il réussirait (§ 11.2) : la même règle que l'annulation."""
+
+    def test_my_done_is_offered_while_what_follows_waits_another_card(self, fabrique: Fabrique) -> None:
+        session, member, _, key = chopped(fabrique)
+        finish(fabrique, session, "mix")
+
+        assert undoable(fabrique, member, session) == {key}
+
+    def test_a_step_given_behind_it_since_takes_it_back(self, fabrique: Fabrique) -> None:
+        # Critère 31 : « servir » vient d'être donné au cuisinier 2, même pas commencé.
+        session, member, _, key = chopped(fabrique)
+        finish(fabrique, session, "mix", "garnish")
+
+        assert undoable(fabrique, member, session) == set()
+        assert undo(fabrique, member, session, key)["status"] == "annulation_impossible"
+
+    @pytest.mark.parametrize("state", ["done", "skipped"])
+    def test_a_step_finished_behind_it_since_takes_it_back(self, fabrique: Fabrique, state: str) -> None:
+        session, member, _, _ = chopped(fabrique)
+        finish(fabrique, session, "bake", state=state)
+
+        assert undoable(fabrique, member, session) == set()
+
+    def test_only_my_dones_still_standing_are_offered_guest_s_included(self, fabrique: Fabrique) -> None:
+        session, member, guest, key = chopped(fabrique)
+        sauce, mix = uuid4(), uuid4()
+        done(fabrique, member, session, "sauce", key=sauce)
+        done(fabrique, member, session, "mix", key=mix, cook=guest)
+        undo(fabrique, member, session, key)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        assert undoable(fabrique, member, session) == {sauce, mix}
+        assert undoable(fabrique, other, session) == set()
+
+    def test_outside_the_cooking_nothing_is_offered(self, fabrique: Fabrique) -> None:
+        session, member, _, _ = chopped(fabrique)
+        fabrique.admin.execute("update public.cook_session set state = 'paused' where id = %s", (session,))
+
+        assert undoable(fabrique, member, session) == set()
+
+    def test_another_household_reads_nothing(self, fabrique: Fabrique) -> None:
+        session, _, _, _ = chopped(fabrique)
+        stranger = fabrique.personne(fabrique.foyer()).id
+
+        assert undoable(fabrique, stranger, session) == set()
+        assert undoable(fabrique, fabrique.compte(), session) == set()
 
 
 class TestRefusals:
