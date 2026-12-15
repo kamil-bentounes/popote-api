@@ -6,14 +6,14 @@ semaine ; chaque ligne dit d'où viennent ses valeurs et, quand elle vient d'une
 """
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, model_validator
 
-from popote_api.errors import ProblemDetails
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.repas import MealPatch, Quantity
+from popote_api.schemas.repas import MealPatch, Proteines, Quantity
 from popote_api.schemas.semaine import MealSlot
 
 
@@ -26,7 +26,10 @@ class DayLine(Sortie):
     line_id: UUID = Field(description="La part mangée, ou la ligne écrite (l'extra de l'ancienne appli).")
     kind: Literal["portion", "food", "free"]
     provenance: Literal["portion", "known_food", "estimate"] = Field(
-        description="D'où viennent les valeurs : une part, un produit connu, une estimation."
+        description=(
+            "D'où viennent les valeurs : une part, un produit connu, une estimation (une ligne libre, que "
+            "`estimated` dit exacte une fois ses vraies valeurs données)."
+        )
     )
     label: str = Field(description="Tel qu'il a été noté ; celui d'un aliment dit déjà sa quantité.")
     quantity: LineQuantity | None = Field(description="Nulle pour une part, ou si rien n'a été dit.")
@@ -87,10 +90,32 @@ class Day(Sortie):
     server_now: datetime
 
 
+class LineValues(Entree):
+    """Les vraies valeurs d'une ligne libre, aux bornes de sa saisie (`Free`)."""
+
+    kcal: int = Field(ge=0, le=5000)
+    protein_g: Proteines = Field(description="En grammes, au dixième.")
+
+
 class LineChange(Entree):
-    quantity: Quantity = Field(
-        description="En grammes, ou dans l'unité de la ligne (`quantity.unit`) ; 5 kg au plus en tout."
+    """La quantité de la ligne, ou ses vraies valeurs : l'une ou les autres, jamais les deux."""
+
+    quantity: Quantity | None = Field(
+        None, description="En grammes, ou dans l'unité de la ligne (`quantity.unit`) ; 5 kg au plus en tout."
     )
+    values: LineValues | None = Field(
+        None,
+        description=(
+            "« estimé » → « Je les donne » : les vraies valeurs d'une ligne libre, qui n'est plus "
+            "estimée ; sa quantité reste."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _l_une_ou_les_autres(self) -> Self:
+        if (self.quantity is None) == (self.values is None):
+            raise ValeurRefusee("Une quantité ou des valeurs : l'une ou les autres.")
+        return self
 
 
 class LineChanged(Sortie):

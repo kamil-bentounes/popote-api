@@ -24,6 +24,7 @@ from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs import chat_completions
 from popote_api.ia.adaptateurs.base import (
+    OUTPUT_CUT,
     AccessDeniedError,
     AudioChunk,
     Call,
@@ -51,6 +52,7 @@ from popote_api.ia.llm_config import LimitUnit, LimitWindow, ThinkingLevel, mode
 _BASE_URL = "https://api.groq.com"
 _REASONING_EFFORTS = frozenset({ThinkingLevel.LOW, ThinkingLevel.MEDIUM, ThinkingLevel.HIGH})
 _REFUSALS = frozenset({"content_filter"})
+_CUT = "length"
 _INVALID_OUTPUTS = {
     "json_validate_failed": "le JSON rendu ne suivait pas le schéma",
     "tool_use_failed": "l'appel d'outil était mal formé",
@@ -204,6 +206,13 @@ def _chat_request(call: Call) -> dict[str, Any]:
     return request
 
 
+def _check_finish(reason: str | None) -> None:
+    if reason in _REFUSALS:
+        raise RefusalError()
+    if reason == _CUT:
+        raise InvalidOutputError(OUTPUT_CUT)
+
+
 class _Answer:
     """La réponse du modèle : le texte et les appels d'outil, qui arrivent en morceaux dans un flux."""
 
@@ -223,8 +232,7 @@ class _Answer:
         if not chunk.choices:
             return ""
         choice = chunk.choices[0]
-        if choice.finish_reason in _REFUSALS:
-            raise RefusalError()
+        _check_finish(choice.finish_reason)
         self._finished = self._finished or choice.finish_reason is not None
         for piece in choice.delta.tool_calls or ():
             name, arguments = self._tool_calls.get(piece.index, ("", ""))
@@ -241,8 +249,7 @@ class _Answer:
         if not completion.choices:
             return
         choice = completion.choices[0]
-        if choice.finish_reason in _REFUSALS:
-            raise RefusalError()
+        _check_finish(choice.finish_reason)
         self._finished = choice.finish_reason is not None
         self._texts.append(choice.message.content or "")
         for rank, tool_call in enumerate(choice.message.tool_calls or ()):

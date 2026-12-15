@@ -120,7 +120,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   (`QuotaFailure`, `quotaId` en `PerDay`), sinon `transitoire` avec le `RetryInfo` ; `402` → `solde_nul` ;
   `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
-  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé et texte arrêté par `MAX_TOKENS` →
+  `sortie_invalide` (le début d'une réponse coupée, « Je regarde le budget. », a perdu ce qui suivait).
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
 - **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
   foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
@@ -152,7 +153,7 @@ fournisseur. La reconnaissance du SDK et ses hypothèses sont dans [preuves-0.5.
   rejeté par Groq (`json_validate_failed`, `tool_use_failed`) → `sortie_invalide` ; `408`, `413` d'une
   requête plus grosse que la minute, `498` (capacité pleine), `5xx`, délai, coupure, erreur au milieu du
   flux, réponse illisible ou flux sans raison d'arrêt → `transitoire` ; autre `4xx` → `requete` ;
-  `content_filter` → `refus`.
+  `content_filter` → `refus` ; réponse arrêtée par le plafond de sortie (`length`) → `sortie_invalide`.
 
 ## L'adaptateur Cloudflare
 
@@ -536,8 +537,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   alimentaires »). Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
   flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
-  à `naviguer` ; « j'ai mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au
-  secours », à `aider` ; pendant une déclaration de charges, un montant ou une réponse courte, « rien »,
+  à `naviguer`, mais un nom d'écran seul posé en question, « Le budget ? », reste au modèle ; « j'ai
+  mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au secours », à `aider` ; pendant une déclaration de charges, un montant ou une réponse courte, « rien »,
   « c'est tout », à `declarer_charges`, sauf une question), puis la tâche `aiguillage`, qui ne voit que les
   routes dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
   (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
@@ -595,6 +596,9 @@ repas avant la validation.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **Le reste de la journée** (0709, A-8) : l'écran du bloc « + Ajouter » envoie `target.meal = "rest"`. Le
+  récapitulatif s'y note sans plat prévu (« Voici le reste de ta journée »), et un goûter ou une collation n'y
+  sont pas renvoyés au déjeuner et au dîner : c'est leur place.
 - **Le repas de l'autre** (0708, « Rattraper pour Léa ») : `target.person_id` nomme l'autre membre du foyer
   dont l'écran montre le repas (hors du foyer : `404 introuvable`, sans ouvrir de tour). Le récapitulatif
   prend sa part prévue, porte son identifiant (`MealRecap.person_id`, gardé quand le repas change ou se

@@ -285,6 +285,27 @@ async def test_une_question_sur_les_courses_reste_au_modele(demand: str) -> None
     assert len(turn.router.requests) == 1
 
 
+@pytest.mark.parametrize("demand", ["Le budget\u202f?", "Frigo ?"])
+async def test_un_nom_d_ecran_en_question_demande_ce_qu_il_contient(demand: str) -> None:
+    """« Le budget ? », un raccourci de la feuille de Popote, demande où en est le budget : le modèle
+    aiguille, au lieu d'un écran où la personne est peut-être déjà."""
+    turn = Turn(router=Router(replies=[route("repondre")]))
+
+    state = await turn.play(demand)
+
+    assert state["route"] == "repondre"
+    assert len(turn.router.requests) == 1
+
+
+async def test_un_ordre_d_aller_a_un_ecran_en_question_y_mene_sans_aucun_appel() -> None:
+    turn = Turn()
+
+    state = await turn.play("Montre-moi le budget ?")
+
+    assert state["answer"]["action"] == go("/budget", "Budget")
+    assert turn.router.requests == []
+
+
 async def test_un_mot_de_bug_va_a_naviguer_sans_que_la_description_parte_a_un_modele() -> None:
     turn = Turn()
 

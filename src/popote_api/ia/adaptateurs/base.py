@@ -11,7 +11,7 @@ import math
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Final, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -235,6 +235,11 @@ class InvalidOutputError(ModelError):
         super().__init__()
         # Ce qui n'allait pas, sans les valeurs : c'est ce qu'on renvoie au modèle pour la reprise.
         self.feedback = feedback
+
+
+# Une réponse arrêtée par le plafond de sortie n'est pas finie, même si son début se lit bien : « Je regarde
+# le budget. » a perdu l'appel d'outil qui suivait.
+OUTPUT_CUT: Final = "elle a été coupée par le plafond de sortie, fais plus court"
 
 
 class SpeechCutError(ModelError):

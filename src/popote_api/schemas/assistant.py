@@ -11,7 +11,7 @@ from uuid import UUID
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from popote_api.domain.moment import Repas
+from popote_api.domain.moment import Repas, RepasSaisi
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
 from popote_api.ia.blocs import (
@@ -459,7 +459,10 @@ class TurnTarget(Entree):
     """Le moment que l'écran d'accueil affiche quand la personne parle."""
 
     day: date
-    meal: Repas
+    meal: RepasSaisi = Field(
+        description="`rest` : le reste de la journée (le bloc « + Ajouter » du jour), qui n'a jamais de plat "
+        "prévu."
+    )
     portion_id: UUID | None = Field(description="`null` quand aucun plat n'est prévu.")
     person_id: UUID | None = Field(
         None,

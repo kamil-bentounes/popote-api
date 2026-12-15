@@ -2826,7 +2826,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -7514,7 +7515,7 @@
             "type": "number"
           },
           "provenance": {
-            "description": "D'où viennent les valeurs : une part, un produit connu, une estimation.",
+            "description": "D'où viennent les valeurs : une part, un produit connu, une estimation (une ligne libre, que `estimated` dit exacte une fois ses vraies valeurs données).",
             "enum": [
               "portion",
               "known_food",
@@ -14636,15 +14637,31 @@
       },
       "LineChange-Input": {
         "additionalProperties": false,
+        "description": "La quantité de la ligne, ou ses vraies valeurs : l'une ou les autres, jamais les deux.",
         "properties": {
           "quantity": {
-            "$ref": "#/components/schemas/Quantity-Input",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Quantity-Input"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "En grammes, ou dans l'unité de la ligne (`quantity.unit`) ; 5 kg au plus en tout."
+          },
+          "values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineValues"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« estimé » → « Je les donne » : les vraies valeurs d'une ligne libre, qui n'est plus estimée ; sa quantité reste."
           }
         },
-        "required": [
-          "quantity"
-        ],
         "title": "LineChange",
         "type": "object"
       },
@@ -15005,6 +15022,31 @@
         ],
         "title": "LineState",
         "type": "string"
+      },
+      "LineValues": {
+        "additionalProperties": false,
+        "description": "Les vraies valeurs d'une ligne libre, aux bornes de sa saisie (`Free`).",
+        "properties": {
+          "kcal": {
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "protein_g": {
+            "description": "En grammes, au dixième.",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Protein G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kcal",
+          "protein_g"
+        ],
+        "title": "LineValues",
+        "type": "object"
       },
       "LinkReading": {
         "additionalProperties": false,
@@ -15384,7 +15426,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -16110,7 +16153,7 @@
       },
       "MealTarget": {
         "additionalProperties": false,
-        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu.",
+        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu (le reste de la journée n'en a\njamais).",
         "properties": {
           "day": {
             "format": "date",
@@ -16120,7 +16163,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -18216,9 +18260,11 @@
             "type": "array"
           },
           "meal": {
+            "description": "`rest` : le reste de la journée, qui ne prend que des lignes `food` et `free`, sans `part_fate` ; chaque saisie s'y ajoute (`addition`).",
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -18664,7 +18710,7 @@
             "type": "number"
           },
           "provenance": {
-            "description": "D'où viennent les valeurs : une part, un produit connu, une estimation.",
+            "description": "D'où viennent les valeurs : une part, un produit connu, une estimation (une ligne libre, que `estimated` dit exacte une fois ses vraies valeurs données).",
             "enum": [
               "portion",
               "known_food",
@@ -31065,6 +31111,7 @@
             "type": "string"
           },
           "needs": {
+            "description": "Les sessions que la ligne retient encore ; une session qu'elle couvre déjà (cochée, au placard, « Je les ai déjà », « Je repasserai ») n'y est plus.",
             "items": {
               "$ref": "#/components/schemas/SessionNeed"
             },
@@ -34770,9 +34817,11 @@
             "type": "string"
           },
           "meal": {
+            "description": "`rest` : le reste de la journée (le bloc « + Ajouter » du jour), qui n'a jamais de plat prévu.",
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -100269,7 +100318,7 @@
     },
     "/api/v1/meal-lines/{line_id}": {
       "patch": {
-        "description": "Une ligne d'une saisie, pour moi ou pour l'autre membre du foyer, jusqu'à 7 jours en arrière : en grammes, ou dans l'unité de la ligne aux grammes du jour où elle a été notée. Ses valeurs suivent ses grammes (corriger l'aliment depuis ne change pas le repas), et le stock la différence. `If-Match: \"v<line_version>\"` ; version périmée : `412` avec la ligne à jour (`current`). Une part ou une ligne sans quantité : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible`. La réponse porte la ligne, les jauges du jour et le morceau d'« Aujourd'hui ».",
+        "description": "Une ligne d'une saisie, pour moi ou pour l'autre membre du foyer, jusqu'à 7 jours en arrière. `quantity` : en grammes, ou dans l'unité de la ligne aux grammes du jour où elle a été notée ; ses valeurs suivent ses grammes (corriger l'aliment depuis ne change pas le repas), et le stock la différence ; une part ou une ligne sans quantité : `409 ligne_non_modifiable`. `values` (« estimé » → « Je les donne ») : les vraies kcal et protéines d'une ligne libre, qui n'est plus estimée ; un aliment connu : `409 valeurs_connues` ; une part : `409 ligne_non_modifiable`. L'un ou les autres. `If-Match: \"v<line_version>\"` ; version périmée : `412` avec la ligne à jour (`current`). Plus de 7 jours : `422 cible_impossible`. La réponse porte la ligne, les jauges du jour et le morceau d'« Aujourd'hui ».",
         "operationId": "update_meal_line",
         "parameters": [
           {
@@ -100452,7 +100501,7 @@
                 }
               }
             },
-            "description": "`ligne_non_modifiable`, ou un envoi en cours.",
+            "description": "`ligne_non_modifiable`, `valeurs_connues`, ou un envoi en cours.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -100636,7 +100685,7 @@
             "session": []
           }
         ],
-        "summary": "Changer la quantité d'une ligne notée",
+        "summary": "Changer la quantité d'une ligne notée, ou en donner les vraies valeurs",
         "tags": [
           "semaine"
         ]
@@ -110823,7 +110872,7 @@
     },
     "/api/v1/shopping-lines/{line_key}/at-home": {
       "put": {
-        "description": "Au lieu de retirer les recettes qui le demandent : l'article passe dans « Déjà chez toi » pour les sessions que la ligne ne couvre pas encore, sans rien ajouter au placard. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Une ligne déjà dans « Déjà chez toi » rend `200` `already_done` quelle que soit la version ; un article qu'aucune recette ne demande : `409 pas_une_recette` ; une version périmée ou une ligne qui n'est plus à acheter : `409 ligne_changee` ; les deux avec la liste à jour.",
+        "description": "Au lieu de retirer les recettes qui le demandent : l'article passe dans « Déjà chez toi » pour les sessions que la ligne ne couvre pas encore et celles qui l'ont gardée pour plus tard (« J'ai fini », `keep_them`), sans rien ajouter au placard ; le reste gardé quitte la liste. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Une ligne déjà dans « Déjà chez toi » rend `200` `already_done` quelle que soit la version ; un article qu'aucune recette ne demande : `409 pas_une_recette` ; une version périmée ou une ligne qui n'est plus à acheter : `409 ligne_changee` ; les deux avec la liste à jour.",
         "operationId": "have_shopping_line_at_home",
         "parameters": [
           {
@@ -113342,7 +113391,7 @@
         ]
       },
       "put": {
-        "description": "La quantité prise est celle que la personne avait sous les yeux ; l'article entre au placard au lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). Une ligne sans quantité se coche d'une prise vide, rien n'entre au placard ; une ligne `partly` se complète de son reste, à sa version : la prise devient la somme. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Recocher de la même quantité rend `200` `already_done` quelle que soit la version ; une autre quantité, une version périmée ou une ligne qui n'est plus sur la liste : `409 ligne_changee` avec la liste à jour.",
+        "description": "La quantité prise est celle que la personne avait sous les yeux ; l'article entre au placard au lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). Une ligne sans quantité se coche d'une prise vide, rien n'entre au placard ; une ligne `partly` se complète de son reste, à sa version : la prise devient la somme. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Recocher de la même quantité rend `200` `already_done` quelle que soit la version ; une autre quantité, une version périmée, une ligne déjà dans « Déjà chez toi » ou qui n'est plus sur la liste : `409 ligne_changee` avec la liste à jour.",
         "operationId": "check_shopping_line",
         "parameters": [
           {

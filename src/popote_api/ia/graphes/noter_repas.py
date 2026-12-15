@@ -300,7 +300,11 @@ def build_meal_graph(
         turn = runtime.context
         target = meal_target(state["phrase"], turn.target, turn.today)
         eater = turn.target_person or turn.person
-        planned = None if target is None else await finder.planned_dish(turn.person, target, eater=eater)
+        planned = (
+            None
+            if target is None or target.meal == "rest"
+            else await finder.planned_dish(turn.person, target, eater=eater)
+        )
         if target is not None and planned is None:
             # Une part que la personne ne voit pas n'est pas le plat prévu : la cible n'en garde rien.
             target = target.model_copy(update={"portion_id": None})
@@ -350,7 +354,6 @@ def build_meal_graph(
 
 def _meal_name(target: MealTarget, today: date, eater: str | None) -> str:
     """« ton déjeuner d'hier », ou « le déjeuner d'hier de Léa » quand `eater` nomme l'autre membre."""
-    meal = "déjeuner" if target.meal == "lunch" else "dîner"
     match (today - target.day).days:
         case 0:
             when = ""
@@ -358,6 +361,11 @@ def _meal_name(target: MealTarget, today: date, eater: str | None) -> str:
             when = " d'hier"
         case _:
             when = f" de {WEEKDAYS[target.day.weekday()]}"
+    if target.meal == "rest":
+        return (
+            f"le reste de ta journée{when}" if eater is None else f"le reste de la journée{when} de {eater}"
+        )
+    meal = "déjeuner" if target.meal == "lunch" else "dîner"
     return f"ton {meal}{when}" if eater is None else f"le {meal}{when} de {eater}"
 
 
@@ -427,8 +435,10 @@ def meal_branch(
         result = await graph.ainvoke({"demand": state["demand"]}, context=turn, durability="exit")
         if "reply" in result:
             return {"answer": await answer(result, [Segment(t="txt", v=result["reply"])], turn)}
-        segments = _recap_segments(result["recap"], turn)
-        if names_another_moment(state["demand"]):
+        recap: MealRecap = result["recap"]
+        segments = _recap_segments(recap, turn)
+        noted_in_a_meal = recap.target is None or recap.target.meal != "rest"
+        if noted_in_a_meal and names_another_moment(state["demand"]):
             segments = merge([Segment(t="txt", v=ONLY_TWO_MEALS), *segments])
         return {"answer": await answer(result, segments, turn), "pending_block": result["block"]}
 
