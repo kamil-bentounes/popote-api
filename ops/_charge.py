@@ -142,6 +142,9 @@ class Bench:
         )
         return Person(person, base64.urlsafe_b64encode(raw).decode("ascii").rstrip("="))
 
+    def end_sessions(self, person: UUID) -> None:
+        self.connection.execute("delete from public.login_session where person_id = %s", (person,))
+
     def leftovers(self) -> dict[str, int]:
         households, accounts, sessions = self.connection.execute(
             "select (select count(*) from public.household where name like %(foyer)s),"
