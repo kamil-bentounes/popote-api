@@ -1662,7 +1662,9 @@ raison de refus (forme, demande inconnue, périmée, en cours d'échange, autre 
 même `404`. Un `state` hors de la forme `<uuid canonique>.<43 caractères base64url>`, ou dont le secret a une seconde écriture, ne touche ni
 la base ni la banque. La comparaison du secret se fait en base, sur son SHA-256 (`budget_prend_la_demande`), et passe la demande en
 `exchanging` sous un bail de 60 s : un second retour pendant l'échange rend `404`, un retour rejoué après rend l'issue rangée sans second
-échange (D9). Trois temps, jamais deux à la fois : prendre (transaction du rôle `popote_api`), échanger le `code` hors de toute transaction,
+échange (D9). L'issue dit quelle demande elle termine (`account_use`, `purpose`, `supersedes`, migration 0705), rejouée comprise :
+ce que celui qui tient le `state` a lui-même demandé, et rien qu'un refus ne dise. Trois temps, jamais deux à la fois : prendre
+(transaction du rôle `popote_api`), échanger le `code` hors de toute transaction,
 ranger. Ils tournent dans une tâche que l'annulation de la requête n'atteint pas : la route rend `503` après 20 s, la tâche finit et range
 l'issue ou met la session en file de fermeture, de sorte qu'aucune session obtenue n'est perdue : un échec de la base après
 l'échange la met en file de fermeture, à défaut elle est fermée chez le prestataire, et l'arrêt de l'API laisse 35 s aux

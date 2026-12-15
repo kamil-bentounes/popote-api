@@ -18,12 +18,15 @@ MA_PART = {
     "since": "month_start",
 }
 
+REFUSEE = "6f1d2c3b-4a5e-4f60-9a7b-8c9d0e1f2a3b"
+
 # Les faits qui déclenchent chaque rang, du premier au dernier : la bulle (spec § 6) puis la tuile (§ 13).
 BULLE: list[tuple[str, dict[str, Any]]] = [
     ("paused", {"etat": "paused"}),
     ("bank_access_expiring", {"acces": "renew", "jours": 5}),
     ("share_to_confirm", {"part_a_confirmer": True}),
     ("plan_change_to_answer", {"changement_a_repondre": True}),
+    ("proposal_refused", {"refus_a_lire": REFUSEE}),
     ("month_review", {"point": {"month": "2026-10", "months": 1}}),
     ("transfer_due", {"virements": [MA_PART]}),
     ("transfer_announced", {"virements": [{**MA_PART, "state": "announced"}]}),
@@ -84,6 +87,12 @@ def test_la_bulle_d_un_virement_dit_son_montant_son_retard_et_si_l_autre_a_deja_
     bulle = appelle_la_fonction(fabrique, "budget_la_bulle", faits)
     assert (bulle["amount"], bulle["late"], bulle["other_already_paid"], bulle["since"]) == (
         {"amount_cents": 69100, "currency": "EUR"}, True, True, "prepared")  # fmt: skip
+
+
+def test_la_bulle_du_refus_nomme_la_proposition_refusee(fabrique: Fabrique) -> None:
+    bulle = appelle_la_fonction(fabrique, "budget_la_bulle", {"refus_a_lire": REFUSEE})
+    assert (bulle["situation"], bulle["proposal_id"]) == ("proposal_refused", REFUSEE)
+    assert appelle_la_fonction(fabrique, "budget_la_bulle", {})["proposal_id"] is None
 
 
 def test_la_tuile_ne_montre_jamais_de_mise_en_avant_ni_de_montant_hors_virement_et_reste(

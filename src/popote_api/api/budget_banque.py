@@ -129,7 +129,8 @@ def _proposee(entree: annuaire.Entree) -> BanqueProposee:
     summary="Les banques à brancher",
     description=(
         "Les banques du prestataire, un groupe en une entrée (`entities_count` caisses) ; `?group=` liste "
-        "ses caisses. `query` cherche sans accent ni casse. La liste est gardée 24 heures côté API. "
+        "ses caisses. Les banques les plus courantes viennent d'abord, puis les autres par ordre "
+        "alphabétique. `query` cherche sans accent ni casse. La liste est gardée 24 heures côté API. "
         "`503 banque_indisponible` si la banque ne répond pas, `503 banque_non_configuree` si elle n'est pas "
         "configurée."
     ),

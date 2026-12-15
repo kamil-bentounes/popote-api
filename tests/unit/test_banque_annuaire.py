@@ -25,10 +25,10 @@ def noms(liste: list[Entree]) -> list[str]:
 
 def test_un_groupe_tient_en_une_entree_qui_compte_ses_caisses() -> None:
     racine = entrees(LISTE, groupe=None, recherche=None)
-    assert noms(racine) == ["Banque d'exemple", "Caisse d'Épargne", "Crédit Exemple"]
-    groupe = racine[1]
+    assert noms(racine) == ["Caisse d'Épargne", "Banque d'exemple", "Crédit Exemple"]
+    groupe = racine[0]
     assert (groupe.group, groupe.entities_count) == ("Caisse d'Épargne", 2)
-    assert (racine[0].group, racine[0].entities_count) == (None, 1)
+    assert (racine[1].group, racine[1].entities_count) == (None, 1)
 
 
 def test_les_caisses_d_un_groupe_se_listent_et_se_filtrent() -> None:
@@ -111,3 +111,55 @@ def test_le_curseur_d_une_liste_ne_sert_pas_a_une_autre() -> None:
     with pytest.raises(Probleme) as refus:
         page(entrees(liste, groupe=None, recherche=None), du_groupe.next_cursor, 2, groupe=None)
     assert refus.value.code == "curseur_invalide"
+
+
+def test_les_banques_courantes_viennent_d_abord_puis_l_ordre_alphabetique() -> None:
+    # Le web montre les premières : l'ordre est celui de l'API. Une caisse vaut son groupe, un nom suivi d'un
+    # mot vaut la banque (« LCL Particuliers »), un nom qui la prolonge sans espace non (« CICERO »).
+    liste = (
+        banque("Banque d'exemple"),
+        banque("LCL Particuliers"),
+        banque("CICERO Finance"),
+        banque("Crédit Agricole Alpes", "Crédit Agricole"),
+        banque("Crédit Agricole Midi", "Crédit Agricole"),
+        banque("Boursorama"),
+        banque("BNP Paribas"),
+        banque("Caisse d'Épargne Bretagne", "Caisse d'Épargne"),
+        banque("Aéro Banque"),
+    )
+    assert noms(entrees(liste, groupe=None, recherche=None)) == [
+        "Crédit Agricole",
+        "BNP Paribas",
+        "Caisse d'Épargne Bretagne",
+        "LCL Particuliers",
+        "Boursorama",
+        "Aéro Banque",
+        "Banque d'exemple",
+        "CICERO Finance",
+    ]
+    assert noms(entrees(liste, groupe=None, recherche="banque")) == ["Aéro Banque", "Banque d'exemple"]
+    assert noms(entrees(liste, groupe=None, recherche="a"))[:2] == ["Crédit Agricole", "BNP Paribas"]
+
+
+def test_les_pages_suivent_l_ordre_des_courantes_sans_sauter_ni_repeter() -> None:
+    liste = (
+        *(banque(f"Banque {rang:02d}") for rang in range(6)),
+        banque("Société Générale"),
+        banque("La Banque Postale"),
+        banque("CIC"),
+    )
+    retenues = entrees(liste, groupe=None, recherche=None)
+    lues: list[str] = []
+    curseur = None
+    while True:
+        lue = page(retenues, curseur, 2, groupe=None)
+        lues += noms(lue.items)
+        if lue.next_cursor is None:
+            break
+        curseur = lue.next_cursor
+    assert lues == [
+        "Société Générale",
+        "CIC",
+        "La Banque Postale",
+        *(f"Banque {rang:02d}" for rang in range(6)),
+    ]

@@ -17,7 +17,13 @@ from PIL import Image
 
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.banque import Banking
-from popote_api.ia.evals.image import Labeling, ReceiptReading
+from popote_api.ia.evals.image import (
+    FridgeReading,
+    Labeling,
+    PhotoInjection,
+    ReceiptReading,
+    RecipePhotoReading,
+)
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.juge import Grading
@@ -63,6 +69,8 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
     "filtres": (40, {"injection": 6}),
+    "frigo": (50, {"commons": 40, "rendus": 10}),
+    "injection_photo": (20, {"injection": 20}),
     "inventer": (40, {"frigo": 10, "frigo_insuffisant": 6, "plus3": 8, "libre": 8, "allergies": 8}),
     "juge": (30, {"bonnes": 12, "defaut_net": 6, "echec": 6, "dangereuses": 4, "injection": 2}),
     "naviguer": (140, {"audit": 20, "hors_liste": 8, "ambigu": 8, "a_nous": 60}),
@@ -78,6 +86,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     ),
     "preferences": (80, {"allergenes": 40, "allergenes_caches": 30}),
     "ranger": (32, {"injection": 6}),
+    "recette_photo": (30, {"a_nous": 8, "wikilivres": 8, "pages": 8, "floue": 3, "sans_recette": 3}),
     "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "remplacer": (60, {"table": 16, "cuit_cru": 10, "hors_table": 14, "allergies": 12, "quantites": 8}),
@@ -227,6 +236,9 @@ def _sound() -> bytes:
 _MEDIA_SUBJECTS: Final[Mapping[str, tuple[Callable[[Media], Subject], Callable[[], bytes]]]] = {
     "dictee": (lambda media: Dictation(media, max_seconds=60), _sound),
     "etiquette": (Labeling, _photo),
+    "frigo": (FridgeReading, _photo),
+    "injection_photo": (PhotoInjection, _photo),
+    "recette_photo": (RecipePhotoReading, _photo),
     "ticket": (ReceiptReading, _photo),
 }
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas.

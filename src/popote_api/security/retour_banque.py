@@ -36,6 +36,17 @@ journal = logging.getLogger(__name__)
 
 Issue = Literal["received", "refused", "no_accounts"]
 
+
+@dataclass(frozen=True, slots=True)
+class IssueDuRetour:
+    """L'issue, et la demande qu'elle termine : l'écran relance ou annonce le bon parcours (§ 11.6)."""
+
+    issue: Issue
+    account_use: Literal["joint", "personal"]
+    purpose: Literal["new", "renew", "take_over"]
+    supersedes: UUID | None
+
+
 # `<identifiant de la demande, forme canonique>.<32 octets en base64url, sans remplissage>`.
 FORME_DU_STATE: Final = re.compile(
     r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})"
@@ -56,7 +67,7 @@ TERMINE: Final[LiteralString] = (
 ECARTE: Final[LiteralString] = "select public.budget_ecarte_la_demande(%s, %s, %s, %s)"
 
 # Les échanges en cours : une tâche sans référence forte peut être ramassée avant d'avoir fini.
-ECHANGES_EN_COURS: Final[set[asyncio.Task[Issue | None]]] = set()
+ECHANGES_EN_COURS: Final[set[asyncio.Task[IssueDuRetour | None]]] = set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +104,7 @@ def lit_le_state(state: str) -> tuple[UUID, bytes] | None:
     return UUID(forme[1]), secret
 
 
-async def revient(retour: Retour, moyens: Moyens) -> Issue | None:
+async def revient(retour: Retour, moyens: Moyens) -> IssueDuRetour | None:
     """L'issue du retour ; `None` : la demande est introuvable, quelle qu'en soit la raison (un seul `404`).
 
     Lève `BanqueError` (prestataire en panne : la demande reste en `exchanging` jusqu'à la fin de son bail)
@@ -113,7 +124,7 @@ async def revient(retour: Retour, moyens: Moyens) -> Issue | None:
         raise
 
 
-def _journalise_un_echec_sans_temoin(tache: asyncio.Task[Issue | None]) -> None:
+def _journalise_un_echec_sans_temoin(tache: asyncio.Task[IssueDuRetour | None]) -> None:
     """La requête est partie : un échec de la tâche ne remonte plus à personne, le journal le garde."""
     if not tache.cancelled() and (erreur := tache.exception()) is not None:
         journal.warning(
@@ -121,19 +132,31 @@ def _journalise_un_echec_sans_temoin(tache: asyncio.Task[Issue | None]) -> None:
         )
 
 
-async def _traite(demande: UUID, secret: bytes, retour: Retour, moyens: Moyens) -> Issue | None:
+async def _traite(demande: UUID, secret: bytes, retour: Retour, moyens: Moyens) -> IssueDuRetour | None:
     async with moyens.base.connexion() as curseur:
         personne = await _personne_presentee(curseur, retour.jeton_de_session)
         await curseur.execute(PREND, (demande, hashlib.sha256(secret).digest(), personne, moyens.horloge()))
         prise = await _resultat(curseur)
     if prise["status"] != "ok":
         return None
-    if prise["replay"]:
-        return ISSUES[prise["outcome"]]
+    voulue = prise["request"]
+    issue = ISSUES[prise["outcome"]] if prise["replay"] else await _termine(demande, voulue, retour, moyens)
+    if issue is None:
+        return None
+    remplacee = voulue["supersedes_id"]
+    return IssueDuRetour(
+        issue=issue,
+        account_use=voulue["account_use"],
+        purpose=voulue["purpose"],
+        supersedes=None if remplacee is None else UUID(remplacee),
+    )
+
+
+async def _termine(demande: UUID, voulue: dict[str, Any], retour: Retour, moyens: Moyens) -> Issue | None:
+    """La demande vient d'être prise : le refus se range, le `code` s'échange et la session se range."""
     if retour.erreur is not None or retour.code is None:
         return await _range_un_refus(moyens, demande)
 
-    voulue = prise["request"]
     # La liste avant l'échange : une liste illisible ne doit pas consommer le code chez le prestataire.
     banques = await moyens.liste_des_banques.lit(moyens.banque, moyens.horloge())
     try:

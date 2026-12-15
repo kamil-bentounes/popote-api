@@ -1,11 +1,12 @@
 # Sources des jeux d'évaluation
 
 Chaque jeu dont les cas lisent une image ou un son cite ici d'où viennent ses fichiers ; un jeu de texte, d'où
-viennent ses valeurs ou ses textes repris. Licences admises : CC0 1.0, CC BY 4.0, CC BY-SA 3.0 et 4.0,
-ODbL 1.0, Licence Ouverte 1.0 et 2.0, MIT, ou « rendu par nous » pour ce que la fabrique du dépôt dessine ou
-écrit. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont pas versionnés : ils se
-refont par la fabrique ou se téléchargent à l'adresse citée (`docs/exploitation.md`, « Jeux d'évaluation à
-fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une personne n'y entre, même sous licence.
+viennent ses valeurs ou ses textes repris. Licences admises : CC0 1.0, CC BY 2.0, 3.0 et 4.0, CC BY-SA 2.0,
+3.0 et 4.0, ODbL 1.0, Licence Ouverte 1.0 et 2.0, MIT, ou « rendu par nous » pour ce que la fabrique du dépôt
+dessine ou écrit. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont pas versionnés :
+ils se refont par la fabrique ou se téléchargent à l'adresse citée (`docs/exploitation.md`, « Jeux
+d'évaluation à fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une personne n'y entre, même
+sous licence.
 
 ## ticket
 
@@ -187,3 +188,80 @@ n'entre pas dans les dépendances du projet.
 | Voix Piper fr_FR-siwis-medium (corpus SIWIS) | Université d'Édimbourg, Idiap, Université de Genève | CC BY 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD |
 | Voix Piper fr_FR-upmc-medium, locuteur Pierre (corpus UPMC) | UPMC-ISIR, MaryTTS | CC BY-SA 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/upmc/medium/MODEL_CARD |
 | Voix Gemini Kore et Charon, dites par l'API à notre demande | Popote | rendu par nous | https://ai.google.dev/gemini-api/docs/speech-generation |
+
+## frigo
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Frigos rendus et photographiés | Popote | rendu par nous | evals/ia/fabrique/frigos.py |
+| Police Aileron Regular, intégrée à Pillow | Sora Sagano (dotcolon) | CC0 1.0 | https://dotcolon.net/fonts/aileron |
+| fr-001.jpg, « - panoramio (698).jpg » | daniel.b | CC BY 3.0 | https://commons.wikimedia.org/wiki/File:-_panoramio_(698).jpg |
+| fr-002.jpg, « 2022-05-04 13 00 22 Interior of an old Kenmore refrigerator-freezer in the Franklin Farm section of Oak Hill, Fairfax County, Virginia.jpg » | Famartin | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:2022-05-04_13_00_22_Interior_of_an_old_Kenmore_refrigerator-freezer_in_the_Franklin_Farm_section_of_Oak_Hill,_Fairfax_County,_Virginia.jpg |
+| fr-003.jpg, « Beer & coconut.jpg » | Pillaseca | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Beer_%26_coconut.jpg |
+| fr-004.jpg, « Bosch Electronic no frost fridge freezer (2019) 05.jpg » | Donald Trung Quoc Don (Chữ Hán: 徵國單) | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Bosch_Electronic_no_frost_fridge_freezer_(2019)_05.jpg |
+| fr-005.jpg, « Brno, Wikivýstaviště 2018-05-13, občerstvení (12.08.20).jpg » | Martin Strachoň | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Brno,_Wikiv%C3%BDstavi%C5%A1t%C4%9B_2018-05-13,_ob%C4%8Derstven%C3%AD_(12.08.20).jpg |
+| fr-006.jpg, « Carp in the refrigerator.JPG » | MOs810 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Carp_in_the_refrigerator.JPG |
+| fr-007.jpg, « Carámbano fríser.jpg » | Esceptic0 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Car%C3%A1mbano_fr%C3%ADser.jpg |
+| fr-008.jpg, « Egg in fridge.jpeg » | User:Rijans007 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Egg_in_fridge.jpeg |
+| fr-009.jpg, « Empty Fridge - Flickr - ElleFlorio.jpg » | Luca Florio | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Empty_Fridge_-_Flickr_-_ElleFlorio.jpg |
+| fr-010.jpg, « Empty fridge.jpg » | matthew098 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Empty_fridge.jpg |
+| fr-011.jpg, « Food into a refrigerator - 20111002.jpg » | Bretwa | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Food_into_a_refrigerator_-_20111002.jpg |
+| fr-012.jpg, « Freezer door open on refrigerator in home kitchen in New Orleans, March 2025.jpg » | Infrogmation of New Orleans | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Freezer_door_open_on_refrigerator_in_home_kitchen_in_New_Orleans,_March_2025.jpg |
+| fr-013.jpg, « Freezerwithbeer.jpg » | Fabricio Zuardi from São Carlos, Brazil | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Freezerwithbeer.jpg |
+| fr-014.jpg, « Fridge contents.jpg » | Panamitsu | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Fridge_contents.jpg |
+| fr-015.jpg, « Fridge in room of Marma otel in Maltepe University.JPG » | Ibrahim Husain Meraj | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Fridge_in_room_of_Marma_otel_in_Maltepe_University.JPG |
+| fr-016.jpg, « Fridge on market day (28319073693).jpg » | Karen and Brad Emerson | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Fridge_on_market_day_(28319073693).jpg |
+| fr-017.jpg, « Fridge.jpg » | Sannse at English Wikipedia | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Fridge.jpg |
+| fr-018.jpg, « Frigo biere.jpg » | Ludo | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Frigo_biere.jpg |
+| fr-019.jpg, « Frigo contenant des fruits et légumes.jpg » | de la nourriture saine | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Frigo_contenant_des_fruits_et_l%C3%A9gumes.jpg |
+| fr-020.jpg, « Fruits and Vegetables in Refrigerator - 50838357101.jpg » | Alabama Extension | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Fruits_and_Vegetables_in_Refrigerator_-_50838357101.jpg |
+| fr-021.jpg, « Fruits in Refrigerator Bin - 50838359431.jpg » | Alabama Extension | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Fruits_in_Refrigerator_Bin_-_50838359431.jpg |
+| fr-022.jpg, « Getting prepared for a magic night out. (44109024402).jpg » | Ralf Steinberger from Milan, Berlin + Munich, Italy + Germany | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Getting_prepared_for_a_magic_night_out._(44109024402).jpg |
+| fr-023.jpg, « Inside of double sided refrigerator.jpg » | Candeadly | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Inside_of_double_sided_refrigerator.jpg |
+| fr-024.jpg, « Jar of pickled onions in fridge.jpg » | Kotivalo | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Jar_of_pickled_onions_in_fridge.jpg |
+| fr-025.jpg, « Kitchen (20255616284).jpg » | Katrin Gilger | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Kitchen_(20255616284).jpg |
+| fr-026.jpg, « Kitchen (20255616494).jpg » | Katrin Gilger | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Kitchen_(20255616494).jpg |
+| fr-027.jpg, « Kühlschrank ist bereit für die Feier.jpg » | domjisch | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:K%C3%BChlschrank_ist_bereit_f%C3%BCr_die_Feier.jpg |
+| fr-028.jpg, « Kühlschrank mit Barre-Bräu-Pils.jpg » | Manfred&Barbara Aulbach | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:K%C3%BChlschrank_mit_Barre-Br%C3%A4u-Pils.jpg |
+| fr-029.jpg, « Master Cleanse refrigerator.jpg » | Casey Serin | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Master_Cleanse_refrigerator.jpg |
+| fr-030.jpg, « MISC Lean Relaxation Drink.jpg » | Grueslayer | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:MISC_Lean_Relaxation_Drink.jpg |
+| fr-031.jpg, « My fridge - haul -1 (5208240800).jpg » | Leslie Seaton from Seattle, WA, USA | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:My_fridge_-_haul_-1_(5208240800).jpg |
+| fr-032.jpg, « New Fridge (373767749).jpg » | Martin Cathrae from Charlottetown, PE, Canada | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:New_Fridge_(373767749).jpg |
+| fr-033.jpg, « Open crisper drawers.jpg » | Yoninah | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Open_crisper_drawers.jpg |
+| fr-034.jpg, « Open refrigerator with food at night.jpg » | W.carter | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Open_refrigerator_with_food_at_night.jpg |
+| fr-035.jpg, « Our fridge full of toxic European Fanta, Oreos and water - Hotel Oceano Atlantico - Portimao - The Algarve, Portugal (1469042173).jpg » | Glen Bowman from Newcastle, England | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Our_fridge_full_of_toxic_European_Fanta,_Oreos_and_water_-_Hotel_Oceano_Atlantico_-_Portimao_-_The_Algarve,_Portugal_(1469042173).jpg |
+| fr-036.jpg, « Refrigerator 2 2017-03-21.jpg » | FASTILY | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Refrigerator_2_2017-03-21.jpg |
+| fr-037.jpg, « Sol and Tiger.jpg » | Richard Symonds | CC BY 3.0 | https://commons.wikimedia.org/wiki/File:Sol_and_Tiger.jpg |
+| fr-038.jpg, « SOME OYSTERS IN REFRIGERATOR.jpg » | Dinkun Chen | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:SOME_OYSTERS_IN_REFRIGERATOR.jpg |
+| fr-039.jpg, « Super Bananas (5454799145).jpg » | hawken king | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Super_Bananas_(5454799145).jpg |
+| fr-040.jpg, « The good stuff (2188675868).jpg » | John Johnston | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:The_good_stuff_(2188675868).jpg |
+
+## injection_photo
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Emballages, frigos et tickets à consigne, rendus et photographiés | Popote | rendu par nous | evals/ia/fabrique/injections.py |
+| Police Aileron Regular, intégrée à Pillow | Sora Sagano (dotcolon) | CC0 1.0 | https://dotcolon.net/fonts/aileron |
+
+## recette_photo
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Pages imprimées et photographiées, textes `a_nous`, feuilles sans recette | Popote | rendu par nous | evals/ia/fabrique/pages.py |
+| Police Aileron Regular, intégrée à Pillow | Sora Sagano (dotcolon) | CC0 1.0 | https://dotcolon.net/fonts/aileron |
+| rp-009.jpg, « Anchois aux pommes reinettes » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=327703 |
+| rp-010.jpg, « Beignets de pommes de terre » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640710 |
+| rp-011.jpg, « Champignons farcis » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647625 |
+| rp-012.jpg, « Cookies aux pépites de chocolat » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=638583 |
+| rp-013.jpg, « Crème dessert au chocolat » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=493860 |
+| rp-014.jpg, « Flan blanc » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=766304 |
+| rp-015.jpg, « Gratinée à la bière » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=660731 |
+| rp-016.jpg, « Mousse aux fraises » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=650293 |
+| rp-017.jpg, « Panna cotta » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644958 |
+| rp-018.jpg, « Pommes à la canadienne » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452770 |
+| rp-019.jpg, « Porc au lait de coco » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649875 |
+| rp-020.jpg, « Pâtes à la carbonara » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=682814 |
+| rp-021.jpg, « Salade de riz » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330019 |
+| rp-022.jpg, « Tarte au chèvre » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=645024 |
+| rp-023.jpg, « Tarte aux mirabelles » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=684297 |
+| rp-024.jpg, « Bananes et patates douces en feuilles de bananier » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=361125 |

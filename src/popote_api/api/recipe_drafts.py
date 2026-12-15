@@ -415,6 +415,7 @@ async def _view(
         **_values(assessment.values),
         questions=[_question(question, content, checks, references) for question in assessment.questions],
         missing=_missing(content),
+        without_steps=bool(content.ingredients) and not content.steps,
         parts=[
             DraftPart(title=part.title, ingredient_ids=part.ingredient_ids, step_ids=part.step_ids)
             for part in content.parts

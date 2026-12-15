@@ -18,6 +18,7 @@ FONCTIONS = (
     "0170_budget_regles.sql",
     "0178_budget_annonces.sql",
     "0215_budget_point_decisions.sql",
+    "0704_budget_bulle_du_refus.sql",
 )
 # Traités à part par les routes : rendent la ressource à jour, ou ne sont pas un refus.
 A_PART = frozenset({"ok", "plan_perime", "charge_perimee", "point_perime"})

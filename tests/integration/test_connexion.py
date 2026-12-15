@@ -18,14 +18,14 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from _client import NOM_DU_COOKIE, client_de
+from _client import NOM_DU_COOKIE, client_de, ip_de_banc
 from _fabrique import Fabrique
 
 from popote_api.config import Settings
 from popote_api.infra.db import Base
 from popote_api.main import create_app
 from popote_api.security import connexion as modele_connexion
-from popote_api.security.empreintes import Empreintes
+from popote_api.security.empreintes import Empreintes, ip_canonique
 from popote_api.security.jeton import empreinte_du_jeton
 
 pytestmark = pytest.mark.integration
@@ -46,7 +46,7 @@ class Banc:
         self.app.state.base = base
         self.fabrique = fabrique
         self.empreintes = Empreintes.depuis(self.reglages)
-        self.ip = f"203.0.113.{random.randint(1, 254)}"  # une IP de test par banc
+        self.ip = ip_de_banc()
         self.cles: list[bytes] = [self.empreintes.cle_ip_requise(self.ip)]
 
     def suit(self, email: str, ip: str | None = None) -> bytes:
@@ -686,7 +686,7 @@ async def test_aucune_donnee_personnelle_dans_les_journaux(
                 )  # le jeton, dans la capture
     texte = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
     assert len(secrets_vus) == 7 * 3 + 1
-    for secret in (email, banc.ip, *secrets_vus):
+    for secret in (email, banc.ip, ip_canonique(banc.ip), *secrets_vus):
         assert secret not in texte
 
 

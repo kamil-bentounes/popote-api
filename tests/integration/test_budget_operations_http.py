@@ -310,6 +310,22 @@ async def test_corriger_une_etiquette_la_pose_et_retient_le_libelle(foyer: Foyer
     assert [r["id"] for r in retenues] == [regle["id"]]
 
 
+async def test_la_regle_retenue_est_celle_du_libelle_meme_quand_le_foyer_en_a_d_autres(foyer: Foyer) -> None:
+    for libelle in ("CB TOTAL ENERGIES 0423", "PRLV SEPA EDF 0423"):
+        operation = foyer.operation("2026-12-01", -6500, libelle, etat="proposed", genre="other")
+        reponse = await foyer.monde.sam.ecrit(
+            "PATCH",
+            f"{OPERATIONS}/{operation}",
+            {"label": {"kind": "post", "charge_id": str(foyer.courses)}, "remember_rule": True},
+            **si_match(1),
+        )
+        assert reponse.status_code == 200
+    retenue = reponse.json()["retained_rule"]
+    retenues = (await foyer.monde.sam.lit("/api/v1/budget/label-rules")).json()["items"]
+    assert [r["id"] for r in retenues if r["pattern"] == "prlv sepa edf"] == [retenue["id"]]
+    assert retenue["pattern"] == "prlv sepa edf"
+
+
 async def test_un_virement_se_range_a_la_place_de_quelqu_un(foyer: Foyer) -> None:
     operation = foyer.operation("2026-12-01", 37200, "VIR")
     reponse = await foyer.monde.lea.ecrit(
