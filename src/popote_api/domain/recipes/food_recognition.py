@@ -190,6 +190,8 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # Le français courant et CIQUAL ne nomment pas la même chose : « jambon » est cuit dans une recette, et
     # « 200 g de lentilles » est un poids de lentilles sèches.
     "des de jambon": "jambon cuit superieur",
+    # « Blanc » qualifie sans nommer : « jambon blanc » rendait « Jambon cru », sûr (vérification du 15/12).
+    "jambon blanc": "jambon cuit superieur",
     "lait": "lait entier uht",
     "sauce tomate": "tomate coulis appertise puree",
     "eau de fleur d oranger": "eau de fleur d oranger",

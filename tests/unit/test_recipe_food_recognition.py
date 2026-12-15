@@ -643,3 +643,23 @@ def test_un_coeur_nomme_avec_son_aliment_le_garde(index: FoodIndex, raw: str, ex
 
 def test_un_coeur_seul_ne_nomme_aucun_aliment(index: FoodIndex) -> None:
     assert _read("1 coeur", index) is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["200 g Jambon blanc", "4 tranches de jambon blanc", "100 g de dés de jambon blanc", "jambons blancs"],
+)
+def test_le_jambon_blanc_est_un_jambon_cuit(index: FoodIndex, raw: str) -> None:
+    """« Jambon blanc » rendait « Jambon cru », sûr : 100 kcal de trop pour 100 g, en silence (vérification
+    finale du 15/12/2026, gratin de pâtes au jambon)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == ("Jambon cuit, supérieur", True)
+
+
+def test_le_jambon_cru_reste_cru(index: FoodIndex) -> None:
+    found = _read("4 tranches de jambon cru", index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Jambon cru"

@@ -592,6 +592,51 @@ async def test_a_line_written_by_hand_is_recognized_or_asked_like_a_read_one(
     ] == [(100.0, "g", {"id": str(cheese), "name": "Fromage râpé"}, "recognized")]
 
 
+async def test_a_food_changed_by_hand_teaches_the_household_its_word(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    """« Changer l'aliment » est un choix comme la réponse à « lequel de ces aliments ? » : le foyer
+    l'apprend, et la recette suivante ne repart pas sur l'aliment reconnu (vérification finale du 15/12)."""
+    sam = _member(fabrique)
+    word = _word()
+    # Le mot ne nomme que le premier : c'est lui que la ligne reconnaît.
+    read, chosen = foods.add(f"{word.capitalize()} cru"), foods.add(_word().capitalize())
+    learned = "select word, food_id from public.household_term_food where household_id = %s"
+    draft, line, unknown = uuid4(), uuid4(), uuid4()
+    written = {"id": str(line), "text": f"200 g de {word} blanc"}
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    recognized = await _put(application, sam, draft, {"title": "Gratin", "ingredients": [written]}, 2)
+    kept_as_read = await _put(application, sam, draft, {
+        "title": "Gratin",
+        "ingredients": [
+            written | {"food_id": str(read)},
+            {"id": str(unknown), "text": "du sel", "food_id": str(uuid4())},
+        ],
+    }, 3)  # fmt: skip
+    nothing_learned = fabrique.admin.execute(learned, (sam.household,)).fetchall()
+    changed = await _put(
+        application, sam, draft, {"title": "Gratin", "ingredients": [written | {"food_id": str(chosen)}]}, 4
+    )
+    other = uuid4()
+    assert (await _put(application, sam, other, {})).status_code == 201
+    await _put(
+        application,
+        sam,
+        other,
+        {"title": "Pâtes", "ingredients": [{"id": str(uuid4()), "text": f"{word} blanc"}]},
+        2,
+    )
+
+    assert recognized.status_code == 200, recognized.text
+    assert kept_as_read.status_code == 200, kept_as_read.text
+    assert nothing_learned == []
+    assert changed.status_code == 200, changed.text
+    assert fabrique.admin.execute(learned, (sam.household,)).fetchall() == [(f"{word} blanc", chosen)]
+    assert [line["food"]["id"] for line in (await _get(application, sam, other))["ingredients"]] == [
+        str(chosen)
+    ]
+
+
 async def test_a_step_to_check_is_kept_as_it_is_once_answered(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:

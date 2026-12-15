@@ -73,7 +73,8 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 KITCHEN: Final[LiteralString] = (
-    "select public.cuisiner_cuisine(%s, %s) as result, public.cuisiner_qui_ecoute(%s, %s) as listener"
+    "select public.cuisiner_cuisine(%s, %s) as result, public.cuisiner_qui_ecoute(%s, %s) as listener,"
+    " public.cuisiner_faits_annulables(%s) as undoable_dones"
 )
 WAITING_REPLANS: Final[LiteralString] = (
     "select j.id from public.cook_job j"
@@ -621,7 +622,7 @@ async def _kitchen(
     """La cuisine lue sous la RLS de la personne, avec qui y écoute et le jeton de synchro qui signe son
     `server_now`."""
     cursor = member.personne.curseur
-    await cursor.execute(KITCHEN, (session_id, cook_id, session_id, member.personne.session))
+    await cursor.execute(KITCHEN, (session_id, cook_id, session_id, member.personne.session, session_id))
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
@@ -640,7 +641,12 @@ async def _kitchen(
     )
     kitchen = CookingKitchen.model_validate(
         _at_the_servings(result["kitchen"])
-        | {"hands_free": row["listener"], "server_now": result["server_now"], "sync_token": token}
+        | {
+            "hands_free": row["listener"],
+            "undoable_dones": row["undoable_dones"],
+            "server_now": result["server_now"],
+            "sync_token": token,
+        }
     )
     return kitchen.model_dump(mode="json")
 

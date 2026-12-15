@@ -205,6 +205,13 @@ class CookingKitchen(Sortie):
             "en cours, ni carte d'un cuisinier ni plat au four ; nul sinon."
         )
     )
+    undoable_dones: list[UUID] = Field(
+        description=(
+            "Les clés des « Fait » de la personne qu'« Annuler » réussirait encore "
+            "(`POST …/gesture-cancellations`) : ni une étape qui en dépend finie, ni donnée à un cuisinier. "
+            "Vide hors de la cuisson."
+        )
+    )
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
     sync_token: str | None = Field(
         description=(

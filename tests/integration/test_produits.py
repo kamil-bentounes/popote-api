@@ -8,6 +8,7 @@ de 30 s) sont éprouvées par `tests/db/produits.test.ts` ; ici, les routes : le
 corps lu avant la base, la réponse relue, les en-têtes conditionnels et le rejeu par `Idempotency-Key`.
 """
 
+import secrets
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +36,7 @@ class Foyer:
     autre: UUID
     sam: UUID
     eve: UUID
+    aliments: list[UUID]
 
     def produit(
         self,
@@ -59,6 +61,24 @@ class Foyer:
             "select version from public.stock_item where id = %s", (produit,)
         ).fetchone()
         return None if ligne is None else int(ligne[0])
+
+    def aliment(self, nom: str) -> UUID:
+        ligne = self.fabrique.admin.execute(
+            "insert into public.food (source, source_code, name) values ('off', %s, %s) returning id",
+            (f"test-{secrets.token_hex(8)}", nom),
+        ).fetchone()
+        assert ligne is not None
+        identifiant: UUID = ligne[0]
+        self.aliments.append(identifiant)
+        return identifiant
+
+    def aliment_du_produit(self, produit: str) -> UUID | None:
+        ligne = self.fabrique.admin.execute(
+            "select food_id from public.stock_item where id = %s", (produit,)
+        ).fetchone()
+        assert ligne is not None
+        aliment: UUID | None = ligne[0]
+        return aliment
 
     def lignes(self) -> int:
         ligne = self.fabrique.admin.execute(
@@ -106,7 +126,15 @@ async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique)
     foyer, autre = fabrique.foyer(), fabrique.foyer()
     sam, eve = fabrique.personne(foyer).id, fabrique.personne(autre).id
     async with client_de(app) as client:
-        yield Foyer(client, fabrique, foyer, autre, sam, eve)
+        installe = Foyer(client, fabrique, foyer, autre, sam, eve, [])
+        yield installe
+    fabrique.admin.execute("delete from public.food where id = any(%s)", (installe.aliments,))
+
+
+def mot_invente() -> str:
+    """Un mot de consonnes seules (ni s, ni t, ni x, ni z) : le radicaliseur le garde, et seul l'aliment du
+    test le porte."""
+    return "".join(secrets.choice("bcdfghjklmnpqrvw") for _ in range(12))
 
 
 def pizzas(**faits: object) -> dict[str, Any]:
@@ -205,6 +233,34 @@ async def test_le_meme_lot_rejoue_ne_range_rien_de_plus(foyer: Foyer) -> None:
     assert autre_cle.status_code == 200, autre_cle.text
     assert autre_cle.json()["outcome"] == "already_done"
     assert foyer.lignes() == lignes
+
+
+async def test_un_produit_range_porte_l_aliment_que_son_nom_nomme_surement(foyer: Foyer) -> None:
+    """Sans aliment, un produit rangé à la main ne couvrait jamais la liste de courses, qui compte le stock
+    par aliment : on rachetait le lait déjà au frigo (vérification finale du 15/12/2026)."""
+    mot = mot_invente()
+    lait = foyer.aliment(f"Lait {mot}")
+    connu, inconnu = skyr(label=f"Lait {mot}"), skyr(label=mot_invente())
+
+    reponse = await foyer.range(lot(connu, inconnu))
+
+    assert reponse.status_code == 201, reponse.text
+    assert foyer.aliment_du_produit(connu["id"]) == lait
+    assert foyer.aliment_du_produit(inconnu["id"]) is None
+
+
+async def test_le_lot_rejoue_apres_un_changement_du_referentiel_reste_deja_fait(foyer: Foyer) -> None:
+    mot = mot_invente()
+    corps = lot(skyr(label=mot))
+    premiere = await foyer.range(corps)
+    foyer.aliment(mot)
+
+    rejeu = await foyer.range(corps)
+
+    assert premiere.status_code == 201, premiere.text
+    assert rejeu.status_code == 200, rejeu.text
+    assert rejeu.json()["outcome"] == "already_done"
+    assert foyer.aliment_du_produit(corps["items"][0]["id"]) is None
 
 
 async def test_un_autre_contenu_sous_le_meme_identifiant_est_refuse(foyer: Foyer) -> None:

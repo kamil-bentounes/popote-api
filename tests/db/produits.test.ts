@@ -222,6 +222,29 @@ describe('ranger un lot : des plats tout prêts et des produits', () => {
   }))
 })
 
+describe('ranger un lot : l\'aliment d\'un produit (0860)', () => {
+  it('un produit garde l\'aliment que l\'API lui donne ; un aliment inconnu du référentiel se perd', () =>
+    dans(async () => {
+      const { rows: [{ id: lait }] } = await c.query(`insert into public.food (source, source_code, name)
+        values ('off', $1, 'Lait de test') returning id`, [`test-${randomUUID()}`])
+      const connu = produit({ label: 'Lait', food_id: lait })
+      const perdu = produit({ label: 'Lait', food_id: randomUUID() })
+      const avant = produit({ label: 'Lait' })
+      expect(await range([connu, perdu, avant])).toMatchObject({ status: 'ok', outcome: 'done' })
+      expect(await laLigne(connu.id)).toMatchObject({ food_id: lait })
+      expect(await laLigne(perdu.id)).toMatchObject({ food_id: null })
+      expect(await laLigne(avant.id)).toMatchObject({ food_id: null })
+    }))
+
+  it('l\'empreinte du lot ne compte pas l\'aliment : rejoué avec un autre, il reste déjà fait', () => dans(async () => {
+    const lot = [produit({ food_id: null })]
+    const batch = randomUUID()
+    await range(lot, { batch })
+    expect(await range([{ ...lot[0], food_id: randomUUID() }], { batch }))
+      .toMatchObject({ status: 'ok', outcome: 'already_done' })
+  }))
+})
+
 describe('ranger un lot : le rejeu et le tout ou rien', () => {
   it('le même lot renvoyé ne range rien de plus ; un autre contenu ou un autre foyer : identifiant pris', () =>
     dans(async () => {
@@ -294,6 +317,7 @@ describe('ranger un lot : le rejeu et le tout ou rien', () => {
     ['un changement sans quantité', [change({ id: randomUUID(), version: 1 }, 'set')]],
     ['« fini » avec une quantité', [change({ id: randomUUID(), version: 1 }, 'finish', 1)]],
     ['un changement inconnu', [change({ id: randomUUID(), version: 1 }, 'double', 1)]],
+    ['un aliment qui n\'est pas un identifiant', [produit({ food_id: 'lait' })]],
   ])('%s : données invalides, rien n\'est rangé', (_, lot) => dans(async () => {
     expect(await range(lot)).toEqual({ status: 'donnees_invalides' })
     expect(await compte('stock_item')).toBe(0)
