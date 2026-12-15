@@ -52,7 +52,8 @@ const LIGNES = [
   '1,5 kg Viande de boeuf', '500 g de viande de porc', "200 g Viande d'agneau", '100 g de viande des Grisons',
   '1 Bouquet garni', '250 g Viande de boeuf hachée', '1 coeur de céleri', '2 cœurs de laitue',
   "4 coeurs d'artichaut", '300 g de coeur de bœuf', '4 coeurs de poulet', '200 g de cœurs de palmier',
-  '2 tomates cœur de bœuf', '1 coeur',
+  '2 tomates cœur de bœuf', '1 coeur', '180 g Pain de mie', '4 tranches de pain de mie complet',
+  '150 g Maïs doux', '150 g de maïs doux égoutté', '2 épis de maïs doux cuits',
 ]
 
 const attendus = [

@@ -663,3 +663,39 @@ def test_le_jambon_cru_reste_cru(index: FoodIndex) -> None:
 
     assert found is not None
     assert found.candidates[0].name == "Jambon cru"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("180 g Pain de mie", "Pain de mie, courant"),
+        ("4 tranches de pain de mie", "Pain de mie, courant"),
+        ("150 g Maïs doux", "Maïs doux, appertisé, égoutté"),
+        ("1 boîte de maïs doux", "Maïs doux, appertisé, égoutté"),
+        ("150 g de maïs doux égoutté", "Maïs doux, appertisé, égoutté"),
+    ],
+)
+def test_un_aliment_sans_precision_est_sa_forme_de_tous_les_jours(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    """« Pain de mie » rendait « Pain de mie, au son » (le nom le plus court, à score égal), « Maïs doux »
+    l'épi cuit : les fibres et le fer d'une part faux en silence (vérification finale du 15/12/2026)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("4 tranches de pain de mie complet", "Pain de mie, complet"),
+        ("100 g de pain de mie au son", "Pain de mie, au son"),
+        ("2 épis de maïs doux cuits", "Maïs doux, en épis, cuit"),
+    ],
+)
+def test_la_forme_que_la_ligne_ecrit_garde_son_aliment(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name == expected
