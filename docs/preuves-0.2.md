@@ -8,14 +8,14 @@ Définies au § 10 de la [spec du socle](https://github.com/kamil-bentounes/popo
 
 | # | Preuve | État | Où |
 |---|---|---|---|
-| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | en partie le 12/11/2026 : la clé secrète seule suffit (clés historiques encore actives) ; le reste attend un jeton de gestion avec « API Keys » et « Auth » en écriture ; Auth sans mot de passe prouvé le 13/11/2026 | [Preuve 1](#preuve-1--la-clé-secrète-seule-en-partie) |
+| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | faite le 15/12/2026 : clés historiques désactivées, la clé secrète seule suffit, réactivées ; une clé publiable se supprime (la `default` est gardée, voir la preuve) ; mot de passe de GoTrue coupé, administration intacte ; l'API de l'essai lit une clé secrète dédiée | [Preuve 1](#preuve-1--les-clés-et-la-connexion-de-gotrue) |
 | 2 | Réveil : une requête de l'API sur `/api/readyz` garde-t-elle le projet éveillé (demande plus de 7 jours d'inactivité mesurée) | faite le 14/12/2026 pour l'essai : jamais en pause en 30 jours ; la preuve forte (projet inactif) attend la prod après J+2 | [Preuve 2](#preuve-2--le-réveil) |
 | 3 | Rôles `popote_api` et `popote_internal` par Supavisor, avec `set local role` | faite le 12/11/2026 | [Preuve 3 : Supavisor](#preuve-3--supavisor) |
 | 4 | Relais Cloudflare : cookie `__Host-`, `no-store`, en-tête secret, adresse IP lue | faite le 12/11/2026 | [Preuve 4](#preuve-4--le-relais) |
 | 5 | Démarrage à froid du conteneur, mesuré | faite le 13/11/2026 : 5 à 7 s à froid, 0,11 s à chaud ; D1 bis : non | [Preuve 5](#preuve-5--le-démarrage-à-froid) |
 | 6 | Sauvegarde puis restauration complète dans un projet vide | faite le 12/11/2026 sur l'essai | [Preuve 6](#preuve-6--sauvegarde-et-restauration) |
 
-## Preuve 1 : la clé secrète seule (en partie)
+## Preuve 1 : les clés et la connexion de GoTrue
 
 Date : 12/11/2026, sur l'essai. Clés présentes : historiques (`anon`, `service_role`), publiable, secrète.
 
@@ -43,9 +43,39 @@ compte ni seau de test restant. Avec la seule clé secrète :
 - Storage : seau privé créé, objet de 4 096 octets déposé, relu à l'identique (SHA-256) et listé ; la clé publiable
   ne le lit pas (`400` par la route authentifiée comme par la route publique) ; objet puis seau supprimés.
 
-Reste à prouver, avec un jeton de gestion qui écrit les clés et les réglages d'Auth : la même chose **clés
-historiques désactivées**, puis leur réactivation ; la suppression possible ou non de la clé publiable par
-défaut ; la coupure de `/auth/v1/token?grant_type=password` sans perdre `createUser` et `updateUserById`.
+### Suite : clés historiques coupées, clé dédiée, mot de passe de GoTrue coupé (socle 0.2 T24)
+
+Date : 15/12/2026, de 2 h 06 à 2 h 16, sur l'essai, par l'API de gestion de Supabase (jeton de l'essai) et l'API de
+Scaleway, annoncé avant dans le journal des agents. Les valeurs des clés n'ont jamais été affichées.
+
+- **Clé dédiée à l'API.** Une clé secrète `popote_api` (`POST /v1/projects/<réf>/api-keys`, `type: secret`) est
+  posée dans le secret `POPOTE_SUPABASE_SECRET_KEY` du conteneur `api` de l'essai (PATCH de cette seule variable :
+  en `v1beta1`, Scaleway ne change que les secrets envoyés), puis vérifiée par l'empreinte argon2id que le
+  conteneur rend, sans relire la valeur. La clé `default` reste celle de la CI (référentiels, e2e) et des
+  sauvegardes : une clé par composant, une fuite ne fait tourner que la sienne. Elle reste en place après la preuve.
+- **Clés historiques désactivées** (`PUT /v1/projects/<réf>/api-keys/legacy?enabled=false`) : `anon` et
+  `service_role` rendent `401` (« Legacy API keys are disabled ») sur Auth et Storage **environ une minute après**,
+  pas tout de suite (relevé à 30 s d'intervalle). Pendant ce temps, avec la seule clé `popote_api` :
+  `ops/preuve_admin_auth.py` complet (sortie 0, rien ne reste), la clé `default` répond, l'API de l'essai répond
+  (`/api/healthz`, `/api/readyz`, `ops/preuve_session_essai.py` : `401`, `200`, `401`), le front répond `200`.
+- **Clé publiable.** Une clé publiable jetable se crée, sert (`/auth/v1/health` : `200`), se supprime
+  (`DELETE /v1/projects/<réf>/api-keys/<id>`) et rend `401` en moins d'une minute. Un premier `DELETE` a rendu
+  `429` : l'API de gestion limite le débit, il faut relire l'état et réessayer. La publiable `default` n'est pas
+  supprimée sur l'essai : `reveil-essai.yml` l'appelle et une suppression ne se défait pas. Rien ne la sert au
+  navigateur : le front de l'essai ne contient ni clé `sb_publishable_`, ni jeton historique, ni `supabase.co`, ni
+  `/auth/v1` (paquets JS relus le 15/12). Supprimer la `default` de la prod à la fermeture reste un choix de Kamil.
+- **Connexion par mot de passe de GoTrue coupée** par `PATCH /v1/projects/<réf>/config/auth` avec
+  `{"external_email_enabled": false}`, effet en moins de 20 s. Un compte jetable dont le mot de passe ouvrait une
+  session juste avant (`200`) : `/auth/v1/token?grant_type=password` rend `422 email_provider_disabled` (« Email
+  logins are disabled »), `/auth/v1/otp` `422` et `/auth/v1/signup` `400`, même code. L'administration tient :
+  `updateUserById` (mot de passe) `200`, et `ops/preuve_admin_auth.py` complet passe (`createUser`, mots de passe
+  refusés, `email_exists`, `deleteUser`, Storage). L'API de Popote n'appelle que `/auth/v1/admin/users` : la coupure
+  ne la touche pas. Donc `/auth/v1` ne tient pas « que par les réglages » : la force brute par mot de passe y est
+  fermée par ce seul réglage.
+- **Retour à l'état de départ** : réglages d'Auth relus, identiques champ à champ à l'instantané pris avant ; clés
+  historiques réactivées (`200` sur Auth et Storage une minute et demie après) ; front, `/api/healthz` et
+  `/api/readyz` `200`. Le mot de passe reste ouvert sur l'essai : la preuve S1 ci-dessous en a besoin. La coupure
+  appartient à la fermeture (`exploitation.md` § 11).
 
 ### Suite : Auth hébergé sans mot de passe (0.4bis S1)
 
@@ -202,6 +232,45 @@ Pooler de l'essai (`aws-1-eu-west-1.pooler.supabase.com:6543`, mode transaction,
   délai) et les options de démarrage `-c statement_timeout=0` ignorées par le pooler (le piège du test n'est
   pas posé). Ce sont des hypothèses de test, pas des défauts du code ; non corrigés ici.
 - Le reste de `tests/integration` rejoué sans adresse d'administration : sans objet (76 échecs de semis).
+
+## Clore 0.3 : la session de bout en bout sur l'essai, et la revue adverse (socle 0.3 T11)
+
+**Session sur l'essai** (15/12/2026), par `ops/preuve_session_essai.py` (garde-fous, marque et
+balayage des preuves de charge, `ops/_charge.py`), à blanc puis réelle, sortie 0 : sans cookie,
+`GET /api/v1/me` rend `401` à travers le relais ; une personne fictive d'un foyer marqué reçoit une session écrite
+en base comme la connexion l'écrit, et son cookie `__Host-popote_session` rend `200` avec son identifiant ; la
+session effacée en base, le même cookie rend `401` à la requête suivante (rien ne garde une session en mémoire).
+Rien ne reste (foyers, comptes, sessions). Rejouée pendant la preuve 1, clés historiques désactivées : même résultat.
+
+**Revue adverse de 0.3** (15/12/2026, lecture du code de `main` en attaquant, après les revues propres à chaque
+étape suivante) : migrations puis déploiement de l'essai, journal et trace, limites (type, taille, délai,
+`no-store`), garde d'origine et relais, deux pools et leurs contextes, porte du service, session et `/me`,
+idempotence, requêtes conditionnelles, contrat, routes internes signées. La lecture n'a trouvé aucun défaut ; la
+charge en a trouvé un (les deux pools, ci-dessous). Ce qui a été attaqué, et pourquoi cela tient :
+
+- **Le relais contourné** par l'adresse Scaleway du conteneur : tout chemin sauf `/internal/` rend `404` sans
+  l'en-tête secret (comparaison à temps constant) ; `X-Popote-IP` n'est lu que derrière un relais authentique.
+- **`/internal/` exempté du relais et de la garde d'origine** : le préfixe se compare au chemin décodé, celui du
+  routage ; `/internal/../api/v1/…` ne route vers rien d'autre que le routeur interne, qui exige la signature (chemin
+  brut, corps, méthode, instant à 300 s ; une chaîne de requête est refusée). Le rejeu dans la fenêtre est assumé :
+  chaque route interne est idempotente (`api/internes.py`).
+- **Le jeton de session** : 32 octets, seule l'empreinte en base, forme canonique exigée (une seule écriture par
+  jeton) ; un jeton mal formé ou inconnu n'ouvre aucun compteur par personne ; la session effacée ne sert plus dès la
+  requête suivante (prouvé ci-dessus sur l'essai).
+- **La garde d'origine** : `Origin` exacte de l'environnement, `Sec-Fetch-Site`, `X-Popote-Client` ; l'origine du
+  front local est refusée hors local (validateur, `env` lu avant) ; les aperçus de l'essai sont bornés au Worker et
+  au sous-domaine du compte.
+- **L'idempotence** : clé lue sous la RLS de la personne (une clé d'une autre personne ne se voit pas), verrou puis
+  `409`, effet et réponse dans la même transaction, champs secrets remis à `null` avant d'être gardés.
+  Observation, sans correction : un rejeu dans les 24 h rend la réponse gardée même si la personne a perdu le droit
+  depuis (départ du foyer) ; aucun effet n'est refait et elle avait déjà reçu cette réponse.
+- **Les requêtes conditionnelles** : comparaison forte pour `If-Match`, faible pour `If-None-Match` (RFC 9110
+  § 13.1), `*` seul ; `428` sans condition là où elle est exigée.
+- **Les deux pools** : un défaut, trouvé par les courses de charge de ce même lot et non par la lecture,
+  appartient à ce périmètre : `base.connexion()` puise dans le pool des personnes, et quelques rangements
+  simultanés l'affament (`503`). Issue #1229, décision de Kamil ; le test qui le montre est en `xfail` strict.
+- **Hors 0.3** : des `GET` qui écrivent (ouverture d'une invitation, retour de la banque) ne passent pas par la
+  garde d'origine ; leur jeton ou leur `state` les protège, revus dans leurs propres plans.
 
 ## Preuve 4 : le relais
 

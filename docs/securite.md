@@ -64,7 +64,9 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
   fiche de bascule : désactiver puis réactiver les clés historiques ; déposer et lire une photo, créer, modifier
   et supprimer un compte avec la seule clé secrète (`sb_secret`, passée dans `apikey`) ; savoir si la clé
   publiable par défaut peut être supprimée. Si elle ne le peut pas, `/auth/v1` ne tient que par les réglages
-  ci-dessus, et c'est écrit.
+  ci-dessus, et c'est écrit. Prouvé le 15/12/2026 (`preuves-0.2.md`, preuve 1) : tout cela tient ; une clé
+  publiable se supprime ; `external_email_enabled: false` ferme la connexion par mot de passe, les codes et
+  l'inscription de GoTrue sans toucher à son administration.
 - **Journal de sécurité.** Connexions réussies et ratées, déconnexions, invitations créées, acceptées ou révoquées, sessions fermées, comptes supprimés. Gardé un an, sauf les
   échecs et blocages de connexion (90 jours) ; voir 4.2.
 

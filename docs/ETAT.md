@@ -16,9 +16,10 @@ Court par choix : le détail est dans les documents cités.
 
 ## Les preuves de 0.2 ([`preuves-0.2.md`](preuves-0.2.md))
 
-Cinq sur six faites : réveil (l'essai n'a jamais été mis en pause), Supavisor, relais, démarrage à froid (5 à 7 s ;
-D1 bis : pas d'instance allumée en permanence), sauvegarde et restauration. La preuve 1 (clés historiques) attend le
-jeton de gestion de Supabase.
+Six sur six faites : clés historiques coupées puis réactivées, mot de passe de GoTrue coupé sans perdre son
+administration (15/12/2026 ; l'API de l'essai a sa clé secrète dédiée), réveil (l'essai n'a jamais été mis en
+pause), Supavisor, relais, démarrage à froid (5 à 7 s ; D1 bis : pas d'instance allumée en permanence), sauvegarde et
+restauration.
 
 ## Les mondes
 
