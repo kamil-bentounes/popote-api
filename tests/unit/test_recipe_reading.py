@@ -18,6 +18,7 @@ from popote_api.domain.recipes.reading import (
     Part,
     PartStart,
     Pointers,
+    ReadRecipeStep,
     StepRange,
     Written,
     ingredient_names,
@@ -25,6 +26,7 @@ from popote_api.domain.recipes.reading import (
     segments,
     written_by_model,
     written_by_pointers,
+    written_by_transcription,
     written_by_web_recipe,
 )
 from popote_api.domain.recipes.step_reading import DurationRow, StepReader
@@ -117,6 +119,29 @@ def test_un_caractere_de_controle_n_entre_pas_dans_un_segment() -> None:
     assert segments("200 g\x00 de\x1b farine") == ("200 g de farine",)
 
 
+def test_une_liste_numerotee_ecrite_sur_une_ligne_se_coupe_avant_chaque_numero() -> None:
+    line = "Étapes : 1. Couper les pommes. 2) Mélanger 1.5 kg de farine. 3. Enfourner 35 minutes."
+
+    assert segments(line) == (
+        "Étapes :",
+        "1. Couper les pommes.",
+        "2) Mélanger 1.5 kg de farine.",
+        "3. Enfourner 35 minutes.",
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1. Couper les pommes en 4. Les poser dans le moule.",  # un seul numéro de liste
+        "Cuire 2. puis 1. ensuite",  # des nombres qui ne comptent pas depuis 1
+        "Ajouter 1.5 l de lait et 2.5 g de sel.",
+    ],
+)
+def test_une_ligne_sans_liste_numerotee_reste_entiere(line: str) -> None:
+    assert segments(line) == (line,)
+
+
 # ── Ce que le modèle désigne ─────────────────────────────────────────────────
 
 
@@ -185,6 +210,22 @@ def test_une_etape_couvre_ses_segments_dans_l_ordre() -> None:
     assert written_by_pointers(segments(CAKE), pointers).steps == (
         "Mélanger la farine et les oeufs. Enfourner 35 minutes à 180 °C.",
     )
+
+
+def test_une_etape_numerotee_perd_son_numero() -> None:
+    source = segments(
+        "Étapes : 1. Mélanger la farine. 2) Enfourner 35 minutes.\nÉtape 3 : Couper.\n4.\nServir."
+    )
+    pointers = _pointers(steps=(StepRange(2, 2), StepRange(3, 3), StepRange(4, 4), StepRange(5, 6)))
+    merged = _pointers(steps=(StepRange(2, 3),))
+
+    assert written_by_pointers(source, pointers).steps == (
+        "Mélanger la farine.",
+        "Enfourner 35 minutes.",
+        "Couper.",
+        "Servir.",
+    )
+    assert written_by_pointers(source, merged).steps == ("Mélanger la farine. Enfourner 35 minutes.",)
 
 
 def test_des_parts_que_la_source_n_ecrit_pas_sont_supposees() -> None:
@@ -322,6 +363,33 @@ def test_une_recette_ecrite_par_le_modele_a_les_parts_demandees_et_ses_textes_ne
         lines=("200 g de gruyère", "1 pincée de sel"),
         steps=("Cuire 25 minutes.",),
     )
+
+
+def test_une_recette_ecrite_par_le_modele_a_des_decimales_a_la_francaise_et_des_etapes_sans_numero() -> None:
+    written = written_by_model(
+        "Soupe", 4, ["1.5 l d'eau", "0.5 kg de carottes"], ["1. Cuire 2.5 minutes.", "2."]
+    )
+
+    assert (written.lines, written.steps) == (("1,5 l d'eau", "0,5 kg de carottes"), ("Cuire 2,5 minutes.",))
+
+
+def test_une_recette_publiee_ou_recopiee_garde_ses_decimales_et_perd_ses_numeros() -> None:
+    recipe = WebRecipe(
+        url="https://exemple.fr/soupe",
+        title="Soupe",
+        source_name="exemple.fr",
+        servings=4,
+        total_minutes=None,
+        preparation_minutes=None,
+        cooking_minutes=None,
+        ingredients=("1.5 l d'eau",),
+        steps=("Étape 1 : Cuire 20 minutes.", "2) Mixer."),
+        license=None,
+    )
+    transcribed = written_by_transcription("Soupe", None, ["1.5 l d'eau"], ["Étape 1. Cuire.", "1.5 Mixer."])
+
+    assert written_by_web_recipe(recipe).steps == ("Cuire 20 minutes.", "Mixer.")
+    assert (transcribed.lines, transcribed.steps) == (("1.5 l d'eau",), ("Cuire.", "1.5 Mixer."))
 
 
 def test_une_recette_publiee_sans_titre_ni_parts_en_reste_sans() -> None:
@@ -464,10 +532,34 @@ def test_une_etape_ecrite_garde_sa_duree_et_l_estimee_est_marquee() -> None:
 
 
 def test_ce_qui_n_est_pas_un_geste_n_est_pas_une_etape() -> None:
-    reading = read_recipe(_written(steps=("Mélanger.", "Bon appétit !")), FOODS, STEPS, NOTHING_LEARNED)
+    reading = read_recipe(
+        _written(steps=("Mélanger.", "Bon appétit !", "Pour la garniture :")), FOODS, STEPS, NOTHING_LEARNED
+    )
 
     assert not isinstance(reading, Failure)
     assert [step.text for step in reading.steps] == ["Mélanger."]
+
+
+def test_un_geste_que_le_referentiel_ne_connait_pas_reste_une_etape_dont_la_duree_sera_demandee() -> None:
+    reading = read_recipe(
+        _written(steps=("Mélanger.", "Monter les blancs en neige.", "Servir aussitôt.")),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    _, whisked, served = reading.steps
+    assert whisked == ReadRecipeStep(
+        text="Monter les blancs en neige.",
+        nature=StepNature.HANDS,
+        minutes=None,
+        time_origin=None,
+        appliance=None,
+        temperature_c=None,
+        cooks=None,
+    )
+    assert (served.text, served.nature, served.minutes) == ("Servir aussitôt.", StepNature.HANDS, None)
 
 
 def test_ce_qu_une_etape_cuit_ne_se_lit_que_sur_un_appareil_qui_chauffe() -> None:

@@ -154,7 +154,7 @@ class Inventing:
             if isinstance(verdict, Held):
                 break
             food = None if verdict.food is None else self._referential.name(verdict.food)
-            correction = Correction(verdict.why, food)
+            correction = Correction(verdict.why, food, verdict.unread)
         return proposals, router.usage
 
     def _content(self, written: Written) -> DraftContent | Failure:

@@ -372,7 +372,8 @@ async def test_the_list_reads_ten_by_ten_while_two_phones_keep_the_same_draft(sc
         pointers(title="Le pain", servings=4, servings_segment=2, ingredients=((3, "500 g de farine"),))
     )
     draft = uuid4()
-    bread = "Le pain\nPour 4 personnes\n500 g de farine\nCuire 40 minutes.\nServir."
+    # « Servir. » (sans durée connue) poserait une question : la garde sans `force` serait refusée.
+    bread = "Le pain\nPour 4 personnes\n500 g de farine\nCuire 40 minutes."
     assert (await scene.paste(draft, bread)).status_code == 201
     version = (await scene.draft(draft))["version"]
 
