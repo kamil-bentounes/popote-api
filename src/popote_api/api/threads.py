@@ -299,6 +299,7 @@ def turn_context(
     turn: UUID,
     token: UUID,
     target: MealTarget | None,
+    target_person: UUID | None = None,
 ) -> TurnContext:
     return TurnContext(
         thread=thread,
@@ -314,12 +315,26 @@ def turn_context(
         started_at=request.app.state.horloge(),
         token=token,
         target=target,
+        target_person=target_person,
     )
 
 
+def _target_person(person: UUID | None, member: MembreDuFoyer, facts: Mapping[str, Any]) -> UUID | None:
+    """L'autre membre du foyer que l'écran vise, nul pour la personne elle-même ; tout autre : introuvable,
+    comme `POST /members/{person_id}/meal-entries`."""
+    if person is None or person == member.personne.id:
+        return None
+    if person != facts["other_member"]:
+        raise Probleme(404, "introuvable", "Cette personne n'est pas de ton foyer.")
+    return person
+
+
 def _fingerprint(body: TurnRequest) -> str:
-    """Le corps sans `turn_id`, en JSON canonique : le même tour renvoyé autrement est refusé."""
+    """Le corps sans `turn_id`, en JSON canonique : le même tour renvoyé autrement est refusé. Une cible sans
+    `person_id` garde l'empreinte d'avant ce champ : un tour renvoyé à travers la mise en ligne se reprend."""
     content = body.model_dump(mode="json", exclude={"turn_id"})
+    if body.target is not None and body.target.person_id is None:
+        del content["target"]["person_id"]
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -339,7 +354,8 @@ def _fingerprint(body: TurnRequest) -> str:
         "Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, "
         "avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour "
         "connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : "
-        "`404 fil_introuvable`."
+        "`404 fil_introuvable` ; une cible pour une personne hors du foyer (`target.person_id`) : "
+        "`404 introuvable`, sans ouvrir de tour."
     ),
     response_model=None,
     responses={
@@ -366,6 +382,8 @@ async def send_message(
     if assistant is None:
         raise _assistant_unavailable()
     facts = await session_facts(member)
+    target = body.target
+    target_person = None if target is None else _target_person(target.person_id, member, facts)
     base = request.app.state.base
     memory = Memory.of(base)
     opened = await fil.open_turn(
@@ -381,7 +399,6 @@ async def send_message(
     if isinstance(opened, fil.Replay):
         return JSONResponse(opened.response)
     # Le repas de l'écran, dit par le client : la lecture du plat prévu et la validation le vérifient.
-    target = body.target
     context = turn_context(
         request,
         member,
@@ -392,6 +409,7 @@ async def send_message(
         target=None
         if target is None
         else MealTarget(day=target.day, meal=target.meal, portion_id=target.portion_id),
+        target_person=target_person,
     )
     return sse.TurnStream(
         sse.TurnRun(

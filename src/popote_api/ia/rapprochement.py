@@ -102,20 +102,21 @@ REFERENCE_FOOD: Final[LiteralString] = """
 PLANNED_DISH: Final[LiteralString] = """
     select p.label, p.kcal, p.protein_g,
            exists (select from public.meal_slot s
-                    where s.user_profile_id = auth.uid() and s.day = %s and s.meal = %s
+                    where s.user_profile_id = %s and s.day = %s and s.meal = %s
                       and s.state = 'mange' and s.portion_id = p.id) as already_noted
       from public.portion p
      where p.id = %s
 """
 
-# La part prévue au repas, que `note_un_repas` (0286) accepte : au frais ou décongelée, et pas à jeter, sauf
-# sur un repas déjà fini (le rattrapage, A-1). La fin du repas est celle de `private.fin_du_repas` (0272),
-# que la personne ne peut pas appeler.
+# La part prévue au repas de `eater`, que `note_un_repas` (0286) accepte : au frais ou décongelée, et pas à
+# jeter, sauf sur un repas déjà fini (le rattrapage, A-1). La fin du repas est celle de
+# `private.fin_du_repas` (0272), que la personne ne peut pas appeler. La RLS des cases couvre le foyer : un
+# membre d'un autre foyer n'a pas de case.
 PLANNED_PORTION: Final[LiteralString] = """
     select s.portion_id
       from public.meal_slot s
       join public.portion p on p.id = s.portion_id
-     where s.user_profile_id = auth.uid() and s.day = %(day)s and s.meal = %(meal)s and s.state = 'prevu'
+     where s.user_profile_id = %(eater)s and s.day = %(day)s and s.meal = %(meal)s and s.state = 'prevu'
        and p.state in ('au_frais', 'decongelee')
        and (p.due_on > public.aujourdhui()
             or (%(day)s + case %(meal)s when 'dejeuner' then time '15:00' else time '24:00' end)
@@ -186,7 +187,9 @@ class Found:
 
 
 class FoodFinder(Protocol):
-    async def planned_dish(self, person: UUID, target: MealTarget) -> PlannedDish | None: ...
+    """`person` : qui parle, sous sa RLS ; `eater` : le membre du foyer dont c'est le repas."""
+
+    async def planned_dish(self, person: UUID, target: MealTarget, *, eater: UUID) -> PlannedDish | None: ...
 
     async def foods(self, person: UUID, labels: Sequence[str]) -> list[Found]: ...
 
@@ -197,11 +200,13 @@ class DatabaseFoodFinder:
 
     base: Base
 
-    async def planned_dish(self, person: UUID, target: MealTarget) -> PlannedDish | None:
+    async def planned_dish(self, person: UUID, target: MealTarget, *, eater: UUID) -> PlannedDish | None:
         if target.portion_id is None:
             return None
         async with self.base.personne(person) as cursor:
-            await cursor.execute(PLANNED_DISH, (target.day, REPAS_BASE[target.meal], target.portion_id))
+            await cursor.execute(
+                PLANNED_DISH, (eater, target.day, REPAS_BASE[target.meal], target.portion_id)
+            )
             row = await cursor.fetchone()
         return (
             None
@@ -209,11 +214,11 @@ class DatabaseFoodFinder:
             else PlannedDish(row["label"], row["kcal"], row["protein_g"], row["already_noted"])
         )
 
-    async def planned_portion(self, person: UUID, day: date, meal: Repas) -> UUID | None:
+    async def planned_portion(self, person: UUID, day: date, meal: Repas, *, eater: UUID) -> UUID | None:
         """La part prévue à ce repas, si sa validation l'accepterait : la cible d'un récapitulatif recomposé
         la reprend du planning, jamais d'un client."""
         async with self.base.personne(person) as cursor:
-            await cursor.execute(PLANNED_PORTION, {"day": day, "meal": REPAS_BASE[meal]})
+            await cursor.execute(PLANNED_PORTION, {"eater": eater, "day": day, "meal": REPAS_BASE[meal]})
             row = await cursor.fetchone()
         portion: UUID | None = None if row is None else row["portion_id"]
         return portion
@@ -406,21 +411,24 @@ async def recompose(
     corrections: Mapping[UUID, Correction],
     *,
     everything: bool,
+    person_id: UUID | None,
 ) -> MealRecap:
     """Les lignes corrigées, ou toutes quand le repas a changé (`everything`), rapprochées de nouveau ; les
-    autres telles quelles. Chaque ligne garde son identifiant : la personne corrige celle qu'elle a vue."""
+    autres telles quelles. Chaque ligne garde son identifiant : la personne corrige celle qu'elle a vue.
+    `person_id` : celui du récapitulatif, qui le garde."""
     again = [line for line in lines if everything or line.id in corrections]
     redone: dict[UUID, RecapLine] = {}
     if again:
         said = [_said_again(line, corrections.get(line.id)) for line in again]
-        planned = None if target is None else await finder.planned_dish(person, target)
+        eater = person_id or person
+        planned = None if target is None else await finder.planned_dish(person, target, eater=eater)
         found = await finder.foods(person, [line.label for line in said])
         for before, line, food in zip(again, said, found, strict=True):
             # Le nom ne change pas : ce que l'estimation a dit de son emballage vaut encore.
             redone[before.id] = _without_model(reconcile(line, food, planned), before).model_copy(
                 update={"id": before.id, "packaged": before.packaged}
             )
-    return compose_recap(target, [redone.get(line.id, line) for line in lines])
+    return compose_recap(target, [redone.get(line.id, line) for line in lines], person_id=person_id)
 
 
 def _said_again(line: RecapLine, correction: Correction | None) -> SaidLine:

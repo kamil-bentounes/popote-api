@@ -1130,6 +1130,14 @@ bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_chang
 passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
 fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
+## Noter le repas de l'autre membre (migration 0708, spec Semaine « Rattraper pour Léa »)
+
+`ia_valide_le_bloc` note un `recapitulatif` par `note_un_repas_pour` pour le membre que sa charge nomme
+(`person_id`, la personne qui parle quand il est absent ou nul) ; `note_un_repas_pour` vérifie qu'il est du
+foyer, et un membre parti (`introuvable`) rend le bloc `a_recomposer` (`moment_change`) sans rien écrire. Le
+`resultat` porte ce membre (`person_id`). Compatible avec l'appli en ligne (même signature, une charge sans
+`person_id` se valide comme avant). Retour arrière : en tête de la migration.
+
 ## Avancer en parlant (migration 0604, spec Budget § 9)
 
 Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,
