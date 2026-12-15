@@ -111,7 +111,7 @@ async def test_une_etape_ou_un_theme_hors_contrat_est_refuse(monde: Monde, corps
 
 async def test_une_ecriture_du_brouillon_exige_sa_version(monde: Monde) -> None:
     assert (await monde.sam.ecrit("PATCH", PLAN, {"step": "charges"})).status_code == 428
-    assert (await monde.sam.ecrit("PATCH", PLAN, {"step": "charges"}, **{"If-Match": "*"})).status_code == 400
+    assert (await monde.sam.ecrit("PATCH", PLAN, {"step": "charges"}, **{"If-Match": "*"})).status_code == 428
 
 
 async def test_lea_vient_de_changer_le_budget_l_ecran_perime_recoit_le_brouillon_a_jour(

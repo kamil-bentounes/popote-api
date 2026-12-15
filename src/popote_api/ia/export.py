@@ -36,7 +36,7 @@ async def thread_item(memory: Memory, cursor: Curseur, row: dict[str, Any]) -> d
     return item | {
         "summary": values.get("summary"),
         "messages": [
-            ThreadMessage.model_validate(message).model_dump(mode="json")
+            ThreadMessage.kept(message).model_dump(mode="json")
             for message in [*values.get("earlier", ()), *values.get("messages", ())]
         ],
     }

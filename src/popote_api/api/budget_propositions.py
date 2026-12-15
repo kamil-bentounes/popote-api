@@ -28,6 +28,7 @@ router = APIRouter(prefix="/budget/proposals", tags=["budget"], route_class=Rout
 LIT_LA_COURANTE: Final[LiteralString] = "select public.budget_proposition_courante() as resultat"
 REPOND: Final[LiteralString] = "select public.budget_repond_a_une_proposition(%s::uuid, %s::text) as resultat"
 RETIRE: Final[LiteralString] = "select public.budget_retire_une_proposition(%s::uuid) as resultat"
+PREND_ACTE_DU_REFUS: Final[LiteralString] = "select public.budget_prend_acte_du_refus(%s::uuid) as resultat"
 
 
 def _proposition(ligne: dict[str, Any]) -> Proposition:
@@ -124,6 +125,33 @@ async def retire_une_proposition(
     proposition_id: UUID, response: Response, personne: PersonneDuBudget
 ) -> PropositionRepondue:
     resultat = await _appelle(personne, RETIRE, (proposition_id,))
+    if resultat["status"] != "ok":
+        raise _refuse(resultat)
+    if resultat.get("replayed"):
+        response.status_code = 200
+    return PropositionRepondue(state=resultat["state"])
+
+
+@router.post(
+    "/{proposition_id}/acknowledgements",
+    operation_id="create_budget_proposal_acknowledgement",
+    summary="Dire qu'on a lu le refus de sa proposition",
+    description=(
+        "L'auteur d'une proposition refusée la lit dans sa bulle (`proposal_refused`, « Léa a dit non ») "
+        "jusqu'à ce geste. Seul l'auteur le fait (`403 seul_l_auteur_lit_le_refus`), sur une proposition "
+        "refusée seulement (`409 proposition_pas_refusee`). Rejoué : `200`."
+    ),
+    status_code=201,
+    response_model=PropositionRepondue,
+    responses={
+        200: {"model": PropositionRepondue, "description": "Déjà lu."},
+        **reponses_erreur(403, 404, 409),
+    },
+)
+async def lit_le_refus(
+    proposition_id: UUID, response: Response, personne: PersonneDuBudget
+) -> PropositionRepondue:
+    resultat = await _appelle(personne, PREND_ACTE_DU_REFUS, (proposition_id,))
     if resultat["status"] != "ok":
         raise _refuse(resultat)
     if resultat.get("replayed"):

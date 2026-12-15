@@ -424,7 +424,7 @@ async def test_a_recipe_the_server_cannot_read_entirely_is_retried_as_incomplete
     response = await _post(invention, kitchen.member, _body(uuid4()))
 
     assert response.status_code == 201, response.text
-    assert invention.inventor.briefs[1].correction == Correction(Why.INCOMPLETE)
+    assert invention.inventor.briefs[1].correction == Correction(Why.INCOMPLETE, unread="2 brins de zorglub")
 
 
 async def test_the_same_invention_again_returns_the_draft_without_inventing_twice(

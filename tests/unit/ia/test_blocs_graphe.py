@@ -29,6 +29,7 @@ from popote_api.ia.graphes.etat import (
 )
 from popote_api.ia.graphes.parent import VALIDATE, build_thread_graph
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
+from popote_api.ia.rapprochement import recap_answer
 from popote_api.ia.routeur import Outcome, Request, Unavailable, UnavailableReason
 
 PERSON = UUID("00000000-0000-4000-8000-0000000000a1")
@@ -53,11 +54,17 @@ async def no_context(person: UUID) -> HouseholdContext:
 
 @dataclass
 class MealBranch:
-    """Une branche qui propose un bloc neuf à chaque tour, comme `meal_branch`."""
+    """Une branche qui propose un bloc neuf à chaque tour, comme `meal_branch` ; un bouton tapé pendant que
+    le récapitulatif attend y renvoie."""
 
     blocks: list[BlockRef] = field(default_factory=list)
+    awaited: list[BlockRef | None] = field(default_factory=list)
 
     async def __call__(self, state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        awaited = state.get("awaited_recap")
+        self.awaited.append(awaited)
+        if awaited is not None and recap_answer(state["demand"]):
+            return {"answer": answer("Touche le bouton."), "pending_block": awaited}
         block = BlockRef(id=str(uuid4()), version=1)
         self.blocks.append(block)
         return {"answer": answer("Voici ton déjeuner."), "pending_block": block}
@@ -261,13 +268,14 @@ async def test_valider_relit_l_effet_dans_un_graphe_neuf_et_dit_ce_qui_reste() -
     ("written", "said"),
     [
         (effect(TODAY, lines=1), "Tout est noté. Il te reste 800 kcal aujourd'hui."),
+        (effect(TODAY, lines=1, value=778), "Tout est noté. Il te reste 1\u202f222 kcal aujourd'hui."),
         (effect(date(2026, 11, 19)), "Tout est noté. 3 choses d'un coup."),
         (effect(TODAY, goals_set=False), "Tout est noté. 3 choses d'un coup."),
         (effect(TODAY, value=2100), "Tout est noté. 3 choses d'un coup."),
         ({"status": "replay"}, "Tout est noté."),
         ({"status": "ok", "fait": {"id": str(uuid4())}}, "C'est retenu."),
     ],
-    ids=["une-chose", "hier", "sans-objectif", "objectif-depasse", "forme-inattendue", "fait"],
+    ids=["une-chose", "milliers", "hier", "sans-objectif", "objectif-depasse", "forme-inattendue", "fait"],
 )
 async def test_la_conclusion_ne_dit_que_ce_que_l_effet_porte(written: dict[str, Any], said: str) -> None:
     thread = Thread()
@@ -290,6 +298,8 @@ async def test_abandonner_conclut_sans_rien_lire() -> None:
     assert texts(state) == "D'accord, je ne note rien."
     assert thread.effects.reads == []
     assert (state["pending_block"], state["effect"], state["issue"]) == (None, None, "repondu")
+    # Une conclusion n'est pas la réponse d'un tour : « Ce n'est pas ça » ne s'y pose pas.
+    assert state["messages"][-1]["turn_id"] is None
 
 
 @pytest.mark.parametrize(
@@ -339,6 +349,31 @@ async def test_un_message_pendant_l_attente_joue_un_tour_neuf_et_laisse_l_arret(
     assert (state["route"], state["pending_block"], state["issue"]) == ("repondre", None, "repondu")
     assert await thread.waiting_on() == []
     assert thread.effects.reads == []
+
+
+async def test_un_bouton_tape_pendant_l_attente_va_au_recapitulatif_qui_attend_encore_sa_validation() -> None:
+    thread = Thread()
+    await thread.say(DEMAND)
+    (block,) = thread.meal.blocks
+
+    state = await thread.say("Une poignée")
+
+    assert thread.meal.awaited == [None, block]
+    assert (state["route"], state["pending_block"]) == ("noter_repas", block)
+    answers = [message for message in state["messages"] if message["role"] == "assistant"]
+    assert [message["block_ref"] for message in answers] == [block, None]
+    assert await thread.waiting_on() == [block]
+    thread.effects.written[block["id"]] = effect(TODAY)
+    concluded = await thread.resume("valider", block["id"])
+    assert concluded["issue"] == "repondu"
+
+
+async def test_un_bouton_tape_sans_recapitulatif_qui_attend_suit_l_aiguillage_ordinaire() -> None:
+    thread = Thread()
+
+    state = await thread.say("Une poignée")
+
+    assert (state["route"], thread.meal.awaited) == ("repondre", [])
 
 
 async def test_un_nouveau_recapitulatif_remplace_l_arret_sur_l_ancien() -> None:

@@ -12,6 +12,7 @@ from popote_api.ia.outils.ecrans import (
     CATALOGUE_PATH,
     SCREEN_IDS_PATH,
     Catalogue,
+    Screen,
     Viewer,
     load_catalogue,
     render_screen_ids,
@@ -92,7 +93,7 @@ def test_l_enumeration_des_ecrans_suit_le_catalogue() -> None:
     [
         (SANS_FOYER, {"/compte", "/compte/supprimer"}),
         (MEMBRE, {"/", "/frigo", "/foyer", "/compte/quitter"}),
-        (RESPONSABLE, {"/", "/foyer", "/foyer/retirer/$id"}),
+        (RESPONSABLE, {"/", "/foyer", "/foyer/retirer/$id", "/cuisiner/nouvelle"}),
     ],
 )
 def test_un_ecran_s_ouvre_selon_la_personne(viewer: Viewer, ouverts: set[str]) -> None:
@@ -107,13 +108,18 @@ def test_un_ecran_s_ouvre_selon_la_personne(viewer: Viewer, ouverts: set[str]) -
         (MEMBRE, {"/foyer/retirer/$id"}),
         # Retirer qui ? Seul dans le foyer, il n'y a personne.
         (SEUL, {"/foyer/retirer/$id"}),
-        # Tant que l'écran n'existe pas dans le front, personne n'y va.
-        (RESPONSABLE, {"/cuisiner/nouvelle", "/reglages/aide/bug"}),
     ],
 )
 def test_un_ecran_reste_ferme_a_qui_n_y_a_pas_acces(viewer: Viewer, fermes: set[str]) -> None:
     for screen_id in fermes:
         assert not CATALOGUE.screen(screen_id).opens_for(viewer)
+
+
+def test_tant_que_l_ecran_n_existe_pas_dans_le_front_personne_n_y_va() -> None:
+    bientot = Screen(
+        id="/bientot", title="Bientôt", summary="Un écran que le front n'a pas encore.", available=False
+    )
+    assert not any(bientot.opens_for(viewer) for viewer in (RESPONSABLE, MEMBRE, SEUL, SANS_FOYER))
 
 
 @pytest.mark.parametrize(
@@ -138,4 +144,8 @@ def test_la_recherche_ne_rend_que_les_ecrans_ouverts(
 
 
 def test_sans_demande_la_recherche_rend_tous_les_ecrans_ouverts() -> None:
-    assert [screen.id for screen in CATALOGUE.search("", SANS_FOYER)] == ["/compte", "/compte/supprimer"]
+    assert [screen.id for screen in CATALOGUE.search("", SANS_FOYER)] == [
+        "/compte",
+        "/compte/supprimer",
+        "/reglages/aide/bug",
+    ]

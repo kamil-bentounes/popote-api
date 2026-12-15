@@ -199,7 +199,7 @@ describe('« Remplacer » (§ 9.4, critère 10)', () => {
 
       expect(await lineOf(keyOf(fresh))).toBeUndefined()
       expect(await lineOf(keyOf(frozen))).toMatchObject({
-        label: 'Épinard, surgelé, cru', aisle: 'frozen', state: 'to_buy', to_buy: { g: 800 } })
+        label: 'Épinard', aisle: 'frozen', state: 'to_buy', to_buy: { g: 800 } })
       expect(await substitutions(session)).toEqual([
         { recipe_id: recipe, from_food_id: fresh, to_food_id: frozen, to_amount: 800, to_unit: 'g' }])
     }))

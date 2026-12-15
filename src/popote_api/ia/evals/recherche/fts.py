@@ -3,7 +3,8 @@ intégral français et trigrammes sur le titre), appelée sur le catalogue mesur
 
 Le catalogue entre dans `public.recipe` par une transaction qui n'est jamais validée : la base garde ses
 lignes, et une recette qu'elle avait déjà ne peut fausser le classement sans paraître dans les résultats, où
-elle arrête la mesure.
+elle arrête la mesure. Chaque recette y entre avec un nombre de parts : sans lui, `ia_lit_recettes` tait une
+recette du catalogue commun.
 """
 
 from collections.abc import AsyncIterator, Collection
@@ -12,6 +13,8 @@ from contextlib import asynccontextmanager
 from psycopg import AsyncConnection
 
 from popote_api.ia.evals.recherche.corpus import Recipe
+
+SERVINGS = 4
 
 
 class ForeignRecipeError(RuntimeError):
@@ -30,10 +33,10 @@ class FullTextSearch:
             try:
                 async with (
                     connection.cursor() as cursor,
-                    cursor.copy("copy public.recipe (id, title) from stdin") as copy,
+                    cursor.copy("copy public.recipe (id, title, yield_servings) from stdin") as copy,
                 ):
                     for recipe in corpus:
-                        await copy.write_row((recipe.id, recipe.title))
+                        await copy.write_row((recipe.id, recipe.title, SERVINGS))
                 yield cls(connection, [recipe.id for recipe in corpus])
             finally:
                 await connection.rollback()

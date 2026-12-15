@@ -70,7 +70,10 @@ class Proposition(Sortie):
 class PropositionCourante(Sortie):
     proposal: Proposition | None = Field(description="La proposition de budget ouverte.")
     last_answered: Proposition | None = Field(
-        description="La dernière réponse (« Léa a dit non ») ou le dernier retrait."
+        description=(
+            "La dernière réponse (« Léa a dit non ») ou le dernier retrait, depuis que le budget en cours"
+            " est validé ; nulle en pause et au brouillon."
+        )
     )
 
 

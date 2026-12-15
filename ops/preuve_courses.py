@@ -272,39 +272,52 @@ class Result:
     storage_ms: Timing
 
 
-def measure(connection: psycopg.Connection[Any]) -> Result:
-    """Charge le foyer, mesure, puis annule tout : la base ressort telle qu'elle était entrée."""
-    household, sam, lea, to_store = uuid4(), uuid4(), uuid4(), uuid4()
-    parameters = {
+def household_parameters() -> dict[str, Any]:
+    """Les paramètres de `LOAD` pour un foyer neuf."""
+    household = uuid4()
+    return {
         "foyer": household,
         "graine": str(household),
-        "sam": sam,
-        "lea": lea,
+        "sam": uuid4(),
+        "lea": uuid4(),
         "semaines": HISTORY_WEEKS,
         "en_courses": uuid4(),
         "au_menu": uuid4(),
-        "a_ranger": to_store,
+        "a_ranger": uuid4(),
     }
+
+
+def load_household(connection: psycopg.Connection[Any], parameters: Mapping[str, Any]) -> None:
+    """Le chargement de l'étape 1, dans la transaction de l'appelant (sa table de travail meurt avec elle).
+
+    Les tables restent sans statistiques fraîches : à l'appelant de lancer `ANALYZE` une fois chargé.
+    """
+    for statement in LOAD:
+        connection.execute(statement, parameters)
+    _store_the_history(connection, parameters)
+    for step in SESSION_STEPS:
+        connection.execute(step, (parameters["a_ranger"],))
+    connection.execute(PREPARE_THE_DRESSING, (parameters["a_ranger"],))
+    _shop_as(connection, parameters["lea"])
+
+
+def measure(connection: psycopg.Connection[Any]) -> Result:
+    """Charge le foyer, mesure, puis annule tout : la base ressort telle qu'elle était entrée."""
+    parameters = household_parameters()
     with connection.transaction(force_rollback=True):
         connection.execute("set local statement_timeout = '30s'; set local lock_timeout = '5s'")
-        for statement in LOAD:
-            connection.execute(statement, parameters)
-        _store_the_history(connection, parameters)
-        for step in SESSION_STEPS:
-            connection.execute(step, (to_store,))
-        connection.execute(PREPARE_THE_DRESSING, (to_store,))
+        load_household(connection, parameters)
         connection.execute(ANALYZE)
-        _shop_as(connection, lea)
         counts = connection.execute(COUNT_VOLUME, parameters).fetchone()
         assert counts is not None  # noqa: S101  # un `select` sans `from` rend une ligne
         storage, storage_ms = _measure_storage(connection, parameters)
-        _act_as(connection, sam)
+        _act_as(connection, parameters["sam"])
         row = connection.execute(READ_LIST).fetchone()
         if row is None or row[0] is None:
             raise ImpossibleMeasureError("la liste de Sam est vide : la mesure ne mesurerait rien")
         shopping_list_ms = _timing(connection, EXPLAIN_LIST, lambda: ())
     return Result(
-        household=household,
+        household=parameters["foyer"],
         volume=Volume(*counts),
         shopping_list=row[0],
         storage=storage,
@@ -326,15 +339,27 @@ def _act_as(connection: psycopg.Connection[Any], person: UUID) -> None:
     connection.execute(CLAIM, (json.dumps({"sub": str(person), "role": "authenticated"}),))
 
 
-def _shop_as(connection: psycopg.Connection[Any], person: UUID) -> None:
-    """Coche les premières lignes à acheter, puis ajoute les articles, par les fonctions des routes."""
+def read_list_as(connection: psycopg.Connection[Any], person: UUID) -> Mapping[str, Any]:
+    """La liste que lit `person`, par la fonction de la route ; la connexion reprend ensuite son rôle."""
     _act_as(connection, person)
     row = connection.execute(READ_LIST).fetchone()
+    connection.execute(AS_CONNECTION)
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
-    to_buy = sorted(
-        (line for aisle in row[0]["aisles"] for line in aisle["lines"] if line["state"] == "to_buy"),
+    return row[0]
+
+
+def lines_to_buy(shopping_list: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Les lignes encore à acheter, dans l'ordre de leur clé."""
+    return sorted(
+        (line for aisle in shopping_list["aisles"] for line in aisle["lines"] if line["state"] == "to_buy"),
         key=lambda line: line["line_key"],
     )
+
+
+def _shop_as(connection: psycopg.Connection[Any], person: UUID) -> None:
+    """Coche les premières lignes à acheter, puis ajoute les articles, par les fonctions des routes."""
+    to_buy = lines_to_buy(read_list_as(connection, person))
+    _act_as(connection, person)
     if len(to_buy) < CHECKED_LINES:
         raise ImpossibleMeasureError(
             f"{len(to_buy)} lignes à acheter, moins que les {CHECKED_LINES} à cocher"

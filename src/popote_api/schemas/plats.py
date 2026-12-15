@@ -158,7 +158,9 @@ class GestureReleasingMeals(GestureDone):
     )
 
 
-class TakeOutDone(GestureDone):
+class TakeOutDone(GestureReleasingMeals):
+    """`released_meals` : les repas prévus à la nouvelle date de la part, ou après, ne la portent plus."""
+
     offers: list[MealOffer] = Field(
         description="Une offre par part sortie sans repas, tant que demain a des repas vides ; vide pour "
         "`already_done`."

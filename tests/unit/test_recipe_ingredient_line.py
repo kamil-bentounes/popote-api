@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, WrittenForm, read_line
 
 
 def test_lit_une_masse() -> None:
@@ -40,6 +40,17 @@ def test_lit_un_compte_sans_unite() -> None:
 
     assert (eggs.quantity, eggs.unit, eggs.name, eggs.shape) == (Decimal(3), None, "œufs", LineShape.COUNT)
     assert (garlic.quantity, garlic.unit, garlic.shape) == (Decimal(2), "gousse", LineShape.MEASURE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"),
+    [("3 pièces de poireau", "poireau"), ("1 pièce d'oignon", "oignon"), ("4 pieces de pomme", "pomme")],
+)
+def test_des_pieces_se_comptent_comme_l_aliment_seul(raw: str, name: str) -> None:
+    # Ce qu'écrit l'inventeur à qui l'on demande des pièces : le mot n'est pas une unité de la pesée.
+    line = read_line(raw)
+
+    assert (line.unit, line.name, line.shape) == (None, name, LineShape.COUNT)
 
 
 @pytest.mark.parametrize(
@@ -175,3 +186,33 @@ def test_un_contenant_est_une_unite(raw: str, unit: str, name: str) -> None:
     line = read_line(raw)
 
     assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "forms"),
+    [
+        ("100 g Pois chiches (cuits)", {WrittenForm.COOKED}),
+        ("200 g de saumon cru", {WrittenForm.RAW}),
+        ("3 fraises séchées", {WrittenForm.DRIED}),
+        ("100 g de raisins secs", {WrittenForm.DRIED}),
+        ("1/2 càc Tomate (concentré)", {WrittenForm.CONCENTRATED}),
+        ("800 g de Tomates concassées en conserve", {WrittenForm.CANNED}),
+        ("1 boîte(s) Thon au naturel", {WrittenForm.CANNED}),
+        ("200 g de fromage blanc (bien égoutté)", {WrittenForm.DRAINED}),
+        ("250 ml de Lait végétal", {WrittenForm.PLANT_BASED}),
+        ("1 boîte de pois chiches (ou 200 g de pois chiches secs)", {WrittenForm.CANNED}),
+        ("100 g de yaourt grec (à incorporer en fin de cuisson)", set()),
+        ("2 pommes de terre non cuites", set()),
+        ("20 g Beurre", set()),
+    ],
+)
+def test_lit_la_forme_que_la_ligne_ecrit_parentheses_comprises(raw: str, forms: set[WrittenForm]) -> None:
+    """La forme sort du nom avec la préparation et les parenthèses, mais elle dit quel aliment peser : des
+    pois chiches cuits ne sont pas des pois chiches secs. Ce qui suit « ou » est une autre façon de faire."""
+    assert read_line(raw).forms == forms
+
+
+def test_un_bouquet_garni_n_est_pas_l_unite_bouquet() -> None:
+    line = read_line("1 Bouquet garni")
+
+    assert (line.quantity, line.unit, line.name) == (Decimal(1), None, "Bouquet garni")

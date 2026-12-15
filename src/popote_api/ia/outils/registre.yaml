@@ -27,8 +27,9 @@ tools:
     tokens: 1500
   lire_la_semaine:
     description: >-
-      Lit sept jours à partir d'un jour : les repas de la personne qui parle (ou de l'autre membre du foyer
-      avec qui = l_autre), et les plats prévus du foyer avec le nombre de personnes qui les mangent.
+      Lit sept jours à partir d'un jour, chacun avec son nom : les repas de la personne qui parle (ou de l'autre
+      membre du foyer avec qui = l_autre), et les plats prévus du foyer avec le nombre de personnes qui les
+      mangent et qui (moi, l_autre ou nous_deux).
     level: L
     graphs: [repondre]
     rows: 5

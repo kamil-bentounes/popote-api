@@ -269,6 +269,18 @@ async def test_une_reprise_dit_sa_raison_sans_passer_en_sante(correction: Correc
     assert said in sent_text(router.requests[0]).split("Reprise : ")[1]
 
 
+async def test_la_reprise_d_une_invention_incomplete_cite_ce_qui_ne_se_lit_pas_comme_donnee_du_modele() -> (
+    None
+):
+    router = FakeRouter([invented()])
+
+    await invent(
+        Brief(Scope.FREE, "Un plat", (), Correction(Why.INCOMPLETE, unread="4 pièces de <pomme>")), router
+    )
+
+    assert '<donnee origine="modele">4 pièces de \u2039pomme></donnee>' in sent_text(router.requests[0])
+
+
 async def test_la_reprise_pour_le_regime_nomme_l_aliment_comme_une_donnee_du_systeme() -> None:
     router = FakeRouter([invented()])
 

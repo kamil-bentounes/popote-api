@@ -573,6 +573,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_repond_a_une_proposition(uuid, text)": {"authenticated"},
     "public.budget_retire_une_proposition(uuid)": {"authenticated"},
     "public.budget_proposition_courante()": {"authenticated"},
+    "private.budget_refus_a_lire(uuid, uuid)": set(),
+    "public.budget_prend_acte_du_refus(uuid)": {"authenticated"},
     "private.budget_ouvre_le_mois(uuid, date, timestamp with time zone)": set(),
     "private.budget_tourne_le_calendrier(timestamp with time zone)": set(),
     "public.budget_virements_prevus(date)": {"authenticated"},
@@ -750,6 +752,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
         # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
         for genre in (
             "unit_weight",
+            "ingredient_word",
             "step_duration",
             "aisle_order",
             "les_faits",
@@ -853,6 +856,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.avant_des_parts(uuid[])": set(),
     "private.note_les_parts(uuid, uuid[], jsonb)": set(),
     "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.lache_les_cases(uuid, uuid[], date)": set(),
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),
@@ -1227,6 +1231,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.apprend_le_rayon(uuid, text, integer)": set(),
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
+    # 0751 (les noms de la liste, le rayon d'un cochage) : internes à la liste et à son déclencheur.
+    "private.cuisiner_nom_d_un_aliment(text)": set(),
+    "private.cuisiner_nom_d_une_ligne(text)": set(),
+    "private.cuisiner_forme_d_un_nom(text)": set(),
+    "private.cuisiner_garde_le_rayon_du_cochage()": set(),
     # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
     "private.reglage_bien_forme(jsonb)": set(),
     "private.recapitule_un_reglage(uuid, jsonb)": set(),
@@ -1238,6 +1247,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
     # 0660 : la réparation des recettes de l'ancienne appli, lancée par `postgres` (docs/exploitation.md).
     "private.repare_les_recettes_heritees()": set(),
+    # 0721 : le temps « pour toi » de la liste, lu par le déclencheur des étapes.
+    "private.temps_pour_toi(uuid)": set(),
+    # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
+    "private.temps_en_tout(uuid)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

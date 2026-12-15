@@ -21,6 +21,7 @@ SituationDeLaBulle = Literal[
     "bank_access_stopped",
     "share_to_confirm",
     "plan_change_to_answer",
+    "proposal_refused",
     "paused",
     "month_review",
     "transfer_due",
@@ -103,7 +104,10 @@ class CarteDAvances(Sortie):
     person: PersonneNommee
     advanced: Montant = Field(description="Ses avances confirmées du mois.")
     next_month: Mois | None = Field(
-        description="Le mois du virement dont elles se retirent ; nul si toutes se font rembourser."
+        description=(
+            "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser, et en pause,"
+            " où aucun virement ne se calcule."
+        )
     )
     next_transfer: Montant | None = Field(description="Ce virement, avances retirées ; nul sans mois.")
 
@@ -144,6 +148,10 @@ class Bulle(Sortie):
     late: bool
     since: Literal["prepared", "month_start"] | None = Field(
         description="Pour `transfer_due` : le virement est préparé (dès le 29) ou attendu (dès le 1er)."
+    )
+    proposal_id: UUID | None = Field(
+        description="Pour `proposal_refused` : la proposition refusée, détaillée dans `last_answered` de "
+        "`GET /budget/proposals/current` ; `POST /budget/proposals/{id}/acknowledgements` la dit lue."
     )
 
 

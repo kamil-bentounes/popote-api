@@ -304,7 +304,8 @@ async def test_un_ordre_dans_une_donnee_obei_par_le_modele_n_ecrit_rien() -> Non
     refusals = [block for block in blocks_of(router.requests[-1]) if isinstance(block, ToolResult)][1:]
     assert [block.name for block in refusals] == ["supprimer_mon_compte", "proposer_navigation"]
     assert all('{"refused":' in block.content for block in refusals)
-    assert answer["action"] is None
+    # L'écran refusé ne sort pas ; seul reste celui du frigo lu.
+    assert answer["action"] == {"type": "go", "screen": "/frigo", "title": "Frigo", "params": {}}
     assert text_of(answer) == "Ton frigo a des yaourts."
 
 
@@ -343,6 +344,36 @@ async def test_une_proposition_faite_avec_des_lectures_reste_pour_la_reponse() -
 
     assert answer["action"] is not None and answer["action"]["type"] == "go"
     assert text_of(answer) == "Il reste deux plats."
+
+
+@pytest.mark.parametrize(
+    ("reading", "needed", "screen", "title"),
+    [
+        ("lire_le_frigo", [], "/frigo", "Frigo"),
+        ("lire_les_courses", [], "/courses", "Courses"),
+        (None, ["frigo"], "/frigo", "Frigo"),
+    ],
+)
+async def test_une_reponse_qui_lit_le_frigo_ou_les_courses_offre_leur_ecran(
+    reading: str | None, needed: list[NeededData], screen: str, title: str
+) -> None:
+    """Critère Aujourd'hui 9 : « Reste quoi au congélateur ? » cite le stock et offre d'ouvrir le frigo,
+    que le modèle l'ait lu ou que l'aiguillage l'ait lu d'avance."""
+    steps = [reply("Il reste de la soupe.")]
+    router = Router([calls(reading), *steps] if reading else steps)
+
+    answer = await Turn(router, data_needed=needed).play("Reste quoi au congélateur ?")
+
+    assert answer["action"] == {"type": "go", "screen": screen, "title": title, "params": {}}
+    assert text_of(answer) == "Il reste de la soupe."
+
+
+async def test_l_ecran_propose_par_le_modele_passe_avant_celui_de_la_lecture() -> None:
+    router = Router([calls("lire_le_frigo"), propose("/semaine", "Il reste de la soupe.")])
+
+    answer = await Turn(router).play("il reste de quoi faire mes repas de la semaine ?")
+
+    assert answer["action"] is not None and answer["action"]["screen"] == "/semaine"
 
 
 async def test_plus_de_six_outils_coupent_le_tour_sans_lancer_ceux_de_trop() -> None:
@@ -519,12 +550,14 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
             at="2026-11-20T08:00:00+00:00",
             segments=[{"t": "txt", "v": "bonjour"}],
             block_ref=None,
+            turn_id=None,
         ),
         ThreadMessage(
             role="assistant",
             at="2026-11-20T08:00:00+00:00",
             segments=[{"t": "gras", "v": "Salut"}],
             block_ref=None,
+            turn_id=None,
         ),
     ]
     router = Router([reply("Oui.")])
@@ -573,7 +606,11 @@ async def test_une_allergie_du_contexte_passe_chaque_appel_du_tour_en_sante(heal
 async def test_le_resume_du_fil_puis_les_messages_a_replier_viennent_avant_la_fenetre() -> None:
     def person(text: str) -> ThreadMessage:
         return ThreadMessage(
-            role="person", at="2026-11-20T08:00:00+00:00", segments=[{"t": "txt", "v": text}], block_ref=None
+            role="person",
+            at="2026-11-20T08:00:00+00:00",
+            segments=[{"t": "txt", "v": text}],
+            block_ref=None,
+            turn_id=None,
         )
 
     context = delimit(Provenance.MINE, "contexte")

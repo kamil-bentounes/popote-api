@@ -158,6 +158,7 @@ async def test_writing_it_myself_opens_an_empty_draft_without_any_quota(
         "values_unknown": {"reason": "no_servings", "count": 0},
         "questions": [{"id": "servings", "kind": "servings", "choices": [2, 4, 6, 8]}],
         "missing": ["title", "servings", "ingredient_or_step"],
+        "without_steps": False,
         "parts": [],
     }
     spent = fabrique.admin.execute(
@@ -297,6 +298,42 @@ async def test_servings_said_by_the_person_are_no_longer_assumed(
 
     assert response.status_code == 200, response.text
     assert (shown["servings"], shown["servings_origin"], shown["questions"]) == (6, "said", [])
+
+
+async def test_a_draft_without_any_ingredient_has_values_to_compute_not_zero(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    await _put(application, sam, draft, {})
+
+    answered = await _answer(application, sam, draft, "servings", {"kind": "servings", "servings": 4})
+    shown = await _get(application, sam, draft)
+
+    assert answered.status_code == 200, answered.text
+    assert (shown["servings"], shown["questions"]) == (4, [])
+    assert (shown["values"], shown["values_unknown"]) == (None, None)
+
+
+@pytest.mark.parametrize("another_read", [False, True], ids=["none read", "another read"])
+async def test_a_food_to_confirm_always_offers_the_one_it_holds(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, another_read: bool
+) -> None:
+    sam = _member(fabrique)
+    beef, yoghurt = foods.add("Viande des Grisons"), foods.add("Yaourt nature")
+    line = uuid4()
+    # Comme une correction l'ouvre : l'aliment de la recette, sans les candidats d'une lecture.
+    read = [str(yoghurt)] if another_read else []
+    held = {"id": str(line), "text": "1.5 kg Viande de boeuf", "quantity": 1.5, "unit": "kg",
+            "food_id": str(beef), "confidence": 0.6, "candidates": read}  # fmt: skip
+    draft = _draft_row(fabrique, sam, {"title": "Bourguignon", "servings": 4, "ingredients": [held]})
+
+    question = (await _get(application, sam, draft))["questions"][0]
+
+    assert question["id"] == f"confirm_food:{line}"
+    assert question["choices"] == [{"id": str(beef), "name": "Viande des Grisons"}] + (
+        [{"id": str(yoghurt), "name": "Yaourt nature"}] if another_read else []
+    )
 
 
 async def test_a_stale_or_missing_version_does_not_overwrite(
@@ -735,6 +772,7 @@ async def test_a_kept_draft_becomes_the_household_recipe(
         ("Enfourner.", "alone", 30, "estimated"),
     ]
     assert shown["values"]["kcal"] == before["values"]["kcal"]
+    assert before["without_steps"] is False
     assert await _get(application, sam, draft) == {
         "id": str(draft), "version": 2, "source": "text", "state": "kept", "recipe_id": recipe,
     }  # fmt: skip
@@ -790,6 +828,23 @@ async def test_an_incomplete_draft_is_not_kept(
 
     assert (response.status_code, response.json()["code"]) == (409, "brouillon_incomplet")
     assert (await _get(application, sam, draft))["state"] == "ready"
+
+
+async def test_a_recipe_without_steps_is_asked_for_them_but_kept_outside_any_plan(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _complete(foods.add("Crème")) | {"steps": []})
+
+    shown = await _get(application, sam, draft)
+    response = await keeper.keep(sam, draft)
+    stored = fabrique.admin.execute(
+        "select plannable from public.recipe where id = %s", (response.json()["recipe_id"],)
+    ).fetchone()
+
+    assert (shown["missing"], shown["without_steps"]) == ([], True)
+    assert response.status_code == 201, response.text
+    assert stored == (False,)
 
 
 async def test_questions_left_are_kept_only_anyway_and_stay_marked(

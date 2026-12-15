@@ -359,7 +359,7 @@ class ConfirmFoodQuestion(Sortie):
     kind: Literal["confirm_food"] = "confirm_food"
     ingredient_id: UUID
     choices: list[IngredientFood] = Field(
-        description="Les aliments les plus proches ; « Autre » : une recherche."
+        description="L'aliment de la ligne, puis les plus proches lus ; « Autre » : une recherche."
     )
 
 
@@ -520,13 +520,18 @@ class ReadyDraft(_DraftHead):
     steps: list[DraftStep]
     values: ServingValues | None
     values_unknown: ValuesUnknown | None = Field(
-        description="`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres."
+        description="`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres. "
+        "Nul avec `values` : rien à peser encore (aucun ingrédient, ou des assaisonnements seuls)."
     )
     questions: list[DraftQuestion] = Field(
         description="Ce qui manque, dans l'ordre où le demander ; une réponse ne vaut que pour la première."
     )
     missing: list[Missing] = Field(
         description="Ce qui manque pour garder la recette ; vide : « Garder la recette » est possible."
+    )
+    without_steps: bool = Field(
+        description="Des ingrédients mais aucune étape : « Et les étapes ? », sans empêcher de la garder ; "
+        "une recette sans étape n'entre dans aucun plan. Faux sans ingrédient : `missing` le dit déjà."
     )
     parts: list[DraftPart] = Field(
         description="Les recettes que le texte contient, s'il en contient plusieurs : à garder ensemble ou "

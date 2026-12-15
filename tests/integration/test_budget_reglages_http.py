@@ -80,7 +80,7 @@ async def test_sans_place_ou_sans_foyer_les_reglages_se_refusent(lecteurs: Lecte
 
 
 async def test_la_memoire_ne_se_regle_pas(lecteurs: Lecteurs) -> None:
-    # Sous `/api/v1/`, une adresse inconnue répond comme une session absente : elle ne dit pas qu'elle manque.
+    # Aucune adresse ne règle la mémoire : à Sam, connecté, elle répond qu'elle n'existe pas.
     reponse = await lecteurs.sam.ecrit("PUT", f"{REGLAGES}/retention", {"months": 24})
-    assert (reponse.status_code, reponse.json()["code"]) == (401, "pas_de_session")
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     assert (await lecteurs.sam.lit(REGLAGES)).status_code == 200

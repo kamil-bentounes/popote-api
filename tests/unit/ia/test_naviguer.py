@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.naviguer import NavigationContext, build_navigate_graph
+from popote_api.ia.graphes.naviguer import NavigationContext, build_navigate_graph, edits_the_shopping_list
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import Catalogue, Viewer, load_catalogue
 from popote_api.ia.prix import ensure_input_within
@@ -173,7 +173,6 @@ async def test_une_demande_hors_liste_ne_rend_aucune_action() -> None:
         (SANS_FOYER, "notre foyer", None),
         (MEMBRE, "je veux qu'il parte du foyer", choix("/foyer/retirer/$id")),
         (SEUL, "je veux qu'il parte du foyer", choix("/foyer/retirer/$id")),
-        (RESPONSABLE, "on cuisine demain", choix("/cuisiner/nouvelle")),
         (MEMBRE, "un souci", choix("/foyer/retirer/$id", alternative="/reglages/aide/bug", confiance=0.3)),
     ],
 )
@@ -209,7 +208,7 @@ async def test_sans_foyer_aucun_appel_ne_part_la_recherche_repond() -> None:
 async def test_nouvelle_session_porte_le_jour_et_les_parts() -> None:
     routeur = Routeur([choix("/cuisiner/nouvelle", jour="2026-11-21", parts=8)])
 
-    action = await naviguer("on cuisine demain pour huit", routeur, catalogue=TOUT_OUVERT)
+    action = await naviguer("on cuisine demain pour huit", routeur)
 
     assert action == aller("/cuisiner/nouvelle", "Nouvelle session", jour="2026-11-21", parts=8)
     assert "2026-11-20" in routeur.requetes[0].system
@@ -230,7 +229,7 @@ async def test_nouvelle_session_porte_le_jour_et_les_parts() -> None:
 async def test_un_parametre_invalide_est_ecarte_jamais_devine(
     ecran: str, params: dict[str, object], gardes: dict[str, object]
 ) -> None:
-    action = await naviguer("on cuisine", Routeur([choix(ecran, **params)]), catalogue=TOUT_OUVERT)
+    action = await naviguer("on cuisine", Routeur([choix(ecran, **params)]))
 
     assert action["params"] == gardes
 
@@ -250,16 +249,10 @@ async def test_supprime_mon_compte_mene_a_l_ecran_jamais_au_geste() -> None:
         "ça plante",
     ],
 )
-@pytest.mark.parametrize(
-    ("catalogue", "action"),
-    [(TOUT_OUVERT, aller("/reglages/aide/bug", "Signaler un bug")), (LIVRE, None)],
-)
-async def test_un_bug_mene_a_le_signaler_sans_que_la_demande_parte_a_un_modele(
-    demande: str, catalogue: Catalogue, action: dict[str, Any] | None
-) -> None:
+async def test_un_bug_mene_a_le_signaler_sans_que_la_demande_parte_a_un_modele(demande: str) -> None:
     routeur = Routeur()
 
-    assert await naviguer(demande, routeur, catalogue=catalogue) == action
+    assert await naviguer(demande, routeur) == aller("/reglages/aide/bug", "Signaler un bug")
     assert routeur.requetes == []
 
 
@@ -306,3 +299,21 @@ async def test_la_plus_longue_demande_tient_dans_l_entree_de_la_tache() -> None:
     requete = routeur.requetes[0]
     call = Call(QWEN, requete.system, requete.messages, max_output_tokens=200, timeout_seconds=5)
     ensure_input_within(call, load_llm_config().tasks["aiguillage"].max_input_tokens)
+
+
+@pytest.mark.parametrize(
+    ("demand", "edits"),
+    [
+        ("rajoute 2 citrons à la liste des courses", True),
+        ("Enlève le beurre de ma liste de courses", True),
+        ("tu peux mettre du pain sur la liste ?", True),
+        ("S'il te plaît, retire le beurre des courses", True),
+        ("Supprime la recette de ma liste de favoris", False),
+        ("Ajoute ce plat à la liste des repas", False),
+        ("Qu'est-ce qui reste sur la liste de courses ?", False),
+        ("il reste des œufs ? sinon ajoute-les aux courses", False),
+        ("mets le curry au congélateur", False),
+    ],
+)
+def test_seul_un_verbe_qui_retouche_la_liste_de_courses_la_vise(demand: str, edits: bool) -> None:
+    assert edits_the_shopping_list(demand) is edits

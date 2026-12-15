@@ -429,6 +429,18 @@ describe('le frigo en une lecture : public.frigo_etat (§ 8)', () => {
         portion_ids: gratin })
     }))
 
+  it('la bulle 4 se tait quand le repas du moment de l’appelant est déjà noté : « Je la mange ce soir » serait refusé',
+    () => annule(async () => {
+      await desParts(2, { due_on: DEMAIN, plat: PLAT_2, label: 'Gratin' })
+      const soir = await uneCase(null, { day: AUJOURDHUI, state: 'mange' })
+      expect((await frigo())!.bubble).toEqual({ kind: 'all_fresh' })
+      expect((await frigo(null, { appelant: lea }))!.bubble).toMatchObject({ kind: 'eat_today', dish_id: PLAT_2 })
+      expect((await frigo(null, { instant: '2026-11-15T12:00:00+01:00' }))!.bubble)
+        .toMatchObject({ kind: 'eat_today', dish_id: PLAT_2 })
+      await c.query(`update public.meal_slot set state = 'saute', eaten_at = null where id = $1`, [soir])
+      expect((await frigo())!.bubble).toEqual({ kind: 'all_fresh' })
+    }))
+
   it('la bulle 5 : « Rien à jeter ! », ou « Rien à sortir. » quand on arrive par le rappel', () => annule(async () => {
     await unePart({ due_on: '2026-11-18' })
     expect((await frigo())!.bubble).toEqual({ kind: 'all_fresh' })

@@ -33,13 +33,25 @@ screens:
     synonyms: [réfrigérateur, frigidaire, barquettes]
     intents: [il reste quoi à manger, qu'est-ce qui va périmer]
 
+  - id: /courses
+    title: Courses
+    summary: La liste de courses du foyer, à compléter et à cocher en magasin.
+    synonyms: [liste de courses, liste]
+    intents: [qu'est-ce qu'il faut acheter, je veux ajouter du lait à la liste]
+
+  - id: /recettes
+    title: Recettes
+    summary: Les recettes du foyer et celles de Popote, à chercher, ajouter ou inventer.
+    synonyms: [livre de recettes, catalogue de recettes]
+    intents: [je veux ajouter une recette trouvée sur internet, trouve-moi une recette de soupe]
+
   - id: /cuisiner
     title: Cuisiner
-    summary: Les sessions de cuisine en cours et les recettes du foyer.
-    synonyms: [cuisine, recettes, sessions de cuisine]
+    summary: Les sessions de cuisine en cours, du menu aux barquettes rangées.
+    synonyms: [cuisine, sessions de cuisine]
     intents: [j'ai envie de cuisiner, on cuisine quoi]
 
-  # Chemin prévu, que le plan Cuisiner ne nomme pas encore : à confirmer quand l'écran existera.
+  # Le front ouvre la session au jour et aux parts dits (`?jour=&parts=`, popote-web #539).
   - id: /cuisiner/nouvelle
     title: Nouvelle session
     summary: Lancer une session de cuisine, pour un jour et un nombre de parts.
@@ -50,7 +62,6 @@ screens:
       - {name: jour, kind: date, max_days_ahead: 30}
       # Les bornes de la cible d'une session (spec Cuisiner § 4.3).
       - {name: parts, kind: integer, minimum: 1, maximum: 40}
-    available: false
 
   - id: /budget
     title: Budget
@@ -190,4 +201,3 @@ screens:
     synonyms: [signaler un problème]
     keywords: [bug, bugs, bugue, bogue, bogues, marche pas, marche plus, fonctionne pas, fonctionne plus, ça plante]
     open_without_household: true
-    available: false

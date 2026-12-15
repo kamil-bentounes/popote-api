@@ -97,6 +97,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/budget/proposals/current"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/proposals/{proposition_id}/answers"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/proposals/{proposition_id}/withdrawals"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/acknowledgements"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/transfers/{virement_id}/declarations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/transfers/{virement_id}/retractions"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/transfers/{virement_id}/reminders"): DU_BUDGET_OU_DES_INVITATIONS,

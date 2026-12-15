@@ -17,7 +17,7 @@ from test_registre import call, refused
 from test_repondre import REGISTRY, Router, Turn, blocks_of, propose, text_of
 
 from popote_api.ia.adaptateurs.base import Reply, Text, ToolCall, ToolResult
-from popote_api.ia.faits import FactContent, FactObject
+from popote_api.ia.faits import FactContent, FactObject, label
 from popote_api.ia.graphes.etat import ThreadMessage
 from popote_api.ia.graphes.repondre import HEALTH_REPLY
 from popote_api.ia.outils.proposition import FactArguments
@@ -70,13 +70,21 @@ def dislike(food: str = "champignon", scope: str = "moi", text: str = "") -> Rep
 
 def person_says(text: str) -> ThreadMessage:
     return ThreadMessage(
-        role="person", at="2026-11-20T11:00:00Z", segments=[{"t": "txt", "v": text}], block_ref=None
+        role="person",
+        at="2026-11-20T11:00:00Z",
+        segments=[{"t": "txt", "v": text}],
+        block_ref=None,
+        turn_id=None,
     )
 
 
 def assistant_says(text: str) -> ThreadMessage:
     return ThreadMessage(
-        role="assistant", at="2026-11-20T11:00:01Z", segments=[{"t": "txt", "v": text}], block_ref=None
+        role="assistant",
+        at="2026-11-20T11:00:01Z",
+        segments=[{"t": "txt", "v": text}],
+        block_ref=None,
+        turn_id=None,
     )
 
 
@@ -273,13 +281,29 @@ async def test_un_gout_sans_sante_devient_un_bloc_que_le_serveur_marque_garde() 
     }
     assert answer["segments"] == [
         {"t": "txt", "v": "D'accord. Je peux retenir : "},
-        {"t": "gras", "v": "N'aime pas : Champignon de Paris, cru"},
+        {"t": "gras", "v": "N'aime pas : champignon de Paris"},
         {"t": "txt", "v": " (pour toi)."},
     ]
     assert answer["action"] is None
     assert playing.pending_block is not None
     assert len(playing.router.requests) == 1
     assert playing.base.queries[0] == ("select public.ia_lit_aliment(%s) as result", ("champignon",))
+
+
+@pytest.mark.parametrize(
+    ("category", "named", "said"),
+    [
+        ("aime", "Courgette, pulpe et peau, crue", "Aime : courgette"),
+        ("n_aime_pas", "Champignon de Paris, cru", "N'aime pas : champignon de Paris"),
+        ("evite_par_gout", "Pain sans gluten", "Évite par goût : pain sans gluten"),
+        ("aime", "AOP Comté", "Aime : AOP Comté"),
+        ("aime", ", sans nom courant", "Aime : , sans nom courant"),
+        ("materiel", "micro_ondes", "Matériel : micro-ondes"),
+    ],
+    ids=["qualifiee", "nom-propre", "sans-virgule", "sigle", "rien-avant-la-virgule", "valeur"],
+)
+def test_un_gout_se_dit_par_le_nom_courant_de_son_aliment(category: str, named: str, said: str) -> None:
+    assert label(category, named) == said
 
 
 async def test_un_gout_aime_ou_une_habitude_ne_porte_pas_de_garde() -> None:

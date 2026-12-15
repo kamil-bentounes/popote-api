@@ -1,7 +1,8 @@
 /**
- * Ce que la migration 0660 doit tenir : les recettes reprises telles quelles de l'ancienne appli se lisent comme
- * celles qu'écrit la nouvelle. Une recette sans étape n'a ni temps actif ni plan, et les textes n'ont plus
- * d'apostrophe encodée ni de `<br>` laissés par les sites.
+ * Ce que les migrations 0660 et 0722 doivent tenir : les recettes reprises telles quelles de l'ancienne appli se
+ * lisent comme celles qu'écrit la nouvelle. Une recette sans étape n'a ni temps actif ni plan, et les textes n'ont
+ * plus d'apostrophe encodée ni de `<br>` laissés par les sites, ni les abréviations, les mots doublés et les titres
+ * en capitales des sites.
  *
  * `private.repare_les_recettes_heritees()` touche toute la base : chaque cas joue dans une transaction annulée,
  * qui ne voit que ses recettes et ne laisse rien derrière elle.
@@ -21,20 +22,27 @@ afterAll(async () => {
 })
 
 /** Une recette du catalogue telle que l'ancienne appli l'a laissée ; ses lignes sont sûres, donc gardées (0006). */
-async function legacyRecipe(steps: { text: string; duration_min: number | null }[], lines: string[] = []) {
+async function legacyRecipe(
+  steps: { text: string; duration_min: number | null }[],
+  lines: (string | { text: string; qty: number; grams: number | null })[] = [],
+  title = 'Banc 0660',
+) {
   const { rows } = await owner.query(
     `insert into public.recipe (title, origin, yield_servings, plannable, active_time_min, source_url)
-     values ('Banc 0660', 'importee', 2, true, 0, 'https://exemple.test/' || gen_random_uuid()) returning id`)
+     values ($1, 'importee', 2, true, 0, 'https://exemple.test/' || gen_random_uuid()) returning id`, [title])
   const id = rows[0].id as string
   for (const [ordinal, step] of steps.entries())
     await owner.query(
       `insert into public.recipe_step (recipe_id, ordinal, text, duration_min, load_type, confidence)
        values ($1, $2, $3, $4, 'actif', 0.9)`,
       [id, ordinal + 1, step.text, step.duration_min])
-  for (const [ordinal, text] of lines.entries())
+  for (const [ordinal, line] of lines.entries()) {
+    const { text, qty, grams } = typeof line === 'string' ? { text: line, qty: null, grams: null } : line
     await owner.query(
-      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, confidence) values ($1, $2, $3, 0.9)`,
-      [id, ordinal + 1, text])
+      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, qty, grams_reference, confidence)
+       values ($1, $2, $3, $4, $5, 0.9)`,
+      [id, ordinal + 1, text, qty, grams])
+  }
   return id
 }
 
@@ -75,10 +83,11 @@ describe('les recettes héritées de l’ancienne appli', () => {
         [{ text: 'Verse l&#39;huile.<br>', duration_min: 1 }, { text: 'Mixe<br/>puis sers l&#x27;ensemble. <br>', duration_min: 2 }],
         ['1 c. à soupe  Huile d&#039;olive', 'Sel & poivre'])
       await repair()
-      const steps = await owner.query('select text from public.recipe_step where recipe_id = $1 order by ordinal', [id])
+      const steps = await owner.query(
+        'select text from public.recipe_step where recipe_id = $1 order by ordinal', [id])
       expect(steps.rows.map((r) => r.text)).toEqual(['Verse l\'huile.', 'Mixe puis sers l\'ensemble.'])
       const lines = await owner.query(
-        `select raw_text, comparable_text = public.nom_comparable(raw_text) as searchable
+        `select raw_text, comparable_text = public.nom_cherchable(raw_text) as searchable
            from public.recipe_ingredient where recipe_id = $1 order by ordinal`, [id])
       expect(lines.rows).toEqual([
         { raw_text: '1 c. à soupe  Huile d\'olive', searchable: true },
@@ -87,11 +96,100 @@ describe('les recettes héritées de l’ancienne appli', () => {
     })
   })
 
+  it('les lignes disent leurs nombres, leurs mesures et leurs mots en entier, une fois chacun', async () => {
+    await inRolledBackTransaction(async () => {
+      const id = await legacyRecipe(
+        [
+          { text: 'Mélanger la sauce sauce worcestershire, puis faites-le cuire cuire 2 minutes.', duration_min: 2 },
+          { text: 'Verser l’agar agar (si si du poivre !) jusqu’au « tap tap ».', duration_min: 1 },
+          { text: 'Vous vous pouvez arroser : vous vous régalerez.', duration_min: 1 },
+        ],
+        [
+          { text: '0 5 jus citron', qty: 0, grams: null },
+          { text: '1 5 kg châtaigne', qty: 1, grams: 1000 },
+          '1/4 gou. Ail',
+          '2 gou. Ail Bio',
+          'quelque pincée poivre',
+          "quelque filet huile d'olive",
+          '1 c à c sel',
+          '2 c à s miel',
+          '400 g de lieu noir noir',
+          '1 tête Tête de brocoli',
+          "2 g d'agar agar",
+        ])
+      await repair()
+      const lines = await owner.query(
+        `select raw_text, qty::float as qty, grams_reference::float as grams
+           from public.recipe_ingredient where recipe_id = $1 order by ordinal`, [id])
+      expect(lines.rows.map((r) => r.raw_text)).toEqual([
+        '0,5 jus citron',
+        '1,5 kg châtaigne',
+        "1/4 gousse d'ail",
+        "2 gousses d'ail Bio",
+        'quelques pincées de poivre',
+        "quelques filets d'huile d'olive",
+        '1 c. à café sel',
+        '2 c. à soupe miel',
+        '400 g de lieu noir',
+        '1 tête Tête de brocoli',
+        "2 g d'agar agar",
+      ])
+      expect(lines.rows.slice(0, 2)).toMatchObject([{ qty: 0.5, grams: null }, { qty: 1.5, grams: 1500 }])
+      const steps = await owner.query(
+        'select text from public.recipe_step where recipe_id = $1 order by ordinal', [id])
+      expect(steps.rows.map((r) => r.text)).toEqual([
+        'Mélanger la sauce worcestershire, puis faites-le cuire 2 minutes.',
+        'Verser l’agar agar (si si du poivre !) jusqu’au « tap tap ».',
+        'Vous pouvez arroser : vous vous régalerez.',
+      ])
+    })
+  })
+
+  it('les titres s’écrivent comme une phrase, avec leurs ligatures et leurs accents', async () => {
+    await inRolledBackTransaction(async () => {
+      const titles = [
+        'LASAGNES SANS GLUCIDES (PROTÉINÉES)',
+        'Boeuf bourguignon aux oeufs',
+        'L\'Oeuf mimosa',
+        'Tiramitsu',
+        'Poelée épicée de topinambours',
+        'Buche biscuit chocolat, ganache montee ivoire',
+        'Gateau à l\'eau (sans oeuf)',
+        'Tarte salée ( courgettes, lardons )',
+        'Poulet à la mexicaine, quand l\' grand-frère est de passage !',
+      ]
+      const ids = []
+      for (const title of titles) ids.push(await legacyRecipe([], [], title))
+      const household = await owner.query(`insert into public.household (name) values ('Banc 0722') returning id`)
+      const own = await owner.query(
+        `insert into public.recipe (title, origin, yield_servings, owner_household_id)
+         values ('BOEUF DE MAMIE', 'importee', 2, $1) returning id`, [household.rows[0].id])
+      await repair()
+      const { rows } = await owner.query(
+        'select title from public.recipe where id = any($1) order by array_position($1, id)', [ids])
+      expect(rows.map((r) => r.title)).toEqual([
+        'Lasagnes sans glucides (protéinées)',
+        'Bœuf bourguignon aux œufs',
+        'L\'Œuf mimosa',
+        'Tiramisu',
+        'Poêlée épicée de topinambours',
+        'Bûche biscuit chocolat, ganache montée ivoire',
+        'Gâteau à l\'eau (sans œuf)',
+        'Tarte salée (courgettes, lardons)',
+        'Poulet à la mexicaine, quand le grand-frère est de passage !',
+      ])
+      const kept = await owner.query('select title from public.recipe where id = $1', [own.rows[0].id])
+      expect(kept.rows[0].title).toBe('BOEUF DE MAMIE')
+    })
+  })
+
   it('ne retouche rien la seconde fois', async () => {
     await inRolledBackTransaction(async () => {
       await legacyRecipe([{ text: 'Verse l&#39;huile.<br>', duration_min: 1 }])
       await legacyRecipe([])
-      expect(await repair()).toBeGreaterThanOrEqual(2)
+      await legacyRecipe(
+        [], ['1 c à s miel', '2 gou. Ail', { text: '1 5 kg châtaigne', qty: 1, grams: 1000 }], 'Boeuf Tiramitsu')
+      expect(await repair()).toBeGreaterThanOrEqual(5)
       expect(await repair()).toBe(0)
     })
   })

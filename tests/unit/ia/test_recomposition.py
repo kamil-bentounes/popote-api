@@ -152,6 +152,23 @@ async def test_sans_modele_une_estimation_suit_la_quantite_dans_la_meme_unite() 
     assert (corrected.kcal, corrected.protein_g) == (800, 12.0)
 
 
+async def test_une_ligne_recomposee_garde_ce_que_l_estimation_a_dit_de_son_emballage() -> None:
+    homemade = estimated_line().model_copy(update={"packaged": False})
+
+    recap = await recomposed(
+        Finder(), compose_recap(LUNCH, [homemade]), LUNCH, {homemade.id: correction(grams(300))}
+    )
+
+    assert recap.lines[0].packaged is False
+
+
+def test_une_ligne_enregistree_avant_l_emballage_garde_l_etiquette_proposee() -> None:
+    saved = estimated_line().model_dump(mode="json")
+    del saved["packaged"]
+
+    assert RecapLine.model_validate(saved).packaged is True
+
+
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -191,6 +208,20 @@ async def test_une_ligne_a_preciser_qui_recoit_sa_quantite_se_calcule() -> None:
         5.3,
     )
     assert (corrected.question, recap.can_validate) == (None, True)
+
+
+async def test_des_chips_sans_marque_recoivent_une_poignee_et_une_estimation_du_referentiel() -> None:
+    """« Une poignée » sur des chips, sans modèle : la moyenne des chips du référentiel, dite estimée."""
+    chips = line("chips", None, mark="a_preciser", question=QUANTITY_QUESTION)
+    finder = Finder(
+        {"chips": Found(reference=ReferenceFood(Decimal("529.5"), Decimal("5.24"), averaged=True))}
+    )
+
+    recap = await recomposed(finder, compose_recap(LUNCH, [chips]), LUNCH, {chips.id: correction(grams(30))})
+
+    (handful,) = recap.lines
+    assert (handful.mark, handful.source, handful.kcal, handful.protein_g) == ("estime", "ciqual", 159, 1.6)
+    assert (recap.total.estimated, recap.can_validate) == (True, True)
 
 
 async def test_le_repas_repondu_rapproche_chaque_ligne_du_plat_prevu() -> None:

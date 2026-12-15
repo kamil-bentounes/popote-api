@@ -118,6 +118,7 @@ class Accepted:
 class _Rejected:
     why: Why
     food: IngredientFood | None = None
+    unread: str | None = None
 
 
 async def kitchen(base: Base, person: UUID) -> Kitchen:
@@ -160,10 +161,12 @@ def invention(content: DraftContent, references: References) -> Invention:
     assessment = assess_content(content, references)
     return Invention(
         lines=tuple(
-            InventedLine(None if line.food_id is None else references.foods.get(line.food_id), weight.state)
+            InventedLine(
+                None if line.food_id is None else references.foods.get(line.food_id), weight.state, line.text
+            )
             for line, weight in zip(content.ingredients, assessment.weights, strict=True)
         ),
-        steps=tuple(InventedStep(step.nature, step.minutes) for step in content.steps),
+        steps=tuple(InventedStep(step.nature, step.minutes, step.text) for step in content.steps),
         values=assessment.values,
     )
 
@@ -201,7 +204,7 @@ class Inventing:
         proposal = await self._propose(None)
         if isinstance(proposal, _Rejected):
             food = None if proposal.food is None else proposal.food.name
-            proposal = await self._propose(Correction(proposal.why, food))
+            proposal = await self._propose(Correction(proposal.why, food, proposal.unread))
         if isinstance(proposal, _Rejected):
             raise Probleme(
                 409,
@@ -248,8 +251,10 @@ class Inventing:
         match judge(read, self._brief.scope, limits):
             case Held(to_buy=to_buy):
                 return Accepted(content, [_named(references, food) for food in to_buy])
-            case NotHeld(why=why, food=food):
-                return _Rejected(why, None if food is None else IngredientFood(id=food, name=names[food]))
+            case NotHeld(why=why, food=food, unread=unread):
+                return _Rejected(
+                    why, None if food is None else IngredientFood(id=food, name=names[food]), unread
+                )
 
 
 async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:

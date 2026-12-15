@@ -50,14 +50,21 @@ class LineRecipe(Sortie):
 
 class LinePurpose(Sortie):
     recipes: list[LineRecipe] = Field(description="Les recettes des sessions qui demandent l'article.")
-    manual: bool = Field(description="Une ligne ajoutée à la main, ou gardée par « Je repasserai ».")
+    manual: bool = Field(
+        description="Un article ajouté à la main (`label:<nom>`), même gardé par « Je repasserai » ; "
+        "faux pour ce qu'un menu a demandé."
+    )
 
 
 class ShoppingLine(Sortie):
     line_key: str = Field(
         description="`food:<aliment>` ou `label:<nom>` : ce que vise un geste sur la ligne."
     )
-    name: str
+    name: str = Field(
+        description="Un aliment, sous son nom courant (« Courgette ») ; sous son nom entier si un autre "
+        "aliment de la liste a le même. Une ligne de recette à confirmer, sous le nom que la recette écrit, "
+        "sans sa quantité (« Colin »). Un article ajouté, tel qu'il a été dit."
+    )
     state: Literal["to_buy", "to_resume", "partly", "checked", "at_home"] = Field(
         description="`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence."
     )
@@ -99,7 +106,7 @@ class CheckingPerson(Sortie):
 
 
 class LastAisleOfOther(Sortie):
-    """Où est l'autre : le rayon de la dernière ligne cochée par une autre personne que soi."""
+    """Où est l'autre : le rayon où était la dernière ligne cochée par une autre personne que soi."""
 
     person_id: UUID
     aisle: Aisle
@@ -125,7 +132,10 @@ class ShoppingList(Sortie):
     added_by: dict[UUID, CheckingPerson] = Field(
         description="Le nom de chaque personne qui a ajouté une ligne à la main."
     )
-    last_aisle_of_other: LastAisleOfOther | None
+    last_aisle_of_other: LastAisleOfOther | None = Field(
+        description="Le rayon de la dernière coche d'une autre personne, si elle a moins d'un quart "
+        "d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
+    )
 
 
 class TakenQuantity(Entree):
@@ -184,9 +194,13 @@ class NewItem(Entree):
 class AddedLine(Sortie):
     outcome: Literal["added", "already_on_list"] = Field(
         description="`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne "
-        "la même ligne (« sopalin » et « Essuie-tout ») ; rien n'a changé."
+        "la même ligne (« sopalin » et « Essuie-tout »), ou un menu le demande encore sous ce nom "
+        "(« courgettes » : « Courgette ») ; rien n'a changé."
     )
-    line_key: str = Field(description="La ligne de l'article : `label:<nom sans accent ni ponctuation>`.")
+    line_key: str = Field(
+        description="La ligne de l'article : `label:<nom sans accent ni ponctuation>`, ou celle de l'aliment "
+        "que le menu demande (`food:<aliment>`)."
+    )
     version: int
 
 

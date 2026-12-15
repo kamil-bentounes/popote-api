@@ -48,12 +48,17 @@ class BlockRef(TypedDict):
 
 
 class ThreadMessage(TypedDict):
-    """Un message du fil tel que `GET /threads/{id}` le relit (`schemas/assistant.py`) : `at` en ISO 8601."""
+    """Un message du fil tel que `GET /threads/{id}` le relit (`schemas/assistant.py`) : `at` en ISO 8601 ;
+    `turn_id` : le tour dont il est la réponse, sur lequel « Ce n'est pas ça » se pose
+    (`POST /assistant/retours`) ; nul pour un message de la personne et pour la conclusion d'un bloc, qui
+    n'est pas un tour."""
 
     role: Literal["person", "assistant"]
     at: str
     segments: list[Segment]
     block_ref: BlockRef | None
+    turn_id: str | None
+    action: Go | Ask | None
 
 
 # Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.
@@ -126,6 +131,8 @@ class ThreadState(TypedDict, total=False):
     answer: Answer | None
     # Le bloc que la réponse propose : le tour s'arrête sur sa validation (`parent.py`).
     pending_block: BlockRef | None
+    # Le récapitulatif que le tour d'avant a laissé en attente : un de ses boutons tapé y renvoie.
+    awaited_recap: BlockRef | None
     decision: Decision | None
     # Ce que la validation a écrit (`ia_bloc.resultat`), relu pour conclure.
     effect: dict[str, Any] | None

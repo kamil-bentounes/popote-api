@@ -113,6 +113,29 @@ def test_two_preheats_for_180_and_220_degrees() -> None:
     assert Dependency("oven:220:heat", "gratin:4") in instance.dependencies
 
 
+def test_an_oven_step_without_temperature_bakes_at_the_one_its_recipe_set_before() -> None:
+    """« Préchauffez le four à 200 °C », puis « Enfournez 15 min » : le gratin cuit à 200 °C, pas avec le plat
+    à 150 °C d'une autre recette. Ce que les autres recettes ont réglé ne compte pas."""
+    gratin = Recipe(
+        "gratin",
+        2,
+        (
+            step(1, ALONE, 10, appliance="four", temperature=200),
+            step(2, HANDS, 3),
+            step(3, ALONE, 15, appliance="four"),
+        ),
+    )
+    custard = Recipe("custard", 2, (step(1, ALONE, 40, appliance="four", temperature=150),))
+    unknown = Recipe("unknown", 2, (step(1, ALONE, 20, appliance="four"),))
+    menu = [(custard, 2), (gratin, 2), (unknown, 2)]
+
+    instance = retain(menu, cooks=(0,), appliances=KITCHEN)
+
+    steps = {s.id: s for s in instance.steps}
+    assert (steps["gratin:3"].temperature, steps["unknown:1"].temperature) == (200, None)
+    assert Dependency("oven:200:heat", "gratin:3") in instance.dependencies
+
+
 @pytest.mark.parametrize(
     ("temperatures", "groups"),
     [

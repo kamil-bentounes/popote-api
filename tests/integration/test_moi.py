@@ -330,12 +330,11 @@ async def test_deux_membres_d_un_foyer_ne_recoivent_chacun_que_leur_prenom(
 async def test_head_n_est_pas_servi_sur_me_meme_avec_une_session(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:
-    """Choix de `docs/normes-api.md` § 3.4 : les lectures ne servent que `GET`. Sous `/api/v1`, une méthode
-    non servie rend `401` (fermé par défaut), avec ou sans session, jamais `405` ni `Allow`."""
+    """Choix de `docs/normes-api.md` § 3.2 : les lectures ne servent que `GET`. Une personne connectée
+    reçoit le vrai refus, `405` et `Allow` ; sans session, le `401` du § 3.10."""
     entetes = cookie(fabrique.session(fabrique.personne(fabrique.foyer()).id))
     reponse = await application.head(URL, headers=entetes)
-    assert reponse.status_code == 401
-    assert "allow" not in reponse.headers
+    assert (reponse.status_code, reponse.headers.get("Allow")) == (405, "GET")
 
 
 # --- changer son prénom : `PATCH /me` ---
