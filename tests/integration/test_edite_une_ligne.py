@@ -1,9 +1,11 @@
-"""Changer ou retirer une ligne du jour (plan « Semaine et Frigo », W14 ; spec § 6 ; A-7, A-10).
+"""Changer ou retirer une ligne du jour, ou en donner les vraies valeurs (plan « Semaine et Frigo », W14 ;
+spec § 6 ; A-7, A-10).
 
-`public.change_une_ligne` et `public.retire_une_ligne` décident sous leurs verrous et rendent un statut ;
-leurs cas (les valeurs qui suivent la copie, le libellé, les parts, les verrous) sont dans
-`tests/db/edite-une-ligne.test.ts`. Ici, les routes : la version par `If-Match` ou dans le corps, le statut
-traduit, `today` sur un `409`, la garde du foyer, et le stock qui suit à travers `POST /me/meal-entries`.
+`public.change_une_ligne`, `public.donne_les_valeurs` et `public.retire_une_ligne` décident sous leurs
+verrous et rendent un statut ; leurs cas (les valeurs qui suivent la copie, le libellé, les parts, les
+verrous) sont dans `tests/db/edite-une-ligne.test.ts`. Ici, les routes : la version par `If-Match` ou dans
+le corps, le statut traduit, `today` sur un `409`, la garde du foyer, et le stock qui suit à travers
+`POST /me/meal-entries`.
 """
 
 from collections.abc import AsyncIterator
@@ -66,10 +68,20 @@ class Foyer:
     async def change(
         self, personne: UUID, ligne: UUID, quantite: dict[str, Any], version: int | None = 1
     ) -> httpx.Response:
+        return await self.patch(personne, ligne, {"quantity": quantite}, version)
+
+    async def donne(
+        self, personne: UUID, ligne: UUID, valeurs: dict[str, Any], version: int = 1
+    ) -> httpx.Response:
+        return await self.patch(personne, ligne, {"values": valeurs}, version)
+
+    async def patch(
+        self, personne: UUID, ligne: UUID, corps: dict[str, Any], version: int | None
+    ) -> httpx.Response:
         en_tetes = self._en_tetes(personne)
         if version is not None:
             en_tetes |= {"If-Match": f'"v{version}"'}
-        return await self.client.patch(f"{LIGNES}/{ligne}", json={"quantity": quantite}, headers=en_tetes)
+        return await self.client.patch(f"{LIGNES}/{ligne}", json=corps, headers=en_tetes)
 
     async def retire(self, personne: UUID, ligne: UUID, version: int = 1) -> httpx.Response:
         return await self.client.post(
@@ -306,6 +318,79 @@ async def test_une_quantite_hors_de_la_ligne_rend_422_sans_rien_changer(
     (ligne,) = foyer.extras(entree)
 
     reponse = await foyer.change(foyer.sam, ligne, quantite)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert (await foyer.lignes_d_hier(foyer.sam))[0]["line_version"] == 1
+
+
+async def test_je_les_donne_les_valeurs_dites_remplacent_l_estimation_d_une_ligne_libre(foyer: Foyer) -> None:
+    entree = await foyer.note(foyer.sam, "lunch", KEBAB)
+    (kebab,) = foyer.extras(entree)
+
+    reponse = await foyer.donne(foyer.lea, kebab, {"kcal": 1100, "protein_g": 42.5})
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.headers["etag"] == '"v2"'
+    corps = reponse.json()
+    assert corps["line"] == {
+        "line_id": str(kebab),
+        "kind": "free",
+        "provenance": "estimate",
+        "label": "Kebab-frites",
+        "quantity": None,
+        "kcal": 1100,
+        "protein_g": 42.5,
+        "estimated": False,
+        "entry_id": str(entree),
+        "line_version": 2,
+        "editable": True,
+    }
+    assert corps["gauges"]["energy_kcal"] == 1100
+    assert set(corps["patch"]) == CLES_DU_MORCEAU
+    assert await foyer.lignes_d_hier(foyer.sam) == [corps["line"]]
+    perimee = await foyer.donne(foyer.sam, kebab, {"kcal": 900, "protein_g": 30})
+    assert (perimee.status_code, perimee.json()["current"]) == (412, corps["line"])
+
+
+async def test_un_aliment_connu_garde_les_valeurs_de_sa_copie_409_valeurs_connues(foyer: Foyer) -> None:
+    entree = await foyer.note(foyer.sam, "lunch", des_amandes(foyer.aliment("Amandes", 600, 20), 30))
+    (ligne,) = foyer.extras(entree)
+
+    reponse = await foyer.donne(foyer.sam, ligne, {"kcal": 100, "protein_g": 5})
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "valeurs_connues")
+    assert set(reponse.json()["today"]) == CLES_DU_MORCEAU
+    assert (await foyer.lignes_d_hier(foyer.sam))[0]["kcal"] == 180
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        {"quantity": {"amount": 50, "unit": "g"}, "values": {"kcal": 900, "protein_g": 30}},
+        {},
+        {"values": {"kcal": 5001, "protein_g": 30}},
+        {"values": {"kcal": 900.5, "protein_g": 30}},
+        {"values": {"kcal": 900, "protein_g": 30.25}},
+        {"values": {"kcal": 900, "protein_g": 500.1}},
+        {"values": {"kcal": 900}},
+    ],
+    ids=[
+        "quantité et valeurs",
+        "ni l'une ni les autres",
+        "plus de 5000 kcal",
+        "kcal non entières",
+        "protéines au centième",
+        "plus de 500 g de protéines",
+        "sans protéines",
+    ],
+)
+async def test_un_changement_hors_contrat_rend_422_sans_rien_changer(
+    foyer: Foyer, corps: dict[str, Any]
+) -> None:
+    entree = await foyer.note(foyer.sam, "lunch", KEBAB | {"grams": 400})
+    (kebab,) = foyer.extras(entree)
+
+    reponse = await foyer.patch(foyer.sam, kebab, corps, version=1)
 
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
     assert (await foyer.lignes_d_hier(foyer.sam))[0]["line_version"] == 1

@@ -2,9 +2,10 @@
 changer ou à retirer (`/api/v1/meal-lines`, W14) ; plan « Semaine et Frigo », spec § 6.
 
 `public.jour_detail` range le jour à l'heure de la base et ne rend rien pour une personne hors du foyer.
-`public.change_une_ligne` et `public.retire_une_ligne` décident sous leurs verrous, pour une ligne du foyer,
-et rendent un statut ; comme l'annulation d'une saisie, la route lit l'horloge une fois pour le morceau
-d'« Aujourd'hui » qu'elles rendent, et lève un refus avant que `RouteIdempotente` garde la réponse.
+`public.change_une_ligne`, `public.donne_les_valeurs` et `public.retire_une_ligne` décident sous leurs
+verrous, pour une ligne du foyer, et rendent un statut ; comme l'annulation d'une saisie, la route lit
+l'horloge une fois pour le morceau d'« Aujourd'hui » qu'elles rendent, et lève un refus avant que
+`RouteIdempotente` garde la réponse.
 """
 
 from datetime import UTC, date, datetime
@@ -53,6 +54,9 @@ READ_DAY: Final[LiteralString] = "select public.jour_detail(%s, %s) as day"
 CHANGE_LINE: Final[LiteralString] = (
     "select public.change_une_ligne(%s, %s::integer, %s::numeric, %s::text, %s, %s::text) as result"
 )
+GIVE_VALUES: Final[LiteralString] = (
+    "select public.donne_les_valeurs(%s, %s::integer, %s::numeric, %s::numeric, %s, %s::text) as result"
+)
 REMOVE_LINE: Final[LiteralString] = "select public.retire_une_ligne(%s, %s::integer, %s, %s::text) as result"
 
 # Le statut rendu par la base : le statut HTTP, le code, le texte. Un `409` porte l'état à jour (`today`).
@@ -72,6 +76,24 @@ CHANGE_REFUSALS: Final[Refus] = {
         422,
         "donnees_invalides",
         "Cette quantité ne va pas à la ligne : en grammes ou dans son unité, 5 kg au plus.",
+    ),
+}
+VALUES_REFUSALS: Final[Refus] = {
+    **LINE_REFUSALS,
+    "ligne_non_modifiable": (
+        409,
+        "ligne_non_modifiable",
+        "Cette ligne ne se change pas : une part, ou notée par l'ancienne appli.",
+    ),
+    "valeurs_connues": (
+        409,
+        "valeurs_connues",
+        "Les valeurs de cet aliment sont connues : elles suivent sa quantité.",
+    ),
+    "donnees_invalides": (
+        422,
+        "donnees_invalides",
+        "Ces valeurs ne vont pas : 0 à 5000 kcal entières, 0 à 500 g de protéines au dixième.",
     ),
 }
 REMOVAL_REFUSALS: Final[Refus] = {
@@ -122,14 +144,17 @@ async def read_day(
 @lines_router.patch(
     "/{line_id}",
     operation_id="update_meal_line",
-    summary="Changer la quantité d'une ligne notée",
+    summary="Changer la quantité d'une ligne notée, ou en donner les vraies valeurs",
     description=(
-        "Une ligne d'une saisie, pour moi ou pour l'autre membre du foyer, jusqu'à 7 jours en arrière : en "
-        "grammes, ou dans l'unité de la ligne aux grammes du jour où elle a été notée. Ses valeurs suivent "
-        "ses grammes (corriger l'aliment depuis ne change pas le repas), et le stock la différence. "
-        '`If-Match: "v<line_version>"` ; version périmée : `412` avec la ligne à jour (`current`). Une part '
-        "ou une ligne sans quantité : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible`. "
-        "La réponse porte la ligne, les jauges du jour et le morceau d'« Aujourd'hui »."
+        "Une ligne d'une saisie, pour moi ou pour l'autre membre du foyer, jusqu'à 7 jours en arrière. "
+        "`quantity` : en grammes, ou dans l'unité de la ligne aux grammes du jour où elle a été notée ; ses "
+        "valeurs suivent ses grammes (corriger l'aliment depuis ne change pas le repas), et le stock la "
+        "différence ; une part ou une ligne sans quantité : `409 ligne_non_modifiable`. `values` (« estimé » "
+        "→ « Je les donne ») : les vraies kcal et protéines d'une ligne libre, qui n'est plus estimée ; un "
+        "aliment connu : `409 valeurs_connues` ; une part : `409 ligne_non_modifiable`. L'un ou les autres. "
+        '`If-Match: "v<line_version>"` ; version périmée : `412` avec la ligne à jour (`current`). Plus de 7 '
+        "jours : `422 cible_impossible`. La réponse porte la ligne, les jauges du jour et le morceau "
+        "d'« Aujourd'hui »."
     ),
     response_model=LineChanged,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -139,7 +164,10 @@ async def read_day(
             "model": ProblemDetails,
             "description": "Une ligne inconnue ou d'un autre foyer (`introuvable`).",
         },
-        409: {"model": ProblemeDuRepas, "description": "`ligne_non_modifiable`, ou un envoi en cours."},
+        409: {
+            "model": ProblemeDuRepas,
+            "description": "`ligne_non_modifiable`, `valeurs_connues`, ou un envoi en cours.",
+        },
         412: {"model": ProblemeDeLignePerimee, "description": "La ligne a changé (`current`)."},
         **reponses_erreur(400, 403, 422, 428),
     },
@@ -148,10 +176,15 @@ async def update_meal_line(
     line_id: UUID, body: LineChange, request: Request, response: Response, member: PersonneDuFoyer
 ) -> LineChanged:
     version = exige_une_version(request)
-    quantity = body.quantity
-    result, server_now = await _call(
-        request, member, CHANGE_LINE, (line_id, version, quantity.amount, quantity.unit)
-    )
+    params: tuple[object, ...]
+    if body.values is not None:
+        query, refusals = GIVE_VALUES, VALUES_REFUSALS
+        params = (line_id, version, body.values.kcal, body.values.protein_g)
+    else:
+        assert body.quantity is not None  # noqa: S101  # `LineChange` porte l'une ou les autres
+        query, refusals = CHANGE_LINE, CHANGE_REFUSALS
+        params = (line_id, version, body.quantity.amount, body.quantity.unit)
+    result, server_now = await _call(request, member, query, params)
     if result["status"] == "version_perimee":
         current = NotedLine.model_validate(result["line"])
         raise Probleme(
@@ -162,7 +195,7 @@ async def update_meal_line(
             extensions={"current": current.model_dump(mode="json")},
         )
     if result["status"] != "ok":
-        raise refus_de_la_base(CHANGE_REFUSALS, result, MealPatch, server_now)
+        raise refus_de_la_base(refusals, result, MealPatch, server_now)
     changed = LineChanged.model_validate(
         {
             "line": result["line"],

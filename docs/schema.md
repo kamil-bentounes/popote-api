@@ -1150,6 +1150,15 @@ garde l'état d'avant (`prev_state`, `slot_created`) : `annule_une_saisie` rend 
 dont la cible est `rest`. Compatible avec l'appli en ligne (mêmes signatures, le midi et le soir inchangés). Retour
 arrière : en tête de la migration.
 
+## Les vraies valeurs d'une ligne estimée (migration 0790, spec Semaine et Frigo § 6)
+
+« estimé » → « Je les donne » sur le détail d'un jour : `public.donne_les_valeurs(ligne, version, kcal, protéines, …)`
+(`security definer`, `authenticated` seul) remplace les kcal et les protéines d'une ligne libre notée par une saisie,
+de soi ou de l'autre membre, jusqu'à 7 jours en arrière, aux bornes d'une ligne libre (0236) ; `meal_entry_line.estimated`
+passe à faux et la version de la ligne monte ; sa quantité et son libellé restent. Un aliment connu garde les valeurs de
+sa copie (`valeurs_connues`) ; une part ou une ligne de l'ancienne appli, `ligne_non_modifiable`. Les refus, la réponse
+et les verrous sont ceux de `public.change_une_ligne` (0457), sans le stock. Retour arrière : en tête de la migration.
+
 ## Avancer en parlant (migration 0604, spec Budget § 9)
 
 Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,

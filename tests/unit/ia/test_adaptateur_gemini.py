@@ -15,6 +15,7 @@ from _reseau_simule import ClosingTransport, Transport
 from pydantic import BaseModel, Field, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
+    OUTPUT_CUT,
     AccessDeniedError,
     AudioChunk,
     Call,
@@ -415,6 +416,19 @@ async def test_un_appel_d_outil_mal_forme_est_une_sortie_invalide() -> None:
 
     with pytest.raises(InvalidOutputError):
         await tout(client(transport), appel())
+
+
+async def test_un_texte_coupe_par_le_plafond_de_sortie_est_une_sortie_invalide() -> None:
+    """« Je regarde le budget. », puis le plafond avant l'appel d'outil : le routeur reprend la réponse au
+    lieu de la servir comme si elle était finie."""
+    transport = Transport(
+        flux({"candidates": [candidat({"text": "Je regarde le budget."}, fin="MAX_TOKENS")]})
+    )
+
+    with pytest.raises(InvalidOutputError) as coupure:
+        await tout(client(transport), appel())
+
+    assert coupure.value.feedback == OUTPUT_CUT
 
 
 # Le SDK relancerait seul, facturée à chaque fois, une réponse qui finit par `CONTINUATION`.
