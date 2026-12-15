@@ -67,16 +67,16 @@ async function comme<T = R>(sql: string, valeurs: unknown[], { at = MAINTENANT, 
 
 type Part = { id: string, dish_id: string, version: number }
 type FaitsDePart = { label?: string, location?: 'frigo' | 'congelateur', state?: string, due_on?: string,
-  pour?: string | null, foyer?: string }
-/** Une part de gratin du frigo, bonne jusqu'à dimanche ; du congélateur, congelée le 1er novembre. */
+  cooked_on?: string, pour?: string | null, foyer?: string }
+/** Une part de gratin du frigo, cuisinée mercredi, bonne jusqu'à dimanche ; du congélateur, congelée le 1er novembre. */
 async function unePart({ label = 'Gratin dauphinois', location = 'frigo', state = 'au_frais', due_on = '2026-11-22',
-  pour = null, foyer = sam.householdId }: FaitsDePart = {}, client: pg.Client = c) {
+  cooked_on = '2026-11-18', pour = null, foyer = sam.householdId }: FaitsDePart = {}, client: pg.Client = c) {
   const { rows: [p] } = await client.query(`insert into public.portion
       (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, location, state, frozen_at, due_on,
        cooked_on, for_user_id)
     values ($1, $2, 300, 420, 12, 3, 40, 22, $3, $4, case when $3 = 'congelateur' then timestamptz '2026-11-01T12:00Z' end,
-            $5, '2026-11-19', $6)
-    returning id, dish_id, version`, [foyer, label, location, state, due_on, pour])
+            $5, $6, $7)
+    returning id, dish_id, version`, [foyer, label, location, state, due_on, cooked_on, pour])
   return p as Part
 }
 
@@ -396,6 +396,16 @@ describe('manger en plus : les refus', () => {
         { portion_id: jetee.id, reason: 'discarded' }]) })
   }))
 
+  it('une part cuisinée après le jour du repas : part_non_eligible (cooked_after) ; le jour même, elle se mange',
+    () => dans(async () => {
+      const deJeudi = await unePart({ cooked_on: '2026-11-19' })
+
+      expect(await note('2026-11-18', 'diner', [choisie(deJeudi)]))
+        .toMatchObject({ status: 'part_non_eligible', parts: [{ portion_id: deJeudi.id, reason: 'cooked_after' }] })
+      expect(await laPart(deJeudi.id)).toMatchObject({ state: 'au_frais', version: deJeudi.version })
+      expect(await note('2026-11-19', 'diner', [choisie(deJeudi)])).toMatchObject({ status: 'ok' })
+    }))
+
   it('une version qui a changé : parts_changees ; une part inconnue ou d\'un autre foyer : part_plus_disponible',
     () => dans(async () => {
       const part = await unePart()
@@ -464,11 +474,11 @@ describe('manger en plus : le rejeu', () => {
 describe('manger en plus : les jours de 23 et 25 heures', () => {
   it('à 23 h 59 une part qui finit le lendemain se mange ; à 0 h 05 elle est à jeter', () => dans(async () => {
     for (const [veille, lendemain] of [['2027-03-28', '2027-03-29'], ['2026-10-25', '2026-10-26']]) {
-      const part = await unePart({ due_on: lendemain })
+      const part = await unePart({ due_on: lendemain, cooked_on: veille })
       const decalage = veille === '2027-03-28' ? '+02:00' : '+01:00'
       expect(await note(veille, 'diner', [choisie(part)], { at: `${veille}T23:59:00${decalage}` }))
         .toMatchObject({ status: 'ok' })
-      const suivante = await unePart({ due_on: lendemain })
+      const suivante = await unePart({ due_on: lendemain, cooked_on: veille })
       expect(await note(lendemain, 'dejeuner', [choisie(suivante)], { at: `${lendemain}T00:05:00${decalage}` }))
         .toMatchObject({ status: 'part_non_eligible', parts: [{ reason: 'to_discard' }] })
     }

@@ -403,8 +403,8 @@ describe('en manger : le rejeu', () => {
 
     const noteParLaFiche = randomUUID()
     const choisie = { type: 'chosen_portion', portion_id: deux.id, portion_version: deux.version, expired_ok: false }
-    expect(await note('2026-11-18', 'diner', [choisie], noteParLaFiche)).toMatchObject({ status: 'ok' })
-    expect(await mange(deux.dish_id, '2026-11-18', 'diner', [deux], { entry: noteParLaFiche }))
+    expect(await note('2026-11-19', 'diner', [choisie], noteParLaFiche)).toMatchObject({ status: 'ok' })
+    expect(await mange(deux.dish_id, '2026-11-19', 'diner', [deux], { entry: noteParLaFiche }))
       .toMatchObject({ status: 'identifiant_deja_utilise' })
   }))
 })
