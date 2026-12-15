@@ -1141,7 +1141,7 @@ la main (`domain/recipes/reading.py`) et les référentiels.
 | Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
 |---|---|---|---|---|
 | `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v3.md` |
-| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v5.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v6.md` |
 
 - **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
   donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
@@ -1611,7 +1611,7 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
-- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v5.md`) : le graphe
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v6.md`) : le graphe
   `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
   recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
   allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et

@@ -5,13 +5,15 @@ durées, valeurs). Ici, il juge ce qu'il a lu, dans cet ordre : une recette qu'i
 entière est incomplète ; puis aucun aliment ne contient une allergie du foyer, ni un allergène qu'on ne
 peut pas exclure (§ 4.7), qu'une ligne le porte ou que le titre ou une étape le nomme ; puis, pour un
 foyer végétarien, aucun aliment n'est de la viande ou du poisson, de la même façon ; puis le périmètre
-choisi (le frigo seul, ou trois courses au plus) ; enfin une part reste dans les bornes de masse et
-d'énergie. Une étape « à vérifier » (une cuisson trop courte, un four trop chaud) ne refuse pas
-l'invention : elle se montre, et empêche de la garder tant qu'elle n'est pas relue.
+choisi (le frigo seul, ou trois courses au plus), où un aliment que le stock n'a pas en quantité compte
+comme une course ; enfin une part reste dans les bornes de masse et d'énergie. Une étape « à vérifier »
+(une cuisson trop courte, un four trop chaud) ne refuse pas l'invention : elle se montre, et empêche de la
+garder tant qu'elle n'est pas relue.
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from itertools import chain
 from typing import Final
@@ -26,15 +28,24 @@ from popote_api.domain.allergens import (
     as_named,
     verify,
 )
+from popote_api.domain.rangement import PIECE_UNITS
 from popote_api.domain.recipes.durations import StepNature
 from popote_api.domain.recipes.nutrition import NothingToWeigh, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import GRAMS_PER_SERVING, KCAL_PER_SERVING
-from popote_api.domain.recipes.quantity import SEASONING_SUBGROUPS, Food, LineState
+from popote_api.domain.recipes.quantity import (
+    SEASONING_SUBGROUPS,
+    Food,
+    HouseholdWeights,
+    IngredientLine,
+    LineState,
+    weigh,
+)
 
 # Ce qu'une cuisine a toujours : ni le frigo ni les courses n'en parlent. Par sous-groupe, pas par l'état
 # de la ligne : « une pincée de gruyère » est un assaisonnement, pas un ingrédient qui échappe au frigo.
 AT_HAND_SUBGROUPS: Final = SEASONING_SUBGROUPS | {"eaux"}
 _READ_STATES: Final = frozenset({LineState.RECOGNIZED, LineState.SEASONING})
+_SURE: Final = Decimal(1)  # le stock dit son aliment : rien n'est à confirmer
 
 
 WISH_MAX: Final = 300  # caractères d'une envie, ou d'un ajustement
@@ -61,9 +72,12 @@ class Why(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class InventedLine:
+    """`grams` : le moins que la ligne pèse ; rien pour un assaisonnement."""
+
     food: Food | None
     state: LineState
     text: str
+    grams: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,14 +100,23 @@ class Invention:
 
 @dataclass(frozen=True, slots=True)
 class HouseholdLimits:
-    """`pantry` : les aliments du stock du foyer ; `allergens` : ce que contient chaque aliment connu ;
-    `flesh` : ceux de la recette qui sont de la viande ou du poisson, qu'un foyer `vegetarian` refuse."""
+    """`pantry` : les aliments du stock du foyer, et le plus qu'il en tient en grammes (`stocked_grams`),
+    ou rien s'il ne le dit pas ; `allergens` : ce que contient chaque aliment connu ; `flesh` : ceux de la
+    recette qui sont de la viande ou du poisson, qu'un foyer `vegetarian` refuse."""
 
-    pantry: frozenset[UUID]
+    pantry: Mapping[UUID, Decimal | None]
     allergies: frozenset[Allergen]
     allergens: Mapping[UUID, AllergenContent]
     vegetarian: bool = False
     flesh: frozenset[UUID] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class Stocked:
+    """Une ligne du stock ; `unit` : celle du rangement (`PIECE_UNITS` pour une pièce) ou d'une recette."""
+
+    quantity: Decimal | None
+    unit: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +149,7 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
         flesh = next((food for food in mentioned if food in household.flesh), None)
         if flesh is not None:
             return NotHeld(Why.DIET, flesh)
-    to_buy = missing_from_pantry(foods, household.pantry)
+    to_buy = missing_from_pantry(invention.lines, household.pantry)
     allowed = MISSING_AT_MOST.get(scope)
     if allowed is not None and len(to_buy) > allowed:
         return NotHeld(Why.NEEDS_INGREDIENT, to_buy[0])
@@ -135,13 +158,40 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
     return Held(to_buy)
 
 
-def missing_from_pantry(foods: Iterable[Food], pantry: frozenset[UUID]) -> tuple[UUID, ...]:
-    """Les aliments à acheter, dans l'ordre de la recette : ni ceux du placard, ni ceux toujours à portée."""
-    return tuple(
-        dict.fromkeys(
-            food.id for food in foods if food.subgroup not in AT_HAND_SUBGROUPS and food.id not in pantry
-        )
-    )
+def missing_from_pantry(
+    lines: Iterable[InventedLine], pantry: Mapping[UUID, Decimal | None]
+) -> tuple[UUID, ...]:
+    """Les aliments à acheter, dans l'ordre de la recette : ceux que le stock n'a pas, ou pas autant que
+    toutes leurs lignes en demandent ; jamais ceux toujours à portée. Une quantité que le stock ne dit pas
+    suffit : le serveur ne dit pas qu'il en manque sans le savoir."""
+    needed: dict[UUID, Decimal] = {}
+    for line in lines:
+        food = line.food
+        if food is not None and food.subgroup not in AT_HAND_SUBGROUPS:
+            needed[food.id] = needed.get(food.id, Decimal(0)) + (line.grams or Decimal(0))
+    return tuple(food for food, grams in needed.items() if not _enough(pantry, food, grams))
+
+
+def stocked_grams(stock: Iterable[Stocked], food: Food, household: HouseholdWeights) -> Decimal | None:
+    """Le plus que ces lignes du stock tiennent de `food`, en grammes (une pièce de référence au haut de sa
+    fourchette) ; rien dès qu'une ligne ne se pèse pas."""
+    total = Decimal(0)
+    for line in stock:
+        if line.quantity is None:
+            return None
+        unit = None if line.unit in PIECE_UNITS else line.unit
+        weight = weigh(IngredientLine(line.quantity, unit, food, _SURE), {}, household)
+        if weight.high is None:
+            return None
+        total += weight.high
+    return total
+
+
+def _enough(pantry: Mapping[UUID, Decimal | None], food: UUID, grams: Decimal) -> bool:
+    if food not in pantry:
+        return False
+    held = pantry[food]
+    return held is None or grams <= held
 
 
 def _unread(invention: Invention) -> str | None:

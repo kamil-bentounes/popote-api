@@ -629,7 +629,7 @@
             "type": "string"
           },
           "to_buy": {
-            "description": "Ce qu'il faut acheter, dans l'ordre de la recette ; vide avec `fridge`.",
+            "description": "Ce qu'il faut acheter, dans l'ordre de la recette : ce que la cuisine n'a pas, ou pas autant que la recette en demande (une quantité que le stock ne dit pas suffit) ; vide avec `fridge`.",
             "items": {
               "$ref": "#/components/schemas/IngredientFood"
             },
@@ -13495,7 +13495,7 @@
             "type": "string"
           },
           "to_buy": {
-            "description": "Ce qu'il faut acheter, dans l'ordre de la recette ; vide avec `fridge`.",
+            "description": "Ce qu'il faut acheter, dans l'ordre de la recette : ce que la cuisine n'a pas, ou pas autant que la recette en demande (une quantité que le stock ne dit pas suffit) ; vide avec `fridge`.",
             "items": {
               "$ref": "#/components/schemas/IngredientFood"
             },

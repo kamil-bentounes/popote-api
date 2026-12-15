@@ -169,7 +169,7 @@ class Inventing:
             return NotHeld(Why.INCOMPLETE)
         references = referential.references(content)
         limits = HouseholdLimits(
-            frozenset(referential.ids[name] for name in given.cuisine),
+            dict.fromkeys(referential.ids[name] for name in given.cuisine),  # le jeu ne dit pas de quantité
             given.allergies,
             {food: referential.allergens[food] for food in references.foods},
         )
