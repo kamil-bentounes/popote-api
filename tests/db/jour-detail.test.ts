@@ -192,8 +192,9 @@ describe('le détail d\'un jour', () => {
     const hier = await jour(sam.userId, HIER)
     expect(hier).toMatchObject({ future: false, editable: true, complete: false,
       gauges: { energy_kcal: 0, protein_g: 0, goal: null } })
-    expect(hier.blocks.lunch).toEqual({ lines: [], meal: expect.objectContaining({ state: 'planned', needs_noting: true,
-      version: 1, plan: expect.objectContaining({ kind: 'portion', portion_id: gratin.id }) }) })
+    expect(hier.blocks.lunch).toEqual({ lines: [], nothing_entry: null,
+      meal: expect.objectContaining({ state: 'planned', needs_noting: true, version: 1,
+                                      plan: expect.objectContaining({ kind: 'portion', portion_id: gratin.id }) }) })
     expect(hier.blocks.dinner.meal).toMatchObject({ state: 'away', needs_noting: true, plan: null })
 
     const avantHier = await jour(sam.userId, '2026-11-18')

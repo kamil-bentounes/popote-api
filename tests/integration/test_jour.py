@@ -61,6 +61,36 @@ class Jour:
         assert reponse.status_code == 201, reponse.text
         return entree
 
+    async def rien(self, personne: UUID, day: date, meal: str) -> UUID:
+        """Répond « Rien » au rattrapage d'un repas sans case ; rend l'identifiant de la saisie écrite."""
+        corps = {
+            "id": str(uuid4()),
+            "person_id": str(personne),
+            "day": day.isoformat(),
+            "meal": meal,
+            "slot_version": 0,
+            "answer": "nothing",
+        }
+        reponse = await self.client.post(
+            "/api/v1/catch-up-answers",
+            json=corps,
+            headers=cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'},
+        )
+        assert reponse.status_code == 201, reponse.text
+        ligne = self.fabrique.admin.execute(
+            "select id from public.meal_entry where person_id = %s and day = %s and kind = 'nothing'",
+            (personne, day),
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
+    async def annule(self, personne: UUID, saisie: dict[str, Any]) -> httpx.Response:
+        return await self.client.post(
+            f"/api/v1/me/meal-entries/{saisie['id']}/cancellations",
+            json={"entry_version": saisie["version"]},
+            headers=cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'},
+        )
+
     def part(self, label: str, kcal: int, protein: int) -> UUID:
         ligne = self.fabrique.admin.execute(
             "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
@@ -198,6 +228,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
         "blocks": {
             "lunch": {
                 "meal": slot | {"version": version("lunch"), "state": "eaten", "plan": plan_du_gratin},
+                "nothing_entry": None,
                 "lines": [
                     {
                         "line_id": str(gratin),
@@ -234,6 +265,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
                     "state": "eaten_other",
                     "plan": {"kind": "other", "label": "Kebab-frites"},
                 },
+                "nothing_entry": None,
                 "lines": [
                     {
                         "line_id": str(kebab),
@@ -288,6 +320,43 @@ async def test_sam_lit_le_jour_de_lea_tel_qu_elle_le_lit_saisies_comprises(jour:
         "goal": {"energy_kcal": 1800, "protein_g": 100},
     }
     assert [ligne["entry_id"] for ligne in corps["blocks"]["lunch"]["lines"]] == [str(saisie)]
+
+
+async def test_un_rien_note_se_retire_depuis_le_jour_par_l_un_ou_l_autre(jour: Jour) -> None:
+    hier = jour.jour(1)
+    saisie = await jour.rien(jour.lea, hier, "lunch")
+
+    corps = (await jour.lit(jour.sam, hier, person_id=str(jour.lea))).json()
+
+    midi = corps["blocks"]["lunch"]
+    assert (midi["meal"]["state"], midi["lines"]) == ("nothing_eaten", [])
+    assert midi["nothing_entry"] == {"id": str(saisie), "version": 1}
+    assert corps["blocks"]["dinner"]["nothing_entry"] is None
+    retrait = await jour.annule(jour.sam, midi["nothing_entry"])
+    assert retrait.status_code == 200, retrait.text
+    relu = (await jour.lit(jour.lea, hier)).json()["blocks"]["lunch"]
+    assert (relu["meal"]["state"], relu["nothing_entry"]) == ("nothing_planned", None)
+
+
+async def test_un_rien_de_l_ancienne_appli_ou_de_plus_de_7_jours_ne_se_retire_pas(jour: Jour) -> None:
+    hier, il_y_a_20_jours = jour.jour(1), jour.jour(20)
+    jour.fabrique.admin.execute(
+        "update public.meal_slot set state = 'saute' where id = %s", (jour.case(jour.sam, hier, "diner"),)
+    )
+    jour.fabrique.admin.execute(
+        "update public.meal_slot set state = 'saute' where id = %s",
+        (jour.case(jour.sam, il_y_a_20_jours, "diner"),),
+    )
+    jour.fabrique.admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, noted_by, day, meal, kind, prev_state,"
+        " slot_created, finalisee, contenu)"
+        " values (%s, %s, %s, %s, %s, 'diner', 'nothing', 'prevu', false, true, sha256('rien'))",
+        (uuid4(), jour.foyer, jour.sam, jour.sam, il_y_a_20_jours),
+    )
+
+    for day in (hier, il_y_a_20_jours):
+        soir = (await jour.lit(jour.sam, day)).json()["blocks"]["dinner"]
+        assert (soir["meal"]["state"], soir["nothing_entry"]) == ("nothing_eaten", None)
 
 
 async def test_un_jour_a_venir_n_a_pas_de_jauges_et_se_prevoit(jour: Jour) -> None:

@@ -59,8 +59,21 @@ class DayGauges(Sortie):
     goal: DayGoal | None = Field(description="L'objectif valable ce jour-là ; nul si aucun n'était réglé.")
 
 
+class NothingEntry(Sortie):
+    """La saisie « rien mangé » d'un repas : `POST /me/meal-entries/{entry_id}/cancellations` la retire."""
+
+    id: UUID
+    version: int = Field(ge=1, description="À rendre comme `entry_version`.")
+
+
 class MealBlock(Sortie):
     meal: MealSlot
+    nothing_entry: NothingEntry | None = Field(
+        description=(
+            "Le repas noté « rien », quand c'est sa dernière saisie et que le jour se change encore ; nulle "
+            "sinon, et pour un « rien » de l'ancienne appli."
+        )
+    )
     lines: list[DayLine] = Field(
         description="La part mangée, puis les extras dans l'ordre où ils ont été notés."
     )
