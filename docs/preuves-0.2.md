@@ -8,14 +8,14 @@ Définies au § 10 de la [spec du socle](https://github.com/kamil-bentounes/popo
 
 | # | Preuve | État | Où |
 |---|---|---|---|
-| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | en partie le 12/11/2026 : la clé secrète seule suffit (clés historiques encore actives) ; le reste attend un jeton de gestion avec « API Keys » et « Auth » en écriture ; Auth sans mot de passe prouvé le 13/11/2026 | [Preuve 1](#preuve-1--la-clé-secrète-seule-en-partie) |
+| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | faite le 15/12/2026 : clés historiques désactivées, la clé secrète seule suffit, réactivées ; une clé publiable se supprime (la `default` est gardée, voir la preuve) ; mot de passe de GoTrue coupé, administration intacte ; l'API de l'essai lit une clé secrète dédiée | [Preuve 1](#preuve-1--les-clés-et-la-connexion-de-gotrue) |
 | 2 | Réveil : une requête de l'API sur `/api/readyz` garde-t-elle le projet éveillé (demande plus de 7 jours d'inactivité mesurée) | faite le 14/12/2026 pour l'essai : jamais en pause en 30 jours ; la preuve forte (projet inactif) attend la prod après J+2 | [Preuve 2](#preuve-2--le-réveil) |
 | 3 | Rôles `popote_api` et `popote_internal` par Supavisor, avec `set local role` | faite le 12/11/2026 | [Preuve 3 : Supavisor](#preuve-3--supavisor) |
 | 4 | Relais Cloudflare : cookie `__Host-`, `no-store`, en-tête secret, adresse IP lue | faite le 12/11/2026 | [Preuve 4](#preuve-4--le-relais) |
 | 5 | Démarrage à froid du conteneur, mesuré | faite le 13/11/2026 : 5 à 7 s à froid, 0,11 s à chaud ; D1 bis : non | [Preuve 5](#preuve-5--le-démarrage-à-froid) |
 | 6 | Sauvegarde puis restauration complète dans un projet vide | faite le 12/11/2026 sur l'essai | [Preuve 6](#preuve-6--sauvegarde-et-restauration) |
 
-## Preuve 1 : la clé secrète seule (en partie)
+## Preuve 1 : les clés et la connexion de GoTrue
 
 Date : 12/11/2026, sur l'essai. Clés présentes : historiques (`anon`, `service_role`), publiable, secrète.
 
@@ -26,9 +26,56 @@ Avec la seule clé secrète (`sb_secret_…`), passée dans l'en-tête `apikey`,
 - administration d'Auth : création d'un compte (e-mail confirmé, adresse en `example.com`), changement de son
   mot de passe, suppression du compte.
 
-Reste à prouver, avec un jeton de gestion qui écrit les clés et les réglages d'Auth : la même chose **clés
-historiques désactivées**, puis leur réactivation ; la suppression possible ou non de la clé publiable par
-défaut ; la coupure de `/auth/v1/token?grant_type=password` sans perdre `createUser` et `updateUserById`.
+**Rejouable depuis le 15/12/2026** (socle 0.4 T1) : `ops/preuve_admin_auth.py` (mode d'emploi dans
+[`exploitation.md`](exploitation.md)). Deux exécutions de suite sur l'essai, sorties identiques, sortie 0, aucun
+compte ni seau de test restant. Avec la seule clé secrète :
+- une clé `sb_secret_…` fausse : `401` ;
+- `createUser` (mot de passe de 16 caractères, `email_confirm`) : hachage bcrypt `2a`, coût 10, e-mail confirmé,
+  aucun mail parti ;
+- lecture d'un compte : `200` avec la clé dans `apikey` seul, `200` avec `apikey` et `Authorization: Bearer` (même
+  clé), `401` avec `Authorization` seul : la clé secrète va dans `apikey`, comme le fait l'API ;
+- `updateUserById` : un nouveau mot de passe change le hachage ; `abc` rend `422 weak_password` ; 73 octets (37
+  caractères, dont 36 de deux octets) rendent `400 validation_failed` ; dans les deux cas le hachage ne change pas.
+  Auth compte en octets, comme la règle des 72 octets de T2 ;
+- deuxième création, même casse ou majuscules : `422 email_exists`, un seul compte ;
+- `deleteUser` : `200`, le compte ne se relit plus ; la même suppression rend `404 user_not_found` (T4 en fait un
+  succès) ;
+- Storage : seau privé créé, objet de 4 096 octets déposé, relu à l'identique (SHA-256) et listé ; la clé publiable
+  ne le lit pas (`400` par la route authentifiée comme par la route publique) ; objet puis seau supprimés.
+
+### Suite : clés historiques coupées, clé dédiée, mot de passe de GoTrue coupé (socle 0.2 T24)
+
+Date : 15/12/2026, de 2 h 06 à 2 h 16, sur l'essai, par l'API de gestion de Supabase (jeton de l'essai) et l'API de
+Scaleway, annoncé avant dans le journal des agents. Les valeurs des clés n'ont jamais été affichées.
+
+- **Clé dédiée à l'API.** Une clé secrète `popote_api` (`POST /v1/projects/<réf>/api-keys`, `type: secret`) est
+  posée dans le secret `POPOTE_SUPABASE_SECRET_KEY` du conteneur `api` de l'essai (PATCH de cette seule variable :
+  en `v1beta1`, Scaleway ne change que les secrets envoyés), puis vérifiée par l'empreinte argon2id que le
+  conteneur rend, sans relire la valeur. La clé `default` reste celle de la CI (référentiels, e2e) et des
+  sauvegardes : une clé par composant, une fuite ne fait tourner que la sienne. Elle reste en place après la preuve.
+- **Clés historiques désactivées** (`PUT /v1/projects/<réf>/api-keys/legacy?enabled=false`) : `anon` et
+  `service_role` rendent `401` (« Legacy API keys are disabled ») sur Auth et Storage **environ une minute après**,
+  pas tout de suite (relevé à 30 s d'intervalle). Pendant ce temps, avec la seule clé `popote_api` :
+  `ops/preuve_admin_auth.py` complet (sortie 0, rien ne reste), la clé `default` répond, l'API de l'essai répond
+  (`/api/healthz`, `/api/readyz`, `ops/preuve_session_essai.py` : `401`, `200`, `401`), le front répond `200`.
+- **Clé publiable.** Une clé publiable jetable se crée, sert (`/auth/v1/health` : `200`), se supprime
+  (`DELETE /v1/projects/<réf>/api-keys/<id>`) et rend `401` en moins d'une minute. Un premier `DELETE` a rendu
+  `429` : l'API de gestion limite le débit, il faut relire l'état et réessayer. La publiable `default` n'est pas
+  supprimée sur l'essai : `reveil-essai.yml` l'appelle et une suppression ne se défait pas. Rien ne la sert au
+  navigateur : le front de l'essai ne contient ni clé `sb_publishable_`, ni jeton historique, ni `supabase.co`, ni
+  `/auth/v1` (paquets JS relus le 15/12). Supprimer la `default` de la prod à la fermeture reste un choix de Kamil.
+- **Connexion par mot de passe de GoTrue coupée** par `PATCH /v1/projects/<réf>/config/auth` avec
+  `{"external_email_enabled": false}`, effet en moins de 20 s. Un compte jetable dont le mot de passe ouvrait une
+  session juste avant (`200`) : `/auth/v1/token?grant_type=password` rend `422 email_provider_disabled` (« Email
+  logins are disabled »), `/auth/v1/otp` `422` et `/auth/v1/signup` `400`, même code. L'administration tient :
+  `updateUserById` (mot de passe) `200`, et `ops/preuve_admin_auth.py` complet passe (`createUser`, mots de passe
+  refusés, `email_exists`, `deleteUser`, Storage). L'API de Popote n'appelle que `/auth/v1/admin/users` : la coupure
+  ne la touche pas. Donc `/auth/v1` ne tient pas « que par les réglages » : la force brute par mot de passe y est
+  fermée par ce seul réglage.
+- **Retour à l'état de départ** : réglages d'Auth relus, identiques champ à champ à l'instantané pris avant ; clés
+  historiques réactivées (`200` sur Auth et Storage une minute et demie après) ; front, `/api/healthz` et
+  `/api/readyz` `200`. Le mot de passe reste ouvert sur l'essai : la preuve S1 ci-dessous en a besoin. La coupure
+  appartient à la fermeture (`exploitation.md` § 11).
 
 ### Suite : Auth hébergé sans mot de passe (0.4bis S1)
 
@@ -185,6 +232,45 @@ Pooler de l'essai (`aws-1-eu-west-1.pooler.supabase.com:6543`, mode transaction,
   délai) et les options de démarrage `-c statement_timeout=0` ignorées par le pooler (le piège du test n'est
   pas posé). Ce sont des hypothèses de test, pas des défauts du code ; non corrigés ici.
 - Le reste de `tests/integration` rejoué sans adresse d'administration : sans objet (76 échecs de semis).
+
+## Clore 0.3 : la session de bout en bout sur l'essai, et la revue adverse (socle 0.3 T11)
+
+**Session sur l'essai** (15/12/2026), par `ops/preuve_session_essai.py` (garde-fous, marque et
+balayage des preuves de charge, `ops/_charge.py`), à blanc puis réelle, sortie 0 : sans cookie,
+`GET /api/v1/me` rend `401` à travers le relais ; une personne fictive d'un foyer marqué reçoit une session écrite
+en base comme la connexion l'écrit, et son cookie `__Host-popote_session` rend `200` avec son identifiant ; la
+session effacée en base, le même cookie rend `401` à la requête suivante (rien ne garde une session en mémoire).
+Rien ne reste (foyers, comptes, sessions). Rejouée pendant la preuve 1, clés historiques désactivées : même résultat.
+
+**Revue adverse de 0.3** (15/12/2026, lecture du code de `main` en attaquant, après les revues propres à chaque
+étape suivante) : migrations puis déploiement de l'essai, journal et trace, limites (type, taille, délai,
+`no-store`), garde d'origine et relais, deux pools et leurs contextes, porte du service, session et `/me`,
+idempotence, requêtes conditionnelles, contrat, routes internes signées. La lecture n'a trouvé aucun défaut ; la
+charge en a trouvé un (les deux pools, ci-dessous). Ce qui a été attaqué, et pourquoi cela tient :
+
+- **Le relais contourné** par l'adresse Scaleway du conteneur : tout chemin sauf `/internal/` rend `404` sans
+  l'en-tête secret (comparaison à temps constant) ; `X-Popote-IP` n'est lu que derrière un relais authentique.
+- **`/internal/` exempté du relais et de la garde d'origine** : le préfixe se compare au chemin décodé, celui du
+  routage ; `/internal/../api/v1/…` ne route vers rien d'autre que le routeur interne, qui exige la signature (chemin
+  brut, corps, méthode, instant à 300 s ; une chaîne de requête est refusée). Le rejeu dans la fenêtre est assumé :
+  chaque route interne est idempotente (`api/internes.py`).
+- **Le jeton de session** : 32 octets, seule l'empreinte en base, forme canonique exigée (une seule écriture par
+  jeton) ; un jeton mal formé ou inconnu n'ouvre aucun compteur par personne ; la session effacée ne sert plus dès la
+  requête suivante (prouvé ci-dessus sur l'essai).
+- **La garde d'origine** : `Origin` exacte de l'environnement, `Sec-Fetch-Site`, `X-Popote-Client` ; l'origine du
+  front local est refusée hors local (validateur, `env` lu avant) ; les aperçus de l'essai sont bornés au Worker et
+  au sous-domaine du compte.
+- **L'idempotence** : clé lue sous la RLS de la personne (une clé d'une autre personne ne se voit pas), verrou puis
+  `409`, effet et réponse dans la même transaction, champs secrets remis à `null` avant d'être gardés.
+  Observation, sans correction : un rejeu dans les 24 h rend la réponse gardée même si la personne a perdu le droit
+  depuis (départ du foyer) ; aucun effet n'est refait et elle avait déjà reçu cette réponse.
+- **Les requêtes conditionnelles** : comparaison forte pour `If-Match`, faible pour `If-None-Match` (RFC 9110
+  § 13.1), `*` seul ; `428` sans condition là où elle est exigée.
+- **Les deux pools** : un défaut, trouvé par les courses de charge de ce même lot et non par la lecture,
+  appartient à ce périmètre : `base.connexion()` puise dans le pool des personnes, et quelques rangements
+  simultanés l'affament (`503`). Issue #1229, décision de Kamil ; le test qui le montre est en `xfail` strict.
+- **Hors 0.3** : des `GET` qui écrivent (ouverture d'une invitation, retour de la banque) ne passent pas par la
+  garde d'origine ; leur jeton ou leur `state` les protège, revus dans leurs propres plans.
 
 ## Preuve 4 : le relais
 
@@ -627,9 +713,25 @@ courses ne paie pas de compilation.
   `UNITS` descend de 250 000 à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »), à remesurer une fois
   déployé. `ops/measure_plan.py` ne peut pas tourner dans le conteneur sans console ; ces mesures passent par
   les routes.
-- **Pas fait** : la durée de construction des index et `tests/db` de l'appli d'avant (les migrations sont
-  passées sur l'essai par `migre-essai`, avant ces relevés) ; la latence du push du minuteur (un vrai
-  abonnement de test).
+- **La construction des index** : les douze index des migrations 0271, 0283, 0286, 0452, 0453 et 0454,
+  reconstruits chacun sur l'essai dans une transaction annulée (19 à 75 lignes par table), prennent 46 à 94 ms
+  de bout en bout, contre 45 à 92 ms pour un `select 1` par le même pooler : 1 à 6 ms côté serveur. Aucun ne
+  pèse sur un déploiement à ces volumes ; celui de la couleur des foyers (0303) se répète sur une copie de la
+  prod (« Réglages », plus bas).
+- **`tests/db` ne tourne pas sur l'essai** : la suite pose une horloge pour toute la base et coupe les
+  connexions de PostgREST, ce qui casserait l'appli en service. Son équivalent est le job `vitest` de la CI,
+  sur chaque PR, contre une pile neuve migrée par les mêmes fichiers que `migre-essai` : l'appli d'avant
+  n'y tourne pas, la compatibilité « expand, puis contract » tient par la règle des migrations.
+- **La latence du push du minuteur** (`ops/preuve_push_minuteurs.py`, 15/12) : 5 foyers d'une personne,
+  20 minuteurs de 1 à 4 minutes lancés à 15 s d'écart, chacun sur un vrai abonnement au service de push de
+  Mozilla ouvert par le script (déchiffré comme le navigateur le déchiffre). 20 pushs sur 20 reçus, de la fin
+  du minuteur à l'appareil : **p50 27,1 s, p95 46,0 s, pire 46,2 s**. Presque tout est l'attente du réveil
+  (`push-reveil`, chaque minute) : la file seule, de `ends_at` à l'envoi, fait p95 46,1 s ; le trajet par le
+  service de push se perd dans l'écart d'horloge mesuré (0,1 s). Conforme à la conception (au plus une minute
+  et le réveil du conteneur). **Défaut trouvé** : une session dont la dernière étape est un repos se ferme à
+  la fin de ce repos (`cuisiner-fin-des-cuissons`), et sa fermeture retire le push de ce dernier minuteur
+  avant son envoi : il ne sonne jamais (5 sessions sur 5, #1249). La mesure garde ses sessions en cuisine par
+  une étape des mains plus longue qu'elle.
 
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
@@ -1000,10 +1102,10 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
   plans sans ralentir `/api/healthz` tiennent ; la lecture de la cuisine non (p95 773 ms, #1241). Le plus grand
   plan accepté, seul, se calcule en 10,5 à 14,9 s sur le conteneur, par les routes ; la recherche exacte en
   38,7 s, d'où `UNITS` à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »).
-- **Pas encore fait sur l'essai.**
-  - `tests/db` de l'appli d'avant après les migrations de la voie.
-  - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
-    attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
+- **Le push du minuteur sur l'essai** (`ops/preuve_push_minuteurs.py`) : 20 minuteurs, chacun sur un vrai
+  abonnement de test, 20 pushs reçus, p95 46,0 s de `ends_at` à la réception, sous les 70 s attendues
+  (`pg_cron` chaque minute, puis l'envoi). Le dernier repos d'une session ne sonne pas (#1249). `tests/db` ne
+  tourne pas sur l'essai : son équivalent est le job `vitest` de la CI (« Les relevés sur l'essai »).
 - **La preuve k6** : `ops/preuve_cuisine.py`, sur le cadre de `ops/_charge.py` (section « La Semaine, le Frigo, la
   liste… sous charge »). Une seule adresse tient 600 lectures et 120 écritures par minute : l'ordre des
   étapes les sépare.
@@ -1047,6 +1149,15 @@ projections : un nom de foyer écrit par la personne elle-même part comme une p
 les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
 part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
 
+**Revue adverse (G24, 15/12/2026)**. Relus en attaquant : la matrice des droits (`authz/test_matrice.py`, chaque
+route du contrat), les interblocages du foyer (`test_interblocages_foyer.py`), les sorties préfixées
+(`tests/db/sorties-prefixees.test.ts`), le contrat sans poids, aucune route réservée au propriétaire, l'image
+animée refusée. Aucun défaut bloquant. Un trou comblé : E-A6 veut que l'effacement emporte les faits de la
+personne (`ia_fait`, portée « moi ») et ses habitudes. Ils ne sont pas dans `private.efface_registre` : ils
+partent en cascade avec `user_profile`, que `efface_mes_donnees_avec_bilan` supprime avant d'appeler Auth.
+`test_effacement_foyer.py` le prouve à présent, Auth en panne comprise : ceux de Sam partent, ceux de Léa et les
+faits du foyer restent. Le p95 de `etat_des_reglages` sur l'essai est dans les relevés (19,7 ms).
+
 ## La voie recettes de bout en bout (Recettes R12)
 
 Ce qu'il faut prouver : la voie, du texte collé, du lien ou de l'envie à la recette gardée puis cuisinée, par
@@ -1078,3 +1189,12 @@ HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce q
   - k6 : 25 utilisateurs sur `GET /recipes`, p95 972 ms, aucun refus (#1241), `ops/preuve_recettes.py`. Les lectures
     simultanées avec le modèle simulé, sans fuite de connexion du pool, se prouvent sur le banc (50 à la fois,
     `test_fifty_readings_at_once_spend_forty_and_refuse_ten`) : sur l'essai, elles appelleraient le modèle.
+- **Revue adverse (15/12/2026)**, sans défaut bloquant :
+  - les photos : pixels et nombre de passes JPEG bornés avant de décoder, réencodées sans métadonnées,
+    parties bornées à la lecture (3 photos de 4 Mio), deux décodages à la fois au plus ;
+  - le quota : un usage se prend en une écriture (`used < limit`), se rend sur toute exception, à l'abri de
+    l'annulation ; chaque route qui dépense est sans transaction, donc sans pool imbriqué comme #1229 ;
+  - les brouillons : la RLS les borne à la personne et au foyer, `authenticated` n'a que la lecture, et
+    « Garder » recalcule le verdict depuis le contenu. PostgREST les lit encore jusqu'à J+2 (déjà admis) ;
+  - l'injection : `delimit` entoure chaque texte de l'utilisateur dans la lecture, l'invention et la
+    correction.
