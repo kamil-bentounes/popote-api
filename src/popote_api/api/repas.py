@@ -127,9 +127,10 @@ REFUS_D_ANNULATION: Final[Refus] = {
                 "(`repas_deja_note`), plus de part (`part_plus_disponible` ; si un autre membre a pris la "
                 "part prévue, `today.meal_row.other_ate_planned` le nomme), une part choisie a changé "
                 "depuis la lecture "
-                "(`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part "
-                "prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux "
-                "derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours "
+                "(`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas (dont "
+                "celles cuisinées après le jour du repas, `cooked_after`) ou la part prévue qui ne prend pas "
+                "`part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris "
+                "(`identifiant_deja_utilise`), ou un envoi en cours "
                 "(`requete_en_cours`)."
             ),
         },

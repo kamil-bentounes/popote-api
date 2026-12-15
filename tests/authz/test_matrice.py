@@ -4410,9 +4410,10 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     )
     part = fabrique.admin.execute(
         "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
-        " expires_at) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, now() + interval '3 days')"
+        " expires_at, cooked_on) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, now() + interval '3 days', %s)"
         " returning dish_id, id",
-        (moi.foyer_id,),
+        # cuite la veille, pour se manger sur un repas d'hier (`_ma_part_mangee_hier_soir`)
+        (moi.foyer_id, _hier()),
     ).fetchone()
     assert part is not None
     dejeuner = datetime.now(PARIS).date() + timedelta(days=3)
