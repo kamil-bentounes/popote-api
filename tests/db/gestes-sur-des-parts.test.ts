@@ -454,13 +454,35 @@ describe('sortir des parts choisies', () => {
       for (let i = 0; i < 3; i++) await auCongelateur({ dish: plat })
       const { rows } = await c.query('select id from public.portion where dish_id = $1', [plat])
       const [reservee, premiere, seconde, sansRepas] = rows.map(p => p.id as string).sort()
-      await prevue(reservee, '2026-11-20')
+      await prevue(reservee, '2026-11-16', 'diner', lea)
 
       const r = await sors(plat, await choisies([reservee, premiere, seconde, sansRepas]))
 
       expect(r.offers).toEqual([
         { portion_id: premiere, day: '2026-11-16', meal: 'lunch', person_id: sam.userId, slot_version: 0 },
         { portion_id: seconde, day: '2026-11-16', meal: 'dinner', person_id: sam.userId, slot_version: 0 }])
+    }))
+
+  it('spec SF § 5.2 : un repas prévu le jour de sa nouvelle date ou après se vide et le dit, la part reçoit une offre',
+    () => dans(async () => {
+      await remplit(sam.userId, true, false)
+      const gardee = await auCongelateur()
+      const ceJourLa = await auCongelateur({ dish: gardee.dish_id })
+      const jeudi = await auCongelateur({ dish: gardee.dish_id })
+      await prevue(gardee.id, '2026-11-16')
+      await prevue(ceJourLa.id, '2026-11-17', 'dejeuner')
+      await prevue(jeudi.id, '2026-11-19', 'diner', lea)
+
+      const r = await sors(gardee.dish_id, await choisies([gardee.id, ceJourLa.id, jeudi.id]))
+
+      expect(r.status).toBe('ok')
+      expect(r.released_meals).toEqual([
+        { day: '2026-11-17', meal: 'lunch', person_id: sam.userId },
+        { day: '2026-11-19', meal: 'dinner', person_id: lea }])
+      expect((await cases()).map(k => [k.day, k.portion_id])).toEqual([
+        ['2026-11-16', gardee.id], ['2026-11-17', null], ['2026-11-19', null]])
+      expect(r.offers).toEqual([{ portion_id: [ceJourLa.id, jeudi.id].sort()[0], day: '2026-11-16', meal: 'lunch',
+        person_id: sam.userId, slot_version: 0 }])
     }))
 
   it('critère 60 : à un jour de sa fin, « Trop tard pour la sortir » ; à deux jours, elle sort', () => dans(async () => {
@@ -521,7 +543,7 @@ describe('sortir des parts choisies', () => {
       const versions = (await parts([a.id])).map(p => p.version)
 
       expect(await sors(a.dish_id, envoi, { op, at: SIX_SECONDES_APRES })).toMatchObject({ status: 'ok',
-        outcome: 'already_done', gesture_id: op, offers: [] })
+        outcome: 'already_done', gesture_id: op, offers: [], released_meals: [] })
       expect((await parts([a.id])).map(p => p.version)).toEqual(versions)
 
       const pris = randomUUID()

@@ -208,6 +208,24 @@ async def test_sortir_des_parts_les_met_au_frigo_et_offre_un_repas_de_demain(foy
     (part,) = reponse.json()["dish"]["portions"]
     assert (part["state"], part["allowed"]["freeze"]) == ("taken_out", "no")
     assert foyer.etat(sortie) == ("frigo", "decongelee")
+    assert reponse.json()["released_meals"] == []
+
+
+async def test_sortir_une_part_prevue_apres_sa_nouvelle_date_vide_ce_repas_et_le_dit(foyer: Foyer) -> None:
+    sortie = foyer.part(lieu="congelateur")
+    jeudi = foyer.aujourdhui() + timedelta(days=3)
+    foyer.prevoit(foyer.lea, jeudi, sortie)
+
+    reponse = await foyer.geste(
+        "take-outs", foyer.plat(sortie), corps_de("take-outs", foyer.choisies(sortie))
+    )
+
+    assert reponse.status_code == 201, reponse.text
+    assert reponse.json()["released_meals"] == [
+        {"day": jeudi.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}
+    ]
+    assert foyer.part_du_soir(foyer.lea, jeudi) is None
+    assert [offre["portion_id"] for offre in reponse.json()["offers"]] == [str(sortie)]
 
 
 @pytest.mark.parametrize("lache", [True, False])

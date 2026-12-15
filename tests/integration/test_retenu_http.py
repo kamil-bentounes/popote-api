@@ -166,6 +166,27 @@ async def test_chaque_genre_rend_ce_que_le_front_affiche(
     ]
 
 
+async def test_l_aliment_d_un_mot_rend_ce_que_le_front_affiche(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    creme = aliment("Crème liquide 30 %")
+    fabrique.admin.execute(
+        "insert into public.household_term_food (household_id, term, food_id) values (%s, 'creme', %s)",
+        (sam.foyer_id, creme),
+    )
+
+    (mot,) = (await lis(client, fabrique.session(sam.id), "ingredient_word"))["items"]
+
+    assert mot == {
+        "id": mot["id"],
+        "genre": "ingredient_word",
+        "scope": "household",
+        "term": "creme",
+        "food_id": str(creme),
+        "food_name": "Crème liquide 30 %",
+    }
+
+
 async def test_une_page_vide_a_son_etag(client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne) -> None:
     session = fabrique.session(sam.id)
     reponse = await client.get(f"{RETENU}/aisle_order", headers=cookie(session))

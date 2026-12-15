@@ -573,6 +573,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_repond_a_une_proposition(uuid, text)": {"authenticated"},
     "public.budget_retire_une_proposition(uuid)": {"authenticated"},
     "public.budget_proposition_courante()": {"authenticated"},
+    "private.budget_refus_a_lire(uuid, uuid)": set(),
+    "public.budget_prend_acte_du_refus(uuid)": {"authenticated"},
     "private.budget_ouvre_le_mois(uuid, date, timestamp with time zone)": set(),
     "private.budget_tourne_le_calendrier(timestamp with time zone)": set(),
     "public.budget_virements_prevus(date)": {"authenticated"},
@@ -750,6 +752,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
         # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
         for genre in (
             "unit_weight",
+            "ingredient_word",
             "step_duration",
             "aisle_order",
             "les_faits",
@@ -853,6 +856,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.avant_des_parts(uuid[])": set(),
     "private.note_les_parts(uuid, uuid[], jsonb)": set(),
     "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.lache_les_cases(uuid, uuid[], date)": set(),
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),

@@ -48,12 +48,16 @@ class BlockRef(TypedDict):
 
 
 class ThreadMessage(TypedDict):
-    """Un message du fil tel que `GET /threads/{id}` le relit (`schemas/assistant.py`) : `at` en ISO 8601."""
+    """Un message du fil tel que `GET /threads/{id}` le relit (`schemas/assistant.py`) : `at` en ISO 8601 ;
+    `turn_id` : le tour dont il est la réponse, sur lequel « Ce n'est pas ça » se pose
+    (`POST /assistant/retours`) ; nul pour un message de la personne et pour la conclusion d'un bloc, qui
+    n'est pas un tour."""
 
     role: Literal["person", "assistant"]
     at: str
     segments: list[Segment]
     block_ref: BlockRef | None
+    turn_id: str | None
     action: Go | Ask | None
 
 
