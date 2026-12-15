@@ -228,7 +228,8 @@ async def test_un_objectif_regle_en_cours_de_semaine_sort_les_jours_d_avant_du_s
     assert [jour["goal"] for jour in corps["days"]] == [None, None, *[SAM_GOAL] * 5]
     assert [jour["in_goals"] for jour in corps["days"]] == [None, None, *[True] * 5]
     assert (corps["complete_days"], corps["in_goals"]) == (7, {"days": 5, "out_of": 5})
-    assert corps["averages"]["goal"] == SAM_GOAL
+    # La moyenne prend les sept jours : à côté d'elle, l'objectif a changé dans la période.
+    assert (corps["averages"]["goal"], corps["averages"]["variable_goal"]) == (None, True)
 
 
 async def test_un_objectif_change_juge_chaque_jour_contre_le_sien(bilan: Bilan) -> None:
