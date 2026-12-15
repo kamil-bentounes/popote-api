@@ -20,6 +20,7 @@ from popote_api.domain.recipes.durations import ScaleRule, StepNature, scaled_du
 # cas sur le conteneur d'essai peut relever (docs/plan-de-cuisine.md, « Le pire cas »).
 MAX_PLAN_STEPS: Final = 150
 OVEN: Final = "four"
+PREHEAT: Final = "preheat"
 PREHEAT_MINUTES: Final = 5
 # Deux plats dont les températures s'écartent de 10 °C au plus partagent le four et son préchauffage.
 TEMPERATURE_GROUP_GAP: Final = 10
@@ -239,7 +240,7 @@ def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Depen
         target = max(group)
         light, heat = f"oven:{target}:light", f"oven:{target}:heat"
         steps.append(Step(light, recipes, "light_oven", StepNature.HANDS, _GESTURE_MINUTES, None, None, 0))
-        steps.append(Step(heat, recipes, "preheat", StepNature.ALONE, PREHEAT_MINUTES, OVEN, target, 0))
+        steps.append(Step(heat, recipes, PREHEAT, StepNature.ALONE, PREHEAT_MINUTES, OVEN, target, 0))
         links.append(Link(light, heat, LinkKind.LAUNCH, 0))
         dependencies.extend(Dependency(heat, dish.id) for dish in served)
 
