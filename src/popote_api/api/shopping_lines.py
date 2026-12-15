@@ -137,8 +137,8 @@ LineKey = Annotated[str, Path(pattern=LINE_KEY_PATTERN, description="La `line_ke
         "sa version : la prise devient la somme. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Recocher de la même quantité rend `200` `already_done` quelle que soit la version ; une autre "
-        "quantité, une version périmée ou une ligne qui n'est plus sur la liste : `409 ligne_changee` "
-        "avec la liste à jour."
+        "quantité, une version périmée, une ligne déjà dans « Déjà chez toi » ou qui n'est plus sur la "
+        "liste : `409 ligne_changee` avec la liste à jour."
     ),
     response_model=CheckedLine,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -292,7 +292,8 @@ async def remove_shopping_line(request: Request, member: PersonneDuFoyer, line_k
     summary="Dire « Non, j'en ai » d'un article qu'une recette demande",
     description=(
         "Au lieu de retirer les recettes qui le demandent : l'article passe dans « Déjà chez toi » pour "
-        "les sessions que la ligne ne couvre pas encore, sans rien ajouter au placard. "
+        "les sessions que la ligne ne couvre pas encore et celles qui l'ont gardée pour plus tard (« J'ai "
+        "fini », `keep_them`), sans rien ajouter au placard ; le reste gardé quitte la liste. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Une ligne déjà dans « Déjà chez toi » rend `200` `already_done` quelle que soit la version ; un "
         "article qu'aucune recette ne demande : `409 pas_une_recette` ; une version périmée ou une ligne "

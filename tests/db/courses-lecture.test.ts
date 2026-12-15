@@ -225,7 +225,8 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
       at_home: [{
         line_key: `food:${onion}`, name: 'Oignon', state: 'at_home', to_buy: [], at_home: [{ amount: 5, unit: 'piece' }],
         at_home_unknown: false, taken: null, checked_by: null, added_by: null,
-        needs: [{ session_id: session, amount: 3, unit: 'piece' }], for: forRisotto, recurring: false,
+        // Le placard couvre déjà la session : la ligne ne la retient plus (0781).
+        needs: [], for: forRisotto, recurring: false,
         last_price_age_days: null, version: 0,
       }],
       counts: { done: 0, total: 1 },

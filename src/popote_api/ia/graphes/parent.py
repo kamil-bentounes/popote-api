@@ -68,7 +68,7 @@ from popote_api.ia.graphes.naviguer import (
     NavigationState,
     edits_the_shopping_list,
 )
-from popote_api.ia.outils.ecrans import Catalogue, fold
+from popote_api.ia.outils.ecrans import Catalogue, fold, gives_an_order
 from popote_api.ia.prix import BYTES_PER_TOKEN
 from popote_api.ia.rapprochement import recap_answer
 from popote_api.ia.routeur import Request, Served, Structurer
@@ -270,7 +270,7 @@ def rule_route(
         return "noter_repas"
     if declaring and _continues_the_declaration(demand):
         return "declarer_charges"
-    if catalogue.by_keyword(demand) or catalogue.exact(demand):
+    if catalogue.by_keyword(demand) or _names_a_screen(demand, catalogue):
         return "naviguer"
     if _starts_with(demand, _NAVIGATION_COMMANDS):
         return "naviguer"
@@ -281,6 +281,12 @@ def rule_route(
     if calls_for_help(demand):
         return "aider"
     return None
+
+
+def _names_a_screen(demand: str, catalogue: Catalogue) -> bool:
+    """« Frigo » ou « Montre-moi le budget ? » mènent à l'écran ; « Le budget ? », un raccourci de la feuille
+    de Popote, demande ce qu'il contient."""
+    return catalogue.exact(demand) is not None and ("?" not in demand or gives_an_order(demand))
 
 
 def calls_for_help(demand: str) -> bool:

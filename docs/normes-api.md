@@ -474,7 +474,10 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `{removed, restored_portion, ask_discarded, patch}`. Une part ou une ligne sans quantité ne se change pas, une ligne de
   l'ancienne appli ni ne se change ni ne se retire : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible` ;
   une ligne d'un autre foyer ou inconnue : `404 introuvable`. Un `409` porte `today` (`public.change_une_ligne`,
-  `public.retire_une_ligne`, 0457).
+  `public.retire_une_ligne`, 0457). Le même `PATCH` prend, à la place de `quantity`, `{values: {kcal, protein_g}}`
+  (« estimé » → « Je les donne », 0790) : les vraies valeurs d'une ligne libre, qui n'est plus estimée (`estimated: false`),
+  aux bornes d'une ligne libre (`422 donnees_invalides` sinon) ; un aliment connu : `409 valeurs_connues`. L'un ou les autres,
+  jamais les deux ni aucun (`422`).
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
