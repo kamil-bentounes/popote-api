@@ -216,6 +216,12 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "Tu ne réponds pas à ta propre proposition : tu peux la retirer.",
     ),
     "seul_l_auteur_retire": (403, "seul_l_auteur_retire", "Seul l'auteur retire sa proposition."),
+    "seul_l_auteur_lit_le_refus": (
+        403,
+        "seul_l_auteur_lit_le_refus",
+        "Seul l'auteur lit le refus de sa proposition.",
+    ),
+    "proposition_pas_refusee": (409, "proposition_pas_refusee", "Cette proposition n'a pas été refusée."),
     "point_valide": (409, "point_valide", "Le point de ce mois est validé : sa décision ne change plus."),
     "genre_non_pris_en_charge": (
         409,
