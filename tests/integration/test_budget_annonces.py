@@ -103,10 +103,18 @@ def test_un_virement_recu_ne_s_annonce_plus(novembre: Foyers) -> None:
     assert appelle_a(novembre.sam, VENDREDI_13, ANNONCE, identifiant, version) == {"status": "virement_recu"}
 
 
-def test_un_virement_recu_en_partie_ne_s_annonce_plus(novembre: Foyers) -> None:
+def test_le_reste_d_un_virement_recu_en_partie_s_annonce_puis_se_retire(novembre: Foyers) -> None:
     recoit(novembre, 1, "2026-11-02", cents=65000)
     identifiant, version = virement(novembre, novembre.place_sam)
-    assert appelle_a(novembre.sam, VENDREDI_13, ANNONCE, identifiant, version) == {"status": "virement_recu"}
+    rien = appelle_a(novembre.sam, VENDREDI_13, RETIRE, identifiant, version)
+    assert (rien["status"], rien["outcome"]) == ("ok", "already_done")
+    resultat = appelle_a(novembre.sam, VENDREDI_13, ANNONCE, identifiant, version)
+    assert (resultat["status"], resultat["outcome"]) == ("ok", "done")
+    assert resultat["transfer"]["state"] == "partly_received"
+    assert annonce_de(novembre, novembre.place_sam) is not None
+    retire = appelle_a(novembre.sam, SAMEDI_14, RETIRE, identifiant, version + 1)
+    assert (retire["status"], retire["outcome"]) == ("ok", "done")
+    assert annonce_de(novembre, novembre.place_sam) is None
 
 
 def test_un_budget_en_pause_ne_s_annonce_pas(novembre: Foyers) -> None:
@@ -201,7 +209,8 @@ def test_on_ne_rappelle_que_le_virement_attendu_de_l_autre(novembre: Foyers, cas
     cible = de_sam if cas == "soi" else de_lea
     assert appelle_a(novembre.sam, VENDREDI_13, RAPPELLE, cible) == {"status": attendu}
     assert novembre.admin.execute(
-        "select count(*) from public.budget_transfer where nudged_on is not null"
+        "select count(*) from public.budget_transfer where household_id = %s and nudged_on is not null",
+        (novembre.a,),
     ).fetchone() == (0,)
 
 
