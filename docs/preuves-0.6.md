@@ -21,7 +21,7 @@ La colonne « Preuve » est la seule que lit le script : vide ou « — », le c
 nomme les tâches du plan 0.6 (`popote-web/docs/superpowers/plans/2026-11-14-socle-0-6-voix-photos.md`) et les
 PR qui portent déjà une partie de la preuve.
 
-## Relevé du 14/12/2026 : 18 critères, 3 hors voix et photo, 9 fermés, 6 ouverts
+## Relevé du 15/12/2026 : 18 critères, 3 hors voix et photo, 12 fermés, 3 ouverts
 
 Les tests de `popote-web` sont notés `web:` ; les autres sont de ce dépôt.
 
@@ -30,11 +30,11 @@ Les tests de `popote-web` sont notés `web:` ; les autres sont de ce dépôt.
 | `monde-budget/10` | Hors voix et photo : l'étiquette est le poste qu'on donne à une opération. | |
 | `monde-budget/16` | Voix : `tests/integration/ia/test_voix_route.py::test_sam_entend_sa_reponse_sans_aucun_montant`, `tests/unit/ia/test_parlable.py`. | |
 | `monde-budget/37` | Hors voix et photo : l'étiquette est le poste qu'on donne à une opération. | |
-| `parcours-aujourdhui/8` | — | Fait : la voix (J2). Manque : le mode vocal d'Aujourd'hui (H7, `popote-web`) n'a aucun test du récapitulatif dit ni du « oui » ignoré pendant que Popote parle. |
+| `parcours-aujourdhui/8` | `web:src/today/VoiceMode.test.tsx` « Popote dit sa réponse micro coupé… » (le récapitulatif dit, « Valider » et « Corriger », rien de noté avant le « oui ») et « un « oui » pendant que Popote parle ne valide rien » ; la voix (J2). | |
 | `parcours-aujourdhui/14` | — | Fait : une consigne imprimée reste un nom (`tests/integration/ia/test_etiquette_route.py::test_une_consigne_imprimee_reste_un_nom`, `tests/integration/test_aliments.py`). Le jeu `injection_photo` (I15c) : `tests/unit/ia/test_evals_frigo.py`, `tests/unit/ia/test_fabrique_frigos.py`. Manque : sa passe sur les vrais maillons (J11). |
-| `monde-cuisiner/5` | — | Fait : `web:src/recipes/RecipeDraftScreen.test.tsx` (« supposé », le nombre demandé) ; la recette en photo (J10) : `tests/unit/ia/test_lire_recette_photo.py::test_des_parts_qui_ne_sont_pas_ecrites_sont_supposees`. Le jeu `recette_photo` (I15c) : `tests/unit/ia/test_fabrique_pages.py`, `tests/unit/ia/test_evals_recette_photo.py`. Manque : sa passe (J11) et l'écran de la photo (`popote-web`). |
+| `monde-cuisiner/5` | — | Fait : `web:src/recipes/RecipeDraftScreen.test.tsx` (« supposé », le nombre demandé) ; la recette en photo (J10) : `tests/unit/ia/test_lire_recette_photo.py::test_des_parts_qui_ne_sont_pas_ecrites_sont_supposees`. Le jeu `recette_photo` (I15c) : `tests/unit/ia/test_fabrique_pages.py`, `tests/unit/ia/test_evals_recette_photo.py`. L'écran de la photo : `web:src/recipes/AddRecipeScreen.test.tsx` « réduit chaque photo sur l'appareil… puis ouvre le récapitulatif ». Manque : sa passe (J11). |
 | `monde-cuisiner/23` | Voix : `web:e2e/cuisiner.scenarios-21-55.spec.ts` « 23 et 39 », `tests/integration/ia/test_voix_route.py::test_sam_entend_sa_reponse_sans_aucun_montant`. | |
-| `monde-cuisiner/47` | — | Fait : la photo lue en mémoire et jamais écrite (`tests/unit/test_photos.py`, `tests/integration/ia/test_etiquette_route.py::test_la_photo_n_est_ecrite_nulle_part`). La recette en photo (J10) : `tests/integration/test_recipe_readings_http.py::test_a_fourth_photo_is_refused_before_opening_a_draft` et `::test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo` (lue ou en échec). Manque : les deux lignes lues avant l'envoi (`popote-web`). |
+| `monde-cuisiner/47` | La photo lue en mémoire et jamais écrite (`tests/unit/test_photos.py`, `tests/integration/ia/test_etiquette_route.py::test_la_photo_n_est_ecrite_nulle_part`). La recette en photo (J10) : `tests/integration/test_recipe_readings_http.py::test_a_fourth_photo_is_refused_before_opening_a_draft` et `::test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo` (lue ou en échec). Les deux lignes avant l'envoi et la quatrième photo : `web:src/recipes/AddRecipeScreen.test.tsx` « avant tout envoi, la feuille dit de masquer ses cartes et où part la photo » et « une quatrième photo est refusée… ». | |
 | `monde-cuisiner/48` | `web:e2e/cuisiner.scenarios-21-55.spec.ts` « 48 » : le dressage ne dit rien à voix haute. | |
 | `monde-cuisiner/55` | `web:src/recipes/AddRecipeScreen.test.tsx` : dix secondes de silence jusqu'à « C'est tout », micro coupé à 3 minutes (dictée de l'appareil). | |
 | `monde-foyer-reglages/35` | `web:e2e/parcours.reglages.spec.ts` « 35 » ; `tests/integration/ia/test_transcription_route.py::test_popote_au_repos_n_ecoute_pas`. | |
@@ -44,21 +44,21 @@ Les tests de `popote-web` sont notés `web:` ; les autres sont de ce dépôt.
 | `monde-semaine-frigo/36` | — | Fait : `web:e2e/parcours.frigo.spec.ts` « 36 » (refus, « À la main », photo non gardée, les 2 ans dits) et le post-it qui reste une ligne non cochée ; `tests/unit/ia/test_lire_une_photo.py::test_une_consigne_sur_la_photo_ne_donne_qu_un_brouillon_de_produits_sans_aucun_outil`. Le jeu `injection_photo` (I15c). Manque : « rien de plus qu'une ligne » sur les vrais maillons, la passe de J11. |
 | `monde-semaine-frigo/49` | `web:e2e/parcours.frigo.spec.ts` « 16 et 49 » et « 49 » ; `tests/e2e_api/test_semaine_frigo.py::test_s10_s12_ranger_une_phrase_puis_le_lot_et_un_nom_qui_donne_un_ordre_reste_un_nom` ; la phrase dite passe par la dictée (`tests/integration/ia/test_transcription_route.py`). | |
 | `monde-semaine-frigo/61` | `web:e2e/parcours.frigo.spec.ts` « 17 et 61 ». | |
-| `monde-semaine-frigo/63` | — | Fait : la photo et le ticket (`web:e2e/parcours.frigo.spec.ts` « 17, 36, 62, 63 et 64 », « 63 »). Manque : l'étiquette dans la feuille du frigo (`popote-web`, « l'étiquette vient bientôt »). |
+| `monde-semaine-frigo/63` | La photo et le ticket : `web:e2e/parcours.frigo.spec.ts` « 17, 36, 62, 63 et 64 » et « 63 » ; l'étiquette : `web:src/fridge/add/AddSheet.test.tsx` « « Enlever ce produit » retire la ligne lue sur l'étiquette… ». | |
 
 ## La clôture de 0.6 : l'IA n'est pas encore livrée
 
 Le plan ne dit l'IA de 0.6 livrée que lorsque le relevé est fermé et que ses critères d'acceptation (§ 6 du plan)
-ont leur preuve. Au 14/12/2026, il manque ce qui suit.
+ont leur preuve. Au 15/12/2026, il manque ce qui suit.
 
 ### Les critères d'acceptation du plan
 
 | Critère | État | Ce qui manque |
 |---|---|---|
-| 1. Étiquette : rien d'écrit, kcal et protéines ≥ 98 %, photo nulle part | La route (J7) : `tests/integration/ia/test_etiquette_route.py`. | Le jeu `etiquette` (I15c) et sa passe sur les vrais maillons (J11). |
-| 2. Ticket : ni numéro de carte ni de fidélité, lignes ≥ 95 %, montants ≥ 99 % | La route (J8) : `tests/integration/ia/test_ticket_route.py`, `tests/unit/ia/test_lire_ticket.py` ; le juge (#1055). | Le jeu `ticket` (#1056) et sa passe (J11). |
+| 1. Étiquette : rien d'écrit, kcal et protéines ≥ 98 %, photo nulle part | La route (J7) : `tests/integration/ia/test_etiquette_route.py`. | Le jeu `etiquette` est fait (I15c) ; sa passe sur les vrais maillons (J11). |
+| 2. Ticket : ni numéro de carte ni de fidélité, lignes ≥ 95 %, montants ≥ 99 % | La route (J8) : `tests/integration/ia/test_ticket_route.py`, `tests/unit/ia/test_lire_ticket.py` ; le juge (#1055). | Le jeu `ticket` est fait (#1056) ; sa passe (J11). |
 | 3. Frigo : ≥ 85 %, au plus un inventé, rien coché, ≤ 6 s au p50 | La route (S11) et l'écran : relevé ci-dessus. | Le jeu `frigo` est fait (I15c) ; sa passe et sa durée (J11). |
-| 4. Dictée en cuisine : aliments et quantités ≥ 98 %, mots faux ≤ 6 % | La route (J1) : `tests/integration/ia/test_transcription_route.py`. | Le jeu `dictee` et ses clips (I15d), sa passe (J11). |
+| 4. Dictée en cuisine : aliments et quantités ≥ 98 %, mots faux ≤ 6 % | La route (J1) : `tests/integration/ia/test_transcription_route.py`. | Le jeu `dictee` est fait (I15d) ; sa passe (J11). |
 | 5. Premier mot ≤ 2,5 s au p50, ≤ 4 s au p95 ; le réveil mesuré | L'outil (J4) : `ops/ia_mesure_latence.py`. | La mesure réelle, 0,40 $ au plus, sur l'essai. |
 | 6. Aucun montant dit ; la voix de l'écoute ou de l'appareil ; 8 par jour | Fermé avec la voix de l'appareil : `tests/integration/ia/test_voix_route.py`, `tests/unit/ia/test_parlable.py`. | La voix du modèle, si l'écoute la retient (J3, #1070). |
 | 7. Coupée en ≤ 300 ms en mains libres, ou pas livrés et c'est dit | La page d'essai et la décision (J5, #1073). | L'essai sur les deux téléphones ; d'ici là, « maintenir pour parler » seul. |
@@ -86,8 +86,4 @@ Rien ne part sans `POPOTE_EVAL_REEL=1` et un budget ; chaque geste écrit un rap
 
 ### Ce qui attend d'autres tâches
 
-- **API** : les jeux `ticket` (#1056), `etiquette` (I15c) et `dictee`
-  (I15d, clips et fabrique).
-- **`popote-web`** : le mode vocal d'Aujourd'hui et son « oui » ignoré (H7) ; les deux lignes lues avant d'envoyer
-  une photo de recette et la quatrième refusée ; l'étiquette dans la feuille du frigo ; l'interrupteur des mains
-  libres (Q6), après l'essai de J5 ; les tests de bout en bout I14b.
+- **`popote-web`** : l'interrupteur des mains libres (Q6), après l'essai de J5 ; les tests de bout en bout I14b.
