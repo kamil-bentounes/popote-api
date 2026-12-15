@@ -239,13 +239,18 @@ class ThreadMessage(Sortie):
     at: datetime
     segments: list[Segment]
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+    turn_id: UUID | None = Field(
+        description="Le tour dont le message est la réponse : celui que « Ce n'est pas ça » envoie "
+        "(`POST /assistant/retours`). Nul pour un message de la personne, pour la conclusion d'un bloc, qui "
+        "n'est pas un tour, et pour une réponse gardée avant ce champ."
+    )
     action: Action | None = Field(description="Le bouton de la réponse, comme au tour.")
 
     @classmethod
     def kept(cls, message: Mapping[str, Any]) -> Self:
         """Un message gardé dans l'état du fil, sans ce que le contrat ne nomme pas. Un message gardé avant
-        que l'état ne garde le bouton n'a pas la clé `action` : il se relit sans bouton."""
-        return cls.model_validate({"action": None} | dict(message))
+        que l'état ne garde son tour ou son bouton n'a pas la clé : il se relit sans."""
+        return cls.model_validate({"turn_id": None, "action": None} | dict(message))
 
 
 BlockState = Literal["pending", "validated", "abandoned", "expired"]

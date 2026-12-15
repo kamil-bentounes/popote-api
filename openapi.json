@@ -33605,6 +33605,19 @@
             },
             "title": "Segments",
             "type": "array"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le tour dont le message est la réponse : celui que « Ce n'est pas ça » envoie (`POST /assistant/retours`). Nul pour un message de la personne, pour la conclusion d'un bloc, qui n'est pas un tour, et pour une réponse gardée avant ce champ.",
+            "title": "Turn Id"
           }
         },
         "required": [
@@ -33612,6 +33625,7 @@
           "at",
           "segments",
           "block_ref",
+          "turn_id",
           "action"
         ],
         "title": "ThreadMessage",

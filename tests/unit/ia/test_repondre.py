@@ -550,12 +550,14 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
             at="2026-11-20T08:00:00+00:00",
             segments=[{"t": "txt", "v": "bonjour"}],
             block_ref=None,
+            turn_id=None,
         ),
         ThreadMessage(
             role="assistant",
             at="2026-11-20T08:00:00+00:00",
             segments=[{"t": "gras", "v": "Salut"}],
             block_ref=None,
+            turn_id=None,
         ),
     ]
     router = Router([reply("Oui.")])
@@ -604,7 +606,11 @@ async def test_une_allergie_du_contexte_passe_chaque_appel_du_tour_en_sante(heal
 async def test_le_resume_du_fil_puis_les_messages_a_replier_viennent_avant_la_fenetre() -> None:
     def person(text: str) -> ThreadMessage:
         return ThreadMessage(
-            role="person", at="2026-11-20T08:00:00+00:00", segments=[{"t": "txt", "v": text}], block_ref=None
+            role="person",
+            at="2026-11-20T08:00:00+00:00",
+            segments=[{"t": "txt", "v": text}],
+            block_ref=None,
+            turn_id=None,
         )
 
     context = delimit(Provenance.MINE, "contexte")
