@@ -841,14 +841,15 @@ d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un jou
 
 #### La clé des notifications push (`src/popote_api/push/`, plan push N8)
 
-Posée sur l'essai par `ops/pose-les-cles-push.sh` (jamais affichée, jamais écrite sur le disque ; de la publique,
-le script ne montre que 8 caractères). Il éprouve d'abord, sur un conteneur jetable, que le `PATCH` des secrets
-complète la collection au lieu de la remplacer. Ensuite il relit les empreintes des autres secrets, et il refuse un
-conteneur dont `POPOTE_ENV` n'est pas `essai`.
+Posée sur l'essai et sur la prod, une paire par environnement, par `ops/pose-les-cles-push.sh --cible <essai|prod>`
+(jamais affichée, jamais écrite sur le disque ; de la publique, le script ne montre que 8 caractères). Il éprouve
+d'abord, sur un conteneur jetable, que le `PATCH` des secrets complète la collection au lieu de la remplacer.
+Ensuite il relit les empreintes des autres secrets. Il ne cherche le conteneur que dans l'espace de noms de la cible,
+et refuse un conteneur dont `POPOTE_ENV` n'est pas la cible.
 
 | Secret | Propriétaire | Objet | Échéance | Rotation |
 |---|---|---|---|---|
-| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de l'essai (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
+| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de son environnement (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
 
 Une paire par environnement : celle de la prod est posée au jour J, avec ses propres variables.
 
