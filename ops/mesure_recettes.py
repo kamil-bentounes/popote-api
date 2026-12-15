@@ -17,8 +17,11 @@ catalogue ajouté, ni les statistiques de `analyze`.
    (ses trois lectures, la durée d'un appel étant leur somme).
 3. La mesure : 200 appels de chacune, sous le rôle `authenticated`, avec la revendication de Sam, chacun dans
    `explain (analyze, buffers)`. La durée d'un appel est mesurée par la base : planification plus exécution,
-   sans le trajet réseau.
-4. La sortie : p50, p95 et p99 de chaque lecture (rang le plus proche), puis le plan de l'appel le plus lent.
+   sans le trajet réseau. Un appel de plus de chaque page de la liste compte ses sondes par index, table
+   par table : une page de 10 recettes qui sonde une table une fois par recette du catalogue (la RLS ligne à
+   ligne, une jointure en boucle) grandit avec lui, quand bien même sa durée tient encore.
+4. La sortie : p50, p95 et p99 de chaque lecture (rang le plus proche), les sondes de chaque page, puis le
+   plan de l'appel le plus lent.
 
 Usage :
     uv run python ops/mesure_recettes.py      # la base locale
@@ -147,6 +150,11 @@ COUNT_VOLUME: Final[LiteralString] = """
            (select count(*) from public.portion where household_id = %(foyer)s and source = 'session')
 """
 CLAIM: Final[LiteralString] = "select set_config('request.jwt.claims', %s, true)"
+# Les compteurs de la transaction en cours, ceux des fonctions appelées compris.
+INDEX_PROBES: Final[LiteralString] = (
+    "select relname, idx_scan from pg_catalog.pg_stat_xact_user_tables"
+    " where schemaname = 'public' and idx_scan > 0"
+)
 LIST: Final[LiteralString] = (
     "select * from public.cuisiner_recettes(%(query)s, %(filters)s::text[], null, 10)"
 )
@@ -183,6 +191,7 @@ class Result:
     volume: Volume
     shown: Mapping[str, int]
     durations_ms: Mapping[str, tuple[float, ...]]
+    index_probes: Mapping[str, Mapping[str, int]]
     slowest_plan: str
 
     def percentile(self, read: str, rank: int) -> float:
@@ -215,6 +224,7 @@ def measure(connection: psycopg.Connection[Any]) -> Result:
         shown["sheet"] = len(connection.execute(*sheet[0]).fetchall())
         if not all(shown.values()):
             raise NothingToMeasureError(f"une lecture ne rend rien ({shown}) : elle ne mesurerait rien")
+        index_probes = {read: _count_index_probes(connection, arguments) for read, arguments in LISTS.items()}
         plans = {
             read: [_explain(connection, ((LIST, arguments),)) for _ in range(CALLS)]
             for read, arguments in LISTS.items()
@@ -227,8 +237,17 @@ def measure(connection: psycopg.Connection[Any]) -> Result:
         volume=Volume(*counts),
         shown=shown,
         durations_ms={read: tuple(duration for duration, _ in calls) for read, calls in plans.items()},
+        index_probes=index_probes,
         slowest_plan=slowest_plan,
     )
+
+
+def _count_index_probes(connection: psycopg.Connection[Any], arguments: Mapping[str, Any]) -> dict[str, int]:
+    """Les sondes par index d'un appel de la liste, table par table : l'écart des compteurs autour de lui."""
+    before = dict(connection.execute(INDEX_PROBES).fetchall())
+    connection.execute(LIST, arguments).fetchall()
+    after = connection.execute(INDEX_PROBES).fetchall()
+    return {table: probes - before.get(table, 0) for table, probes in after if probes > before.get(table, 0)}
 
 
 def _explain(connection: psycopg.Connection[Any], statements: Statements) -> tuple[float, str]:
@@ -266,6 +285,8 @@ def main() -> int:
             f"{read} : p50 {result.percentile(read, 50):.1f} ms, p95 {result.percentile(read, 95):.1f} ms, "
             f"p99 {result.percentile(read, 99):.1f} ms"
         )
+    for read, probes in result.index_probes.items():
+        print(f"{read} : sondes par index {dict(sorted(probes.items()))}")
     print(f"Borne du p95 : {P95_LIMIT_MS:.0f} ms. Plan de l'appel le plus lent :")
     print(result.slowest_plan)
     return 0 if all(result.percentile(read, 95) <= P95_LIMIT_MS for read in READS) else 1
