@@ -97,11 +97,11 @@ _DEMANDED_BY_FORM: Final[Mapping[WrittenForm, str]] = {
 }
 # Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le nomment jamais seuls. « Haricots
 # noirs » rendait « Lieu noir », « poudre de chili » une poudre cacaotée pour bébé, « colorant alimentaire »
-# une levure alimentaire.
+# une levure alimentaire, « coeur de céleri » un coeur de porc.
 _QUALIFIERS: Final = frozenset(
     {
         "noir", "noire", "blanc", "blanche", "rouge", "vert", "verte", "jaune", "poudre", "filet",
-        "preparation", "alimentaire",
+        "preparation", "alimentaire", "coeur",
     }
 )  # fmt: skip
 # « carotte » choisissait « Bœuf aux carottes » : le premier mot du nom est la chose, pas un complément.
@@ -213,6 +213,8 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "sauce mayonnaise": "mayonnaise preemballee",
     # Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
     "bouquet garni": "thym frais",
+    # Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
+    "coeur de celeri": "celeri branche",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -417,7 +419,10 @@ def _score(query: _Query, entry: _Entry) -> float:
     parle-t-elle d'autre chose ?) ; seul ce que la recette n'a pas demandé est pénalisé. Le calcul suit
     l'original opération par opération : les flottants, donc les départages, sont les mêmes."""
     shared = [word for word in query.words if word in entry.head_set]
-    if all(word in _QUALIFIERS for word in shared):
+    # Un qualificatif ne nomme l'aliment qu'avec un autre mot cherché, de sa tête ou de sa queue : « coeur de
+    # bœuf » est « Coeur, boeuf, cru », « coeur de céleri » n'est pas « Coeur, porc, cru ».
+    named = [word for word in query.words if word not in _QUALIFIERS and word in entry.words]
+    if not shared or not named:
         return 0.0
     common = len(shared)
     extra = sum(1 for word in entry.countable_head if word not in query.word_set)

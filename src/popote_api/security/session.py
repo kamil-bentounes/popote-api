@@ -30,7 +30,14 @@ from popote_api.errors import (
     Probleme,
     reponses_erreur,
 )
-from popote_api.infra.db import Base, CompteSupprimeError, Curseur, SessionFermeeError, SessionRefuseeError
+from popote_api.infra.db import (
+    Base,
+    CompteSupprimeError,
+    Curseur,
+    Profil,
+    SessionFermeeError,
+    SessionRefuseeError,
+)
 from popote_api.security.debit import limite_par_personne
 from popote_api.security.jeton import JetonMalFormeError, empreinte_du_jeton
 
@@ -62,6 +69,7 @@ class PersonneConnectee:
     reauth_at: datetime
     # Ce qui identifie la session sans la révéler : la clé de la limite de débit par personne.
     empreinte_de_session: bytes
+    profil: Profil | None  # lu avec la session, sous la RLS de la personne ; `None` : pas encore de foyer
     curseur: Curseur  # fermé dans une `RouteSansTransaction` : s'en servir lève
 
 
@@ -133,7 +141,7 @@ async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnecte
         await limite_par_personne(request, str(lue.personne))
         if isinstance(request.scope.get("route"), RouteSansTransaction):
             await pile.aclose()
-        yield PersonneConnectee(lue.personne, lue.session, lue.reauth_at, empreinte, curseur)
+        yield PersonneConnectee(lue.personne, lue.session, lue.reauth_at, empreinte, lue.profil, curseur)
 
 
 # `scope="function"` : la transaction se valide quand la route a fini, AVANT que la réponse parte. Sans cela
@@ -154,12 +162,10 @@ class MembreDuFoyer:
 
 
 async def membre_du_foyer(personne: PersonneDeLaSession) -> MembreDuFoyer:
-    """Exige un profil : `403 aucun_foyer` sinon. Lu sous la RLS de la personne, dans sa transaction."""
-    await personne.curseur.execute("select household_id, role from public.user_profile where id = auth.uid()")
-    ligne = await personne.curseur.fetchone()
-    if ligne is None:
+    """Exige un profil : `403 aucun_foyer` sinon. Celui que la session a lu, sans autre aller-retour."""
+    if personne.profil is None:
         raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-    return MembreDuFoyer(personne, ligne["household_id"], ligne["role"])
+    return MembreDuFoyer(personne, personne.profil.foyer, personne.profil.role)
 
 
 # Dans la signature d'une route de foyer : `membre: PersonneDuFoyer` ; `dependencies=[EXIGE_UN_FOYER]` pour

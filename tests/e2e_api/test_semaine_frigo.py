@@ -24,7 +24,7 @@ from _fabrique import Fabrique
 from fastapi import FastAPI
 
 from popote_api.formats import PARIS
-from popote_api.infra.db import Base, Curseur, Pool, SessionCourante
+from popote_api.infra.db import Base, Curseur, Pool, SessionOuverte
 from popote_api.schemas.recapitulatif import RecapDraft
 
 pytestmark = pytest.mark.integration
@@ -58,7 +58,7 @@ class BaseALHeure(Base):
         return self._a_l_heure(super().service())
 
     @asynccontextmanager
-    async def session(self, empreinte: bytes) -> AsyncIterator[tuple[SessionCourante, Curseur]]:
+    async def session(self, empreinte: bytes) -> AsyncIterator[tuple[SessionOuverte, Curseur]]:
         async with super().session(empreinte) as (session, curseur):
             await self._pose_l_heure(curseur)
             yield session, curseur

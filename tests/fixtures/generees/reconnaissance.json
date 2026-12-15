@@ -1005,6 +1005,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "coeur de celeri",
+  "code": "20023",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1220,6 +1225,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "celeri branche",
+  "code": "20023",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -1368,5 +1378,45 @@
   "ligne": "250 g Viande de boeuf hachée",
   "code": "6254",
   "confiance": 0.837
+ },
+ {
+  "ligne": "1 coeur de céleri",
+  "code": "20023",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 cœurs de laitue",
+  "code": "20031",
+  "confiance": 0.667
+ },
+ {
+  "ligne": "4 coeurs d'artichaut",
+  "code": "20052",
+  "confiance": 0.667
+ },
+ {
+  "ligne": "300 g de coeur de bœuf",
+  "code": "40052",
+  "confiance": 1
+ },
+ {
+  "ligne": "4 coeurs de poulet",
+  "code": "40054",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g de cœurs de palmier",
+  "code": "20018",
+  "confiance": 0.81
+ },
+ {
+  "ligne": "2 tomates cœur de bœuf",
+  "code": "20192",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 coeur",
+  "code": null,
+  "confiance": null
  }
 ]

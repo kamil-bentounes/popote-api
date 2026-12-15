@@ -1239,6 +1239,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_nom_d_une_ligne(text)": set(),
     "private.cuisiner_forme_d_un_nom(text)": set(),
     "private.cuisiner_garde_le_rayon_du_cochage()": set(),
+    # 0782 : les mots dits, que `ia_lit_aliment` (invoker) compare à la tête du nom d'un aliment.
+    "private.mots_sans_article(text)": {"authenticated"},
+    "private.mots_sans_pluriel(text)": {"authenticated"},
     # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
     "private.reglage_bien_forme(jsonb)": set(),
     "private.recapitule_un_reglage(uuid, jsonb)": set(),
@@ -1254,6 +1257,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.temps_pour_toi(uuid)": set(),
     # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
     "private.temps_en_tout(uuid)": set(),
+    # 0770 : les ingrédients cherchables de la liste, que le déclencheur de la recette recalcule.
+    "private.ingredients_comparables(uuid)": set(),
+    "private.tg_recette_ingredients_comparables()": set(),
     # 0783 : « se congèle » déduit comme à l'ingestion, lu par la réparation des recettes héritées.
     "private.deduit_se_congele(text, text[])": set(),
 }
