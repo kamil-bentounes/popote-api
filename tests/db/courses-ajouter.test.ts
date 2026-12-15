@@ -2,7 +2,8 @@
  * Ce que la migration 0376 doit tenir : ajouter un article à la liste et changer le rayon d'une ligne (spec § 9.3).
  *  - `public.cuisiner_ajoute_un_article(p_op, p_label, p_quantity)` : la fonction du bloc `item` de Popote (K17) et
  *    de « Ajouter un article » ; la ligne détachée apparaît dans son rayon deviné, rejouée elle n'agit qu'une fois ;
- *    elle retient qui l'a ajoutée (0382) ;
+ *    elle retient qui l'a ajoutée (0382) ; son identifiant renvoyé avec un autre contenu, ou un nom qui porte un
+ *    caractère invisible, est refusé (0830) ;
  *  - `public.cuisiner_change_le_rayon(p_line, p_aisle, p_version)` : le rayon deviné se change en touchant la ligne.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux téléphones, sur un foyer à eux, validés.
  */
@@ -177,12 +178,45 @@ describe('ajouter un article (§ 9.3)', () => {
     expect(await add('œ'.repeat(80))).toMatchObject({ line_key: `label:${'oe'.repeat(40)}` })
   }))
 
-  it('rejoué par son identifiant, il n’agit qu’une fois, même avec un autre nom', rolledBack(async () => {
+  it('rejoué par son identifiant, il n’agit qu’une fois', rolledBack(async () => {
     const op = crypto.randomUUID()
-    expect(await addAs(sam.userId, op, 'Lait')).toEqual({ status: 'ok', line_key: 'label:lait', version: 1 })
-    expect(await addAs(sam.userId, op, 'Lait')).toEqual({ status: 'replay', line_key: 'label:lait', version: 1 })
-    expect(await addAs(sam.userId, op, 'Piles')).toEqual({ status: 'replay', line_key: 'label:lait', version: 1 })
+    const three = { amount: 3, unit: 'piece' }
+    expect(await addAs(sam.userId, op, 'Lait', three)).toEqual({ status: 'ok', line_key: 'label:lait', version: 1 })
+    expect(await addAs(sam.userId, op, ' Lait ', { amount: 3.0, unit: 'piece' }))
+      .toEqual({ status: 'replay', line_key: 'label:lait', version: 1 })
     expect(await storedLines()).toHaveLength(1)
+  }))
+
+  it('son identifiant renvoyé avec un autre nom ou une autre quantité est refusé', rolledBack(async () => {
+    const op = crypto.randomUUID()
+    const three = { amount: 3, unit: 'piece' }
+    await addAs(sam.userId, op, 'Singe navets', three)
+    for (const [label, quantity] of [
+      ['Piles', three], ['singe navets', three], ['Singe navets', { amount: 4, unit: 'piece' }],
+      ['Singe navets', { amount: 3, unit: 'g' }], ['Singe navets', null],
+    ] as const)
+      expect(await addAs(sam.userId, op, label, quantity)).toEqual({ status: 'identifiant_deja_utilise' })
+    expect(await storedLines()).toMatchObject([{ line_key: 'label:singe-navets', amount: 3, unit: 'piece', version: 1 }])
+  }))
+
+  it('l’identifiant d’un article pris puis redemandé est celui de la redemande', rolledBack(async () => {
+    await add('Bidule du banc', { amount: 1, unit: 'piece' })
+    await checkAs(sam.userId, 'label:bidule-du-banc', [{ amount: 1, unit: 'piece' }], 1)
+    const again = crypto.randomUUID()
+    expect(await addAs(sam.userId, again, 'Bidule du banc', { amount: 2, unit: 'piece' }))
+      .toEqual({ status: 'ok', line_key: 'label:bidule-du-banc', version: 3 })
+    expect(await addAs(sam.userId, again, 'Bidule du banc', { amount: 2, unit: 'piece' }))
+      .toEqual({ status: 'replay', line_key: 'label:bidule-du-banc', version: 3 })
+    expect(await addAs(sam.userId, again, 'Bidule du banc', { amount: 1, unit: 'piece' }))
+      .toEqual({ status: 'identifiant_deja_utilise' })
+  }))
+
+  it('une ligne ajoutée avant 0830 ne dit pas son contenu : son identifiant renvoyé est un rejeu', rolledBack(async () => {
+    const op = crypto.randomUUID()
+    await addAs(sam.userId, op, 'Lait')
+    await owner.query(`update public.shopping_line set operation_request = null where household_id = $1`,
+      [sam.householdId])
+    expect(await addAs(sam.userId, op, 'Piles')).toMatchObject({ status: 'replay', line_key: 'label:lait' })
   }))
 
   it('un article déjà à acheter n’est pas ajouté deux fois, quel que soit son nom', rolledBack(async () => {
@@ -254,7 +288,8 @@ describe('ajouter un article (§ 9.3)', () => {
       [op, 'Lait', { amount: 0, unit: 'g' }], [op, 'Lait', { amount: 1, unit: 'kg' }],
       [op, 'Lait', { amount: 100_001, unit: 'g' }], [op, 'Lait', { amount: '2', unit: 'piece' }],
       [op, 'Lait', [{ amount: 2, unit: 'piece' }]], [op, 'Lait', { amount: 2, unit: 'piece', note: 'x' }],
-      [op, 'Lait', '"deux"'],
+      [op, 'Lait', '"deux"'], [op, 'Singe\u202eSRUOP', null], [op, 'Singe\u200bzéro', null],
+      [op, 'Lait\u00ad', null], [op, 'Lait\u2066', null], [op, 'Lait\ufeff', null], [op, 'Lait\u0001', null],
     ] as const)
       expect(await addAs(sam.userId, opId, label, quantity)).toEqual({ status: 'parametre_invalide' })
     expect(await addAs(sam.userId, op, 'Lait', 'null')).toEqual({ status: 'ok', line_key: 'label:lait', version: 1 })
@@ -373,6 +408,21 @@ describe('deux téléphones', () => {
       ])
       expect(results.map(result => result.status).sort()).toEqual(['ok', 'replay'])
       expect(await storedLines(home.actor.householdId)).toMatchObject([{ version: 1 }])
+    } finally {
+      await forget(home)
+    }
+  })
+
+  it('un identifiant envoyé deux fois à la fois avec deux noms : une ligne, l’autre envoi refusé', async () => {
+    const home = await household('sam-deux-noms-0830')
+    const op = crypto.randomUUID()
+    try {
+      const results = await together([
+        [home.actor.userId, 'public.cuisiner_ajoute_un_article($1, $2, null)', [op, 'Piles']],
+        [home.actor.userId, 'public.cuisiner_ajoute_un_article($1, $2, null)', [op, 'Dentifrice']],
+      ])
+      expect(results.map(result => result.status).sort()).toEqual(['identifiant_deja_utilise', 'ok'])
+      expect(await storedLines(home.actor.householdId)).toHaveLength(1)
     } finally {
       await forget(home)
     }

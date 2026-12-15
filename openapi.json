@@ -18172,13 +18172,13 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "L'identifiant du geste, choisi par l'écran : renvoyé, il n'ajoute rien de plus.",
+            "description": "L'identifiant du geste, choisi par l'écran : renvoyé avec le même nom et la même quantité, il n'ajoute rien de plus ; avec un autre contenu, `409 identifiant_deja_utilise`.",
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
           "name": {
-            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères.",
+            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni caractère invisible.",
             "title": "Name",
             "type": "string"
           },
@@ -109871,7 +109871,7 @@
     },
     "/api/v1/shopping-lines": {
       "post": {
-        "description": "L'article devient une ligne à acheter, dans le rayon deviné de son nom : un nom courant prend son nom de liste (« sopalin » : « Essuie-tout », en entretien), sinon le rayon d'un aliment du même nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un article déjà à acheter rend `200` `already_on_list`, comme un article qu'un menu demande encore sous ce nom, au singulier comme au pluriel (« courgettes » : la ligne « Courgette ») ; un article pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé, même sous une autre clé d'idempotence, il n'ajoute rien de plus.",
+        "description": "L'article devient une ligne à acheter, dans le rayon deviné de son nom : un nom courant prend son nom de liste (« sopalin » : « Essuie-tout », en entretien), sinon le rayon d'un aliment du même nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un article déjà à acheter rend `200` `already_on_list`, comme un article qu'un menu demande encore sous ce nom, au singulier comme au pluriel (« courgettes » : la ligne « Courgette ») ; un article pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé avec le même nom et la même quantité, même sous une autre clé d'idempotence, il n'ajoute rien de plus ; avec un autre contenu, `409 identifiant_deja_utilise`.",
         "operationId": "add_shopping_item",
         "parameters": [
           {
@@ -110032,7 +110032,7 @@
                 }
               }
             },
-            "description": "Conflit",
+            "description": "Cet `id` a ajouté un autre article (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
