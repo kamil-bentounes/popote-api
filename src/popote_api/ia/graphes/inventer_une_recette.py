@@ -41,7 +41,7 @@ from popote_api.schemas.recipe_drafts import (
 
 GRAPH: Final = "inventer_une_recette"
 NODE: Final = "cuisiner_inventer"  # sa tâche, `inventer`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v5.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v6.md"
 
 SERVINGS: Final = 4  # la fiche propose 4 parts ; la personne en choisit d'autres ensuite
 # Assez pour un frigo bien garni, et l'entrée de la tâche tient : le serveur juge sur tout le stock.
@@ -198,10 +198,14 @@ def _correction(correction: Correction, scope: Scope) -> str:
                 f"{food}"
             )
         case Why.NEEDS_INGREDIENT if scope is Scope.FRIDGE:
-            return f"ta proposition précédente demande un aliment absent de la cuisine : {food}"
+            return (
+                "ta proposition précédente demande un aliment absent de la cuisine, ou plus qu'elle n'en a : "
+                f"{food}"
+            )
         case Why.NEEDS_INGREDIENT:
             return (
-                f"ta proposition précédente demande plus de trois aliments absents de la cuisine, dont {food}"
+                "ta proposition précédente demande plus de trois aliments absents de la cuisine, ou plus "
+                f"qu'elle n'en a, dont {food}"
             )
         case Why.INCOMPLETE:
             unread = (

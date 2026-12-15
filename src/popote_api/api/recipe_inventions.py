@@ -5,8 +5,9 @@ comme une recette collée (quantités, aliments, durées, valeurs), puis la juge
 tout lu, aucun allergène du foyer (dans une ligne, ou nommé par le titre ou une étape), ni viande ni
 poisson pour un foyer végétarien, pas plus de courses que le périmètre n'en permet, des parts
 vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa raison et l'aliment en cause, puis
-refusé. Les allergies du foyer ne partent jamais au modèle : seul l'aliment écarté est nommé. Ses goûts
-(végétarien, plus protéiné) partent, écrits par le serveur.
+refusé ; sans reprise quand l'aliment qui manque est celui que l'envie nomme (« un homard thermidor » sans
+homard) : une autre recette ne serait plus l'envie. Les allergies du foyer ne partent jamais au modèle :
+seul l'aliment écarté est nommé. Ses goûts (végétarien, plus protéiné) partent, écrits par le serveur.
 
 Le brouillon s'ouvre, se paie et s'écrit comme une lecture (`recipe_readings`), sous un usage du mois.
 L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer.
@@ -14,14 +15,15 @@ L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer
 
 import asyncio
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Final, Literal, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 
-from popote_api.api.recipe_drafts import References, assess_content, load_references
+from popote_api.api.recipe_drafts import FOODS, References, assess_content, load_references
 from popote_api.api.recipe_readings import (
     NO_HOUSEHOLD,
     TOO_LARGE,
@@ -34,6 +36,8 @@ from popote_api.api.recipe_readings import (
     write_ready,
 )
 from popote_api.domain.allergens import Allergen, AllergenContent
+from popote_api.domain.rangement import PIECE_UNITS
+from popote_api.domain.recipes.food_recognition import named_by_head
 from popote_api.domain.recipes.invention import (
     Held,
     HouseholdLimits,
@@ -41,9 +45,11 @@ from popote_api.domain.recipes.invention import (
     InventedStep,
     Invention,
     NotHeld,
+    Stocked,
     Why,
     judge,
     missing_from_pantry,
+    stocked_grams,
 )
 from popote_api.domain.recipes.reading import Failure, named_foods, read_recipe
 from popote_api.domain.tastes import Tastes
@@ -60,9 +66,12 @@ from popote_api.security.session import PersonneDeLaSession, RouteSansTransactio
 
 router = APIRouter(prefix="/recipe-inventions", tags=["cuisiner"], route_class=RouteSansTransaction)
 
-# Ceux qui périment d'abord en tête : le modèle les voit avant que la liste ne soit coupée.
+# Ceux qui périment d'abord en tête : le modèle les voit avant que la liste ne soit coupée. Les lignes d'un
+# aliment, par unité : « 200 g et 0,4 kg » se lit toujours dans le même ordre.
 PANTRY: Final[LiteralString] = """
-select f.id, f.name
+select f.id, f.name,
+       array_agg(s.quantity order by s.unit, s.id) as quantities,
+       array_agg(s.unit order by s.unit, s.id) as units
   from public.stock_item s
   join public.food f on f.id = s.food_id
  where s.household_id = public.current_household()
@@ -102,7 +111,8 @@ class Kitchen:
 
     household: UUID
     member_names: tuple[str, ...]
-    pantry: Mapping[UUID, str]  # dans l'ordre de `PANTRY`
+    pantry: Mapping[UUID, Decimal | None]  # le plus que le stock tient de chaque aliment, en grammes
+    shown: tuple[str, ...]  # la cuisine comme le modèle la lit, dans l'ordre de `PANTRY`
     allergies: frozenset[Allergen]
     allergies_known: bool
     tastes: Tastes
@@ -119,13 +129,19 @@ class _Rejected:
     why: Why
     food: IngredientFood | None = None
     unread: str | None = None
+    wished: bool = False
 
 
 async def kitchen(base: Base, person: UUID) -> Kitchen:
     household, member_names = await Household(base, person).members()
     async with base.personne(person) as cursor:
         await cursor.execute(PANTRY)
-        pantry = {row["id"]: row["name"] for row in await cursor.fetchall()}
+        stock = {
+            row["id"]: (row["name"], tuple(map(Stocked, row["quantities"], row["units"])))
+            for row in await cursor.fetchall()
+        }
+        await cursor.execute(FOODS, {"household": household, "foods": list(stock)})
+        references = References({row["id"]: row for row in await cursor.fetchall()}, (), ())
         await cursor.execute(ALLERGIES)
         row = await cursor.fetchone()
     allergies: Mapping[str, Any] = {} if row is None else row["result"]
@@ -134,11 +150,31 @@ async def kitchen(base: Base, person: UUID) -> Kitchen:
     return Kitchen(
         household,
         member_names,
-        pantry,
+        {
+            food: stocked_grams(lines, references.foods[food], references.household)
+            for food, (_, lines) in stock.items()
+        },
+        tuple(_shown(name, lines) for name, lines in stock.values()),
         frozenset(Allergen(allergen) for allergen in allergies["allergens"]),
         allergies["known"],
         Tastes(allergies["vegetarian"], allergies["more_protein"]),
     )
+
+
+def _shown(name: str, stock: Sequence[Stocked]) -> str:
+    """Un aliment de la cuisine comme le modèle le lit : « Courgette : 300 g », ou son nom seul si une
+    ligne du stock ne dit pas combien."""
+    held: dict[str | None, Decimal] = {}
+    for line in stock:
+        if line.quantity is None:
+            return name
+        unit = None if line.unit in PIECE_UNITS else line.unit
+        held[unit] = held.get(unit, Decimal(0)) + line.quantity
+    said = (
+        f"{quantity.normalize():f}".replace(".", ",") + ("" if unit is None else f" {unit}")
+        for unit, quantity in held.items()
+    )
+    return f"{name} : {' et '.join(said)}"
 
 
 async def _allergens(cursor: Curseur, foods: list[UUID]) -> dict[UUID, AllergenContent]:
@@ -162,7 +198,10 @@ def invention(content: DraftContent, references: References) -> Invention:
     return Invention(
         lines=tuple(
             InventedLine(
-                None if line.food_id is None else references.foods.get(line.food_id), weight.state, line.text
+                None if line.food_id is None else references.foods.get(line.food_id),
+                weight.state,
+                line.text,
+                weight.low,
             )
             for line, weight in zip(content.ingredients, assessment.weights, strict=True)
         ),
@@ -182,10 +221,8 @@ def allergy_notice(kitchen: Kitchen) -> Literal["unknown"] | None:
 async def shopping_list(cursor: Curseur, kitchen: Kitchen, content: DraftContent) -> list[IngredientFood]:
     """Ce qu'il faut acheter pour un contenu déjà écrit, relu avec la cuisine d'aujourd'hui."""
     references = await load_references(cursor, kitchen.household, content)
-    foods = (
-        references.foods[line.food_id] for line in content.ingredients if line.food_id in references.foods
-    )
-    return [_named(references, food) for food in missing_from_pantry(foods, frozenset(kitchen.pantry))]
+    lines = invention(content, references).lines
+    return [_named(references, food) for food in missing_from_pantry(lines, kitchen.pantry)]
 
 
 class Inventing:
@@ -202,7 +239,7 @@ class Inventing:
     async def accepted(self) -> Accepted:
         """La recette qui tient, au plus à la deuxième proposition ; sinon `409 invention_non_tenue`."""
         proposal = await self._propose(None)
-        if isinstance(proposal, _Rejected):
+        if isinstance(proposal, _Rejected) and not proposal.wished:
             food = None if proposal.food is None else proposal.food.name
             proposal = await self._propose(Correction(proposal.why, food, proposal.unread))
         if isinstance(proposal, _Rejected):
@@ -243,17 +280,19 @@ class Inventing:
             allergens = await _allergens(cursor, mentioned)
             vegetarian = kitchen.tastes.vegetarian
             flesh = await _flesh(cursor, mentioned) if vegetarian else frozenset[UUID]()
-        limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens, vegetarian, flesh)
+        limits = HouseholdLimits(kitchen.pantry, kitchen.allergies, allergens, vegetarian, flesh)
         read = dataclasses.replace(
-            invention(content, references), named=tuple(food.food_id for food in named)
+            invention(content, references),
+            named=tuple(food.food_id for food in named),
+            wished=named_by_head(self._brief.wish, references.names),
         )
         names = {food.food_id: food.name for food in named} | references.names
         match judge(read, self._brief.scope, limits):
             case Held(to_buy=to_buy):
                 return Accepted(content, [_named(references, food) for food in to_buy])
-            case NotHeld(why=why, food=food, unread=unread):
+            case NotHeld(why=why, food=food, unread=unread, wished=wished):
                 return _Rejected(
-                    why, None if food is None else IngredientFood(id=food, name=names[food]), unread
+                    why, None if food is None else IngredientFood(id=food, name=names[food]), unread, wished
                 )
 
 
@@ -280,7 +319,9 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
         "contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien "
         "et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
         "(`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou "
-        "`implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) "
+        "`implausible`, et l'aliment en cause, `food`). Une envie qui nomme un aliment que le périmètre "
+        "n'a pas (« un homard thermidor » sans homard) est refusée d'emblée, `needs_ingredient` avec cet "
+        "aliment ; une envie vague a le plat le plus proche. Les goûts du foyer (végétarien, plus protéiné) "
         "guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; "
         "le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un "
         "autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en "
@@ -316,7 +357,7 @@ async def invent_a_recipe(
         brief = Brief(
             body.scope,
             body.wish,
-            tuple(current.pantry.values()),
+            current.shown,
             excluded_titles=tuple(body.exclude_titles),
             tastes=current.tastes,
         )

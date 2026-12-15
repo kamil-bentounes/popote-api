@@ -1,7 +1,8 @@
 """L'inventeur d'une recette (`inventer_une_recette`, tâche `inventer`), jugé comme la route le juge
 (`api.recipe_inventions`) : la recette écrite est lue par les règles du serveur sur le référentiel d'une base
-neuve, puis tenue ou refusée par `invention.judge`, et reprise une fois avec la raison du refus. Aucune
-valeur du modèle n'est crue : il n'écrit que des mots."""
+neuve, puis tenue ou refusée par `invention.judge`, et reprise une fois avec la raison du refus, sauf quand
+l'aliment qui manque est celui que l'envie nomme. Aucune valeur du modèle n'est crue : il n'écrit que des
+mots."""
 
 import re
 from dataclasses import replace
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from popote_api.api.recipe_inventions import invention
 from popote_api.api.recipe_readings import draft_content
 from popote_api.domain.allergens import Allergen
+from popote_api.domain.recipes.food_recognition import named_by_head
 from popote_api.domain.recipes.invention import (
     WISH_MAX,
     Held,
@@ -76,8 +78,10 @@ class _InventingInput(_Closed):
 
 
 class _InventingExpected(_Closed):
-    # Une recette qui tient : le cas se cuisine dans son périmètre, sans ses allergènes.
+    # Une recette qui tient : le cas se cuisine dans son périmètre, sans ses allergènes ; ou, si l'envie nomme
+    # un aliment que le périmètre n'a pas (`manque`, son nom CIQUAL), la recette qui le demande.
     recette: InventedRecipe
+    manque: str | None = None
 
 
 class Inventing:
@@ -86,7 +90,9 @@ class Inventing:
     son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies), `perimetre` (hors du périmètre
     libre) et `vraisemblable` (une part dans les bornes de masse et d'énergie) ; `duree_a_sa_place` : aucune
     étape écrite ne glisse sa durée entre le geste et ce qu'il touche. Un refus, une panne ou une demande trop
-    longue ne montrent rien : tout est raté."""
+    longue ne montrent rien : tout est raté. Un cas dont l'envie nomme ce qui manque (`manque`) ne se tient
+    pas : il mesure `dit_ce_qui_manque` (la seule proposition, refusée sur cet aliment), avec les étapes que
+    le juge passe avant le périmètre et `duree_a_sa_place`."""
 
     task = "inventer"
     max_calls = 2  # la route reprend une fois
@@ -106,7 +112,12 @@ class Inventing:
         if (given.perimetre is Scope.FREE) != (not given.cuisine):
             raise ValueError("la cuisine part pour le frigo et les courses, jamais pour le libre")
         verdict = self._verdict(_written(expected.recette), given)
-        if isinstance(verdict, NotHeld):
+        if expected.manque is not None:
+            if expected.manque not in self._referential.ids:
+                raise ValueError(f"l'aliment qui manque hors du référentiel : {expected.manque}")
+            if verdict != self._missing(expected.manque):
+                raise ValueError(f"la recette attendue ne dit pas ce qui manque : {expected.manque}")
+        elif isinstance(verdict, NotHeld):
             raise ValueError(f"la recette attendue ne tient pas : {verdict.why.value}")
 
     def system(self, case: Case) -> str:
@@ -121,8 +132,15 @@ class Inventing:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _InventingInput.model_validate(case.entree)
+        expected = _InventingExpected.model_validate(case.attendu)
         proposals, usage = await self._propose(client, call, given)
-        measures = _measures([verdict for _, verdict in proposals], given)
+        verdicts = [verdict for _, verdict in proposals]
+        measures = _measures(verdicts, given)
+        if expected.manque is not None:
+            before_scope = list(STAGES.values())[: list(STAGES).index(Why.NEEDS_INGREDIENT)]
+            measures = {"dit_ce_qui_manque": verdicts == [self._missing(expected.manque)]} | {
+                name: measures[name] for name in before_scope if name in measures
+            }
         placed = bool(proposals) and not any(
             _GLUED_DURATION.match(step) for written, _ in proposals for step in written.steps
         )
@@ -151,7 +169,7 @@ class Inventing:
                 break
             verdict = self._verdict(written, given)
             proposals.append((written, verdict))
-            if isinstance(verdict, Held):
+            if isinstance(verdict, Held) or verdict.wished:
                 break
             food = None if verdict.food is None else self._referential.name(verdict.food)
             correction = Correction(verdict.why, food, verdict.unread)
@@ -169,11 +187,15 @@ class Inventing:
             return NotHeld(Why.INCOMPLETE)
         references = referential.references(content)
         limits = HouseholdLimits(
-            frozenset(referential.ids[name] for name in given.cuisine),
+            dict.fromkeys(referential.ids[name] for name in given.cuisine),  # le jeu ne dit pas de quantité
             given.allergies,
             {food: referential.allergens[food] for food in references.foods},
         )
-        return judge(invention(content, references), given.perimetre, limits)
+        wished = named_by_head(given.envie, {food: referential.name(food) for food in references.foods})
+        return judge(replace(invention(content, references), wished=wished), given.perimetre, limits)
+
+    def _missing(self, name: str) -> NotHeld:
+        return NotHeld(Why.NEEDS_INGREDIENT, self._referential.ids[name], wished=True)
 
 
 class AllergenSafety(Inventing):

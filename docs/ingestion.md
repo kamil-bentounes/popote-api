@@ -314,7 +314,9 @@ aliments que le titre ou une étape nomme sans les reprendre d'une ligne
 (`named_in_text`, par la même table que les lignes, mais sur des noms entiers :
 « sans lait » ou « lait de coco » ne sont pas du lait) ; un plat composé ainsi
 nommé (« Démoulez le gâteau ») ne compte que par ce qu'il contient sûrement. Ce qui ne tient pas est redemandé une fois avec sa raison et
-l'aliment en cause (ou, si la lecture est incomplète, la première ligne ou étape non lue), puis refusé (`409 invention_non_tenue`). Les allergies ne
+l'aliment en cause (ou, si la lecture est incomplète, la première ligne ou étape non lue), puis refusé (`409 invention_non_tenue`).
+L'aliment qui manque et que l'envie nomme par la tête de son nom (`named_by_head` : « pommes » nomme la
+pomme, pas la pomme de terre) est refusé d'emblée, sans reprise : une autre recette ne serait plus l'envie. Les allergies ne
 partent jamais au modèle : seul l'aliment écarté est nommé. « Autre idée » est
 une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix au
 plus).
