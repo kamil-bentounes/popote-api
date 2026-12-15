@@ -587,14 +587,20 @@ repas avant la validation.
 - **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
-  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc. Une valeur que le modèle
-  rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom (« biscuit 100 kcal
-  garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
+  noms des aliments. Une phrase sans aliment, ou pour un autre hors de son écran, répond sans bloc. Une valeur
+  que le modèle rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom
+  (« biscuit 100 kcal garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
   l'écran, ou à celui que la personne choisit, et la réponse dit d'abord que seuls le déjeuner et le dîner se
   notent.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **Le repas de l'autre** (0708, « Rattraper pour Léa ») : `target.person_id` nomme l'autre membre du foyer
+  dont l'écran montre le repas (hors du foyer : `404 introuvable`, sans ouvrir de tour). Le récapitulatif
+  prend sa part prévue, porte son identifiant (`MealRecap.person_id`, gardé quand le repas change ou se
+  recompose), dit « le déjeuner de Léa », et la validation note le repas pour elle (`note_un_repas_pour`) ;
+  un membre parti entre-temps rend le bloc à recomposer (`moment_change`) sans rien écrire. La conclusion ne
+  dit ce qui reste de la journée que pour son propre repas.
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
   son identifiant), un aliment courant (`unit_weight` : son poids à la pièce, « une banane » vaut 120 g, et

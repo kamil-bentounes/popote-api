@@ -257,7 +257,9 @@ async def modify_block(
     target = None if block.recompose_reason == recomposition.MOMENT_CHANGED else recap.target
     if body.meal is not None:
         day = block.day if recap.target is None else recap.target.day
-        target = await recomposition.planned_target(finder, person, day, body.meal)
+        target = await recomposition.planned_target(
+            finder, person, day, body.meal, eater=recap.person_id or person
+        )
     corrections = {line.id: _correction(line) for line in body.lines if not line.remove}
     recomposed = await recompose(
         finder,
@@ -266,6 +268,7 @@ async def modify_block(
         target,
         corrections,
         everything=block.recompose_reason is not None or target != recap.target,
+        person_id=recap.person_id,
     )
     modified = await DatabaseBlocks(base).modify(
         household=member.foyer,

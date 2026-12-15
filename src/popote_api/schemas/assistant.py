@@ -461,6 +461,12 @@ class TurnTarget(Entree):
     day: date
     meal: Repas
     portion_id: UUID | None = Field(description="`null` quand aucun plat n'est prévu.")
+    person_id: UUID | None = Field(
+        None,
+        description="Le membre du foyer dont l'écran montre le repas (« Rattraper pour Léa ») : le "
+        "récapitulatif note son repas, avec sa part prévue. Absent ou `null` : le repas de la personne. Hors "
+        "du foyer : `404 introuvable`, et aucun tour ne s'ouvre.",
+    )
 
 
 class TurnRequest(Entree):

@@ -104,6 +104,11 @@ class Total(_Closed):
 class MealRecap(_Closed):
     """La charge d'un bloc `recapitulatif`. `question` : le repas à préciser, quand rien ne le dit."""
 
+    person_id: UUID | None = Field(
+        None,
+        description="L'autre membre du foyer, quand le repas est le sien (le rattrapage pour lui) ; `null` "
+        "pour le repas de la personne qui parle. Il reste quand le repas change.",
+    )
     target: MealTarget | None
     lines: Annotated[list[RecapLine], Field(min_length=1, max_length=MAX_LINES)]
     total: Total
@@ -155,10 +160,13 @@ MEAL_CHOICES: Final = [
 ]
 
 
-def compose_recap(target: MealTarget | None, lines: list[RecapLine]) -> MealRecap:
+def compose_recap(
+    target: MealTarget | None, lines: list[RecapLine], *, person_id: UUID | None = None
+) -> MealRecap:
     """Le total, ce qui manque, et si le bloc se valide : décidés ici, jamais par le front."""
     missing = sum(line.mark == "a_preciser" for line in lines) + (target is None)
     return MealRecap(
+        person_id=person_id,
         target=target,
         lines=lines,
         total=Total(
