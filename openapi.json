@@ -2338,7 +2338,7 @@
         "additionalProperties": false,
         "properties": {
           "lines": {
-            "description": "Une correction par ligne au plus.",
+            "description": "Une correction par ligne au plus ; vide seulement quand `meal` est donné.",
             "items": {
               "$ref": "#/components/schemas/LineCorrection"
             },
@@ -115267,8 +115267,14 @@
                 }
               }
             },
-            "description": "Successful Response",
+            "description": "Le fil est créé.",
             "headers": {
+              "Location": {
+                "description": "Le fil, à lire.",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
                 "schema": {
@@ -115916,7 +115922,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/modifications": {
       "post": {
-        "description": "Corrige les lignes que la personne a vues (une quantité, des valeurs, ou `remove`), ou donne le repas que le bloc demande (`meal`, du jour du bloc). Le serveur recompose le récapitulatif sans modèle, le plat prévu relu du planning, et rend sa version suivante. Une ligne qui n'est pas dans le bloc, ou un bloc qui n'est pas un récapitulatif : `422 action_hors_liste` ; plus aucune ligne : `422 bloc_vide` (abandonner le bloc pour ne rien noter).",
+        "description": "Corrige les lignes que la personne a vues (une quantité, des valeurs, ou `remove`), ou donne le repas que le bloc demande (`meal`, du jour du bloc). Le serveur recompose le récapitulatif sans modèle, le plat prévu relu du planning, et rend sa version suivante. Une ligne qui n'est pas dans le bloc, ou un bloc qui n'est pas un récapitulatif : `422 action_hors_liste` ; plus aucune ligne : `422 bloc_vide` (abandonner le bloc pour ne rien noter). Une modification qui ne change rien (ni repas, ni ligne, ou une ligne sans rien à changer) : `422 donnees_invalides`, la version reste.",
         "operationId": "modify_thread_block",
         "parameters": [
           {
