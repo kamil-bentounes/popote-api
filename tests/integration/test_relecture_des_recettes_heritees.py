@@ -59,7 +59,9 @@ def admin() -> Iterator[Connection]:
 def legacy(admin: Connection) -> Iterator[Legacy]:
     recipe = uuid4()
     dry = admin.execute(
-        "select id from public.food where name = 'Pois chiche, sec' and source = 'ciqual'"
+        # Par son code : un test parallèle crée un aliment de test du même nom, que la recette héritée
+        # retiendrait alors, et qu'il ne pourrait plus supprimer.
+        "select id from public.food where source = 'ciqual' and source_code = '20516'"
     ).fetchone()
     assert dry is not None, "le référentiel CIQUAL n'est pas chargé (npm run seed)"
     admin.execute(
