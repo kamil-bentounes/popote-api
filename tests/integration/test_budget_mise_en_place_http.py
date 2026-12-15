@@ -307,9 +307,16 @@ async def test_une_ecriture_du_plan_exige_sa_version(monde: Monde) -> None:
     moi = await monde.sam.ma_place()
     chemin = f"{SEATS}/{moi}/income"
     assert (await monde.sam.ecrit("PUT", chemin, revenu(100))).status_code == 428
-    for mauvais in ("*", 'W/"v1"', '"3"', '"v1", "v2"', '"v99999999999"'):
+    for mauvais, statut in (
+        ("*", 428),
+        ('W/"v1"', 409),  # aucune version : le plan répond comme à une version périmée, `plan_perime`
+        ('"3"', 409),
+        ('"v99999999999"', 409),
+        ('"v1", "v2"', 400),
+        ('"v1" "v2"', 400),
+    ):
         reponse = await monde.sam.ecrit("PUT", chemin, revenu(100), **{"If-Match": mauvais})
-        assert reponse.status_code == 400, mauvais
+        assert reponse.status_code == statut, mauvais
 
 
 @pytest.mark.parametrize("centimes", [-1, 10_000_000])

@@ -53,6 +53,7 @@ from popote_api.security import retour_banque
 from popote_api.security.debit import Debit, LimiteParAdresse
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.origine import garde_origine
+from popote_api.security.session import session_ouverte
 from popote_api.trace import Trace
 
 avertissements = logging.getLogger(__name__)
@@ -238,7 +239,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(invitations_publiques.router)
     app.include_router(budget_banque_retour.router)
     app.include_router(v1.cree_routeur(), prefix=v1.PREFIXE)
-    errors.installe(app)
+    errors.installe(app, session_ouverte)
     erreurs_base.installe(app)
     contrat.installe(app)
     return app

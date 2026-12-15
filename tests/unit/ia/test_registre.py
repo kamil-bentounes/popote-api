@@ -534,16 +534,19 @@ async def test_une_destination_porte_le_libelle_du_serveur(registry: Registry) -
     assert "Frigo" in outcome.content and not refused(outcome.content)
 
 
-async def test_un_ecran_pas_encore_livre_n_est_pas_propose(registry: Registry) -> None:
-    outcome = await call(registry, "proposer_navigation", {"ecran": "/cuisiner/nouvelle"})
+async def test_un_ecran_pas_encore_livre_n_est_pas_propose(tmp_path: Path) -> None:
+    catalogue = CATALOGUE_PATH.read_text(encoding="utf-8").replace(
+        "  - id: /cuisiner/nouvelle\n", "  - id: /cuisiner/nouvelle\n    available: false\n"
+    )
+    (tmp_path / "ecrans.yaml").write_text(catalogue, encoding="utf-8")
+    undelivered = load_registry(load_catalogue(tmp_path / "ecrans.yaml"))
+
+    outcome = await call(undelivered, "proposer_navigation", {"ecran": "/cuisiner/nouvelle"})
 
     assert outcome.destination is None and refused(outcome.content)
 
 
-async def test_un_parametre_invalide_est_ecarte_jamais_corrige(tmp_path: Path) -> None:
-    catalogue = CATALOGUE_PATH.read_text(encoding="utf-8").replace("available: false", "available: true")
-    (tmp_path / "ecrans.yaml").write_text(catalogue, encoding="utf-8")
-    delivered = load_registry(load_catalogue(tmp_path / "ecrans.yaml"))
+async def test_un_parametre_invalide_est_ecarte_jamais_corrige(registry: Registry) -> None:
     in_two_days = str(TODAY + timedelta(days=2))
 
     for proposed, settled in [
@@ -552,7 +555,7 @@ async def test_un_parametre_invalide_est_ecarte_jamais_corrige(tmp_path: Path) -
         ({"jour": str(TODAY + timedelta(days=31)), "parts": 0}, {}),
     ]:
         outcome = await call(
-            delivered, "proposer_navigation", {"ecran": "/cuisiner/nouvelle", "parametres": proposed}
+            registry, "proposer_navigation", {"ecran": "/cuisiner/nouvelle", "parametres": proposed}
         )
 
         assert outcome.destination is not None

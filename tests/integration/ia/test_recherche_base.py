@@ -9,7 +9,7 @@ import pytest
 from _connexions import DSN_ADMIN
 
 from popote_api.ia.evals.recherche.corpus import Recipe
-from popote_api.ia.evals.recherche.fts import ForeignRecipeError, FullTextSearch
+from popote_api.ia.evals.recherche.fts import SERVINGS, ForeignRecipeError, FullTextSearch
 
 pytestmark = pytest.mark.integration
 
@@ -39,8 +39,8 @@ async def test_une_recette_hors_du_catalogue_mesure_arrete_la_mesure() -> None:
     async with await psycopg.AsyncConnection.connect(DSN_ADMIN) as connection:
         try:
             await connection.execute(
-                "insert into public.recipe (id, title) values (%s, %s), (%s, %s)",
-                (measured.id, measured.title, foreign.id, foreign.title),
+                "insert into public.recipe (id, title, yield_servings) values (%s, %s, %s), (%s, %s, %s)",
+                (measured.id, measured.title, SERVINGS, foreign.id, foreign.title, SERVINGS),
             )
             with pytest.raises(ForeignRecipeError, match="1 recette"):
                 await FullTextSearch(connection, [measured.id]).search("clafoutis zorglubien")

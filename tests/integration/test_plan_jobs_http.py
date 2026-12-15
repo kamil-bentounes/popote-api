@@ -117,11 +117,22 @@ def queued(job: UUID) -> dict[str, Any]:
     return {"id": str(job), "state": "queued", "error_code": None, "plan_version": None, "minutes_two": None}
 
 
+def crewed_session(fabrique: Fabrique, household: UUID) -> UUID:
+    """Une session prête dont l'équipage est posé : la demande le prend tel quel."""
+    session = ready_session(fabrique, household)
+    fabrique.admin.execute(
+        "insert into public.cook_session_cook (session_id, person_id, display_name, rank, present)"
+        " values (%s, null, 'Invité', 1, true)",
+        (session,),
+    )
+    return session
+
+
 class TestRequest:
     async def test_a_ready_session_gets_a_queued_job_at_its_location_started_after_the_answer(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         fabrique.admin.execute("update public.cook_session set inputs_epoch = 3 where id = %s", (session,))
         job = uuid4()
 
@@ -140,7 +151,7 @@ class TestRequest:
     async def test_a_session_out_of_shopping_and_ready_is_refused_with_its_state(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         fabrique.admin.execute("update public.cook_session set state = 'cooking' where id = %s", (session,))
 
         response = await request_plan(application, member_of(fabrique, session), session, uuid4())
@@ -154,7 +165,7 @@ class TestRequest:
     async def test_a_second_request_for_the_same_inputs_answers_with_the_job_in_progress(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
         first = uuid4()
         await request_plan(application, headers, session, first)
@@ -170,7 +181,7 @@ class TestRequest:
     async def test_a_request_for_a_job_already_running_does_not_start_it_again(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         job = running_job(fabrique, session)
 
         response = await request_plan(application, member_of(fabrique, session), session, uuid4())
@@ -188,7 +199,7 @@ class TestRequest:
     async def test_a_request_for_a_job_past_its_lease_starts_it_again(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         job = running_job(fabrique, session)
         fabrique.admin.execute("update public.cook_job set locked_until = now() where id = %s", (job,))
 
@@ -200,7 +211,7 @@ class TestRequest:
     async def test_two_requests_at_once_make_one_job(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
 
         responses = await asyncio.gather(
@@ -214,7 +225,7 @@ class TestRequest:
     async def test_the_same_key_replays_the_answer_without_starting_anything(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
         job = uuid4()
         first = await request_plan(application, headers, session, job, key="plan-1")
@@ -229,7 +240,7 @@ class TestRequest:
     async def test_the_same_job_sent_again_with_another_key_answers_with_it(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
         job = uuid4()
         await request_plan(application, headers, session, job)
@@ -244,7 +255,7 @@ class TestRequest:
     async def test_without_a_key_nothing_is_queued(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
 
         response = await application.post(
             f"/api/v1/cooking-sessions/{session}/plans",
@@ -260,8 +271,8 @@ class TestRequest:
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
         household = fabrique.foyer()
-        first = ready_session(fabrique, household)
-        second = ready_session(fabrique, household)
+        first = crewed_session(fabrique, household)
+        second = crewed_session(fabrique, household)
         headers = member_of(fabrique, first)
         job = uuid4()
         await request_plan(application, headers, first, job)
@@ -276,7 +287,7 @@ class TestRequest:
     async def test_inputs_changed_while_the_request_waits_are_refused(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
 
         with connecte(DSN_ADMIN) as writer:
@@ -296,7 +307,7 @@ class TestRequest:
     async def test_a_session_deleted_while_the_request_waits_is_not_found(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         headers = member_of(fabrique, session)
 
         with connecte(DSN_ADMIN) as writer:
@@ -314,7 +325,7 @@ class TestRequest:
     async def test_a_session_out_of_reach_is_not_found(
         self, application: httpx.AsyncClient, fabrique: Fabrique, whose: str
     ) -> None:
-        session = ready_session(fabrique, fabrique.foyer())
+        session = crewed_session(fabrique, fabrique.foyer())
         target = session if whose == "another household" else uuid4()
         stranger = member_of(fabrique, ready_session(fabrique, fabrique.foyer()))
 
@@ -627,6 +638,73 @@ class TestRead:
 
         assert response.status_code == 404, response.text
         assert response.json()["code"] == "travail_introuvable"
+        assert started.jobs == []
+
+
+def crew_of(fabrique: Fabrique, session: UUID) -> dict[str, Any]:
+    cooks = fabrique.admin.execute(
+        "select person_id, display_name from public.cook_session_cook where session_id = %s order by rank",
+        (session,),
+    ).fetchall()
+    appliances = fabrique.admin.execute(
+        "select appliance_code, places from public.cook_session_appliance"
+        " where session_id = %s and available order by appliance_code",
+        (session,),
+    ).fetchall()
+    return {"cooks": cooks, "appliances": appliances}
+
+
+class TestCrewShown:
+    """Sans « Qui cuisine » posé, le plan se calcule avec l'équipage que montre `GET …/crew`."""
+
+    async def test_the_crew_of_the_last_session_is_posed_then_planned(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        last = kitchen(fabrique)
+        household = one(fabrique, "select household_id from public.cook_session where id = %s", last)
+        session = ready_session(fabrique, household["household_id"])
+        roast_on_the_menu(fabrique, session, servings=2)
+        job = uuid4()
+
+        response = await request_plan(application, member_of(fabrique, session), session, job)
+
+        assert response.status_code == 202, response.text
+        assert crew_of(fabrique, session) == crew_of(fabrique, last)
+        assert one(
+            fabrique,
+            "select j.inputs_epoch = s.inputs_epoch as current from public.cook_job j"
+            " join public.cook_session s on s.id = j.session_id where j.id = %s",
+            job,
+        ) == {"current": True}
+        assert started.jobs == [job]
+
+    async def test_without_an_earlier_crew_the_member_cooks_alone_with_the_oven_and_the_hobs(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        household = fabrique.foyer()
+        session = ready_session(fabrique, household)
+        roast_on_the_menu(fabrique, session, servings=2)
+        member = fabrique.personne(household)
+
+        response = await request_plan(application, cookie(fabrique.session(member.id)), session, uuid4())
+
+        assert response.status_code == 202, response.text
+        assert crew_of(fabrique, session) == {
+            "cooks": [(member.id, None)],
+            "appliances": [("four", 2), ("plaques", 4)],
+        }
+
+    async def test_a_session_already_cooking_gets_no_crew_and_is_refused_with_its_state(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = ready_session(fabrique, fabrique.foyer())
+        fabrique.admin.execute("update public.cook_session set state = 'cooking' where id = %s", (session,))
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 409, response.text
+        assert (response.json()["code"], response.json()["state"]) == ("session_etat_incompatible", "cooking")
+        assert crew_of(fabrique, session) == {"cooks": [], "appliances": []}
         assert started.jobs == []
 
 

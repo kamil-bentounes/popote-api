@@ -157,6 +157,15 @@ class TestThePantryCard:
 
         assert pantry_card(needs, stock).lines == (PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(0)),)
 
+    def test_grams_are_taken_to_the_gram_on_the_sum_of_the_session(self) -> None:
+        """Deux tiers de recette : 533,33… g pris sur 550 g. Le placard se pèse au gramme : il en reste 17,
+        pas 16,666666666666668."""
+        needs = [Need(RICE, Decimal(800) / 3, None), Need(RICE, Decimal(800) / 3, None)]
+
+        card = pantry_card(needs, [Stock(RICE, "Courgettes", Decimal(550), "g")])
+
+        assert card.lines == (PantryLine(RICE, "Courgettes", "mass", Decimal(550), Decimal(17)),)
+
     def test_millilitres_count_as_grams(self) -> None:
         card = pantry_card([Need(RICE, Decimal(200), None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
 

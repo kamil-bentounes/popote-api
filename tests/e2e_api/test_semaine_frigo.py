@@ -507,11 +507,11 @@ async def test_s6_le_bilan_juge_chaque_jour_contre_son_objectif_et_sam_lit_celui
     assert (await scene.lit(scene.sam, f"/api/v1/days/{scene.jour(-1)}", person_id=str(scene.lea)))[
         "gauges"
     ] == jour_de_lea["gauges"]
-    # Les objectifs de Léa se lisent ; aucune route ne les écrit pour elle (D13) : fermé par défaut, 401.
+    # Les objectifs de Léa se lisent ; aucune route ne les écrit pour elle (D13) : Sam, connecté, reçoit 405.
     ses_objectifs = f"/api/v1/household/members/{scene.lea}/goals"
     avant = await scene.lit(scene.sam, ses_objectifs)
     ecrire = await scene.ecrit(scene.sam, ses_objectifs, {"energy_kcal": 1500, "protein_g": 40})
-    assert ecrire.status_code == 401
+    assert ecrire.status_code == 405
     assert await scene.lit(scene.sam, ses_objectifs) == avant
 
 
