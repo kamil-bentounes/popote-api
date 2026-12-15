@@ -1,17 +1,21 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0873 · UNE PART NE SE MANGE PAS AVANT D'ÊTRE CUISINÉE (spec Semaine, « + Manger autre chose en plus » ; vu à la
--- vérification finale)
+-- 0873 · UNE PART NE SE MANGE PAS AVANT D'ÊTRE CUISINÉE ; LE PLAT DU STOCK PREND LA PART DE L'AUTRE EN DERNIER
+-- (spec Semaine, « + Manger autre chose en plus » ; spec Aujourd'hui § 5.5 ; vus à la vérification finale)
 --
--- Léa note, dimanche soir, son dîner du dimanche : « + Manger autre chose en plus » propose le croque cuisiné le
--- mardi suivant, et `ecrit_un_repas` l'accepte. La part passe « mangée » sur un repas d'avant sa cuisson : elle
--- quitte le frigo, et le bilan du dimanche compte un plat qui n'existait pas.
+-- `ecrit_un_repas`, le corps de 0671 à deux changements près.
 --
--- `ecrit_un_repas`, le corps de 0671, où seul change ceci : une part dont le jour de cuisson (`cooked_on`, corrigeable)
--- suit le jour du repas
---  - choisie (`chosen_portion`) : refusée par `part_non_eligible`, raison `cooked_after` ;
---  - d'un plat du stock (`stock_dish`) : jamais prise ; s'il ne reste qu'elle, le plat est parti
---    (`part_plus_disponible`), comme pour une part réservée à l'autre.
--- Sans jour de cuisson, rien ne change : la date d'écriture de la part n'est pas celle de sa cuisson.
+-- 1. Léa note, dimanche soir, son dîner du dimanche : « + Manger autre chose en plus » propose le croque cuisiné le
+--    mardi suivant, et `ecrit_un_repas` l'accepte. La part passe « mangée » sur un repas d'avant sa cuisson : elle
+--    quitte le frigo, et le bilan du dimanche compte un plat qui n'existait pas. Une part dont le jour de cuisson
+--    (`cooked_on`, corrigeable) suit le jour du repas est désormais, choisie (`chosen_portion`), refusée par
+--    `part_non_eligible`, raison `cooked_after` ; d'un plat du stock (`stock_dish`), jamais prise : s'il ne reste
+--    qu'elle, le plat est parti (`part_plus_disponible`). Sans jour de cuisson, rien ne change : la date d'écriture
+--    de la part n'est pas celle de sa cuisson.
+-- 2. « Autre chose ? » d'Aujourd'hui offre les plats de `plats_pour_un_repas` (0280), qui comptent, comme le
+--    placement, la part dressée pour l'autre membre en dernier recours ; `ecrit_un_repas` ne prenait pour un plat du
+--    stock que la sienne ou celle de personne, et refusait (`part_plus_disponible`) à chaque essai le plat offert
+--    dont il ne restait que les parts de l'autre. Il la prend désormais en dernier : la sienne, celle de personne,
+--    puis celle de l'autre. Une part prévue à un repas reste exclue, comme avant.
 --
 -- COMPATIBLE : même signature, mêmes statuts ; une raison de plus dans `parts`, que l'API annonce.
 --
@@ -276,7 +280,8 @@ begin
       elsif v_dish is not null then
         -- Les parts du plat que je peux prendre, bonnes d'abord : une part à jeter n'est jamais prise (A-1), mais si
         -- elle seule reste, le refus le dit (`part_non_eligible`) plutôt que de dire le plat parti. Une part cuisinée
-        -- après le jour du repas n'y était pas.
+        -- après le jour du repas n'y était pas. La part dressée pour l'autre se prend en dernier, comme au placement et
+        -- dans les plats offerts (`plats_pour_un_repas`).
         select p.id, p.due_on > v_today into v_portion, v_eligible
           from public.portion p
          where p.id = any(v_locked)
@@ -284,13 +289,13 @@ begin
            and p.location = v_dish ->> 'location' and p.state = v_dish ->> 'state'
            and not p.id = any(v_chosen)
            and not coalesce(p.cooked_on > p_day, false)
-           and (p.id = v_slot_portion or p.for_user_id = p_for or p.for_user_id is null)
            and not exists (select 1 from public.meal_slot s
                             where s.portion_id = p.id and s.state = 'prevu' and s.id is distinct from v_slot_id)
          -- Une part qui attend la réponse d'un autre membre se prend, mais en dernier (D20).
          order by p.due_on > v_today desc,
                   exists (select 1 from public.part_fate_pending f where f.portion_id = p.id and f.person_id <> p_for),
-                  case when p.id = v_slot_portion then 0 when p.for_user_id = p_for then 1 else 2 end,
+                  case when p.id = v_slot_portion then 0 when p.for_user_id = p_for then 1
+                       when p.for_user_id is null then 2 else 3 end,
                   p.expires_at, p.id
          limit 1;
         if v_portion is null then

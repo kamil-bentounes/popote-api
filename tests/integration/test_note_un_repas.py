@@ -581,6 +581,27 @@ async def test_le_plat_du_stock_d_un_repas_passe_ne_prend_pas_une_part_cuisinee_
     assert (refuse.status_code, refuse.json()["code"]) == (409, "part_plus_disponible")
 
 
+async def test_le_plat_du_stock_prend_la_part_de_l_autre_en_dernier(repas: Repas) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    de_lea, de_personne, de_lea_bis = repas.parts("Croque-monsieur", 3)
+    repas.fabrique.admin.execute(
+        "update public.portion set for_user_id = %s where id in (%s, %s)", (lea, de_lea, de_lea_bis)
+    )
+
+    reponses = [
+        await repas.note(repas.sam, saisie(repas.jour, meal, plat_du_stock("Croque-monsieur")))
+        for meal in ("lunch", "dinner")
+    ]
+
+    assert [reponse.status_code for reponse in reponses] == [201, 201], reponses[-1].text
+    assert sorted(repas.etat(part) for part in (de_lea, de_personne, de_lea_bis)) == [
+        "au_frais",
+        "mangee",
+        "mangee",
+    ]
+    assert repas.etat(de_personne) == "mangee"
+
+
 async def test_sam_note_pour_lea_eve_ou_une_inconnue_ont_le_meme_404(repas: Repas) -> None:
     lea = repas.fabrique.personne(repas.foyer).id
     corps = saisie(repas.jour - timedelta(days=1), "dinner", libre())
