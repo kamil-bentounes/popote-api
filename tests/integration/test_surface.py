@@ -1239,6 +1239,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_nom_d_une_ligne(text)": set(),
     "private.cuisiner_forme_d_un_nom(text)": set(),
     "private.cuisiner_garde_le_rayon_du_cochage()": set(),
+    # 0782 : les mots dits, que `ia_lit_aliment` (invoker) compare à la tête du nom d'un aliment.
+    "private.mots_sans_article(text)": {"authenticated"},
+    "private.mots_sans_pluriel(text)": {"authenticated"},
     # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
     "private.reglage_bien_forme(jsonb)": set(),
     "private.recapitule_un_reglage(uuid, jsonb)": set(),
