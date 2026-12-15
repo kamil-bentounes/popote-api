@@ -2027,6 +2027,52 @@ async def test_sam_says_he_has_the_spinach_rather_than_removing_the_lasagna(
     assert _pantry_count(fabrique, sam.household) == 1
 
 
+async def test_lea_cannot_check_what_sam_has_just_said_he_has(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    _, spinach, _ = _lasagna(fabrique, shop, sam)
+    line_key = f"food:{spinach}"
+
+    had = await application.put(_at_home_url(line_key), headers=sam.headers | _once() | {"If-Match": '"v0"'})
+    checked = await application.put(
+        _taken_url(line_key),
+        json={"taken": [{"amount": 800, "unit": "g"}]},
+        headers=lea.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert had.status_code == 200, had.text
+    assert checked.status_code == 409, checked.text
+    assert checked.json()["code"] == "ligne_changee"
+    assert line_key in {line["line_key"] for line in checked.json()["shopping_list"]["at_home"]}
+    assert _pantry_count(fabrique, sam.household) == 1
+
+
+async def test_sam_has_at_home_what_he_kept_for_later(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, _, nutmeg = _lasagna(fabrique, shop, sam)
+    line_key = f"food:{nutmeg}"
+    finished = await application.post(
+        _completions_url(session), json={"mode": "keep_them"}, headers=sam.headers | _once()
+    )
+    kept = _lines((await application.get(URL, headers=sam.headers)).json())[line_key][1]
+
+    had = await application.put(
+        _at_home_url(line_key), headers=sam.headers | _once() | {"If-Match": f'"v{kept["version"]}"'}
+    )
+
+    assert finished.status_code == 200, finished.text
+    assert kept["state"] == "to_resume"
+    assert had.status_code == 200, had.text
+    assert had.json()["outcome"] == "at_home"
+    assert line_key not in _lines(had.json()["shopping_list"])
+    assert line_key in {line["line_key"] for line in had.json()["shopping_list"]["at_home"]}
+    assert had.headers["ETag"] == f'"v{kept["version"] + 1}"'
+
+
 async def test_an_item_added_by_hand_or_a_stale_line_is_not_had_at_home(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
