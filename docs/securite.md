@@ -2308,7 +2308,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `POST /meal-lines/{id}/removals` écrivent une ligne d'une saisie de soi ou de l'autre membre (D13) : seules
   `public.change_une_ligne` et `public.retire_une_ligne` (`security definer`, `authenticated` seul) le font, pour une ligne de
   `current_household()` ; une ligne d'un autre foyer ou inconnue rend le même `404 introuvable`. Leurs verrous sont ceux de
-  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants).
+  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants). Depuis 0790, le même
+  `PATCH` donne les vraies valeurs d'une ligne libre par `public.donne_les_valeurs`, sous les mêmes gardes et les mêmes
+  verrous (le repas, la case, puis la ligne).
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
