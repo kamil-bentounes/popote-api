@@ -21,9 +21,11 @@ Repas = Literal["lunch", "dinner"]
 RepasSaisi = Literal[Repas, "rest"]
 Salutation = Literal["daytime", "evening"]
 
-# Le code du repas dans la base (`meal_slot.meal`) ; le miroir de `private.repas_de_la_base` (0232), qui ne
-# connaît pas le reste de la journée : il se range en `collation` (0709).
-REPAS_BASE: Final[Mapping[RepasSaisi, str]] = MappingProxyType(
+# Le code du repas dans la base (`meal_slot.meal`) ; le miroir de `private.repas_de_la_base` (0232).
+REPAS_BASE: Final[Mapping[Repas, str]] = MappingProxyType({"lunch": "dejeuner", "dinner": "diner"})
+# Celui d'une saisie : le reste de la journée s'y range en `collation` (0709), que les écrans du moment
+# (midi et soir) ne connaissent pas.
+REPAS_SAISI_BASE: Final[Mapping[RepasSaisi, str]] = MappingProxyType(
     {"lunch": "dejeuner", "dinner": "diner", "rest": "collation"}
 )
 

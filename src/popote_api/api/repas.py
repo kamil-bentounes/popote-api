@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 
-from popote_api.domain.moment import REPAS_BASE, moment_de
+from popote_api.domain.moment import REPAS_BASE, REPAS_SAISI_BASE, moment_de
 from popote_api.errors import (
     AUCUN_FOYER,
     CODE_AUCUN_FOYER,
@@ -199,7 +199,7 @@ async def _note(
             visee,
             corps.id,
             corps.day,
-            REPAS_BASE[corps.meal],
+            REPAS_SAISI_BASE[corps.meal],
             moment.day,
             REPAS_BASE[moment.meal],
             corps.habit_id,
