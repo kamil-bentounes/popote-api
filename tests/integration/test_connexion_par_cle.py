@@ -8,7 +8,6 @@ compteurs, ses défis et ses événements.
 
 import asyncio
 import logging
-import random
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +15,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from _authentificateur import Authentificateur
-from _client import NOM_DU_COOKIE
+from _client import NOM_DU_COOKIE, ip_de_banc
 from _connexions import DSN_API, connecte
 from _course import attend_un_verrou, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique
@@ -46,7 +45,7 @@ class BancDeConnexion:
         self.fabrique = enregistrement.fabrique
         self.moi = enregistrement.moi
         self.empreintes = Empreintes.depuis(self.app.state.settings)
-        self.ip = f"203.0.113.{random.randint(1, 254)}"
+        self.ip = ip_de_banc()
         self.defis: list[bytes] = []
 
     def client(self, ip: str | None = None) -> httpx.AsyncClient:
