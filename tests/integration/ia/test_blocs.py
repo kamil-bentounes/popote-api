@@ -109,8 +109,8 @@ def thread_state(world: World, thread: UUID) -> str:
     return str(row[0])
 
 
-def planned(world: World) -> UUID:
-    """Les lasagnes au frais, prévues au déjeuner de Sam aujourd'hui."""
+def planned(world: World, person: UUID | None = None, meal: str = "dejeuner") -> UUID:
+    """Les lasagnes au frais, prévues aujourd'hui à ce repas de `person`, Sam sans elle."""
     row = world.fabrique.admin.execute(
         "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
         " expires_at) values (%s, %s, 400, 612.5, 31.25, 5, 60, 25, now() + interval '2 days') returning id",
@@ -120,10 +120,23 @@ def planned(world: World) -> UUID:
     portion = UUID(str(row[0]))
     world.fabrique.admin.execute(
         "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
-        " values (%s, %s, %s, 'dejeuner', 'prevu', %s)",
-        (world.household, world.sam.id, today(world), portion),
+        " values (%s, %s, %s, %s, 'prevu', %s)",
+        (world.household, person or world.sam.id, today(world), meal, portion),
     )
     return portion
+
+
+def for_lea(world: World, target: dict[str, Any]) -> dict[str, Any]:
+    return target | {"person_id": str(world.lea.id)}
+
+
+def slots(world: World) -> list[tuple[UUID, str, str]]:
+    rows = world.fabrique.admin.execute(
+        "select user_profile_id, meal, state from public.meal_slot where household_id = %s and day = %s"
+        " order by meal, user_profile_id",
+        (world.household, today(world)),
+    ).fetchall()
+    return [(UUID(str(person)), str(meal), str(state)) for person, meal, state in rows]
 
 
 async def last_message(world: World, thread: UUID) -> str:
@@ -340,6 +353,94 @@ async def test_repondre_au_repas_le_donne_au_bloc(world: World) -> None:
     content = response.json()["content"]
     assert content["target"] == {"day": today(world).isoformat(), "meal": "dinner", "portion_id": None}
     assert response.json()["can_validate"] is True
+
+
+# --- Le repas de l'autre -----------------------------------------------------------------------------------
+
+
+async def test_le_repas_de_l_autre_se_compose_avec_sa_part_et_se_note_a_son_nom(world: World) -> None:
+    portion = planned(world, world.lea.id)
+    thread, block = await recap(world, THE_DISH, target=for_lea(world, lunch(world, portion)))
+    assert block["content"]["person_id"] == str(world.lea.id)
+    assert [line["source"] for line in block["content"]["lines"]] == ["plat_prevu"]
+
+    response = await validate(world.sam, thread, block["id"], 1)
+
+    assert response.status_code == 200, response.text
+    assert slots(world) == [(world.lea.id, "dejeuner", "mange")]
+    noted_by = world.fabrique.admin.execute(
+        "select noted_by from public.meal_entry where id = %s", (block["id"],)
+    ).fetchone()
+    assert noted_by == (world.sam.id,)
+    assert await last_message(world, thread) == "Tout est noté."
+
+
+async def test_mon_propre_identifiant_vise_mon_repas(world: World) -> None:
+    _, block = await recap(world, TWO_YOGURTS, target=lunch(world) | {"person_id": str(world.sam.id)})
+
+    assert block["content"]["person_id"] is None
+
+
+async def test_le_reste_de_la_journee_se_valide_en_s_ajoutant_a_la_case_mangee_du_jour(world: World) -> None:
+    rest = lunch(world) | {"meal": "rest"}
+    for _ in range(2):
+        thread, block = await recap(world, TWO_YOGURTS, target=rest)
+        assert block["content"]["target"] == rest
+
+        response = await validate(world.sam, thread, block["id"], 1)
+
+        assert response.status_code == 200, response.text
+        entry = response.json()["meal_entry"]["entry"]
+        assert (entry["meal"], entry["kind"]) == ("rest", "addition")
+    assert slots(world) == [(world.sam.id, "collation", "mange")]
+    assert counts(world)["meal_extra"] == 2
+
+
+async def test_un_membre_hors_du_foyer_est_introuvable_et_aucun_tour_ne_s_ouvre(world: World) -> None:
+    stranger = world.fabrique.personne(world.fabrique.foyer()).id
+    world.answers(reply("Ne devrait pas répondre."))
+    thread = world.thread()
+
+    response = await send(
+        world.sam, thread, body("Un kebab", target=lunch(world) | {"person_id": str(stranger)})
+    )
+
+    assert problem(response) == (404, "introuvable")
+    assert world.turns(thread) == []
+
+
+async def test_le_repas_repondu_pour_l_autre_prend_sa_part_prevue(world: World) -> None:
+    planned(world, meal="diner")
+    hers = planned(world, world.lea.id, meal="diner")
+    thread, block = await recap(world, TWO_YOGURTS, target=for_lea(world, lunch(world)))
+    world.fabrique.admin.execute(
+        "update public.ia_bloc set charge = jsonb_set(charge, '{target}', 'null'), valide_possible = false"
+        " where id = %s",
+        (block["id"],),
+    )
+
+    response = await modify(world.sam, thread, block["id"], {"version": 1, "meal": "dinner", "lines": []})
+
+    assert response.status_code == 200, response.text
+    content = response.json()["content"]
+    assert content["person_id"] == str(world.lea.id)
+    assert content["target"] == {"day": today(world).isoformat(), "meal": "dinner", "portion_id": str(hers)}
+
+
+async def test_un_membre_parti_du_foyer_rend_le_bloc_a_recomposer_sans_rien_noter(world: World) -> None:
+    thread, block = await recap(world, TWO_YOGURTS, target=for_lea(world, lunch(world)))
+    world.fabrique.admin.execute(
+        "update public.user_profile set household_id = %s where id = %s",
+        (world.fabrique.foyer(), world.lea.id),
+    )
+    before = counts(world)
+
+    response = await validate(world.sam, thread, block["id"], 1)
+
+    assert problem(response) == (409, "moment_change")
+    assert counts(world) == before
+    pending = (await world.sam.lit(f"{THREADS}/{thread}")).json()["pending_block"]
+    assert (pending["content"]["person_id"], pending["can_validate"]) == (str(world.lea.id), False)
 
 
 # --- Le repas a changé --------------------------------------------------------------------------------------

@@ -286,7 +286,7 @@ describe('l’autre membre : rien de lui', () => {
   })
 })
 
-describe('le moment d’un repas : midi et 19 h, heure de Paris', () => {
+describe('le moment d’un repas : midi, 16 h et 19 h, heure de Paris', () => {
   const moment = async (jour: string, meal: string) =>
     (await proprietaire.query(
       `select to_char(private.moment_du_repas($1, $2) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI') as utc`,
@@ -299,8 +299,11 @@ describe('le moment d’un repas : midi et 19 h, heure de Paris', () => {
     expect(await moment('2027-10-31', 'diner')).toBe('2027-10-31T18:00')
   })
 
+  it('met le reste de la journée (collation, 0709) à 16 h', async () => {
+    expect(await moment('2027-03-28', 'collation')).toBe('2027-03-28T14:00')
+  })
+
   it('n’a pas d’heure pour un repas que l’écran ne connaît pas', async () => {
     expect(await moment('2027-03-28', 'petit_dejeuner')).toBeNull()
-    expect(await moment('2027-03-28', 'collation')).toBeNull()
   })
 })

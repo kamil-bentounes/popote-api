@@ -44,23 +44,23 @@ async def test_connexion_pose_les_delais_de_l_api(base: Base) -> None:
 
 
 async def test_une_exception_annule_la_transaction_et_rend_une_connexion_propre(
-    base: Base, pools: tuple[Pool, Pool]
+    base: Base, pool_de_connexion: Pool
 ) -> None:
     with pytest.raises(ZeroDivisionError):
         async with base.connexion() as curseur:
             await curseur.execute("create temp table essai_connexion (a int)")
             await curseur.execute("insert into essai_connexion values (1)")
             1 / 0  # noqa: B018
-    async with pools[0].connection() as connexion:
+    async with pool_de_connexion.connection() as connexion:
         ligne = await (await connexion.execute("select to_regclass('pg_temp.essai_connexion')")).fetchone()
         assert ligne == (None,)  # la table temporaire, créée dans la transaction annulée, n'existe plus
         assert connexion.pgconn.transaction_status == 0
 
 
-async def test_la_sortie_normale_valide_la_transaction(base: Base, pools: tuple[Pool, Pool]) -> None:
+async def test_la_sortie_normale_valide_la_transaction(base: Base, pool_de_connexion: Pool) -> None:
     async with base.connexion() as curseur:
         await curseur.execute("create temp table essai_connexion_valide (a int)")
-    async with pools[0].connection() as connexion:
+    async with pool_de_connexion.connection() as connexion:
         # `on commit drop` n'est pas posé : la table survit au `commit` sur cette connexion du pool.
         ligne = await (
             await connexion.execute("select to_regclass('pg_temp.essai_connexion_valide')")
@@ -71,11 +71,11 @@ async def test_la_sortie_normale_valide_la_transaction(base: Base, pools: tuple[
 
 
 async def test_la_connexion_suivante_du_pool_ne_garde_ni_role_ni_identite(
-    base: Base, pools: tuple[Pool, Pool]
+    base: Base, pool_de_connexion: Pool
 ) -> None:
     async with base.connexion() as curseur:
         await curseur.execute("select set_config('request.jwt.claims', 'x', true)")
-    async with pools[0].connection() as connexion:
+    async with pool_de_connexion.connection() as connexion:
         ligne = await (
             await connexion.execute("select current_user, current_setting('request.jwt.claims', true)")
         ).fetchone()
@@ -83,7 +83,7 @@ async def test_la_connexion_suivante_du_pool_ne_garde_ni_role_ni_identite(
         assert connexion.pgconn.transaction_status == 0
 
 
-async def test_sans_pool_api_la_connexion_n_a_pas_de_base() -> None:
+async def test_sans_pool_de_connexion_la_connexion_n_a_pas_de_base() -> None:
     with pytest.raises(BaseIndisponibleError):
         async with Base(None, None).connexion():
             pass

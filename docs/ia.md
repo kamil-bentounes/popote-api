@@ -120,7 +120,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   (`QuotaFailure`, `quotaId` en `PerDay`), sinon `transitoire` avec le `RetryInfo` ; `402` → `solde_nul` ;
   `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
-  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé et texte arrêté par `MAX_TOKENS` →
+  `sortie_invalide` (le début d'une réponse coupée, « Je regarde le budget. », a perdu ce qui suivait).
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
 - **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
   foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
@@ -152,7 +153,7 @@ fournisseur. La reconnaissance du SDK et ses hypothèses sont dans [preuves-0.5.
   rejeté par Groq (`json_validate_failed`, `tool_use_failed`) → `sortie_invalide` ; `408`, `413` d'une
   requête plus grosse que la minute, `498` (capacité pleine), `5xx`, délai, coupure, erreur au milieu du
   flux, réponse illisible ou flux sans raison d'arrêt → `transitoire` ; autre `4xx` → `requete` ;
-  `content_filter` → `refus`.
+  `content_filter` → `refus` ; réponse arrêtée par le plafond de sortie (`length`) → `sortie_invalide`.
 
 ## L'adaptateur Cloudflare
 
@@ -500,9 +501,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/memoire.py` et `ia/fil.py` (I7a) font tourner un graphe sur cet état.
 
 - **Le pool** : les points de contrôle ont leur pool, `Base.graphe()` (rôle `popote_api`, 3 connexions, sans
-  identité ni rôle emprunté), que seule la mémoire prend (`test_architecture.py`). Le pool des routes passe à
-  8 connexions pour les outils d'un tour : 8 + 3 + 2 = 13 par instance, à mesurer en I16. Une `Memory` sert un
-  tour : le saver sérialise ses accès derrière un verrou à lui.
+  identité ni rôle emprunté), que seule la mémoire prend (`test_architecture.py`). Les routes ont 8 connexions
+  pour les outils d'un tour, dont 2 à part pour `Base.connexion()` (#1229) : 6 + 2 + 3 + 2 = 13 par instance,
+  à mesurer en I16. Une `Memory` sert un tour : le saver sérialise ses accès derrière un verrou à lui.
 - **La propriété** : `private.ia_ouvre_tour` la prouve dans la transaction du compare-and-swap
   (`ia_fil_du_membre` : la personne et le foyer de la session, un fil non échu). Une lecture préalable sous
   `base.personne()` n'ajouterait rien qu'une transaction. Un fil d'un autre est `404 fil_introuvable`, un fil
@@ -536,8 +537,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   alimentaires »). Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
   flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
-  à `naviguer` ; « j'ai mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au
-  secours », à `aider` ; pendant une déclaration de charges, un montant ou une réponse courte, « rien »,
+  à `naviguer`, mais un nom d'écran seul posé en question, « Le budget ? », reste au modèle ; « j'ai
+  mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au secours », à `aider` ; pendant une déclaration de charges, un montant ou une réponse courte, « rien »,
   « c'est tout », à `declarer_charges`, sauf une question), puis la tâche `aiguillage`, qui ne voit que les
   routes dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
   (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
@@ -587,14 +588,23 @@ repas avant la validation.
 - **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
-  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc. Une valeur que le modèle
-  rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom (« biscuit 100 kcal
-  garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
+  noms des aliments. Une phrase sans aliment, ou pour un autre hors de son écran, répond sans bloc. Une valeur
+  que le modèle rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom
+  (« biscuit 100 kcal garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
   l'écran, ou à celui que la personne choisit, et la réponse dit d'abord que seuls le déjeuner et le dîner se
   notent.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **Le reste de la journée** (0709, A-8) : l'écran du bloc « + Ajouter » envoie `target.meal = "rest"`. Le
+  récapitulatif s'y note sans plat prévu (« Voici le reste de ta journée »), et un goûter ou une collation n'y
+  sont pas renvoyés au déjeuner et au dîner : c'est leur place.
+- **Le repas de l'autre** (0708, « Rattraper pour Léa ») : `target.person_id` nomme l'autre membre du foyer
+  dont l'écran montre le repas (hors du foyer : `404 introuvable`, sans ouvrir de tour). Le récapitulatif
+  prend sa part prévue, porte son identifiant (`MealRecap.person_id`, gardé quand le repas change ou se
+  recompose), dit « le déjeuner de Léa », et la validation note le repas pour elle (`note_un_repas_pour`) ;
+  un membre parti entre-temps rend le bloc à recomposer (`moment_change`) sans rien écrire. La conclusion ne
+  dit ce qui reste de la journée que pour son propre repas.
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
   son identifiant), un aliment courant (`unit_weight` : son poids à la pièce, « une banane » vaut 120 g, et

@@ -1130,6 +1130,35 @@ bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_chang
 passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
 fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
+## Noter le repas de l'autre membre (migration 0708, spec Semaine « Rattraper pour Léa »)
+
+`ia_valide_le_bloc` note un `recapitulatif` par `note_un_repas_pour` pour le membre que sa charge nomme
+(`person_id`, la personne qui parle quand il est absent ou nul) ; `note_un_repas_pour` vérifie qu'il est du
+foyer, et un membre parti (`introuvable`) rend le bloc `a_recomposer` (`moment_change`) sans rien écrire. Le
+`resultat` porte ce membre (`person_id`). Compatible avec l'appli en ligne (même signature, une charge sans
+`person_id` se valide comme avant). Retour arrière : en tête de la migration.
+
+## Le reste de la journée se note (migration 0709, plan Semaine et Frigo A-8)
+
+Le bloc « reste de la journée » du détail d'un jour (0456) s'écrit : l'API reçoit `meal: "rest"`, rangé en
+`collation`. `private.ecrit_un_repas` n'y admet que des aliments et des lignes libres (un plat, une part ou un
+devenir : `cible_impossible`) ; chaque saisie est un ajout (`addition`) dans une case `mange` à 16 h (l'heure de la
+collation de l'ancienne appli, `private.moment_du_repas`), ou maintenant si 16 h n'est pas passée. Une case laissée
+`saute` ou `prevu` sans plat par l'ancienne appli devient `mange` ; `prevu` avec un plat, `repas_change`. La saisie
+garde l'état d'avant (`prev_state`, `slot_created`) : `annule_une_saisie` rend la case, une fois vide, à cet état
+(supprimée si la saisie l'avait posée). Les deux rendent `meal: "rest"`. `ia_valide_le_bloc` note un récapitulatif
+dont la cible est `rest`. Compatible avec l'appli en ligne (mêmes signatures, le midi et le soir inchangés). Retour
+arrière : en tête de la migration.
+
+## Les vraies valeurs d'une ligne estimée (migration 0790, spec Semaine et Frigo § 6)
+
+« estimé » → « Je les donne » sur le détail d'un jour : `public.donne_les_valeurs(ligne, version, kcal, protéines, …)`
+(`security definer`, `authenticated` seul) remplace les kcal et les protéines d'une ligne libre notée par une saisie,
+de soi ou de l'autre membre, jusqu'à 7 jours en arrière, aux bornes d'une ligne libre (0236) ; `meal_entry_line.estimated`
+passe à faux et la version de la ligne monte ; sa quantité et son libellé restent. Un aliment connu garde les valeurs de
+sa copie (`valeurs_connues`) ; une part ou une ligne de l'ancienne appli, `ligne_non_modifiable`. Les refus, la réponse
+et les verrous sont ceux de `public.change_une_ligne` (0457), sans le stock. Retour arrière : en tête de la migration.
+
 ## Avancer en parlant (migration 0604, spec Budget § 9)
 
 Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,

@@ -1,4 +1,4 @@
-"""Accès à Postgres : trois pools et leurs contextes (spec § 5.1, § 8.2 ; plan 0.5 IA pour le troisième).
+"""Accès à Postgres : quatre pools et leurs contextes (spec § 5.1, § 8.2 ; plan 0.5 IA pour le graphe).
 
 - `Base.personne(id)` : pool `popote_api`, `set local role authenticated`, identité de la personne.
 - `Base.session(empreinte)` : le contexte « personne » d'une requête portée par une session. Lit la session
@@ -6,12 +6,15 @@
   `authenticated`, dans la MÊME transaction. L'activité d'une session vue depuis plus de 5 minutes s'écrit
   dans sa propre transaction courte, validée AVANT celle de la route : aucun verrou de personne ni de ligne
   de session n'est tenu quand la route prend le sien (foyer, invitation, personne, lignes ; migration 0148).
-- `Base.connexion()` : pool `popote_api`, ni rôle emprunté ni identité (`current_user = popote_api`). Réservé
-  aux fonctions `security definer` dont seul `popote_api` a l'`execute` : connexion, limites, sessions,
-  vérification d'un mot de passe (liste fermée).
+- `Base.connexion()` : son propre pool `popote_api`, ni rôle emprunté ni identité (`current_user =
+  popote_api`). Réservé aux fonctions `security definer` dont seul `popote_api` a l'`execute` : connexion,
+  limites, sessions, vérification d'un mot de passe (liste fermée). Une route qui tient la transaction de sa
+  personne l'appelle : pris dans le même pool, des requêtes qui en tiendraient toutes les connexions
+  s'attendraient l'une l'autre jusqu'au délai (#1229). Qui tient ce pool ne demande jamais l'autre : aucune
+  attente ne boucle.
 - `Base.service()` : pool `popote_internal`, `set local role service_role`. Réservé aux routes internes,
   à l'invitation et aux purges (liste fermée).
-- `Base.graphe()` : un troisième pool `popote_api`, celui des points de contrôle de l'assistant, que le
+- `Base.graphe()` : un autre pool `popote_api`, celui des points de contrôle de l'assistant, que le
   checkpointer de LangGraph emprunte lui-même ; aucune identité n'y est posée (`ia/memoire.py` seul).
 
 Chaque contexte est UNE transaction, ouverte dans le bon rôle : `commit` en sortie normale, `rollback` sur
@@ -47,9 +50,11 @@ DELAI_DE_CONNEXION_S = 5
 # Une connexion rendue au pool depuis moins longtemps, dont la socket est restée muette, est remise sans
 # sonde : Supavisor ferme une connexion inactive bien plus tard, et un serveur qui la coupe l'annonce.
 INACTIVITE_SANS_SONDE_S = 5.0
-# Les routes, dont les outils d'un tour de l'assistant (deux au plus) ; le pool des points de contrôle est à
-# part. 8 + 3 + 2 = 13 connexions par instance (plan 0.5 IA, budget à mesurer en I16).
-TAILLE_MAX_API = 8
+# Les routes, dont les outils d'un tour de l'assistant (deux au plus) ; `connexion()` et les points de
+# contrôle ont chacun leur pool. 6 + 2 + 3 + 2 = 13 connexions par instance (plan 0.5 IA, budget à mesurer
+# en I16) : les 2 de `connexion()` sont prises sur les 8 des routes.
+TAILLE_MAX_API = 6
+TAILLE_MAX_CONNEXION = 2
 TAILLE_MAX_GRAPHE = 3
 TAILLE_MAX_INTERNE = 2
 
@@ -267,12 +272,14 @@ class Base:
         *,
         emetteur: str | None = None,
         graphe: Pool | None = None,
+        connexion: Pool | None = None,
     ) -> None:
         for nom in JOURNAUX_A_FILTRER:
             logging.getLogger(nom).addFilter(FILTRE_DU_POOL)  # sans doublon : même instance
         self._api = api
         self._interne = interne
         self._graphe = graphe
+        self._connexion = connexion
         self._emetteur = emetteur
 
     @classmethod
@@ -282,6 +289,7 @@ class Base:
             cree_pool(dsn_interne, TAILLE_MAX_INTERNE) if dsn_interne else None,
             emetteur=emetteur,
             graphe=cree_pool(dsn_api, TAILLE_MAX_GRAPHE) if dsn_api else None,
+            connexion=cree_pool(dsn_api, TAILLE_MAX_CONNEXION) if dsn_api else None,
         )
 
     @property
@@ -290,14 +298,17 @@ class Base:
 
     async def ouvre(self) -> None:
         """Ouvre les pools : `wait=False` ne bloque jamais, et `min_size=0` n'ouvre aucune connexion."""
-        for pool in (self._api, self._interne, self._graphe):
-            if pool is not None:
-                await pool.open(wait=False)
+        for pool in self._pools():
+            await pool.open(wait=False)
 
     async def ferme(self) -> None:
-        for pool in (self._api, self._interne, self._graphe):
-            if pool is not None:
-                await pool.close()
+        for pool in self._pools():
+            await pool.close()
+
+    def _pools(self) -> list[Pool]:
+        return [
+            pool for pool in (self._api, self._interne, self._graphe, self._connexion) if pool is not None
+        ]
 
     def personne(self, personne_id: UUID) -> AbstractAsyncContextManager[Curseur]:
         """Une transaction qui agit comme cette personne : la RLS et les gardes jouent comme pour elle."""
@@ -321,9 +332,10 @@ class Base:
 
         Elle ne sert qu'à appeler les fonctions `security definer` réservées à `popote_api` (rien n'y
         identifie une personne : aucune revendication, et le schéma `auth` lui est fermé).
-        Seul le code de la liste fermée l'appelle.
+        Seul le code de la liste fermée l'appelle, avec ou sans la transaction de sa personne ouverte ; jamais
+        l'inverse : qui tient `connexion()` n'ouvre ni `personne()` ni `session()`.
         """
-        return _contexte(self._api, PREAMBULE_CONNEXION, None, BaseIndisponibleError())
+        return _contexte(self._connexion, PREAMBULE_CONNEXION, None, BaseIndisponibleError())
 
     def service(self) -> AbstractAsyncContextManager[Curseur]:
         """Une transaction `service_role`. Seul le code de la liste fermée l'appelle."""

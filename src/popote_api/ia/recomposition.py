@@ -14,7 +14,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from popote_api.domain.moment import Repas
+from popote_api.domain.moment import RepasSaisi
 from popote_api.ia.blocs import DatabaseBlocks, MealRecap, Modified
 from popote_api.ia.gabarits_reglage import SettingContent, recompose_setting, summarize
 from popote_api.ia.graphes.etat import MealTarget
@@ -24,9 +24,13 @@ from popote_api.infra.db import Base
 MOMENT_CHANGED = "moment_change"
 
 
-async def planned_target(finder: DatabaseFoodFinder, person: UUID, day: date, meal: Repas) -> MealTarget:
-    """Le repas, avec la part que le planning y prévoit aujourd'hui."""
-    return MealTarget(day=day, meal=meal, portion_id=await finder.planned_portion(person, day, meal))
+async def planned_target(
+    finder: DatabaseFoodFinder, person: UUID, day: date, meal: RepasSaisi, *, eater: UUID
+) -> MealTarget:
+    """Le repas de `eater`, avec la part que le planning y prévoit aujourd'hui ; le reste de la journée
+    n'en a jamais."""
+    portion = None if meal == "rest" else await finder.planned_portion(person, day, meal, eater=eater)
+    return MealTarget(day=day, meal=meal, portion_id=portion)
 
 
 async def recompose_block(base: Base, *, household: UUID, person: UUID, block: Mapping[str, Any]) -> Modified:
@@ -64,6 +68,10 @@ async def _recomposed_recap(base: Base, person: UUID, block: Mapping[str, Any]) 
         target = (
             None
             if block["a_recomposer"] == MOMENT_CHANGED
-            else await planned_target(finder, person, target.day, target.meal)
+            else await planned_target(
+                finder, person, target.day, target.meal, eater=recap.person_id or person
+            )
         )
-    return await recompose(finder, person, recap.lines, target, {}, everything=True)
+    return await recompose(
+        finder, person, recap.lines, target, {}, everything=True, person_id=recap.person_id
+    )

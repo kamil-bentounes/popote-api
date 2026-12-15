@@ -103,9 +103,9 @@ LOAD: Final[tuple[LiteralString, ...]] = (
       from generate_series(0, 39) as r
     """,
     """
-    insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit)
+    insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference)
     select md5(%(graine)s || ':recette:' || r)::uuid, k, (50 + 10 * k) || ' g ' || a.name, a.id,
-           50 + 10 * k, 'g'
+           50 + 10 * k, 'g', 50 + 10 * k
       from generate_series(0, 39) as r, generate_series(0, 9) as k
       join preuve_aliment a on true
      where a.n = (5 * r + k) %% 120

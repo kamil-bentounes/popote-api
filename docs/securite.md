@@ -64,7 +64,9 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
   fiche de bascule : désactiver puis réactiver les clés historiques ; déposer et lire une photo, créer, modifier
   et supprimer un compte avec la seule clé secrète (`sb_secret`, passée dans `apikey`) ; savoir si la clé
   publiable par défaut peut être supprimée. Si elle ne le peut pas, `/auth/v1` ne tient que par les réglages
-  ci-dessus, et c'est écrit.
+  ci-dessus, et c'est écrit. Prouvé le 15/12/2026 (`preuves-0.2.md`, preuve 1) : tout cela tient ; une clé
+  publiable se supprime ; `external_email_enabled: false` ferme la connexion par mot de passe, les codes et
+  l'inscription de GoTrue sans toucher à son administration.
 - **Journal de sécurité.** Connexions réussies et ratées, déconnexions, invitations créées, acceptées ou révoquées, sessions fermées, comptes supprimés. Gardé un an, sauf les
   échecs et blocages de connexion (90 jours) ; voir 4.2.
 
@@ -366,7 +368,8 @@ un **code reçu par mail** ou une **clé d'accès de la personne**, saisi depuis
   d'une autre personne, défi inconnu, clé inconnue ou d'une autre personne, signature fausse). Bloqué : `429` + `Retry-After`.
 - **Deux transactions** : la dépendance de session garde sa transaction « personne » (lecture de l'adresse), la preuve et ses
   écritures passent par `base.connexion()` et se valident aussi sur un refus (compteur, défi brûlé, événement). Une requête tient donc
-  deux connexions du pool un instant ; sous charge l'attente du pool finit en `503`.
+  deux connexions un instant, chacune dans son pool : celui de `connexion()` ne demande jamais celui des personnes, et des requêtes
+  qui tiennent toutes les connexions des personnes avancent encore (#1229).
 - **`exige_reauth`** : lit `reauth_at` de la session déjà lue ; à plus de 300 s de `app.state.horloge()` : `403
   reauthentification_requise`. 300 s exactement passe. Posé par la connexion, donc un geste juste après la connexion n'exige rien.
 - **Limites dites.** (1) Un code de réauthentification par compte : la demande d'une autre session révoque celui de la première
@@ -552,8 +555,8 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   que de `service_role`, tous deux `NOINHERIT` et sans super-utilisateur. Le pool de `popote_internal` n'est
   monté que par le code des routes internes, de l'invitation et des purges. Un `set role` oublié ou une
   injection dans une requête de personne ne peut donc pas atteindre le contournement de la RLS.
-- **Un contexte = une transaction.** `Base.personne(id)`, `Base.connexion()` (le rôle `popote_api` nu, sans `set role`) et `Base.service()`
-  (`infra/db.py`) ouvrent chacun une transaction dans le bon rôle ; tout y est posé par `set local` ou `set_config(…, true)` et meurt au `commit`
+- **Un contexte = une transaction.** `Base.personne(id)`, `Base.connexion()` (le rôle `popote_api` nu, sans `set role`, dans son propre
+  pool) et `Base.service()` (`infra/db.py`) ouvrent chacun une transaction dans le bon rôle ; tout y est posé par `set local` ou `set_config(…, true)` et meurt au `commit`
   ou au `rollback` (aussi sur une annulation côté client : la connexion rendue au pool est propre).
   `POPOTE_DATABASE_URL` est le rôle `popote_api`, exigé hors local ; `POPOTE_DATABASE_URL_INTERNAL`, le rôle
   `popote_internal`, est facultative pour l'instant : sans elle l'application démarre avec un avertissement et
@@ -2318,7 +2321,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `POST /meal-lines/{id}/removals` écrivent une ligne d'une saisie de soi ou de l'autre membre (D13) : seules
   `public.change_une_ligne` et `public.retire_une_ligne` (`security definer`, `authenticated` seul) le font, pour une ligne de
   `current_household()` ; une ligne d'un autre foyer ou inconnue rend le même `404 introuvable`. Leurs verrous sont ceux de
-  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants).
+  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants). Depuis 0790, le même
+  `PATCH` donne les vraies valeurs d'une ligne libre par `public.donne_les_valeurs`, sous les mêmes gardes et les mêmes
+  verrous (le repas, la case, puis la ligne).
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un

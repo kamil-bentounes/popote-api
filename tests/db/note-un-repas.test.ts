@@ -257,7 +257,6 @@ describe('la cible : un repas connu, ni futur ni de plus de 7 jours, à l’horl
     ['il y a 8 jours', '2027-03-02', 'diner'],
     ['sans jour', null, 'diner'],
     ['le petit-déjeuner', AUJOURDHUI, 'petit_dejeuner'],
-    ['la collation', AUJOURDHUI, 'collation'],
     ['un repas inconnu', AUJOURDHUI, 'gouter'],
   ])('%s : cible_impossible, sans morceau ni écriture', async (_cas, jour, meal) => {
     const { sam } = await foyer('cible-hors')
@@ -266,6 +265,24 @@ describe('la cible : un repas connu, ni futur ni de plus de 7 jours, à l’horl
     expect(await note(sam, { jour, meal, items: mange(lasagnes) })).toEqual({ status: 'cible_impossible' })
     expect(await saisies(sam)).toEqual([])
     expect(await etatDe(lasagnes)).toBe('au_frais')
+  })
+
+  it('le reste de la journée (collation, A-8) : un plat en fait une cible impossible, une ligne libre s’y ajoute à 16 h', async () => {
+    const { sam } = await foyer('cible-reste')
+    const lasagnes = await part(sam)
+    const caseDuReste = await repas(sam, AUJOURDHUI, 'collation', 'prevu', lasagnes)
+
+    expect(await note(sam, { meal: 'collation', items: mange(lasagnes) })).toEqual({ status: 'cible_impossible' })
+    expect(await saisies(sam)).toEqual([])
+    expect(await etatDe(lasagnes)).toBe('au_frais')
+
+    await proprietaire.query('delete from public.meal_slot where id = $1', [caseDuReste])
+    const r = await note(sam, { meal: 'collation', items: [libre()] })
+    expect(r).toMatchObject({ status: 'ok', entry: { kind: 'addition', meal: 'rest' } })
+    expect(await saisies(sam)).toMatchObject([{ kind: 'addition', finalisee: true, prev_state: null, slot_created: true }])
+    const { rows } = await proprietaire.query(
+      `select state, eaten_at from public.meal_slot where user_profile_id = $1 and meal = 'collation'`, [sam.userId])
+    expect(rows).toEqual([{ state: 'mange', eaten_at: new Date('2027-03-10T16:00:00+01:00') }])
   })
 
   it('à 0 h 30 à Paris (23 h 30 UTC la veille), le jour de Paris fait foi : le nouveau jour se note', async () => {

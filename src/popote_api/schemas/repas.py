@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
 
-from popote_api.domain.moment import Repas
+from popote_api.domain.moment import RepasSaisi
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
@@ -130,7 +130,10 @@ Item = Annotated[PlannedDish | StockDish | Food | Free | ExtraPortion, Field(dis
 class NewMealEntry(Entree):
     id: UUID = Field(description="Créé par le client : le même `id` renvoyé ne note rien de plus.")
     day: date = Field(description="Le jour du repas : aujourd'hui ou l'un des 7 jours passés (Paris).")
-    meal: Repas
+    meal: RepasSaisi = Field(
+        description="`rest` : le reste de la journée, qui ne prend que des lignes `food` et `free`, sans "
+        "`part_fate` ; chaque saisie s'y ajoute (`addition`)."
+    )
     habit_id: UUID | None = Field(None, description="L'habitude de la personne dont viennent les lignes.")
     items: list[Item] = Field(
         min_length=1,
@@ -145,12 +148,16 @@ class NewMealEntry(Entree):
     )
 
     @model_validator(mode="after")
-    def _un_plat_au_plus(self) -> Self:
+    def _lignes_admises(self) -> Self:
         if sum(isinstance(item, PlannedDish | StockDish) for item in self.items) > 1:
             raise ValeurRefusee("Une saisie porte au plus un plat, prévu ou du stock.")
         parts = [item.portion_id for item in self.items if isinstance(item, PlannedDish | ExtraPortion)]
         if len(set(parts)) != len(parts):
             raise ValeurRefusee("Une part se mange une fois par saisie.")
+        if self.meal == "rest" and (
+            self.part_fate is not None or any(not isinstance(item, Food | Free) for item in self.items)
+        ):
+            raise ValeurRefusee("Le reste de la journée ne prend que des aliments et des lignes libres.")
         return self
 
 
@@ -163,7 +170,7 @@ class MealEntry(Sortie):
         "« rien » (au rattrapage)."
     )
     day: date
-    meal: Repas
+    meal: RepasSaisi
 
 
 class LineResult(Sortie):

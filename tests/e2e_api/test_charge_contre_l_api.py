@@ -227,9 +227,8 @@ async def test_la_liste_chargee_se_relit_en_304_et_vingt_cinq_pris_ne_cochent_qu
     assert_rien_ne_reste(banc)
 
 
-# Cette course a trouvé le défaut : chaque requête tient sa personne et attend une seconde connexion du même
-# pool ; à 7 ensemble sur les 5 connexions des tests, aucune n'avance avant le délai (`503`).
-@pytest.mark.xfail(strict=True, reason="#1229 : des « Tout ranger » ensemble affament le pool de l'API")
+# Cette course a trouvé #1229 : chaque requête tient sa personne et attendait une seconde connexion du même
+# pool ; à 7 ensemble, aucune n'avançait avant le délai (`503`). `connexion()` a désormais son pool.
 async def test_vingt_cinq_tout_ranger_ensemble_ne_rangent_qu_une_fois(
     banc: _charge.Bench,
     client: httpx.AsyncClient,

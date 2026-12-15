@@ -225,11 +225,14 @@ class Essai:
         en_tetes: dict[str, str],
         corps: dict[str, Any] | None = None,
         parametres: dict[str, str] | None = None,
+        octets: bytes | None = None,
     ) -> Reponse:
         echeance = self._horloge() + DELAI_TOTAL_S
         lu = bytearray()
         try:
-            with self._http.stream(methode, url, headers=en_tetes, json=corps, params=parametres) as reponse:
+            with self._http.stream(
+                methode, url, headers=en_tetes, json=corps, params=parametres, content=octets
+            ) as reponse:
                 for morceau in reponse.iter_bytes():
                     lu += morceau
                     if len(lu) > OCTETS_MAX_REPONSE:

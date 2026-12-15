@@ -188,6 +188,31 @@ async def test_un_pool_epuise_leve_pooltimeout_sans_attendre_longtemps() -> None
         await api.close()
 
 
+async def test_des_personnes_qui_tiennent_tout_le_pool_ouvrent_encore_connexion() -> None:
+    """#1229 : chaque requête tient la transaction de sa personne, puis appelle `connexion()`. Quand elles
+    tiennent toutes les connexions des personnes, elles avancent quand même, sans attendre le délai."""
+    personnes = cree_pool(DSN_API, 2, attente_s=1)
+    connexions = cree_pool(DSN_API, 1, attente_s=1)
+    for pool in (personnes, connexions):
+        await pool.open(wait=False)
+    base = Base(personnes, None, connexion=connexions)
+    toutes_tenues = asyncio.Barrier(2)
+
+    async def requete() -> object:
+        async with base.personne(uuid4()):
+            await toutes_tenues.wait()
+            async with base.connexion() as curseur:
+                await curseur.execute("select current_user as role")
+                ligne = await curseur.fetchone()
+        return None if ligne is None else ligne["role"]
+
+    try:
+        assert await asyncio.gather(requete(), requete()) == ["popote_api", "popote_api"]
+    finally:
+        for pool in (personnes, connexions):
+            await pool.close()
+
+
 def delais_du_code(constante: str) -> dict[str, str]:
     return dict(re.findall(r"set local (\w+) = '([^']+)'", constante))
 

@@ -7,6 +7,7 @@ donc par un appel ASGI direct. Données inventées.
 """
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
@@ -424,6 +425,21 @@ async def test_le_meme_turn_id_avec_un_autre_message_est_refuse(world: World) ->
 
     for changed in (body("Une autre idée ?", turn), body("Une idée ?", turn, screen="/frigo")):
         assert problem(await send(world.sam, thread, changed)) == (422, "cle_idempotence_reutilisee")
+
+
+async def test_une_cible_sans_person_id_garde_l_empreinte_d_avant_ce_champ(world: World) -> None:
+    world.answers(reply("Un gratin."))
+    thread, turn = world.thread(), uuid4()
+    target = {"day": "2026-11-20", "meal": "lunch", "portion_id": None}
+    events(await send(world.sam, thread, body("Une idée ?", turn, target=target)))
+
+    stored = world.fabrique.admin.execute(
+        "select empreinte from public.ia_tour where id = %s", (turn,)
+    ).fetchone()
+
+    before = {"screen": "/", "target": target, "text": "Une idée ?"}
+    canonical = json.dumps(before, sort_keys=True, separators=(",", ":"))
+    assert stored == (hashlib.sha256(canonical.encode()).hexdigest(),)
 
 
 async def test_un_tour_en_cours_rend_le_fil_occupe(world: World, base: Base) -> None:

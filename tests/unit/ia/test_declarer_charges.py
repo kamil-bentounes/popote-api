@@ -554,4 +554,4 @@ def test_une_declaration_en_cours_garde_les_reponses_courtes(
 def test_la_validation_dit_combien_de_charges_sont_posees() -> None:
     effect = {"status": "ok", "charges": [line_posed("Loyer", "rent", 1), line_posed("Eau", "water", 1)]}
 
-    assert text(_effect_segments(effect, TODAY)) == "Tout est noté. 2 charges dans ton budget."
+    assert text(_effect_segments(effect, TODAY, PERSON)) == "Tout est noté. 2 charges dans ton budget."
