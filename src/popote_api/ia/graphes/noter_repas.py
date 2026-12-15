@@ -7,8 +7,9 @@ personne en dit ; le modèle ne calcule rien. `rapprocher` trouve sans modèle l
 s'écrit au repas avant que la personne valide : le graphe parent s'arrête sur le bloc (`parent.py`).
 
 Le repas vient de l'écran d'accueil (`TurnContext.target`), ou de la phrase quand elle en nomme un ; jamais
-de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Aucun texte de la personne n'entre
-dans un journal.
+de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Le membre du foyer dont c'est le repas
+vient de l'écran seul (`TurnContext.target_person`, le rattrapage pour l'autre) : la phrase ne le change
+pas. Aucun texte de la personne n'entre dans un journal.
 """
 
 import re
@@ -60,7 +61,7 @@ _TENTH: Final = Decimal("0.1")
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
 
 NOT_UNDERSTOOD: Final = "Je n'ai pas compris ce que tu as mangé. Tu peux me le redire, aliment par aliment ?"
-FOR_OTHER: Final = "Je ne note que tes repas : chacun note les siens."
+FOR_OTHER: Final = "Ici, je ne note que tes repas. Celui de l'autre se note depuis son jour, dans la semaine."
 AT_LIMIT: Final = "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard."
 OUTAGE: Final = "Je ne peux pas noter ça pour le moment. Réessaie dans un instant."
 ONLY_TWO_MEALS: Final = "Je ne note que le déjeuner et le dîner. "
@@ -154,9 +155,12 @@ def said_message(data: str, pseudonyms: Pseudonyms) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),))
 
 
-def understood(phrase: Phrase, pseudonyms: Pseudonyms, demand: str) -> Phrase | str:
-    """La phrase à rapprocher, ou la réponse qui clôt le tour sans rien noter."""
-    if phrase.for_other:
+def understood(
+    phrase: Phrase, pseudonyms: Pseudonyms, demand: str, *, other_screen: bool = False
+) -> Phrase | str:
+    """La phrase à rapprocher, ou la réponse qui clôt le tour sans rien noter. `other_screen` : l'écran
+    montre le repas de l'autre membre, et une phrase qui parle de lui y est à sa place."""
+    if phrase.for_other and not other_screen:
         return FOR_OTHER
     if not phrase.lines:
         return NOT_UNDERSTOOD
@@ -282,7 +286,8 @@ def build_meal_graph(
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
         served = _served(outcome, UNDERSTAND_TASK)
-        match understood(outcome.value.value, pseudonyms, state["demand"]):
+        other_screen = turn.target_person is not None
+        match understood(outcome.value.value, pseudonyms, state["demand"], other_screen=other_screen):
             case str(reply):
                 return served | {"reply": reply}
             case phrase:
@@ -294,7 +299,8 @@ def build_meal_graph(
     async def reconcile_lines(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
         turn = runtime.context
         target = meal_target(state["phrase"], turn.target, turn.today)
-        planned = None if target is None else await finder.planned_dish(turn.person, target)
+        eater = turn.target_person or turn.person
+        planned = None if target is None else await finder.planned_dish(turn.person, target, eater=eater)
         if target is not None and planned is None:
             # Une part que la personne ne voit pas n'est pas le plat prévu : la cible n'en garde rien.
             target = target.model_copy(update={"portion_id": None})
@@ -324,8 +330,9 @@ def build_meal_graph(
         return update | {"lines": kept}
 
     async def compose(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
-        recap = compose_recap(state["target"], state["lines"])
-        return {"recap": recap, "block": await blocks.create(runtime.context, recap)}
+        turn = runtime.context
+        recap = compose_recap(state["target"], state["lines"], person_id=turn.target_person)
+        return {"recap": recap, "block": await blocks.create(turn, recap)}
 
     graph = StateGraph(MealState, context_schema=TurnContext)
     graph.add_node(UNDERSTAND, understand)
@@ -341,23 +348,30 @@ def build_meal_graph(
     return graph.compile(checkpointer=False, name=GRAPH)
 
 
-def _meal_name(target: MealTarget, today: date) -> str:
+def _meal_name(target: MealTarget, today: date, eater: str | None) -> str:
+    """« ton déjeuner d'hier », ou « le déjeuner d'hier de Léa » quand `eater` nomme l'autre membre."""
     meal = "déjeuner" if target.meal == "lunch" else "dîner"
     match (today - target.day).days:
         case 0:
-            return f"ton {meal}"
+            when = ""
         case 1:
-            return f"ton {meal} d'hier"
+            when = " d'hier"
         case _:
-            return f"ton {meal} de {WEEKDAYS[target.day.weekday()]}"
+            when = f" de {WEEKDAYS[target.day.weekday()]}"
+    return f"ton {meal}{when}" if eater is None else f"le {meal}{when} de {eater}"
 
 
-def _recap_segments(recap: MealRecap, today: date) -> list[Segment]:
+def _recap_segments(recap: MealRecap, turn: TurnContext) -> list[Segment]:
     """La réponse qui accompagne le bloc : le repas, et ce qui manque ; le bloc montre le reste."""
+    eater = None if recap.person_id is None else turn.other_member_name or "l'autre"
     if recap.target is None:
+        whose = "" if eater is None else f" pour {eater}"
         rest = "." if recap.missing == 1 else ", et précise ce qui manque."
-        return [Segment(t="txt", v=f"Voici ce que j'ai compris. Dis-moi à quel repas c'était{rest}")]
-    segments = [Segment(t="txt", v="Voici "), Segment(t="gras", v=_meal_name(recap.target, today))]
+        return [Segment(t="txt", v=f"Voici ce que j'ai compris{whose}. Dis-moi à quel repas c'était{rest}")]
+    segments = [
+        Segment(t="txt", v="Voici "),
+        Segment(t="gras", v=_meal_name(recap.target, turn.today, eater)),
+    ]
     match recap.missing:
         case 0:
             return [*segments, Segment(t="txt", v=" : vérifie, puis valide.")]
@@ -413,7 +427,7 @@ def meal_branch(
         result = await graph.ainvoke({"demand": state["demand"]}, context=turn, durability="exit")
         if "reply" in result:
             return {"answer": await answer(result, [Segment(t="txt", v=result["reply"])], turn)}
-        segments = _recap_segments(result["recap"], turn.today)
+        segments = _recap_segments(result["recap"], turn)
         if names_another_moment(state["demand"]):
             segments = merge([Segment(t="txt", v=ONLY_TWO_MEALS), *segments])
         return {"answer": await answer(result, segments, turn), "pending_block": result["block"]}

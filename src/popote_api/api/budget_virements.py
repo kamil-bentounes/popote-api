@@ -38,8 +38,10 @@ def _range(resultat: dict[str, Any], response: Response) -> VirementRange:
     description=(
         "Seule la personne de la place annonce son virement "
         "(`404 virement_introuvable` pour celui de l'autre). "
-        "Refusée tant que sa part n'est pas acceptée (`409 part_a_confirmer`), si le virement est déjà reçu "
-        "(`409 virement_recu`) ou si `transfer_version` n'est plus la sienne (`409 virement_perime`). "
+        "Reçu en partie, il annonce ce qui manque. "
+        "Refusée tant que sa part n'est pas acceptée (`409 part_a_confirmer`), "
+        "si le virement est reçu en entier (`409 virement_recu`) "
+        "ou si `transfer_version` n'est plus la sienne (`409 virement_perime`). "
         "Rejouée : `200`, `outcome: already_done`, rien de plus n'est écrit."
     ),
     status_code=201,
@@ -63,7 +65,7 @@ async def annonce_un_virement(
     operation_id="create_budget_transfer_retraction",
     summary="Dire « Pas encore fait »",
     description=(
-        "Revient en arrière tant que rien n'est reçu : `409 virement_recu` sinon. "
+        "Revient en arrière tant que le virement n'est pas reçu en entier : `409 virement_recu` sinon. "
         "Mêmes refus que « C'est fait » ; "
         "rejouée sur un virement qui n'est pas annoncé : `200`, `outcome: already_done`."
     ),

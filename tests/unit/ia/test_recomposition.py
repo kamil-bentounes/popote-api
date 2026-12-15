@@ -27,6 +27,7 @@ from popote_api.ia.rapprochement import (
 )
 
 PERSON = UUID("00000000-0000-4000-8000-0000000000a1")
+OTHER = UUID("00000000-0000-4000-8000-0000000000a2")
 PORTION = UUID("00000000-0000-4000-8000-0000000000d4")
 FOOD = UUID("00000000-0000-4000-8000-0000000000e5")
 TODAY = date(2026, 11, 20)
@@ -44,8 +45,10 @@ class Finder:
     foods_by_label: dict[str, Found] = field(default_factory=dict)
     planned: PlannedDish | None = None
     asked: list[str] = field(default_factory=list)
+    eaters: list[UUID] = field(default_factory=list)
 
-    async def planned_dish(self, person: UUID, target: MealTarget) -> PlannedDish | None:
+    async def planned_dish(self, person: UUID, target: MealTarget, *, eater: UUID) -> PlannedDish | None:
+        self.eaters.append(eater)
         return self.planned if target.portion_id is not None else None
 
     async def foods(self, person: UUID, labels: Sequence[str]) -> list[Found]:
@@ -97,7 +100,15 @@ async def recomposed(
     *,
     everything: bool = False,
 ) -> MealRecap:
-    return await recompose(finder, PERSON, recap.lines, target, corrections or {}, everything=everything)
+    return await recompose(
+        finder,
+        PERSON,
+        recap.lines,
+        target,
+        corrections or {},
+        everything=everything,
+        person_id=recap.person_id,
+    )
 
 
 async def test_une_quantite_corrigee_recalcule_la_ligne_et_garde_son_identifiant() -> None:
@@ -279,3 +290,16 @@ async def test_sans_repas_la_question_du_repas_revient_et_les_lignes_restent() -
     assert (recap.target, recap.can_validate) == (None, False)
     assert recap.question is not None
     assert finder.asked == []
+
+
+@pytest.mark.parametrize("target", [LUNCH_WITH_DISH, None], ids=["repas-repondu", "repas-perdu"])
+async def test_le_repas_de_l_autre_le_reste_et_se_rapproche_de_sa_part(target: MealTarget | None) -> None:
+    lasagna = line("les lasagnes", None, mark="a_preciser", question=QUANTITY_QUESTION)
+    finder = Finder(planned=LASAGNA)
+
+    recap = await recomposed(
+        finder, compose_recap(LUNCH, [lasagna], person_id=OTHER), target, everything=True
+    )
+
+    assert recap.person_id == OTHER
+    assert finder.eaters == ([] if target is None else [OTHER])

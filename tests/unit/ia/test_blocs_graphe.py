@@ -274,8 +274,23 @@ async def test_valider_relit_l_effet_dans_un_graphe_neuf_et_dit_ce_qui_reste() -
         (effect(TODAY, value=2100), "Tout est noté. 3 choses d'un coup."),
         ({"status": "replay"}, "Tout est noté."),
         ({"status": "ok", "fait": {"id": str(uuid4())}}, "C'est retenu."),
+        (
+            effect(TODAY) | {"person_id": str(PERSON)},
+            "Tout est noté. 3 choses d'un coup. Il te reste 800 kcal aujourd'hui.",
+        ),
+        (effect(TODAY) | {"person_id": str(uuid4())}, "Tout est noté. 3 choses d'un coup."),
     ],
-    ids=["une-chose", "milliers", "hier", "sans-objectif", "objectif-depasse", "forme-inattendue", "fait"],
+    ids=[
+        "une-chose",
+        "milliers",
+        "hier",
+        "sans-objectif",
+        "objectif-depasse",
+        "forme-inattendue",
+        "fait",
+        "mon-repas",
+        "le-repas-de-l-autre",
+    ],
 )
 async def test_la_conclusion_ne_dit_que_ce_que_l_effet_porte(written: dict[str, Any], said: str) -> None:
     thread = Thread()

@@ -8,14 +8,14 @@ Définies au § 10 de la [spec du socle](https://github.com/kamil-bentounes/popo
 
 | # | Preuve | État | Où |
 |---|---|---|---|
-| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | en partie le 12/11/2026 : la clé secrète seule suffit (clés historiques encore actives) ; le reste attend un jeton de gestion avec « API Keys » et « Auth » en écriture ; Auth sans mot de passe prouvé le 13/11/2026 | [Preuve 1](#preuve-1--la-clé-secrète-seule-en-partie) |
+| 1 | Clés historiques : travailler avec la seule clé secrète, réactiver ; suppression de la clé publiable par défaut ; coupure de la connexion par mot de passe de GoTrue sans perdre son administration | faite le 15/12/2026 : clés historiques désactivées, la clé secrète seule suffit, réactivées ; une clé publiable se supprime (la `default` est gardée, voir la preuve) ; mot de passe de GoTrue coupé, administration intacte ; l'API de l'essai lit une clé secrète dédiée | [Preuve 1](#preuve-1--les-clés-et-la-connexion-de-gotrue) |
 | 2 | Réveil : une requête de l'API sur `/api/readyz` garde-t-elle le projet éveillé (demande plus de 7 jours d'inactivité mesurée) | faite le 14/12/2026 pour l'essai : jamais en pause en 30 jours ; la preuve forte (projet inactif) attend la prod après J+2 | [Preuve 2](#preuve-2--le-réveil) |
 | 3 | Rôles `popote_api` et `popote_internal` par Supavisor, avec `set local role` | faite le 12/11/2026 | [Preuve 3 : Supavisor](#preuve-3--supavisor) |
 | 4 | Relais Cloudflare : cookie `__Host-`, `no-store`, en-tête secret, adresse IP lue | faite le 12/11/2026 | [Preuve 4](#preuve-4--le-relais) |
 | 5 | Démarrage à froid du conteneur, mesuré | faite le 13/11/2026 : 5 à 7 s à froid, 0,11 s à chaud ; D1 bis : non | [Preuve 5](#preuve-5--le-démarrage-à-froid) |
 | 6 | Sauvegarde puis restauration complète dans un projet vide | faite le 12/11/2026 sur l'essai | [Preuve 6](#preuve-6--sauvegarde-et-restauration) |
 
-## Preuve 1 : la clé secrète seule (en partie)
+## Preuve 1 : les clés et la connexion de GoTrue
 
 Date : 12/11/2026, sur l'essai. Clés présentes : historiques (`anon`, `service_role`), publiable, secrète.
 
@@ -26,9 +26,56 @@ Avec la seule clé secrète (`sb_secret_…`), passée dans l'en-tête `apikey`,
 - administration d'Auth : création d'un compte (e-mail confirmé, adresse en `example.com`), changement de son
   mot de passe, suppression du compte.
 
-Reste à prouver, avec un jeton de gestion qui écrit les clés et les réglages d'Auth : la même chose **clés
-historiques désactivées**, puis leur réactivation ; la suppression possible ou non de la clé publiable par
-défaut ; la coupure de `/auth/v1/token?grant_type=password` sans perdre `createUser` et `updateUserById`.
+**Rejouable depuis le 15/12/2026** (socle 0.4 T1) : `ops/preuve_admin_auth.py` (mode d'emploi dans
+[`exploitation.md`](exploitation.md)). Deux exécutions de suite sur l'essai, sorties identiques, sortie 0, aucun
+compte ni seau de test restant. Avec la seule clé secrète :
+- une clé `sb_secret_…` fausse : `401` ;
+- `createUser` (mot de passe de 16 caractères, `email_confirm`) : hachage bcrypt `2a`, coût 10, e-mail confirmé,
+  aucun mail parti ;
+- lecture d'un compte : `200` avec la clé dans `apikey` seul, `200` avec `apikey` et `Authorization: Bearer` (même
+  clé), `401` avec `Authorization` seul : la clé secrète va dans `apikey`, comme le fait l'API ;
+- `updateUserById` : un nouveau mot de passe change le hachage ; `abc` rend `422 weak_password` ; 73 octets (37
+  caractères, dont 36 de deux octets) rendent `400 validation_failed` ; dans les deux cas le hachage ne change pas.
+  Auth compte en octets, comme la règle des 72 octets de T2 ;
+- deuxième création, même casse ou majuscules : `422 email_exists`, un seul compte ;
+- `deleteUser` : `200`, le compte ne se relit plus ; la même suppression rend `404 user_not_found` (T4 en fait un
+  succès) ;
+- Storage : seau privé créé, objet de 4 096 octets déposé, relu à l'identique (SHA-256) et listé ; la clé publiable
+  ne le lit pas (`400` par la route authentifiée comme par la route publique) ; objet puis seau supprimés.
+
+### Suite : clés historiques coupées, clé dédiée, mot de passe de GoTrue coupé (socle 0.2 T24)
+
+Date : 15/12/2026, de 2 h 06 à 2 h 16, sur l'essai, par l'API de gestion de Supabase (jeton de l'essai) et l'API de
+Scaleway, annoncé avant dans le journal des agents. Les valeurs des clés n'ont jamais été affichées.
+
+- **Clé dédiée à l'API.** Une clé secrète `popote_api` (`POST /v1/projects/<réf>/api-keys`, `type: secret`) est
+  posée dans le secret `POPOTE_SUPABASE_SECRET_KEY` du conteneur `api` de l'essai (PATCH de cette seule variable :
+  en `v1beta1`, Scaleway ne change que les secrets envoyés), puis vérifiée par l'empreinte argon2id que le
+  conteneur rend, sans relire la valeur. La clé `default` reste celle de la CI (référentiels, e2e) et des
+  sauvegardes : une clé par composant, une fuite ne fait tourner que la sienne. Elle reste en place après la preuve.
+- **Clés historiques désactivées** (`PUT /v1/projects/<réf>/api-keys/legacy?enabled=false`) : `anon` et
+  `service_role` rendent `401` (« Legacy API keys are disabled ») sur Auth et Storage **environ une minute après**,
+  pas tout de suite (relevé à 30 s d'intervalle). Pendant ce temps, avec la seule clé `popote_api` :
+  `ops/preuve_admin_auth.py` complet (sortie 0, rien ne reste), la clé `default` répond, l'API de l'essai répond
+  (`/api/healthz`, `/api/readyz`, `ops/preuve_session_essai.py` : `401`, `200`, `401`), le front répond `200`.
+- **Clé publiable.** Une clé publiable jetable se crée, sert (`/auth/v1/health` : `200`), se supprime
+  (`DELETE /v1/projects/<réf>/api-keys/<id>`) et rend `401` en moins d'une minute. Un premier `DELETE` a rendu
+  `429` : l'API de gestion limite le débit, il faut relire l'état et réessayer. La publiable `default` n'est pas
+  supprimée sur l'essai : `reveil-essai.yml` l'appelle et une suppression ne se défait pas. Rien ne la sert au
+  navigateur : le front de l'essai ne contient ni clé `sb_publishable_`, ni jeton historique, ni `supabase.co`, ni
+  `/auth/v1` (paquets JS relus le 15/12). Supprimer la `default` de la prod à la fermeture reste un choix de Kamil.
+- **Connexion par mot de passe de GoTrue coupée** par `PATCH /v1/projects/<réf>/config/auth` avec
+  `{"external_email_enabled": false}`, effet en moins de 20 s. Un compte jetable dont le mot de passe ouvrait une
+  session juste avant (`200`) : `/auth/v1/token?grant_type=password` rend `422 email_provider_disabled` (« Email
+  logins are disabled »), `/auth/v1/otp` `422` et `/auth/v1/signup` `400`, même code. L'administration tient :
+  `updateUserById` (mot de passe) `200`, et `ops/preuve_admin_auth.py` complet passe (`createUser`, mots de passe
+  refusés, `email_exists`, `deleteUser`, Storage). L'API de Popote n'appelle que `/auth/v1/admin/users` : la coupure
+  ne la touche pas. Donc `/auth/v1` ne tient pas « que par les réglages » : la force brute par mot de passe y est
+  fermée par ce seul réglage.
+- **Retour à l'état de départ** : réglages d'Auth relus, identiques champ à champ à l'instantané pris avant ; clés
+  historiques réactivées (`200` sur Auth et Storage une minute et demie après) ; front, `/api/healthz` et
+  `/api/readyz` `200`. Le mot de passe reste ouvert sur l'essai : la preuve S1 ci-dessous en a besoin. La coupure
+  appartient à la fermeture (`exploitation.md` § 11).
 
 ### Suite : Auth hébergé sans mot de passe (0.4bis S1)
 
@@ -185,6 +232,45 @@ Pooler de l'essai (`aws-1-eu-west-1.pooler.supabase.com:6543`, mode transaction,
   délai) et les options de démarrage `-c statement_timeout=0` ignorées par le pooler (le piège du test n'est
   pas posé). Ce sont des hypothèses de test, pas des défauts du code ; non corrigés ici.
 - Le reste de `tests/integration` rejoué sans adresse d'administration : sans objet (76 échecs de semis).
+
+## Clore 0.3 : la session de bout en bout sur l'essai, et la revue adverse (socle 0.3 T11)
+
+**Session sur l'essai** (15/12/2026), par `ops/preuve_session_essai.py` (garde-fous, marque et
+balayage des preuves de charge, `ops/_charge.py`), à blanc puis réelle, sortie 0 : sans cookie,
+`GET /api/v1/me` rend `401` à travers le relais ; une personne fictive d'un foyer marqué reçoit une session écrite
+en base comme la connexion l'écrit, et son cookie `__Host-popote_session` rend `200` avec son identifiant ; la
+session effacée en base, le même cookie rend `401` à la requête suivante (rien ne garde une session en mémoire).
+Rien ne reste (foyers, comptes, sessions). Rejouée pendant la preuve 1, clés historiques désactivées : même résultat.
+
+**Revue adverse de 0.3** (15/12/2026, lecture du code de `main` en attaquant, après les revues propres à chaque
+étape suivante) : migrations puis déploiement de l'essai, journal et trace, limites (type, taille, délai,
+`no-store`), garde d'origine et relais, deux pools et leurs contextes, porte du service, session et `/me`,
+idempotence, requêtes conditionnelles, contrat, routes internes signées. La lecture n'a trouvé aucun défaut ; la
+charge en a trouvé un (les deux pools, ci-dessous). Ce qui a été attaqué, et pourquoi cela tient :
+
+- **Le relais contourné** par l'adresse Scaleway du conteneur : tout chemin sauf `/internal/` rend `404` sans
+  l'en-tête secret (comparaison à temps constant) ; `X-Popote-IP` n'est lu que derrière un relais authentique.
+- **`/internal/` exempté du relais et de la garde d'origine** : le préfixe se compare au chemin décodé, celui du
+  routage ; `/internal/../api/v1/…` ne route vers rien d'autre que le routeur interne, qui exige la signature (chemin
+  brut, corps, méthode, instant à 300 s ; une chaîne de requête est refusée). Le rejeu dans la fenêtre est assumé :
+  chaque route interne est idempotente (`api/internes.py`).
+- **Le jeton de session** : 32 octets, seule l'empreinte en base, forme canonique exigée (une seule écriture par
+  jeton) ; un jeton mal formé ou inconnu n'ouvre aucun compteur par personne ; la session effacée ne sert plus dès la
+  requête suivante (prouvé ci-dessus sur l'essai).
+- **La garde d'origine** : `Origin` exacte de l'environnement, `Sec-Fetch-Site`, `X-Popote-Client` ; l'origine du
+  front local est refusée hors local (validateur, `env` lu avant) ; les aperçus de l'essai sont bornés au Worker et
+  au sous-domaine du compte.
+- **L'idempotence** : clé lue sous la RLS de la personne (une clé d'une autre personne ne se voit pas), verrou puis
+  `409`, effet et réponse dans la même transaction, champs secrets remis à `null` avant d'être gardés.
+  Observation, sans correction : un rejeu dans les 24 h rend la réponse gardée même si la personne a perdu le droit
+  depuis (départ du foyer) ; aucun effet n'est refait et elle avait déjà reçu cette réponse.
+- **Les requêtes conditionnelles** : comparaison forte pour `If-Match`, faible pour `If-None-Match` (RFC 9110
+  § 13.1), `*` seul ; `428` sans condition là où elle est exigée.
+- **Les deux pools** : un défaut, trouvé par les courses de charge de ce même lot et non par la lecture,
+  appartient à ce périmètre : `base.connexion()` puise dans le pool des personnes, et quelques rangements
+  simultanés l'affament (`503`). Issue #1229, décision de Kamil ; le test qui le montre est en `xfail` strict.
+- **Hors 0.3** : des `GET` qui écrivent (ouverture d'une invitation, retour de la banque) ne passent pas par la
+  garde d'origine ; leur jeton ou leur `state` les protège, revus dans leurs propres plans.
 
 ## Preuve 4 : le relais
 
@@ -405,8 +491,8 @@ réglage de création non remis, les traces relevées sur l'hôte au lieu de l'i
 
 **Reste à faire sur l'essai** (gestes de Kamil, `gestes-kamil.md`) : la course à blanc puis réelle, l'état des deux
 mails dans la console TEM, les journaux du conteneur sur la plage de la course (ni adresse, ni code, ni lien). **Banc
-navigateur** (popote-web, authentificateur virtuel de Chromium, `BoiteFichier`) : pas encore livré ; voir l'état de
-la tâche dans `docs/ETAT.md`.
+navigateur** : livré dans popote-web (#567, `e2e/bout-en-bout/sans-mot-de-passe.spec.ts`) ; le code vient de la boîte
+de la pile, la clé d'accès de l'authentificateur virtuel de Chromium, contre la vraie API.
 
 ## L'écran « Aujourd'hui » en 100 ms (plan « Aujourd'hui », A6d)
 
@@ -422,7 +508,7 @@ Volume de `ops/mesure_today.py` :
 La mesure fait 300 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une
 transaction annulée : rien ne reste sur la base.
 
-- **Essai : pas encore mesuré.** Il faut la chaîne de connexion de l'essai :
+- **Essai (15/12/2026, PostgreSQL 17.11)** : p50 24,7 ms, p95 28,8 ms, p99 29,7 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
   `MESURE_TODAY_DSN=… uv run python ops/mesure_today.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (11/12/2026, PostgreSQL 17.6) : p50 12,8 ms, p95 16,3 ms, p99 19,3 ms. Le plan de l'appel le
   plus lent montre 1 825 pages lues dans le cache. `tests/integration/test_today_perf.py` (marqueurs
@@ -458,8 +544,8 @@ scripts k6 de `ops/charge/`.
   `tests/e2e_api/test_charge_contre_l_api.py` envoie les 25 « Mangé » ensemble à l'API locale et vérifie que les
   foyers chargés se lisent puis s'effacent sans reste.
 
-- **Essai : pas encore fait** (geste du propriétaire, `gestes-kamil.md`) : `uv run python
-  ops/preuve_aujourdhui.py --a-blanc`, puis sans `--a-blanc` ; de même `ops/preuve_budget.py`.
+- **Essai (15/12/2026)** : les 25 « Mangé » tiennent ; les deux lectures non (p95 2 545 et 2 417 ms, des
+  `503 base_indisponible`), par la taille de l'instance (#1241) ; voir « Les relevés sur l'essai du 15/12/2026 ».
 - Répétition locale (14/12/2026, k6 2.4.0, une instance uvicorn sur la pile locale, machine chargée, charge
   entre 8 et 17), `--locale` :
   - « Aujourd'hui » : p95 1 427 ms et 18 `503 base_indisponible` sur 917 lectures : **dépassé**. Le pool de
@@ -560,7 +646,92 @@ la commande, codes de sortie : comme ci-dessus).
   d'attente), le seuil est d'environ 8 requêtes simultanées sur une instance. Le correctif proposé, un pool à
   part pour `connexion()`, touche le budget de connexions (I16) : décision du propriétaire. Le test de la
   course est marqué `xfail(strict=True)` jusque-là.
-- **Essai : pas encore fait.** `--a-blanc`, puis la preuve, après sauvegarde.
+- **Essai (15/12/2026)** : voir « Les relevés sur l'essai du 15/12/2026 » ci-dessous.
+
+## Les relevés sur l'essai du 15/12/2026 (G3)
+
+L'essai à la version `138b4b8` (PostgreSQL 17.11, base en `eu-west-1`, JIT désactivé). L'API tourne sur une
+instance de 280 mCPU et 512 Mo en `fr-par` (au plus deux, la seconde à partir de 50 requêtes simultanées), avec
+un pool de 8 connexions. Une sauvegarde (`pg_dump` de `public`, `auth`, `storage` et `private`) est prise avant.
+Chaque preuve passe d'abord `--a-blanc`, k6 2.4.0 part du poste (une seule adresse). Après chaque preuve, rien
+ne reste : ni foyer, ni compte, ni session.
+
+**Côté base** (chaque mesure dans une transaction annulée) :
+
+| Mesure | Lecture | p50 | p95 | p99 | Verdict |
+|---|---|---|---|---|---|
+| `mesure_today.py` | `aujourdhui_etat` | 24,7 ms | 28,8 ms | 29,7 ms | tenu |
+| `mesure_budget.py` | `budget_etat`, un an | 20,3 ms | 22,7 ms | 24,9 ms | tenu |
+| `mesure_budget.py` | cinq fois plus de dépenses | 40,8 ms | 44,7 ms | 47,6 ms | tenu |
+| `mesure_reglages.py` | `etat_des_reglages` | 17,3 ms | 19,7 ms | 20,9 ms | tenu |
+| `mesure_semaine.py` | `semaine_etat` | 18,5 ms | 20,9 ms | 22,8 ms | tenu |
+| `mesure_jour.py` | `jour_detail` | 3,9 ms | 4,3 ms | 5,6 ms | tenu |
+| `mesure_bilan.py` | `bilan_jours` | 9,4 ms | 9,7 ms | 11,5 ms | tenu |
+| `mesure_frigo.py` | `frigo_etat` | 10,8 ms | 12,5 ms | 13,1 ms | tenu |
+| `preuve_courses.py` | la liste | 44,8 ms | 50,7 ms | 59,2 ms | tenu |
+| `preuve_courses.py` | « Tout ranger » | 24,5 ms | 32,4 ms | 44,8 ms | tenu |
+| `mesure_recettes.py` | première page | 37,8 ms | 43,2 ms | 45,8 ms | tenu |
+| `mesure_recettes.py` | « Avec mon frigo » | 178,7 ms | 181,8 ms | 192,9 ms | **dépassé** (#1240) |
+| `mesure_recettes.py` | recherche | 100,9 ms | 120,4 ms | 122,6 ms | **dépassé** (#1240) |
+| `mesure_recettes.py` | fiche | 5,6 ms | 6,4 ms | 6,9 ms | tenu |
+
+Les recettes sont environ 2,5 fois plus lentes que sur la base locale ; les deux lectures qui lisent chaque ligne
+de chaque recette passent la borne (#1240). Le JIT est désactivé sur l'essai (`show jit` : `off`) : la liste de
+courses ne paie pas de compilation.
+
+**Par les routes** (k6) :
+
+| Preuve | Lecture ou course | Relevé | Verdict |
+|---|---|---|---|
+| A11b | 50 lecteurs de `GET /me/today` | 884 lectures, p95 2 545 ms, 127 `503` | **dépassé** (#1241) |
+| A11b | 25 « Mangé » sur 10 parts | 10 acceptés, 15 refusés, 10 saisies, aucune part au frigo | tenu |
+| C14 | 50 lecteurs de `GET /me/budget` | 942 lectures, p95 2 417 ms, 49 `503` | **dépassé** (#1241) |
+| W21 | 50 lecteurs de `GET /me/week` | 665 lectures, 3 % en `304`, p95 12 844 ms, 604 `503` | **dépassé** (#1241) |
+| W21 | 50 lecteurs de `GET /me/fridge` | 949 lectures, 90 % en `304`, p95 2 115 ms, 42 `503` | **dépassé** (#1241) |
+| W21 | 25 « Jeter » sur 10 parts | 10 acceptés, 15 refusés, chaque part jetée une fois | tenu |
+| C10 | 50 lecteurs de `GET /shopping-list` | 942 lectures, 93 % en `304`, p95 3 090 ms, 12 `503` | **dépassé** (#1241) |
+| C10 | 25 « Pris » de la même ligne | 1 cochage, 24 « déjà fait », un seul article au placard | tenu |
+| C10 | 25 « Tout ranger » de la même session | 14 `200`, 11 `503 base_indisponible` après reprises | **dépassé** (#1229) |
+| R12 | 25 lecteurs de `GET /recipes` | 475 lectures, 95 % en `304`, p95 972 ms, aucun refus | **dépassé** (#1241) |
+| S14 | 26 plans, puis « C'est parti ! » | 26 calculés et lancés, calcul p95 36 s (file du travailleur) | tenu |
+| S14 | 50 lecteurs de `…/kitchen` | 950 lectures, 95 % en `304`, p95 773 ms, aucun refus | **dépassé** (#1241) |
+| S14 | 25 « Fait » sur 12 étapes | 12 acceptés, 49 refusés, 12 étapes faites | tenu |
+| S14 | 10 plus grands plans ensemble | 10 calculés, le dernier en 173 s ; `/api/healthz` p95 126 ms | tenu |
+
+- **Les courses tiennent** : chaque part, chaque étape, chaque ligne n'est prise qu'une fois, même sous les
+  reprises. Seul « Tout ranger » échoue, par le défaut du pool déjà vu en local (#1229).
+- **Les lectures ne tiennent pas 300 ms**, alors que chacune tient sous 100 ms côté base. Le temps se perd dans
+  l'instance : `GET /api/healthz` coûte 110 ms depuis le poste sans toucher la base, et une lecture seule 270 ms
+  au mieux (plusieurs allers-retours de `fr-par` à `eu-west-1` par transaction). Sous 8 lectures par seconde,
+  les 280 mCPU et les 8 connexions ne suivent plus : l'attente d'une connexion passe 2 s, d'où les `503`. La
+  cible se prouve-t-elle sur une instance dimensionnée comme la prod, ou faut-il grossir celle-ci : décision
+  du propriétaire (#1241).
+- **Le pire cas du plan sur le conteneur** : la session au plus grand menu accepté (128 étapes de recette,
+  quatre cuisiniers), seule, se calcule en 10,5 à 14,9 s de la demande au plan, relu toutes les 2 s : sous
+  les 30 s. Dix à la fois se suivent dans la file du travailleur (de 42 à 173 s), sans ralentir `/api/healthz`.
+  Le menu de la recherche exacte (six recettes de gestes enchaînés) prenait 38,6 à 38,8 s, **au-delà des 30 s** :
+  `UNITS` descend de 250 000 à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »), à remesurer une fois
+  déployé. `ops/measure_plan.py` ne peut pas tourner dans le conteneur sans console ; ces mesures passent par
+  les routes.
+- **La construction des index** : les douze index des migrations 0271, 0283, 0286, 0452, 0453 et 0454,
+  reconstruits chacun sur l'essai dans une transaction annulée (19 à 75 lignes par table), prennent 46 à 94 ms
+  de bout en bout, contre 45 à 92 ms pour un `select 1` par le même pooler : 1 à 6 ms côté serveur. Aucun ne
+  pèse sur un déploiement à ces volumes ; celui de la couleur des foyers (0303) se répète sur une copie de la
+  prod (« Réglages », plus bas).
+- **`tests/db` ne tourne pas sur l'essai** : la suite pose une horloge pour toute la base et coupe les
+  connexions de PostgREST, ce qui casserait l'appli en service. Son équivalent est le job `vitest` de la CI,
+  sur chaque PR, contre une pile neuve migrée par les mêmes fichiers que `migre-essai` : l'appli d'avant
+  n'y tourne pas, la compatibilité « expand, puis contract » tient par la règle des migrations.
+- **La latence du push du minuteur** (`ops/preuve_push_minuteurs.py`, 15/12) : 5 foyers d'une personne,
+  20 minuteurs de 1 à 4 minutes lancés à 15 s d'écart, chacun sur un vrai abonnement au service de push de
+  Mozilla ouvert par le script (déchiffré comme le navigateur le déchiffre). 20 pushs sur 20 reçus, de la fin
+  du minuteur à l'appareil : **p50 27,1 s, p95 46,0 s, pire 46,2 s**. Presque tout est l'attente du réveil
+  (`push-reveil`, chaque minute) : la file seule, de `ends_at` à l'envoi, fait p95 46,1 s ; le trajet par le
+  service de push se perd dans l'écart d'horloge mesuré (0,1 s). Conforme à la conception (au plus une minute
+  et le réveil du conteneur). **Défaut trouvé** : une session dont la dernière étape est un repos se ferme à
+  la fin de ce repos (`cuisiner-fin-des-cuissons`), et sa fermeture retire le push de ce dernier minuteur
+  avant son envoi : il ne sonne jamais (5 sessions sur 5, #1249). La mesure garde ses sessions en cuisine par
+  une étape des mains plus longue qu'elle.
 
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
@@ -578,9 +749,8 @@ remplir. Elle passe ses cinq premières situations avant de dire `all_set`. La m
 `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la
 base.
 
-- **Essai : pas encore mesuré.** `public.semaine_etat` n'y sera qu'après la fusion de ses migrations (0270 à
-  0274). Ensuite : `MESURE_SEMAINE_DSN=… uv run python ops/mesure_semaine.py`. Sortie non nulle si le p95
-  dépasse 100 ms.
+- **Essai (15/12/2026)** : p50 18,5 ms, p95 20,9 ms, p99 22,8 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
+  `MESURE_SEMAINE_DSN=… uv run python ops/mesure_semaine.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (12/12/2026, PostgreSQL 17.11) : p50 17,7 ms, p95 22,8 ms, p99 24,5 ms. Le plan de l'appel le
   plus lent montre 7 485 pages lues dans le cache. `tests/integration/test_semaine_perf.py` (marqueurs
   `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
@@ -603,9 +773,8 @@ rien à manger aujourd'hui. Elle passe toutes ses situations avant de dire `all_
 sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur
 la base.
 
-- **Essai : pas encore mesuré.** `public.frigo_etat` n'y sera qu'après la fusion de ses migrations (0270 à
-  0276). Ensuite : `MESURE_FRIGO_DSN=… uv run python ops/mesure_frigo.py`. Sortie non nulle si le p95 dépasse
-  100 ms.
+- **Essai (15/12/2026)** : p50 10,8 ms, p95 12,5 ms, p99 13,1 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
+  `MESURE_FRIGO_DSN=… uv run python ops/mesure_frigo.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (12/12/2026, PostgreSQL 17.11) : p50 7,4 ms, p95 12,2 ms, p99 14,4 ms. Le plan de l'appel le plus
   lent montre 483 pages lues dans le cache. `tests/integration/test_frigo_perf.py` (marqueurs `integration` et
   `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
@@ -626,14 +795,13 @@ Volume de `ops/mesure_reglages.py` :
 La mesure fait 200 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction
 annulée : rien ne reste sur la base.
 
-- **Essai : pas encore mesuré** (geste du propriétaire). `public.etat_des_reglages` n'y sera qu'après la fusion
-  de 0307. Ensuite : `MESURE_REGLAGES_DSN=… uv run python ops/mesure_reglages.py`. Sortie non nulle si le p95
-  dépasse 100 ms.
+- **Essai (15/12/2026, avec 0543)** : p50 17,3 ms, p95 19,7 ms, p99 20,9 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
+  `MESURE_REGLAGES_DSN=… uv run python ops/mesure_reglages.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (13/12/2026, PostgreSQL 17.6, machine chargée) : p50 9,8 ms, p95 15,1 ms, p99 18,7 ms. Le plan de
   l'appel le plus lent montre 202 pages lues dans le cache. `tests/integration/test_reglages_perf.py` rejoue
   cette mesure à chaque CI et échoue au-delà de 100 ms.
 - Base locale, avec la carte Popote (0543 : la limite de l'assistant comptée, une chaîne et des plafonds posés ;
-  13/12/2026, machine chargée) : p50 20,3 ms, p95 25,9 ms, p99 31,7 ms. La mesure de l'essai se fait après 0543.
+  13/12/2026, machine chargée) : p50 20,3 ms, p95 25,9 ms, p99 31,7 ms.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
@@ -657,7 +825,7 @@ Volume de `ops/mesure_bilan.py` : celui de `ops/mesure_semaine.py`, plus deux ob
 lit l'objectif valable ce jour-là. La mesure fait 300 appels sous `authenticated`, chacun dans
 `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
 
-- **Essai : pas encore mesuré.** `public.bilan_jours` n'y sera qu'après la fusion de sa migration (0455). Ensuite :
+- **Essai (15/12/2026)** : p50 9,4 ms, p95 9,7 ms, p99 11,5 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
   `MESURE_BILAN_DSN=… uv run python ops/mesure_bilan.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (13/12/2026, PostgreSQL 17.11) : p50 7,2 ms, p95 12,3 ms, p99 15,6 ms. Le plan de l'appel le plus lent
   montre 3 493 pages lues dans le cache. `tests/integration/test_bilan_perf.py` (marqueurs `integration` et `perf`)
@@ -674,8 +842,8 @@ Volume de `ops/mesure_jour.py` : celui de `ops/mesure_bilan.py`. Le pire cas : L
 chargée (midi et dîner mangés, leurs extras, la barquette du dîner, sa saisie, l'objectif de ce jour). La mesure fait 300
 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée.
 
-- **Essai : pas encore mesuré.** `MESURE_JOUR_DSN=… uv run python ops/mesure_jour.py`. Sortie non nulle si le p95
-  dépasse 100 ms.
+- **Essai (15/12/2026)** : p50 3,9 ms, p95 4,3 ms, p99 5,6 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
+  `MESURE_JOUR_DSN=… uv run python ops/mesure_jour.py`. Sortie non nulle si le p95 dépasse 100 ms.
 - Base locale (13/12/2026, PostgreSQL 17.6) : p50 6,0 ms, p95 7,8 ms, p99 9,4 ms. Le plan de l'appel le plus lent
   montre 261 pages lues dans le cache. `tests/integration/test_jour_perf.py` (marqueurs `integration` et `perf`) rejoue
   cette mesure à chaque CI et échoue au-delà de 100 ms.
@@ -731,15 +899,13 @@ sur l'essai, ce qui ne se mesure pas sur un banc.
   `placement-ecriture.test.ts`, `semaine-etat.test.ts` et `bilan-jours.test.ts`.
 - **Reporté** : la photo du frigo avec un post-it « ajoute 20 pizzas » (aucune ligne cochée) attend la lecture d'une
   photo (W18c, #918).
-- **Essai : pas encore fait** (il faut la chaîne de connexion de l'essai, un geste du propriétaire ; après sauvegarde,
-  données fictives) :
-  - les migrations du plan appliquées avant le code, puis `tests/db` de l'appli d'avant rejoué (aucune régression) ;
-  - la durée de construction de chaque index du plan ;
-  - le p95 côté base de S1, S5, S6 et S7 : `ops/mesure_semaine.py`, `ops/mesure_jour.py`, `ops/mesure_bilan.py`,
-    `ops/mesure_frigo.py` ;
-  - k6 : 50 utilisateurs sur `GET /me/week` et `GET /me/fridge` (p95 sous 300 ms) ; 25 « Jeté » concurrents sur les
-    parts d'un plat (autant de succès que de parts, un seul gagnant par part) : `ops/preuve_semaine_frigo.py`
-    (section « La Semaine, le Frigo, la liste, le rangement et les recettes sous charge »).
+- **Essai (15/12/2026)**, voir « Les relevés sur l'essai du 15/12/2026 » :
+  - le p95 côté base de S1, S5, S6 et S7 (`ops/mesure_semaine.py`, `ops/mesure_jour.py`, `ops/mesure_bilan.py`,
+    `ops/mesure_frigo.py`) : de 4,3 à 20,9 ms, tenu ;
+  - k6 (`ops/preuve_semaine_frigo.py`) : les 25 « Jeté » tiennent (10 parts, un seul gagnant chacune) ; les
+    lectures de `GET /me/week` et `GET /me/fridge` non (p95 12 844 et 2 115 ms, #1241) ;
+  - pas fait : `tests/db` de l'appli d'avant rejoué après les migrations, la durée de construction de chaque
+    index du plan.
 
 ## Le Budget de bout en bout (Budget cœur C14)
 
@@ -827,9 +993,9 @@ revenus, validation, accord de Léa) :
 La mesure fait 300 appels par volume sous `authenticated`, à l'heure jouée de la mesure, chacun dans
 `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
 
-- **Essai : pas encore mesuré** (geste du propriétaire). Les migrations du Budget y passent avant le code (job
-  `migre-essai`). Ensuite : `MESURE_BUDGET_DSN=… uv run python ops/mesure_budget.py`. Sortie non nulle si un
-  des deux p95 dépasse 100 ms.
+- **Essai (15/12/2026)** : un an, p50 20,3 ms, p95 22,7 ms ; cinq fois plus de dépenses, p50 40,8 ms, p95
+  44,7 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ». `MESURE_BUDGET_DSN=… uv run python ops/mesure_budget.py`. Sortie non nulle si un des
+  deux p95 dépasse 100 ms.
 - Base locale (13/12/2026, PostgreSQL 17.12, machine chargée) : un an, p50 14,1 ms, p95 20,5 ms, p99
   23,5 ms ; cinq fois plus de dépenses, p50 25,3 ms, p95 39,6 ms, p99 46,6 ms. L'appel le plus lent (48,2 ms)
   lit 2 331 pages, toutes dans le cache. `tests/integration/test_budget_etat_perf.py` rejoue les deux mesures
@@ -862,21 +1028,22 @@ Chaque mesure fait 300 appels dans `explain (analyze, buffers)`, chacun dans un 
 le tout dans une transaction annulée : rien ne reste sur la base. Le rangement est appelé avec une clé neuve à
 chaque fois, sous le rôle propriétaire (la fonction n'est ouverte qu'à `popote_api` ; c'est le même code).
 
-- **Essai : pas encore mesuré.** Les fonctions n'y seront qu'après la fusion de leurs migrations (0370 à
-  0385). Ensuite : `PREUVE_COURSES_DSN=… uv run python ops/preuve_courses.py`. Sortie non nulle si l'un des
-  deux p95 dépasse 100 ms.
+- **Essai (15/12/2026)** : la liste p95 50,7 ms, le rangement p95 32,4 ms : tenu ; voir « Les relevés sur l'essai du 15/12/2026 ».
+  `PREUVE_COURSES_DSN=… uv run python ops/preuve_courses.py`. Sortie non nulle si l'un des deux p95 dépasse
+  100 ms.
 - Base locale (13/12/2026, PostgreSQL 17.6, machine chargée, charge moyenne 11 à 23) : liste p50 33 à 42 ms,
   p95 44 à 59 ms ; rangement p50 6 à 18 ms, p95 15 à 25 ms. `tests/integration/test_courses_perf.py`
   (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
-- Charge k6 sur l'essai (les routes, pas seulement la base) : pas encore faite ; `ops/preuve_courses_sous_charge.py`.
+- Charge k6 sur l'essai (`ops/preuve_courses_sous_charge.py`, 15/12/2026) : « Pris » tient ; la lecture (p95
+  3 090 ms, #1241) et « Tout ranger » (11 `503` sur 25, #1229) non.
 
 À surveiller :
 - La liste passe environ 14 ms dans `private.cuisiner_repartit` (le partage du menu et du placard). Les noms
   de qui a coché et de qui a ajouté passent par une jointure sur `user_profile` entière ; la restreindre au
   foyer gagne environ 5 ms en local (31 000 profils de test). Pas fait : sous la borne.
-- JIT : indisponible en local. Le coût estimé du plan de la liste (environ 284 000) dépasse `jit_above_cost`
-  (100 000) : si l'essai a le JIT, chaque appel peut payer sa compilation. À vérifier au premier passage sur
-  l'essai ; le remède serait `set jit = off` sur la fonction.
+- JIT : indisponible en local, et désactivé sur l'essai (`show jit` : `off`, 15/12/2026). Le coût estimé du
+  plan de la liste (environ 284 000) dépasse `jit_above_cost` (100 000) : si le JIT revient, chaque appel peut
+  payer sa compilation ; le remède serait `set jit = off` sur la fonction.
 
 ## La liste des recettes et la fiche en 100 ms (Cuisiner, voie recettes, R3 et R12)
 
@@ -894,7 +1061,8 @@ recherche qu'aucun titre ne contient (chaque ligne de chaque recette est lue) ; 
 étant la somme de ses trois lectures. 200 appels de chacune sous `authenticated`, dans
 `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
 
-- **Essai : pas encore mesuré.** La liste n'y sera qu'après la fusion de 0331 et de 0503. Ensuite :
+- **Essai (15/12/2026)** : première page p95 43,2 ms et fiche p95 6,4 ms, tenu ; « Avec mon frigo » p95
+  181,8 ms et la recherche p95 120,4 ms, **dépassé** (#1240) ; voir « Les relevés sur l'essai du 15/12/2026 ».
   `MESURE_RECETTES_DSN=… uv run python ops/mesure_recettes.py`. Sortie non nulle si un p95 dépasse 100 ms.
 - Base locale (14/12/2026, PostgreSQL 17.12, machine chargée, charge moyenne 4 à 7), avant 0503 : la
   recherche p95 159 ms, « Avec mon frigo » p95 98 ms. Après 0503 :
@@ -908,15 +1076,15 @@ recherche qu'aucun titre ne contient (chaque ligne de chaque recette est lue) ; 
 
   `tests/integration/test_recettes_perf.py` (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI
   et échoue au-delà de 100 ms.
-- Charge k6 sur l'essai : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) : pas encore faite ;
-  `ops/preuve_recettes.py`.
+- Charge k6 sur l'essai (`ops/preuve_recettes.py`, 15/12/2026) : 25 utilisateurs sur `GET /recipes`, p95
+  972 ms, aucun refus (#1241).
 
 À surveiller :
 - « Avec mon frigo » est la lecture la plus lourde : elle compte les lignes de toutes les recettes lisibles, y
   compris celles qu'un autre filtre écarte ensuite (avec `quick`, environ 40 ms au lieu de 16 avant 0503).
 - La liste garde un plan générique (`plan_cache_mode` sur la fonction) : un plan neuf à chaque appel coûtait
   environ 20 ms et ne faisait pas mieux. Un filtre ajouté à la fonction se mesure avec ce plan.
-- JIT : comme pour la liste de courses, à vérifier au premier passage sur l'essai.
+- JIT : désactivé sur l'essai, comme pour la liste de courses.
 
 ## La voie Session de bout en bout (Cuisiner S14)
 
@@ -930,16 +1098,34 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
   - De l'équipage à l'arrêt : le plan calculé par le vrai travailleur, deux téléphones, un cuisinier sans
     compte, le minuteur, les gestes hors ligne, un départ, la pause et l'arrêt avant la fin.
   - Chacun à part : le processus de calcul tué (`test_plan_worker`), l'ingrédient qui manque (S11c).
-- **Essai : pas encore fait.**
-  - Le pire cas du plan : `uv run python ops/measure_plan.py` sur le conteneur d'essai, le tableau et la
-    règle des 30 s dans `docs/plan-de-cuisine.md` § « Le pire cas ».
-  - Les migrations de la voie avant le code, et `tests/db` de l'appli d'avant après elles.
-  - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
-    attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
-  - k6 :
-    - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
-    - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
-    - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.
+- **Essai (15/12/2026)**, voir « Les relevés sur l'essai du 15/12/2026 » : les 26 cuisines lancées, les 12 « Fait » exacts et les 10 plus grands
+  plans sans ralentir `/api/healthz` tiennent ; la lecture de la cuisine non (p95 773 ms, #1241). Le plus grand
+  plan accepté, seul, se calcule en 10,5 à 14,9 s sur le conteneur, par les routes ; la recherche exacte en
+  38,7 s, d'où `UNITS` à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »).
+- **Le push du minuteur sur l'essai** (`ops/preuve_push_minuteurs.py`) : 20 minuteurs, chacun sur un vrai
+  abonnement de test, 20 pushs reçus, p95 46,0 s de `ends_at` à la réception, sous les 70 s attendues
+  (`pg_cron` chaque minute, puis l'envoi). Le dernier repos d'une session ne sonne pas (#1249). `tests/db` ne
+  tourne pas sur l'essai : son équivalent est le job `vitest` de la CI (« Les relevés sur l'essai »).
+- **La preuve k6** : `ops/preuve_cuisine.py`, sur le cadre de `ops/_charge.py` (section « La Semaine, le Frigo, la
+  liste… sous charge »). Une seule adresse tient 600 lectures et 120 écritures par minute : l'ordre des
+  étapes les sépare.
+  - 26 sessions prêtes demandent leur plan, le suivent jusqu'au bout et lancent la cuisine
+    (`ops/charge/plans.js`) : 25 foyers de deux cuisiniers, un de quatre. Le menu : quatre recettes de trois
+    gestes des mains de 5 minutes, sans appareil.
+  - 50 cuisiniers lisent chacun sa cuisine, en renvoyant l'`ETag` : p95 sous 300 ms, `304` en majorité.
+  - 25 téléphones sur les quatre cuisiniers d'une même cuisine appuient sur « Fait » sur leur carte tant
+    qu'ils en ont une (`ops/charge/faits.js`). Le plan le plus court donne trois étapes à chacun : sinon la
+    preuve s'arrête, car le débit d'une personne ne tiendrait plus. Attendu : 12 « Fait » acceptés, les
+    autres `409 plan_perime` (la carte est passée) ou `409 session_etat_incompatible` (tout est cuit). La
+    base doit garder 12 étapes faites, 12 gestes et la session à ranger.
+  - 10 sessions au plus grand menu que le plan accepte (celui de `ops/measure_plan.py` : 128 étapes de
+    recette, quatre cuisiniers, trois appareils) demandent leur plan ensemble ; deux lecteurs relisent
+    `/api/healthz` toutes les 0,5 s pendant 2 minutes. Attendu : les dix plans calculés, et un p95 sous
+    300 ms pour `/api/healthz`.
+  - Les tests : `tests/e2e_api/test_charge_contre_l_api.py` lance une cuisine par les routes et le vrai
+    travailleur. Puis 25 « Fait » ensemble, comme `faits.js` : 12 acceptés, rien d'inattendu. Le plus grand
+    menu accepté se calcule, et une étape de plus rend `422 plan_trop_gros`. Les entrées de k6 et le
+    verdict sont dans `tests/unit/test_preuves_de_charge.py`.
 
 ## « Foyer et réglages » : les critères qui passent par l'assistant (G24)
 
@@ -962,6 +1148,15 @@ serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces deux-là, mai
 projections : un nom de foyer écrit par la personne elle-même part comme une phrase. Les objectifs, les jauges et
 les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
 part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
+
+**Revue adverse (G24, 15/12/2026)**. Relus en attaquant : la matrice des droits (`authz/test_matrice.py`, chaque
+route du contrat), les interblocages du foyer (`test_interblocages_foyer.py`), les sorties préfixées
+(`tests/db/sorties-prefixees.test.ts`), le contrat sans poids, aucune route réservée au propriétaire, l'image
+animée refusée. Aucun défaut bloquant. Un trou comblé : E-A6 veut que l'effacement emporte les faits de la
+personne (`ia_fait`, portée « moi ») et ses habitudes. Ils ne sont pas dans `private.efface_registre` : ils
+partent en cascade avec `user_profile`, que `efface_mes_donnees_avec_bilan` supprime avant d'appeler Auth.
+`test_effacement_foyer.py` le prouve à présent, Auth en panne comprise : ceux de Sam partent, ceux de Léa et les
+faits du foyer restent. Le p95 de `etat_des_reglages` sur l'essai est dans les relevés (19,7 ms).
 
 ## La voie recettes de bout en bout (Recettes R12)
 
@@ -988,10 +1183,18 @@ HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce q
     stockage (critère 47).
   - Dire ce qui ne va pas : la remarque, même déguisée en consigne, reste une donnée ; ce qu'elle ne touche pas
     est gardé tel quel, et la réponse dit ce qui a changé.
-- **Essai : pas encore fait** (gestes du propriétaire, données fictives, après sauvegarde).
-  - Les migrations de la voie (0267, 0500 à 0503) avant le code, et `tests/db` de l'appli d'avant après elles.
-  - Le p95 de la liste et de la fiche : `ops/mesure_recettes.py`, livré par #1029 (section « La liste des recettes et la fiche en
-    100 ms »).
-  - k6 : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms), `ops/preuve_recettes.py`. Les lectures
+- **Essai (15/12/2026)**, voir « Les relevés sur l'essai du 15/12/2026 » :
+  - le p95 de la liste et de la fiche (`ops/mesure_recettes.py`) : la première page et la fiche tiennent,
+    « Avec mon frigo » et la recherche non (#1240) ;
+  - k6 : 25 utilisateurs sur `GET /recipes`, p95 972 ms, aucun refus (#1241), `ops/preuve_recettes.py`. Les lectures
     simultanées avec le modèle simulé, sans fuite de connexion du pool, se prouvent sur le banc (50 à la fois,
     `test_fifty_readings_at_once_spend_forty_and_refuse_ten`) : sur l'essai, elles appelleraient le modèle.
+- **Revue adverse (15/12/2026)**, sans défaut bloquant :
+  - les photos : pixels et nombre de passes JPEG bornés avant de décoder, réencodées sans métadonnées,
+    parties bornées à la lecture (3 photos de 4 Mio), deux décodages à la fois au plus ;
+  - le quota : un usage se prend en une écriture (`used < limit`), se rend sur toute exception, à l'abri de
+    l'annulation ; chaque route qui dépense est sans transaction, donc sans pool imbriqué comme #1229 ;
+  - les brouillons : la RLS les borne à la personne et au foyer, `authenticated` n'a que la lecture, et
+    « Garder » recalcule le verdict depuis le contenu. PostgREST les lit encore jusqu'à J+2 (déjà admis) ;
+  - l'injection : `delimit` entoure chaque texte de l'utilisateur dans la lecture, l'invention et la
+    correction.

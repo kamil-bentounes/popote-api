@@ -164,14 +164,16 @@ async def test_le_plat_prevu_se_lit_avec_ce_qui_est_deja_note_et_jamais_chez_un_
         (homes.sam.foyer_id, homes.sam.id, homes.today, homes.dish),
     )
 
-    sam = await finder.planned_dish(homes.sam.id, target)
-    lea = await finder.planned_dish(homes.lea.id, target)
+    sam = await finder.planned_dish(homes.sam.id, target, eater=homes.sam.id)
+    lea = await finder.planned_dish(homes.lea.id, target, eater=homes.lea.id)
+    lea_by_sam = await finder.planned_dish(homes.sam.id, target, eater=homes.lea.id)
     elsewhere = await finder.planned_dish(
-        homes.sam.id, target.model_copy(update={"portion_id": homes.elsewhere_dish})
+        homes.sam.id, target.model_copy(update={"portion_id": homes.elsewhere_dish}), eater=homes.sam.id
     )
 
     assert sam is not None and (sam.label, sam.kcal, sam.already_noted) == (DISH, 612.5, True)
     assert lea is not None and not lea.already_noted
+    assert lea_by_sam == lea
     assert elsewhere is None
 
 

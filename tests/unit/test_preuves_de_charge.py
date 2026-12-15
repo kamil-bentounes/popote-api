@@ -22,6 +22,7 @@ import _charge
 import preuve_aujourdhui
 import preuve_budget
 import preuve_courses_sous_charge
+import preuve_cuisine
 import preuve_recettes
 import preuve_semaine_frigo
 
@@ -66,6 +67,7 @@ def k6_factice(
         preuve_budget.main,
         preuve_semaine_frigo.main,
         preuve_courses_sous_charge.main,
+        preuve_cuisine.main,
         preuve_recettes.main,
     ],
 )
@@ -131,6 +133,20 @@ def test_la_lecture_donne_sa_cible_a_k6_et_dit_le_p95_sans_aucun_jeton() -> None
     assert vu["contenu"]["tokens"] == [personne.token for personne in personnes]
     assert dit == ["   /api/v1/me/today : 1003 lectures, p95 212 ms (cible 300 ms), 0 refus : tenu."]
     assert vu["contenu"]["revalidate"] is False
+
+
+def test_chaque_lecteur_peut_lire_son_propre_chemin_sous_un_seul_nom() -> None:
+    lance, vus = k6_factice()
+    personnes = [_charge.Person(uuid4(), f"{JETON}-{rang}") for rang in range(2)]
+    chemins = [f"/api/v1/cooking-sessions/{uuid4()}/kitchen" for _ in personnes]
+
+    _charge.read_load(_charge.LOCAL, personnes, "…/kitchen", [].append, paths=chemins, run=lance)
+    _charge.read_load(_charge.LOCAL, personnes, "/api/v1/me/week", [].append, run=lance)
+
+    assert (vus[0]["contenu"]["path"], vus[0]["contenu"]["paths"]) == ("…/kitchen", chemins)
+    assert vus[1]["contenu"]["paths"] == ["/api/v1/me/week"] * 2
+    with pytest.raises(ValueError, match="un chemin par personne"):
+        _charge.read_load(_charge.LOCAL, personnes, "…/kitchen", [].append, paths=chemins[:1], run=lance)
 
 
 def test_la_relecture_renvoie_l_etag_et_dit_la_part_de_304() -> None:
@@ -206,6 +222,8 @@ def test_le_debit_de_lecture_reste_sous_la_limite_par_adresse() -> None:
         (preuve_aujourdhui.TAPS, 2),
         (preuve_semaine_frigo.DISCARDS, 2),
         (preuve_courses_sous_charge.PRESSES, 2),
+        # Chaque utilisateur virtuel appuie au plus une fois sur chaque étape de son cuisinier.
+        (preuve_cuisine.PRESSERS * preuve_cuisine.STEPS_PER_COOK, preuve_cuisine.RACE_COOKS),
     ],
 )
 def test_une_course_reste_sous_les_limites_d_ecriture(ecritures: int, personnes: int) -> None:
@@ -301,3 +319,39 @@ def test_une_session_ne_se_range_qu_une_fois(
 ) -> None:
     rangee = preuve_courses_sous_charge.Storage(**{**asdict(RANGEE), **changement})
     assert preuve_courses_sous_charge.storage_discrepancy(rendus, rangee) == ecart
+
+
+@pytest.mark.parametrize(
+    ("faits", "changement", "ecart"),
+    [
+        (12, {}, None),
+        (13, {}, "13 « Fait » acceptés pour 12 étapes"),
+        (11, {"steps_done": 11, "gestures": 11}, "11 « Fait » acceptés pour 12 étapes"),
+        (12, {"steps_done": 11}, "la base garde 11 étapes faites et 12 gestes « Fait » pour 12 étapes"),
+        (12, {"gestures": 13}, "la base garde 12 étapes faites et 13 gestes « Fait » pour 12 étapes"),
+        (12, {"state": "cooking"}, "après la dernière étape, la session est `cooking`"),
+    ],
+)
+def test_chaque_etape_ne_se_fait_qu_une_fois(
+    faits: int, changement: dict[str, Any], ecart: str | None
+) -> None:
+    cuite = preuve_cuisine.Cooked(steps_done=12, gestures=12, state="to_store")
+    assert (
+        preuve_cuisine.done_discrepancy(faits, preuve_cuisine.Cooked(**{**asdict(cuite), **changement}))
+        == ecart
+    )
+
+
+def test_les_plans_donnent_leurs_sessions_a_k6_et_la_sante_seulement_si_on_la_mesure() -> None:
+    lance, vus = k6_factice()
+    cuisines = [(uuid4(), _charge.Person(uuid4(), JETON))]
+
+    preuve_cuisine.plan_load(_charge.LOCAL, cuisines, start=True, run=lance)
+    preuve_cuisine.plan_load(_charge.LOCAL, cuisines, start=False, health=True, run=lance)
+
+    lancees, calculees = (vu["contenu"] for vu in vus)
+    assert lancees["sessions"] == [{"id": str(cuisines[0][0]), "token": JETON}]
+    assert (lancees["start"], lancees["health"]) == (True, None)
+    assert calculees["start"] is False
+    assert calculees["health"]["p95_ms"] == preuve_cuisine.HEALTH_P95_TARGET_MS
+    assert all(JETON not in " ".join(vu["commande"]) for vu in vus)

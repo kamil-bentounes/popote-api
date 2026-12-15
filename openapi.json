@@ -2636,7 +2636,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Pour `transfer_due` et `transfer_announced` : ce qui reste à verser ; d'un virement reçu en partie, ce qui manque."
           },
           "count": {
             "anyOf": [
@@ -15899,6 +15900,19 @@
           "missing": {
             "title": "Missing",
             "type": "integer"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'autre membre du foyer, quand le repas est le sien (le rattrapage pour lui) ; `null` pour le repas de la personne qui parle. Il reste quand le repas change.",
+            "title": "Person Id"
           },
           "question": {
             "anyOf": [
@@ -34561,6 +34575,7 @@
       "TuileVirement": {
         "properties": {
           "amount_cents": {
+            "description": "Ce qui reste à verser ; d'un virement reçu en partie, ce qui manque.",
             "title": "Amount Cents",
             "type": "integer"
           },
@@ -34761,6 +34776,19 @@
             ],
             "title": "Meal",
             "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le membre du foyer dont l'écran montre le repas (« Rattraper pour Léa ») : le récapitulatif note son repas, avec sa part prévue. Absent ou `null` : le repas de la personne. Hors du foyer : `404 introuvable`, et aucun tour ne s'ouvre.",
+            "title": "Person Id"
           },
           "portion_id": {
             "anyOf": [
@@ -55236,7 +55264,7 @@
     },
     "/api/v1/budget/transfers/{virement_id}/declarations": {
       "post": {
-        "description": "Seule la personne de la place annonce son virement (`404 virement_introuvable` pour celui de l'autre). Refusée tant que sa part n'est pas acceptée (`409 part_a_confirmer`), si le virement est déjà reçu (`409 virement_recu`) ou si `transfer_version` n'est plus la sienne (`409 virement_perime`). Rejouée : `200`, `outcome: already_done`, rien de plus n'est écrit.",
+        "description": "Seule la personne de la place annonce son virement (`404 virement_introuvable` pour celui de l'autre). Reçu en partie, il annonce ce qui manque. Refusée tant que sa part n'est pas acceptée (`409 part_a_confirmer`), si le virement est reçu en entier (`409 virement_recu`) ou si `transfer_version` n'est plus la sienne (`409 virement_perime`). Rejouée : `200`, `outcome: already_done`, rien de plus n'est écrit.",
         "operationId": "create_budget_transfer_declaration",
         "parameters": [
           {
@@ -55838,7 +55866,7 @@
     },
     "/api/v1/budget/transfers/{virement_id}/retractions": {
       "post": {
-        "description": "Revient en arrière tant que rien n'est reçu : `409 virement_recu` sinon. Mêmes refus que « C'est fait » ; rejouée sur un virement qui n'est pas annoncé : `200`, `outcome: already_done`.",
+        "description": "Revient en arrière tant que le virement n'est pas reçu en entier : `409 virement_recu` sinon. Mêmes refus que « C'est fait » ; rejouée sur un virement qui n'est pas annoncé : `200`, `outcome: already_done`.",
         "operationId": "create_budget_transfer_retraction",
         "parameters": [
           {
@@ -116460,7 +116488,7 @@
     },
     "/api/v1/threads/{id}/messages": {
       "post": {
-        "description": "Rend `text/event-stream` : `fil` (`turn_id`), `etat` (`pense`, puis `outil` avec les noms des outils lus), `texte` (les segments de la réponse), `limite` (`back_at`) quand l'assistant se repose, puis `fin`, le `TurnReply`. `erreur` (`issue` : `panne`, `delai`, `fil_perdu`) clôt un tour sans réponse ; le tour suivant reprend son message. Un commentaire `: battement` passe toutes les 15 s. Le même `turn_id` avec le même corps rend la réponse gardée en JSON (`200`), sans rappeler de modèle ; avec un autre corps : `422 cle_idempotence_reutilisee`. Un tour en cours sur le fil : `409 fil_occupe`. Un message de plus de 2000 caractères : `422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429 trop_de_requetes`. Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : `404 fil_introuvable`.",
+        "description": "Rend `text/event-stream` : `fil` (`turn_id`), `etat` (`pense`, puis `outil` avec les noms des outils lus), `texte` (les segments de la réponse), `limite` (`back_at`) quand l'assistant se repose, puis `fin`, le `TurnReply`. `erreur` (`issue` : `panne`, `delai`, `fil_perdu`) clôt un tour sans réponse ; le tour suivant reprend son message. Un commentaire `: battement` passe toutes les 15 s. Le même `turn_id` avec le même corps rend la réponse gardée en JSON (`200`), sans rappeler de modèle ; avec un autre corps : `422 cle_idempotence_reutilisee`. Un tour en cours sur le fil : `409 fil_occupe`. Un message de plus de 2000 caractères : `422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429 trop_de_requetes`. Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : `404 fil_introuvable` ; une cible pour une personne hors du foyer (`target.person_id`) : `404 introuvable`, sans ouvrir de tour.",
         "operationId": "send_thread_message",
         "parameters": [
           {

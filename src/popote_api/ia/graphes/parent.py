@@ -318,11 +318,12 @@ def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
     return {"messages": messages, "earlier": earlier}
 
 
-def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
+def _effect_segments(effect: Mapping[str, Any], today: date, person: UUID) -> list[Segment]:
     """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un réglage, « C'est
     réglé. » ; une dépense ou une avance, ce que le joint doit et d'où il se retire (`gabarits_argent.py`) ;
     des charges ou un repas, « Tout est noté. », combien de choses, et ce qui reste de la journée quand le
-    repas est d'aujourd'hui et qu'un objectif est posé."""
+    repas est celui de `person` (un repas noté avant `person_id` l'est), d'aujourd'hui, et qu'un objectif
+    est posé."""
     if "avance" in effect:
         return conclude_money(effect)
     if "fait" in effect:
@@ -342,7 +343,9 @@ def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
         case {
             "entry": {"day": str(day)},
             "today": {"journey": {"goals_set": True, "energy": {"value": int(value), "goal": int(goal)}}},
-        } if day == today.isoformat() and goal > value:
+        } if (
+            day == today.isoformat() and goal > value and effect.get("person_id", str(person)) == str(person)
+        ):
             segments.append(Segment(t="txt", v=f" Il te reste {thousands(goal - value)} kcal aujourd'hui."))
     return segments
 
@@ -562,7 +565,7 @@ def build_thread_graph(
     def conclude_effect(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context
         effect = state.get("effect")
-        segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today)
+        segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today, turn.person)
         message = ThreadMessage(
             role="assistant",
             at=turn.started_at.isoformat(),

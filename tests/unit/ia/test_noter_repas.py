@@ -53,6 +53,7 @@ from popote_api.ia.trace import Mode
 
 QWEN = "groq/qwen/qwen3.8-27b"
 PERSON = UUID("00000000-0000-4000-8000-0000000000a1")
+OTHER = UUID("00000000-0000-4000-8000-0000000000a2")
 HOUSEHOLD = UUID("00000000-0000-4000-8000-0000000000f0")
 THREAD = UUID("00000000-0000-4000-8000-0000000000c3")
 PORTION = UUID("00000000-0000-4000-8000-0000000000d4")
@@ -143,9 +144,11 @@ class Finder:
     foods_by_label: dict[str, Found] = field(default_factory=dict)
     planned: PlannedDish | None = None
     planned_asked: list[MealTarget] = field(default_factory=list)
+    eaters: list[UUID] = field(default_factory=list)
 
-    async def planned_dish(self, person: UUID, target: MealTarget) -> PlannedDish | None:
+    async def planned_dish(self, person: UUID, target: MealTarget, *, eater: UUID) -> PlannedDish | None:
         self.planned_asked.append(target)
+        self.eaters.append(eater)
         return self.planned if target.portion_id is not None else None
 
     async def foods(self, person: UUID, labels: Any) -> list[Found]:
@@ -191,7 +194,7 @@ class Meal:
     def branch(self) -> Branch:
         return meal_branch(build_meal_graph(self.router, self.finder, self.blocks), self.read_reduced)
 
-    def context(self, target: MealTarget | None) -> TurnContext:
+    def context(self, target: MealTarget | None, target_person: UUID | None = None) -> TurnContext:
         return TurnContext(
             thread=THREAD,
             turn=uuid4(),
@@ -204,10 +207,14 @@ class Meal:
             started_at=datetime(2026, 11, 20, 12, 30, tzinfo=UTC),
             token=uuid4(),
             target=target,
+            target_person=target_person,
         )
 
-    async def say(self, demand: str = DEMAND, *, target: MealTarget | None = LUNCH) -> dict[str, Any]:
-        return dict(await self.branch({"demand": demand}, Runtime(context=self.context(target))))
+    async def say(
+        self, demand: str = DEMAND, *, target: MealTarget | None = LUNCH, target_person: UUID | None = None
+    ) -> dict[str, Any]:
+        context = self.context(target, target_person)
+        return dict(await self.branch({"demand": demand}, Runtime(context=context)))
 
     @property
     def recap(self) -> MealRecap:
@@ -806,6 +813,62 @@ def test_chaque_ligne_a_son_identifiant() -> None:
     second = reconcile(said_line("pomme", None), Found(), None)
 
     assert first.id != second.id
+
+
+# --- Le repas de l'autre ------------------------------------------------------------------------------------
+
+
+async def test_l_ecran_de_l_autre_compose_son_repas_avec_sa_part_prevue() -> None:
+    meal = Meal(Router({"repas_dit": [phrase(said("le plat"))]}), Finder(planned=LASAGNA))
+
+    update = await meal.say(target=WITH_DISH, target_person=OTHER)
+
+    assert (meal.recap.person_id, meal.recap.target) == (OTHER, WITH_DISH)
+    assert meal.finder.eaters == [OTHER]
+    assert meal.recap.lines[0].source == "plat_prevu"
+    assert text(update) == "Voici le déjeuner de Léa : vérifie, puis valide."
+
+
+async def test_sur_l_ecran_de_l_autre_une_phrase_qui_parle_d_elle_se_note_pour_elle() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme", (150, "g")), meal="dinner", days_ago=1, for_other=True)]}),
+        Finder({"pomme": Found(reference=APPLE)}),
+    )
+
+    update = await meal.say("Léa a mangé une pomme hier soir", target_person=OTHER)
+
+    assert meal.recap.person_id == OTHER
+    assert meal.recap.target == MealTarget(day=date(2026, 11, 19), meal="dinner", portion_id=None)
+    assert text(update) == "Voici le dîner d'hier de Léa : vérifie, puis valide."
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "said_text"),
+    [
+        (3, "Voici le déjeuner de mardi de Léa : vérifie, puis valide."),
+        (None, "Voici ce que j'ai compris pour Léa. Dis-moi à quel repas c'était."),
+    ],
+    ids=["un-jour-de-la-semaine", "sans-repas"],
+)
+async def test_le_repas_de_l_autre_se_dit_a_son_nom(days_ago: int | None, said_text: str) -> None:
+    named = phrase(said("pomme", (150, "g")), meal=None if days_ago is None else "lunch", days_ago=days_ago)
+    meal = Meal(Router({"repas_dit": [named]}), Finder({"pomme": Found(reference=APPLE)}))
+
+    update = await meal.say(target=None if days_ago is None else LUNCH, target_person=OTHER)
+
+    assert meal.recap.person_id == OTHER
+    assert text(update) == said_text
+
+
+async def test_mon_repas_ne_nomme_personne() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme", (150, "g")))]}), Finder({"pomme": Found(reference=APPLE)})
+    )
+
+    await meal.say()
+
+    assert meal.recap.person_id is None
+    assert meal.finder.eaters == [PERSON]
 
 
 # --- Les réponses sans bloc ---------------------------------------------------------------------------------

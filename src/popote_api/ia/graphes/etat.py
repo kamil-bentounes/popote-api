@@ -159,7 +159,8 @@ class TurnContext:
     """Ce que la session sait du tour. `started_at` date les messages du tour ; `other_member_name` : le
     prénom de l'autre membre du foyer, l'un des `member_names`, qui remplace le jeton `⟦autre⟧` à
     l'affichage ; `token` : le jeton du fil que tient le tour, sans lequel aucun bloc ne s'écrit ;
-    `target` : le repas de l'écran d'accueil, nul ailleurs."""
+    `target` : le repas de l'écran d'accueil, nul ailleurs ; `target_person` : l'autre membre du foyer quand
+    l'écran montre son repas (le rattrapage pour lui), nul pour le sien."""
 
     thread: UUID
     turn: UUID
@@ -172,3 +173,4 @@ class TurnContext:
     started_at: datetime
     token: UUID
     target: MealTarget | None
+    target_person: UUID | None = None

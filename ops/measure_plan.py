@@ -33,6 +33,7 @@ SIZES = (50, 100, 150, 200, 320)
 LIMIT_SECONDS = 30.0
 RECIPES = 8
 STEPS_PER_RECIPE = 40
+SERVINGS = 4
 COOKS = (0, 1, 2, 3)
 APPLIANCES = {"four": 2, "plaques": 4, "air_fryer": 2}
 SEED = 1
@@ -58,28 +59,37 @@ def largest_menu() -> list[Recipe]:
     return [_recipe(rng, f"recette-{index}", STEPS_PER_RECIPE) for index in range(RECIPES)]
 
 
-def sized_menu(recipe_steps: int) -> Instance:
+def sized_recipes(recipe_steps: int) -> list[Recipe]:
     """Le menu maximal réduit à ses `recipe_steps` premières étapes de recette, recette après recette."""
-    menu: list[tuple[Recipe, int]] = []
+    recipes: list[Recipe] = []
     left = recipe_steps
     for recipe in largest_menu():
         if left <= 0:
             break
-        menu.append((Recipe(recipe.id, recipe.servings, recipe.steps[:left]), 4))
+        recipes.append(Recipe(recipe.id, recipe.servings, recipe.steps[:left]))
         left -= len(recipe.steps)
+    return recipes
+
+
+def sized_menu(recipe_steps: int) -> Instance:
+    menu = [(recipe, SERVINGS) for recipe in sized_recipes(recipe_steps)]
     return retain(menu, cooks=COOKS, appliances=APPLIANCES)
 
 
-def largest_accepted_menu() -> Instance:
-    """Le plus long début du menu maximal que `check_size` accepte : le pire cas d'un grand menu."""
+def largest_accepted_recipe_steps() -> int:
+    """Les étapes de recette du plus long début du menu maximal que `check_size` accepte."""
     for recipe_steps in range(RECIPES * STEPS_PER_RECIPE, 0, -1):
-        instance = sized_menu(recipe_steps)
         try:
-            check_size(instance)
+            check_size(sized_menu(recipe_steps))
         except PlanRefusal:
             continue
-        return instance
+        return recipe_steps
     raise AssertionError("aucun début du menu maximal n'est accepté")
+
+
+def largest_accepted_menu() -> Instance:
+    """Le pire cas d'un grand menu."""
+    return sized_menu(largest_accepted_recipe_steps())
 
 
 def exact_menu() -> Instance:

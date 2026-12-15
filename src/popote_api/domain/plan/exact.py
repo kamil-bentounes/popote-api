@@ -23,13 +23,14 @@ from popote_api.domain.plan.validation import Rule, cookings_without_exit, oven_
 from popote_api.domain.recipes.durations import StepNature
 
 MAX_BLOCKS: Final = 6
-# Une unité coûte plus cher à chaque étape de plus : le budget prend 5 s sur 10 étapes, 50 s sur 144
+# Une unité coûte plus cher à chaque étape de plus : 250 000 unités prenaient 5 s sur 10 étapes, 50 s sur 144
 # (docs/plan-de-cuisine.md, « Le pire cas »). Les cas de référence qu'elle améliore en ont au plus 10.
 MAX_EXACT_STEPS: Final = 24
 HORIZON: Final = 120
 # Une unité : un début et un cuisinier essayés pour une étape, ou un plan complet jugé. Le cas de référence
-# que seule la recherche exacte ramène sous les 5 % en demande 133 000.
-UNITS: Final = 250_000
+# que seule la recherche exacte ramène sous les 5 % en demande 133 000 ; à 250 000, le pire cas prenait
+# 38,7 s sur le conteneur d'essai, au-delà des 30 s (docs/plan-de-cuisine.md, « Le pire cas »).
+UNITS: Final = 150_000
 
 
 class NoPlanReason(StrEnum):

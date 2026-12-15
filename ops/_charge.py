@@ -142,6 +142,9 @@ class Bench:
         )
         return Person(person, base64.urlsafe_b64encode(raw).decode("ascii").rstrip("="))
 
+    def end_sessions(self, person: UUID) -> None:
+        self.connection.execute("delete from public.login_session where person_id = %s", (person,))
+
     def leftovers(self) -> dict[str, int]:
         households, accounts, sessions = self.connection.execute(
             "select (select count(*) from public.household where name like %(foyer)s),"
@@ -224,19 +227,24 @@ def read_load(
     path: str,
     say: Say,
     *,
+    paths: Sequence[str] = (),
     revalidate: bool = False,
     run: Runner = subprocess.run,
 ) -> bool:
     """Chaque personne lit `path` en boucle pendant `READ_DURATION` ; vrai si p95 et statuts tiennent.
 
+    `paths` : un chemin par personne (la cuisine de sa session), que `path` nomme alors dans le bilan.
     `revalidate` : chacune renvoie l'`ETag` de sa dernière lecture dans `If-None-Match`, comme le front qui
     relit un écran ouvert ; les `304` doivent alors être majoritaires.
     """
+    if paths and len(paths) != len(people):
+        raise ValueError(f"un chemin par personne : {len(paths)} pour {len(people)}")
     result = run_k6(
         "lectures.js",
         {
             "api": target.api,
             "path": path,
+            "paths": list(paths) or [path] * len(people),
             "tokens": [person.token for person in people],
             "pause_s": READ_PAUSE_S,
             "duration": READ_DURATION,
