@@ -11,6 +11,8 @@ import psycopg
 import pytest
 from _connexions import DSN_ADMIN
 
+pytestmark = pytest.mark.integration
+
 FERMETURE = Path(__file__).parents[2] / "supabase" / "fermeture" / "0850_retire_les_rappels_par_mail.sql"
 RAPPELS = "rappels-par-mail"
 
