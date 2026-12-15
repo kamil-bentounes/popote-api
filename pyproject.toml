@@ -8,7 +8,7 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
-  "psycopg[binary]>=3.2",
+  "psycopg[binary]>=3.3.7",
   # Liste de fuites (Pwned Passwords) et, plus loin, l'administration de Supabase Auth.
   "httpx>=0.27",
   "tzdata>=2024.2",
@@ -53,7 +53,10 @@ exclude-newer = "2026-10-29T00:00:00Z"  # nosemgrep: package_managers.uv.uv-miss
 # plus de deux semaines : la règle d'hygiène tient. Voir https://docs.astral.sh/uv/concepts/resolution/#reproducible-resolutions
 # - `opentelemetry-api` 1.45.2 (29/10/2026, 17 h 29 UTC) corrige CVE-2026-126360 / GHSA-mf5v-w3w3-f6cg.
 # - `filelock` 4.3.0 (22/11/2026, 2 h 15 UTC) corrige les trente CVE-2026-1443xx relevées par pip-audit sur 4.2.4.
-exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z", filelock = "2026-11-23T00:00:00Z" }
+# - `psycopg` et `psycopg-binary` 3.3.9 (12/11/2026, 9 h 04 UTC) : depuis 3.3.7 (psycopg#1451), un `BEGIN` interrompu
+#   (annulation tombée dessus) ne laisse plus la connexion compter une transaction ouverte, qui rendue au pool
+#   faisait échouer chaque emprunt suivant (500 de l'essai, 15/12).
+exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z", filelock = "2026-11-23T00:00:00Z", psycopg = "2026-11-13T00:00:00Z", psycopg-binary = "2026-11-13T00:00:00Z" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/integration", "tests/authz", "tests/e2e_api", "tests/contract"]
