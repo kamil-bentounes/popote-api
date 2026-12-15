@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Final
 
 from popote_api.domain.plan.model import Instance, LinkKind, Placement, Plan, Step
-from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP
+from popote_api.domain.plan.scaling import OVEN, PREHEAT, TEMPERATURE_GROUP_GAP
 from popote_api.domain.recipes.durations import StepNature
 
 # Entre deux plats voisins dont la température s'écarte de plus de 20 °C, le four change pendant 5 minutes.
@@ -29,6 +29,7 @@ class Rule(StrEnum):
     PLACES = "places"
     OVEN_TEMPERATURE = "oven_temperature"
     OVEN_CHANGE = "oven_change"
+    OVEN_PREHEAT = "oven_preheat"
     PIN = "pin"
 
 
@@ -131,8 +132,9 @@ def _oven(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> l
 def oven_violations(steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:
     """Deux étapes du four qui se recouvrent, préchauffages compris, restent à 10 °C l'une de l'autre ;
     deux plats voisins dans le temps à plus de 20 °C d'écart, vers le haut comme vers le bas, sont
-    séparés de 5 minutes. Seules comptent les étapes posées : la recherche exacte juge ainsi le four dès
-    son dernier plat posé."""
+    séparés de 5 minutes ; un préchauffage règle le four pour le premier plat qui commence après lui, à
+    10 °C au plus de sa température. Seules comptent les étapes posées : la recherche exacte juge ainsi le
+    four dès son dernier plat posé."""
     temperatures = {
         step_id: step.temperature
         for step_id in placed
@@ -166,6 +168,14 @@ def oven_violations(steps: dict[str, Step], placed: dict[str, Placement]) -> lis
                 and following.start - dish.end < OVEN_CHANGE_MINUTES
             ):
                 violations.append(Violation(Rule.OVEN_CHANGE, (dish.step, following.step)))
+    for preheat in (placement for placement in heated if steps[placement.step].label_code == PREHEAT):
+        later = [dish for dish in dishes if dish.start >= preheat.start]
+        earliest_start = min((dish.start for dish in later), default=None)
+        violations += [
+            Violation(Rule.OVEN_PREHEAT, _pair(preheat, following))
+            for following in later
+            if following.start == earliest_start and gap(preheat, following) > TEMPERATURE_GROUP_GAP
+        ]
     return violations
 
 
