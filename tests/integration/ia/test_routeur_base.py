@@ -40,7 +40,7 @@ from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
 from popote_api.ia.prix import worst_case_microusd
 from popote_api.ia.routeur import DatabaseStore, Request, Router, Served, Unavailable, UnavailableReason
-from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, cree_pool
+from popote_api.infra.db import TAILLE_MAX_CONNEXION, TAILLE_MAX_GRAPHE, Base, cree_pool
 
 pytestmark = pytest.mark.integration
 
@@ -176,13 +176,18 @@ async def named_base() -> AsyncIterator[tuple[Base, str]]:
     name = f"routeur-{uuid4().hex}"
     pools = [
         cree_pool(make_conninfo(dsn, application_name=name), size)
-        for dsn, size in ((DSN_API, 5), (DSN_INTERNAL, 2), (DSN_API, TAILLE_MAX_GRAPHE))
+        for dsn, size in (
+            (DSN_API, 5),
+            (DSN_INTERNAL, 2),
+            (DSN_API, TAILLE_MAX_GRAPHE),
+            (DSN_API, TAILLE_MAX_CONNEXION),
+        )
     ]
     for pool in pools:
         await pool.open(wait=False)
-    api, internal, graph = pools
+    api, internal, graph, connection = pools
     try:
-        yield Base(api, internal, graphe=graph), name
+        yield Base(api, internal, graphe=graph, connexion=connection), name
     finally:
         for pool in pools:
             await pool.close()

@@ -5,14 +5,15 @@
  * copie gardée par la saisie (jamais de l'aliment du moment), son libellé dit la nouvelle quantité, et le stock ajuste
  * de la différence. `public.retire_une_ligne` retire une ligne : la dernière d'une saisie, ou la part mangée du repas,
  * annule la saisie entière et rend la part ; une part mangée en plus revient seule. Pour soi ou pour l'autre membre du
- * foyer, jusqu'à 7 jours en arrière.
+ * foyer, jusqu'à 7 jours en arrière. `public.donne_les_valeurs` (0790) remplace l'estimation d'une ligne libre par
+ * les valeurs que la personne donne (« estimé » → « Je les donne ») : la ligne n'est plus estimée.
  *
  * Les cas tournent dans une transaction annulée, en rôle `authenticated`, l'heure de la base posée
  * (`popote.maintenant`) : le vendredi 20 novembre 2026 à 21 h (Paris). Les verrous se prouvent entre deux connexions,
  * sur un foyer à eux.
  */
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, type Actor } from './helpers/db'
 import { attends, connexion, suivie } from './helpers/pg'
@@ -82,6 +83,10 @@ const change = (ligne: string, version: number, amount: number, unit: string, ap
   client: pg.Client = c) =>
   comme('select public.change_une_ligne($1, $2, $3, $4, $5, $6) as r',
     [ligne, version, amount, unit, AUJOURDHUI, 'diner'], appel, client)
+const donne = (ligne: string, version: number, kcal: number, protein: number, appel: Appel = {},
+  client: pg.Client = c) =>
+  comme('select public.donne_les_valeurs($1, $2, $3, $4, $5, $6) as r',
+    [ligne, version, kcal, protein, AUJOURDHUI, 'diner'], appel, client)
 const retire = (ligne: string, version: number, appel: Appel = {}) =>
   comme('select public.retire_une_ligne($1, $2, $3, $4) as r', [ligne, version, AUJOURDHUI, 'diner'], appel)
 const jour = (personne: string, day: string) =>
@@ -288,6 +293,98 @@ describe('changer la quantité d\'une ligne', () => {
   }))
 })
 
+describe('donner les vraies valeurs d\'une ligne estimée', () => {
+  it('« Je les donne » : les valeurs dites remplacent l\'estimation, la ligne n\'est plus estimée, les jauges suivent',
+    () => dans(async () => {
+      const entree = await note([libre('Kebab-frites', 950, 35, null)])
+      const [kebab] = await lignesDe(entree)
+
+      const r = await donne(kebab, 1, 1120, 41.5)
+
+      expect(r.status).toBe('ok')
+      expect(r.line).toEqual({ line_id: kebab, kind: 'free', provenance: 'estimate', label: 'Kebab-frites',
+        quantity: null, kcal: 1120, protein_g: 41.5, estimated: false, entry_id: entree.id, line_version: 2,
+        editable: true })
+      expect(r.gauges).toMatchObject({ energy_kcal: 1120, protein_g: 42 })
+      expect(r.today).toEqual(expect.objectContaining({ meal_row: expect.anything() }))
+      expect((await jour(sam.userId, HIER)).blocks.lunch.lines[0]).toMatchObject({ kcal: 1120, estimated: false })
+    }))
+
+  it('une ligne pesée garde ses grammes ; changer ensuite sa quantité fait suivre les valeurs données',
+    () => dans(async () => {
+      const [soupe] = await lignesDe(await note([libre('Soupe', 300, 12, 400)]))
+
+      expect((await donne(soupe, 1, 240, 10)).line).toMatchObject({ quantity: { amount: 400, unit: 'g' },
+        kcal: 240, protein_g: 10, estimated: false, line_version: 2 })
+      expect((await change(soupe, 2, 200, 'g')).line).toMatchObject({ kcal: 120, protein_g: 5, estimated: false,
+        line_version: 3 })
+    }))
+
+  it('se redonnent pour corriger une faute, et pour la ligne de l\'autre membre du foyer', () => dans(async () => {
+    const [pizza] = await lignesDe(await note([libre('Pizza', 800, 30, null)], { pour: lea, qui: lea }))
+
+    await donne(pizza, 1, 900, 32)
+    expect(await donne(pizza, 2, 850, 31)).toMatchObject({ status: 'ok',
+      line: { kcal: 850, protein_g: 31, estimated: false, line_version: 3 } })
+  }))
+
+  it('une version périmée : rien ne change, la ligne à jour revient', () => dans(async () => {
+    const [kebab] = await lignesDe(await note([libre('Kebab-frites', 950, 35, null)]))
+    await donne(kebab, 1, 1000, 40)
+
+    expect(await donne(kebab, 1, 1200, 45)).toEqual({ ...refus('version_perimee'),
+      line: expect.objectContaining({ line_id: kebab, kcal: 1000, line_version: 2 }) })
+  }))
+
+  it('hors des bornes d\'une ligne libre : donnees_invalides, rien ne change', () => dans(async () => {
+    const [kebab] = await lignesDe(await note([libre('Kebab-frites', 950, 35, null)]))
+
+    for (const [kcal, protein] of [[5001, 35], [-1, 35], [950, 500.1], [950, -0.1], [950, 35.25], [950.5, 35]]) {
+      expect(await donne(kebab, 1, kcal, protein)).toEqual(refus('donnees_invalides'))
+    }
+    expect((await jour(sam.userId, HIER)).blocks.lunch.lines[0]).toMatchObject({ kcal: 950, estimated: true,
+      line_version: 1 })
+  }))
+
+  it('un aliment connu : ses valeurs suivent l\'aliment, valeurs_connues', () => dans(async () => {
+    const amandes = await unAliment('Amandes')
+    const [ligne] = await lignesDe(await note([mange(amandes, 30, 'g')]))
+
+    expect(await donne(ligne, 1, 100, 5)).toEqual(refus('valeurs_connues'))
+  }))
+
+  it('une part ou une ligne de l\'ancienne appli : ligne_non_modifiable', () => dans(async () => {
+    const gratin = await unePart('Gratin dauphinois')
+    const curry = await unePart('Curry de lentilles')
+    await uneCase(sam.userId, HIER, 'dejeuner', gratin)
+    const [curryLigne] = await lignesDe(await note([prevue(gratin), choisie(curry)]))
+    const { rows: [{ id: slot }] } = await c.query(`insert into public.meal_slot
+        (household_id, user_profile_id, day, meal, state) values ($1, $2, $3, 'collation', 'prevu') returning id`,
+    [sam.householdId, sam.userId, HIER])
+    const { rows: [{ id: ancienne }] } = await c.query(`insert into public.meal_extra
+        (household_id, meal_slot_id, label, kcal, protein_g) values ($1, $2, 'Pomme', 78, 0.4) returning id`,
+    [sam.householdId, slot])
+
+    for (const ligne of [gratin.id, curryLigne, ancienne]) {
+      expect(await donne(ligne, 1, 100, 5)).toEqual(refus('ligne_non_modifiable'))
+    }
+  }))
+
+  it('au-delà de 7 jours : cible_impossible ; d\'un autre foyer ou inconnue : introuvable', () => dans(async () => {
+    const [vieille] = await lignesDe(await note([libre('Kebab-frites', 950, 35, null)],
+      { jour: '2026-11-12', at: '2026-11-12T13:00:00+01:00' }))
+    const [kebab] = await lignesDe(await note([libre('Kebab-frites', 950, 35, null)]))
+
+    expect(await donne(vieille, 1, 1000, 40)).toEqual(refus('cible_impossible'))
+    expect(await donne(kebab, 1, 1000, 40, { qui: voisine.userId })).toEqual(refus('introuvable'))
+    expect(await donne(randomUUID(), 1, 1000, 40)).toEqual(refus('introuvable'))
+  }))
+
+  it('sans foyer : aucun_foyer', () => dans(async () => {
+    expect(await donne(randomUUID(), 1, 1000, 40, { qui: randomUUID() })).toEqual({ status: 'aucun_foyer' })
+  }))
+})
+
 describe('retirer une ligne', () => {
   it('une ligne parmi d\'autres part seule, et le stock revient', () => dans(async () => {
     const amandes = await unAliment('Amandes')
@@ -434,6 +531,13 @@ describe('deux téléphones changent la même ligne', () => {
     ouvertes.push(proprio)
   })
 
+  afterEach(async () => {
+    await proprio.query('delete from public.meal_slot where household_id = $1', [s.householdId])
+    await proprio.query('delete from public.meal_entry where household_id = $1', [s.householdId])
+    await proprio.query('delete from public.stock_item where household_id = $1', [s.householdId])
+    await proprio.query('delete from public.aliment where household_id = $1', [s.householdId])
+  })
+
   it('le second attend, puis trouve la ligne changée : version_perimee', async () => {
     const a = await connexion()
     const b = await connexion()
@@ -462,10 +566,32 @@ describe('deux téléphones changent la même ligne', () => {
     } finally {
       await a.query('rollback').catch(() => {})
       await b.query('rollback').catch(() => {})
-      await proprio.query('delete from public.meal_slot where household_id = $1', [s.householdId])
-      await proprio.query('delete from public.meal_entry where household_id = $1', [s.householdId])
-      await proprio.query('delete from public.stock_item where household_id = $1', [s.householdId])
-      await proprio.query('delete from public.aliment where household_id = $1', [s.householdId])
+    }
+  })
+
+  it('l\'un change la quantité, l\'autre donne les valeurs : le second attend, puis version_perimee', async () => {
+    const a = await connexion()
+    const b = await connexion()
+    ouvertes.push(a, b)
+    try {
+      await proprio.query('begin')
+      const entree = await note([libre('Soupe', 300, 12, 400)], { qui: s.userId }, proprio)
+      await proprio.query('commit')
+      const { rows: [{ extra_id: ligne }] } = await proprio.query(
+        'select extra_id from public.meal_entry_line where entry_id = $1', [entree.id])
+
+      await a.query('begin')
+      expect(await change(ligne, 1, 200, 'g', { qui: s.userId }, a)).toMatchObject({ status: 'ok' })
+      await b.query('begin')
+      const attente = suivie(donne(ligne, 1, 240, 10, { qui: s.userId }, b))
+      await attends(300)
+      expect(attente.fini).toBe(false)
+      await a.query('commit')
+      expect(await attente.p).toMatchObject({ status: 'version_perimee',
+        line: { kcal: 150, estimated: true, line_version: 2 } })
+    } finally {
+      await a.query('rollback').catch(() => {})
+      await b.query('rollback').catch(() => {})
     }
   })
 })

@@ -219,7 +219,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home_unknown": False,
                         "checked_by": str(lea.person),
                         "added_by": None,
-                        "needs": [{"session_id": str(session), "amount": 2.0, "unit": "piece"}],
+                        "needs": [],
                         "for": for_risotto,
                         "recurring": False,
                         "last_price_age_days": None,
@@ -1947,6 +1947,29 @@ async def test_sam_has_the_rest_already_and_the_session_is_ready(
     assert {f"food:{spinach}", f"food:{nutmeg}"} <= {line["line_key"] for line in after["at_home"]}
 
 
+async def test_what_sam_will_come_back_for_no_longer_waits_for_a_finished_session(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, spinach, nutmeg = _lasagna(fabrique, shop, sam)
+    _, later = shop.menu(sam.household, "Riz au lait", {nutmeg: (1, "g")})
+    kept = await application.post(
+        _completions_url(session), json={"mode": "keep_them"}, headers=sam.headers | _once()
+    )
+    blocked = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    had = await application.post(
+        _completions_url(session), json={"mode": "have_them"}, headers=sam.headers | _once()
+    )
+    after = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    assert kept.json()["blocking"] == [f"food:{spinach}"], kept.text
+    assert [need["session_id"] for need in blocked[f"food:{spinach}"][1]["needs"]] == [str(session)]
+    assert had.json() == {"state": "ready", "blocking": []}, had.text
+    assert after[f"food:{nutmeg}"][1]["state"] == "to_resume"
+    assert after[f"food:{nutmeg}"][1]["needs"] == [{"session_id": str(later), "amount": 1.0, "unit": "g"}]
+
+
 async def test_finishing_a_session_out_of_reach_is_404_or_409(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -2025,6 +2048,52 @@ async def test_sam_says_he_has_the_spinach_rather_than_removing_the_lasagna(
     assert again.status_code == 200, again.text
     assert again.json()["outcome"] == "already_done"
     assert _pantry_count(fabrique, sam.household) == 1
+
+
+async def test_lea_cannot_check_what_sam_has_just_said_he_has(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    _, spinach, _ = _lasagna(fabrique, shop, sam)
+    line_key = f"food:{spinach}"
+
+    had = await application.put(_at_home_url(line_key), headers=sam.headers | _once() | {"If-Match": '"v0"'})
+    checked = await application.put(
+        _taken_url(line_key),
+        json={"taken": [{"amount": 800, "unit": "g"}]},
+        headers=lea.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert had.status_code == 200, had.text
+    assert checked.status_code == 409, checked.text
+    assert checked.json()["code"] == "ligne_changee"
+    assert line_key in {line["line_key"] for line in checked.json()["shopping_list"]["at_home"]}
+    assert _pantry_count(fabrique, sam.household) == 1
+
+
+async def test_sam_has_at_home_what_he_kept_for_later(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, _, nutmeg = _lasagna(fabrique, shop, sam)
+    line_key = f"food:{nutmeg}"
+    finished = await application.post(
+        _completions_url(session), json={"mode": "keep_them"}, headers=sam.headers | _once()
+    )
+    kept = _lines((await application.get(URL, headers=sam.headers)).json())[line_key][1]
+
+    had = await application.put(
+        _at_home_url(line_key), headers=sam.headers | _once() | {"If-Match": f'"v{kept["version"]}"'}
+    )
+
+    assert finished.status_code == 200, finished.text
+    assert kept["state"] == "to_resume"
+    assert had.status_code == 200, had.text
+    assert had.json()["outcome"] == "at_home"
+    assert line_key not in _lines(had.json()["shopping_list"])
+    assert line_key in {line["line_key"] for line in had.json()["shopping_list"]["at_home"]}
+    assert had.headers["ETag"] == f'"v{kept["version"] + 1}"'
 
 
 async def test_an_item_added_by_hand_or_a_stale_line_is_not_had_at_home(

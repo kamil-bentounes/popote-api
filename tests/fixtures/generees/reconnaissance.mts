@@ -50,7 +50,9 @@ const LIGNES = [
   '200 g de haricots noirs', '1 c. à café de poudre de chili', '40 g Chèvre frais', 'Préparation',
   '30 g de sucre glace', '2 c. à soupe de sauce mayonnaise', '200 g de pâtes cuites',
   '1,5 kg Viande de boeuf', '500 g de viande de porc', "200 g Viande d'agneau", '100 g de viande des Grisons',
-  '1 Bouquet garni', '250 g Viande de boeuf hachée',
+  '1 Bouquet garni', '250 g Viande de boeuf hachée', '1 coeur de céleri', '2 cœurs de laitue',
+  "4 coeurs d'artichaut", '300 g de coeur de bœuf', '4 coeurs de poulet', '200 g de cœurs de palmier',
+  '2 tomates cœur de bœuf', '1 coeur',
 ]
 
 const attendus = [

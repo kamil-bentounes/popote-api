@@ -67,8 +67,17 @@ def test_un_jour_sans_objectif_sort_du_denominateur_mais_reste_dans_la_moyenne()
     result = review([*good(2), day(3000, 130, goal=None)], period_days=7)
     assert (result.complete_days, result.judged_days, result.days_in_goals) == (3, 2, 2)
     assert result.average_energy_kcal == 2270
-    # La moyenne affichée dépasse l'objectif, mais chaque jour jugé est dessous : la phrase suit les écarts.
+    # Chaque jour jugé est sous l'objectif : la phrase suit les écarts, pas la moyenne.
     assert result.phrase == "great_week"
+
+
+def test_un_objectif_regle_en_cours_de_periode_est_un_objectif_variable() -> None:
+    """Essai du 15/12/2026 : un week-end complet sans objectif, puis lundi à 6 564 kcal pour 2 000. La moyenne
+    des trois jours (2 190) s'affichait à côté de « objectif 2 000 » sous « Un peu au-dessus en énergie »."""
+    result = review([day(0, 0, goal=None), day(0, 0, goal=None), day(6564, 130)], period_days=7)
+
+    assert (result.average_energy_kcal, result.phrase) == (2190, "energy_above")
+    assert (result.goal, result.variable_goal) == (None, True)
 
 
 def test_des_objectifs_qui_changent_jugent_chaque_jour_contre_le_sien() -> None:
@@ -95,8 +104,8 @@ def test_un_jour_incomplet_ou_sans_objectif_n_est_pas_juge() -> None:
     assert in_goals(day(1900, 130, goal=None)) is None
 
 
-def test_l_objectif_affiche_est_celui_des_jours_juges_tant_qu_il_ne_change_pas() -> None:
-    assert review([*good(2), day(3000, 130, goal=None)], period_days=7).goal == SAM_GOAL
+def test_l_objectif_affiche_est_celui_des_jours_complets_tant_qu_il_ne_change_pas() -> None:
+    assert review(good(3), period_days=7).goal == SAM_GOAL
     raised = Goal(energy_kcal=2600, protein_g=120)
     assert review([*good(2), day(2500, 130, goal=raised)], period_days=7).goal is None
     # L'objectif d'un jour incomplet ne s'affiche pas : il ne juge rien.

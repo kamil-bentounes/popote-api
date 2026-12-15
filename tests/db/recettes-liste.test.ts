@@ -232,6 +232,58 @@ describe('la recherche', () => {
     expect((await list(cook, { query: `boeuf ${word}` }))[0].sort_key).toMatchObject({ relevance: 2 })
   })
 
+  it('suit chaque ingrédient ajouté, réécrit ou retiré ; ce qu’elle lit, un foyer ne l’écrit pas', async () => {
+    const word = token()
+    const id = await addRecipe({ title: `Potée ${word}`, ingredients: [{ text: '2 poireaux', food: food.leek }] })
+    const found = async (query: string) => (await list(cook, { query: `${query} ${word}` })).map(row => row.id)
+
+    await owner.query(
+      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values ($1, 1, '3 navets')`, [id])
+    expect(await found('poireau navet')).toEqual([id])
+
+    await owner.query(`update public.recipe_ingredient set raw_text = '1 chou' where recipe_id = $1 and ordinal = 0`,
+      [id])
+    expect(await found('poireau')).toEqual([])
+    expect(await found('chou navet')).toEqual([id])
+
+    await owner.query('delete from public.recipe_ingredient where recipe_id = $1 and ordinal = 1', [id])
+    expect(await found('navet')).toEqual([])
+
+    // une recette du catalogue : sinon un foyer la ferait trouver par un mot qu'elle ne contient pas, chez tous
+    const { data, error } = await cook.client.from('recipe').update({ comparable_ingredients: 'licorne' })
+      .eq('id', id).select('id')
+    expect(error).toBeNull()
+    expect(data, 'la mise à jour passe : seule la colonne ne la suit pas').toHaveLength(1)
+    expect(await found('licorne')).toEqual([])
+    expect(await found('chou')).toEqual([id])
+  })
+
+  it('deux lignes écrites ensemble dans une recette : la seconde attend la première, la recherche voit les deux',
+    async () => {
+      const word = token()
+      const id = await addRecipe({ title: `Pot-au-feu ${word}` })
+      const first = await connexion()
+      const second = await connexion()
+      const line = (client: pg.Client, ordinal: number, text: string) => client.query(
+        'insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values ($1, $2, $3)',
+        [id, ordinal, text])
+      try {
+        await first.query('begin')
+        await line(first, 0, '2 carottes')
+        const pid = (await second.query('select pg_backend_pid() as pid')).rows[0].pid
+        const waiting = line(second, 1, '3 navets')
+        await expect.poll(async () => (await owner.query(
+          'select wait_event_type from pg_stat_activity where pid = $1', [pid])).rows[0].wait_event_type,
+        { message: 'la seconde attend la ligne de la recette' }).toBe('Lock')
+        await first.query('commit')
+        await waiting
+      } finally {
+        await first.end()
+        await second.end()
+      }
+      expect((await list(cook, { query: `carotte navet ${word}` })).map(row => row.id)).toEqual([id])
+    })
+
   it('la pertinence : le nombre de mots trouvés dans le titre, puis le titre, puis l’identifiant', async () => {
     const word = token()
     const inTitle = [

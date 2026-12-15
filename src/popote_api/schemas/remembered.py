@@ -65,6 +65,12 @@ class IngredientWord(Sortie):
     genre: Literal["ingredient_word"]
     scope: Scope
     term: str = Field(description="Le mot, sous sa forme comparable (sans accent ni majuscule).")
+    word: str = Field(
+        description=(
+            "Le mot tel que le foyer l'a écrit la dernière fois, blancs resserrés : c'est lui qu'on affiche. "
+            "Un mot appris avant qu'on garde son écriture le rend sous sa forme comparable."
+        )
+    )
     food_id: UUID
     food_name: str = Field(description="Le nom du produit, tel que le foyer l'a écrit.")
 
