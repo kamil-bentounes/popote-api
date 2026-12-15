@@ -231,7 +231,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (`securite.md` § 6.1), `PUT …/me/bug-reports/{id}/image` une image nue
   (`image/jpeg` ou `image/png`) de 2 Mio et 64 Kio au plus (`securite.md` § 4.54), et
   `PUT …/recipes/{id}/photo` une photo nue (`image/jpeg`, `image/png` ou `image/webp`) de 4 Mio au plus
-  (`securite.md` § 6.2) ; délai serveur 25 s (le relais coupe à 30 s : l'API
+  (`securite.md` § 6.2) ; le `detail` d'un `415` dit ce que la méthode et le chemin attendent ; délai serveur 25 s (le relais coupe à 30 s : l'API
   répond avant lui), 75 s pour les lectures longues, qui attendent le modèle en une seule requête (`…/recipe-readings`,
   `…/receipt-readings`, `…/recipe-inventions`, `…/recipe-drafts/{id}/adjustments` ; le relais les attend 90 s),
   au-delà `503 delai_depasse` avec

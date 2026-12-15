@@ -421,7 +421,10 @@ async def test_the_image_of_a_bug_report_is_put_as_a_jpeg_or_png(type_media: str
 )
 async def test_the_image_of_a_bug_report_refuses_any_other_type(type_media: str) -> None:
     r = await client(TypeJson(lit_tout)).put(IMAGE_PATH, content=b"x", headers={"Content-Type": type_media})
-    assert r.status_code == 415
+    assert (r.status_code, r.json()["detail"]) == (
+        415,
+        "Le corps doit être une image JPEG ou PNG (image/jpeg, image/png).",
+    )
 
 
 @pytest.mark.parametrize("methode", ["POST", "PATCH"])
@@ -429,7 +432,7 @@ async def test_an_image_type_is_for_the_put_of_the_image_only(methode: str) -> N
     r = await client(TypeJson(lit_tout)).request(
         methode, IMAGE_PATH, content=b"x", headers={"Content-Type": "image/png"}
     )
-    assert r.status_code == 415
+    assert (r.status_code, r.json()["detail"]) == (415, "Le corps doit être du JSON (application/json).")
 
 
 @pytest.mark.parametrize("path", IMAGE_NEAR_MISSES)
@@ -480,13 +483,17 @@ async def test_the_photo_of_a_dish_is_put_as_a_jpeg_png_or_webp(type_media: str)
 
 
 @pytest.mark.parametrize(
-    "type_media", ["image/gif", "image/svg+xml", "image/jpeg; charset=utf-8", "multipart/form-data"]
+    "type_media",
+    ["image/gif", "image/svg+xml", "image/jpeg; charset=utf-8", "multipart/form-data", "application/json"],
 )
 async def test_the_photo_of_a_dish_refuses_any_other_type(type_media: str) -> None:
     r = await client(TypeJson(lit_tout)).put(
         RECIPE_PHOTO_PATH, content=b"x", headers={"Content-Type": type_media}
     )
-    assert r.status_code == 415
+    assert (r.status_code, r.json()["detail"]) == (
+        415,
+        "Le corps doit être une image JPEG, PNG ou WEBP (image/jpeg, image/png, image/webp).",
+    )
 
 
 @pytest.mark.parametrize("path", RECIPE_PHOTO_NEAR_MISSES)
