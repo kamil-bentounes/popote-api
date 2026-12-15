@@ -37,12 +37,12 @@ from popote_api.ia.faits import (
     FOOD_CATEGORIES,
     MAX_FACTS,
     VALUES,
-    Category,
     FactContent,
     FactObject,
+    ProposableCategory,
+    ProposableValue,
     ProposedFact,
     Scope,
-    Value,
     label,
 )
 from popote_api.ia.gabarits_reglage import COLORS, WHICH_SUBJECTS, Color, Subject, compose_setting, summarize
@@ -108,7 +108,7 @@ def _date_description(param: DateParam) -> str:
 
 
 class FactArguments(Arguments):
-    categorie: Category = Field(
+    categorie: ProposableCategory = Field(
         description="`aime`, `n_aime_pas`, `evite_par_gout` : un goût, avec `aliment` ; les autres, avec "
         "`valeur`."
     )
@@ -116,8 +116,8 @@ class FactArguments(Arguments):
     aliment: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = (
         Field(default=None, description="Le nom de l'aliment, pour un goût.")
     )
-    valeur: Value | None = Field(
-        default=None, description="La valeur, pour une habitude, le matériel ou le rythme."
+    valeur: ProposableValue | None = Field(
+        default=None, description="La valeur, pour une habitude de repas ou le rythme."
     )
 
     @model_validator(mode="after")

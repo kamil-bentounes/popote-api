@@ -171,7 +171,8 @@ async def test_l_aliment_d_un_mot_rend_ce_que_le_front_affiche(
 ) -> None:
     creme = aliment("Crème liquide 30 %")
     fabrique.admin.execute(
-        "insert into public.household_term_food (household_id, term, food_id) values (%s, 'creme', %s)",
+        "insert into public.household_term_food (household_id, term, word, food_id)"
+        " values (%s, 'creme', 'Crème', %s)",
         (sam.foyer_id, creme),
     )
 
@@ -182,6 +183,7 @@ async def test_l_aliment_d_un_mot_rend_ce_que_le_front_affiche(
         "genre": "ingredient_word",
         "scope": "household",
         "term": "creme",
+        "word": "Crème",
         "food_id": str(creme),
         "food_name": "Crème liquide 30 %",
     }
@@ -243,6 +245,9 @@ async def test_un_genre_inconnu_est_introuvable(
     assert (await client.get(f"{RETENU}/Fact", headers=cookie(session))).status_code == 422
 
 
+@pytest.mark.serie(
+    "déclare un genre pour toute la base : un résumé lu en même temps appellerait ses fonctions retirées"
+)
 async def test_un_genre_que_l_api_ne_sait_pas_decrire_reste_hors_de_vue(
     client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
 ) -> None:

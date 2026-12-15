@@ -39,6 +39,10 @@ Rhythm = Literal[
     "cuisine_chaque_soir", "cuisine_le_week_end", "cuisine_en_avance", "repas_rapides_en_semaine"
 ]
 Value = MealHabit | Equipment | Rhythm
+# Un appareil ne se propose plus : il se règle dans « Mes appareils » (plan Foyer, critère 15). Les faits
+# `materiel` déjà retenus se lisent et s'oublient encore, jusqu'à la migration qui les retirera.
+ProposableCategory = FoodCategory | Literal["habitude_de_repas", "rythme"]
+ProposableValue = MealHabit | Rhythm
 
 # Le plafond de `private.ia_fait_plafond` (0324), par portée : au-delà, la base refuse d'écrire.
 MAX_FACTS: Final = 60
