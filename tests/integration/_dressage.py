@@ -1,7 +1,8 @@
 """Le banc du dressage (plan Cuisiner C6) : un foyer, ses objectifs, ses recettes, puis une session à ranger.
 
 Le plat de référence : 400 g de riz (350 kcal, 7 g de protéines pour 100 g, rendement 2,5) et 600 g de poulet
-(120 kcal, 23 g, rendement 0,75), pour 4 parts : 1 450 g cuits, 2 120 kcal et 166 g de protéines en tout.
+(120 kcal, 23 g, rendement 0,75), cuits sur les plaques, pour 4 parts : 1 450 g cuits, 2 120 kcal et 166 g de
+protéines en tout.
 Données inventées ; chaque cas a son foyer neuf.
 """
 
@@ -57,6 +58,9 @@ class Table:
         self.kitchen.ingredient(recipe, 1, "400 g de riz", food=self.rice, quantity=400, unit="g", grams=400)
         self.kitchen.ingredient(
             recipe, 2, "600 g de poulet", food=self.chicken, quantity=600, unit="g", grams=600
+        )
+        self.kitchen.step(
+            recipe, 1, "Cuire le riz et le poulet.", minutes=20, load_type="passif", appliance="plaques"
         )
         return recipe
 
