@@ -176,7 +176,7 @@ class TestRun:
         self, fabrique: Fabrique, base: Base, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Un travail qui attend sa place reste en attente : son foyer n'a aucun travail en cours."""
-        monkeypatch.setattr(os, "cpu_count", lambda: 1)
+        monkeypatch.setattr(plan_worker, "usable_cpus", lambda: 1)
         worker = PlanWorker(base)
         first, second = (queued_job(fabrique, kitchen(fabrique, **HEAVY)) for _ in range(2))
         try:

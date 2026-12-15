@@ -270,8 +270,9 @@ Une demande de plan est un travail (`cook_job`, migrations 0337 et 0338). `infra
 bout :
 
 1. `cuisiner_prend_un_travail` le prend sous un bail de `LEASE_S` (90 s), seulement quand un processus de
-   calcul est libre (`min(2, cœurs)`) : un travail qui attend sa place n'use ni bail ni essai, et son foyer
-   n'a aucun travail en cours.
+   calcul est libre (`min(2, usable_cpus())`, les CPU entiers du quota du conteneur, au moins un : sous
+   0,28 CPU, deux calculs ensemble passeraient chacun la garde de `JOB_MAX_S`) : un travail qui attend sa
+   place n'use ni bail ni essai, et son foyer n'a aucun travail en cours.
 2. `cuisiner_lit_les_entrees` rend le menu, les cuisiniers présents et les appareils, en une transaction.
    Chaque étape porte aussi `household_minutes` (0398), la durée apprise ou dite du foyer pour les parts
    écrites : le calcul la met à l'échelle à la place de la durée écrite.

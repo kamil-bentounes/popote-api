@@ -10,15 +10,21 @@ et un code.
 La reprise vide la file avec un vidage par processus. Ces vidages appartiennent au travailleur, pas à la
 requête qui les lance : elle les attend un temps borné, puis ils continuent sans elle. De même, la route qui
 demande ou lit un travail le lance sans l'attendre.
+
+Les processus de calcul sont comptés sur les CPU que le conteneur peut user, pas sur ceux de la machine qu'il
+voit : deux calculs qui se partagent une fraction de CPU passent chacun la garde de JOB_MAX_S, un seul à la
+fois les mène tous au bout.
 """
 
 import asyncio
 import logging
+import math
 import multiprocessing
 import os
 from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
 from typing import Any, LiteralString
 from uuid import UUID
 
@@ -37,12 +43,39 @@ RENEW_EVERY_S = 30
 JOB_MAX_S = 60
 # Sous le délai de 25 s des requêtes : la route de la reprise rend la main avant d'être coupée.
 RESUME_WAIT_S = 20
+CGROUP = Path("/sys/fs/cgroup")
+
+
+def usable_cpus() -> int:
+    """Les CPU entiers que ce processus peut user : ceux de la machine, bornés par le quota de CPU de son
+    cgroup (v2, ou v1 monté sous `cpu/`), qu'os.process_cpu_count() ignore. Au moins un : sous une fraction
+    de CPU, un calcul à la fois avance encore."""
+    cpus = os.process_cpu_count() or 1
+    quota = _cgroup_quota()
+    if quota is None:
+        return cpus
+    return max(1, min(cpus, math.floor(quota)))
+
+
+def _cgroup_quota() -> float | None:
+    """Le quota en CPU, ou rien sans quota, sans cgroup lisible ou devant un fichier qui ne se lit pas."""
+    try:
+        if (CGROUP / "cpu.max").exists():
+            quota, period = (CGROUP / "cpu.max").read_text().split()
+        else:
+            quota = (CGROUP / "cpu" / "cpu.cfs_quota_us").read_text().strip()
+            period = (CGROUP / "cpu" / "cpu.cfs_period_us").read_text().strip()
+        if quota in {"max", "-1"}:
+            return None
+        return int(quota) / int(period)
+    except (OSError, ValueError, ZeroDivisionError):
+        return None
 
 
 class PlanWorker:
     def __init__(self, base: Base) -> None:
         self._base = base
-        self._workers = min(2, os.cpu_count() or 1)
+        self._workers = min(2, usable_cpus())
         # Un travail n'est pris que lorsqu'un processus est libre : attendre sa place n'use ni bail ni essai.
         self._free = asyncio.Semaphore(self._workers)
         self._pool = self._new_pool()
