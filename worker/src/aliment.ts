@@ -304,6 +304,9 @@ export const SYNONYMES: Record<string, string> = {
   'bouquet garni': 'thym frais',
   // Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
   'coeur de celeri': 'celeri branche',
+  // Sans précision, la forme de tous les jours : pas le pain de mie au son, ni l'épi de maïs cuit.
+  'pain de mie': 'pain de mie courant',
+  'mais doux': 'mais doux appertise egoutte',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
