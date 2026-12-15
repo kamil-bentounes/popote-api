@@ -12,7 +12,7 @@ from _commun import CLES_DES_MODELES, DSN, reglages
 from psycopg_pool import PoolClosed
 
 from popote_api.infra.db import FILTRE_DU_POOL, Base, BaseIndisponibleError, ServiceIndisponibleError
-from popote_api.main import create_app
+from popote_api.main import build_routes, create_app
 
 CLE_DE_SYNCHRO = base64.b64encode(bytes(32)).decode()
 
@@ -51,6 +51,7 @@ async def test_ouvrir_et_fermer_sans_pool_ne_fait_rien() -> None:
 async def test_le_demarrage_n_attend_pas_de_connexion_et_l_arret_ferme_les_pools() -> None:
     # Adresse injoignable : si le démarrage attendait une connexion, il échouerait ou tarderait.
     app = create_app(reglages("essai", database_url_internal=DSN, internal_secret="i" * 32))
+    build_routes(app)  # la mesure ne vise que l'attente d'une connexion
     debut = time.monotonic()
     async with app.router.lifespan_context(app):
         assert time.monotonic() - debut < 1

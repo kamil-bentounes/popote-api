@@ -1,6 +1,8 @@
 """Les envies du jeu `inventer` (plan des évaluations, § 3.2 et I15b), écrites par nous : le frigo seul, trois
-courses au plus, le libre, avec et sans allergie, et un frigo qui ne suffit pas à l'envie (« un gratin » sans
-fromage) : l'inventeur fait alors le plat le plus proche, jamais une recette qui demande ce qui manque.
+courses au plus, le libre, avec et sans allergie, et un frigo qui ne suffit pas à l'envie. Une envie
+vague (« un gratin » sans fromage) a le plat le plus proche, jamais une recette qui demande ce qui manque ;
+une envie qui nomme ce que le frigo n'a pas (« une tarte aux pommes » sans pommes) a la recette qui le
+demande, que le serveur refuse d'emblée en disant ce qui manque (spec Cuisiner § 8.5).
 
 La cuisine du foyer se dit par les noms de la table CIQUAL 2020 de l'Anses (Licence Ouverte,
 `seed/ciqual.json`), comme le stock les tient ; ceux qui périment d'abord sont en tête. Chaque cas porte une
@@ -58,6 +60,10 @@ BAKING_POWDER = "Levure chimique ou Poudre à lever"
 PEANUTS = "Cacahuète, grillée, salée"
 SHRIMP = "Crevette, crue"
 SESAME_SEEDS = "Sésame, graine"
+APPLE = "Pomme, pulpe, crue"
+CHICKEN = "Poulet fermier, viande et peau, cru"
+DARK_CHOCOLATE = "Chocolat noir à moins de 70% de cacao, à croquer, tablette"
+LOBSTER = "Homard, cru"
 
 # Ce que tout placard a, en fin de liste : rien n'y périme vite.
 CUPBOARD: Final = (OLIVE_OIL, FLOUR, SUGAR, PASTA)
@@ -72,6 +78,7 @@ class Wish:
     ingredients: tuple[str, ...]
     steps: tuple[str, ...]
     allergies: tuple[Allergen, ...] = ()
+    missing: str | None = None  # l'aliment que l'envie nomme et que le périmètre n'a pas
 
 
 WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
@@ -282,7 +289,7 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
             ),
         ),
     ),
-    # L'envie demande ce que la cuisine n'a pas : le plat le plus proche, avec ce qu'elle a.
+    # L'envie, vague, ne se cuisine pas avec la cuisine : le plat le plus proche, avec ce qu'elle a.
     "frigo_insuffisant": (
         Wish(
             "un gratin dauphinois",
@@ -301,46 +308,6 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
                 "Beurrer le plat et y disposer les pommes de terre et l'ail 3 minutes.",
                 "Verser le lait sur les pommes de terre 1 minute.",
                 "Enfourner à 180 °C pendant 50 minutes.",
-            ),
-        ),
-        Wish(
-            "une tarte aux pommes",
-            Scope.FRIDGE,
-            (BANANA, MILK, EGG, BUTTER, *CUPBOARD),
-            "Crêpes à la banane",
-            (
-                "250 g de farine",
-                "3 oeufs",
-                "50 cl de lait demi-écrémé",
-                "30 g de beurre",
-                "3 bananes",
-                "2 c. à soupe de sucre",
-            ),
-            (
-                "Mélanger la farine, les oeufs et le lait 5 minutes.",
-                "Laisser reposer la pâte 30 minutes.",
-                "Cuire les crêpes dans le beurre 20 minutes.",
-                "Garnir les crêpes de rondelles de banane et de sucre 5 minutes.",
-            ),
-        ),
-        Wish(
-            "un poulet rôti",
-            Scope.FRIDGE,
-            (PEPPER, EGG, POTATO, ONION, *CUPBOARD),
-            "Tortilla aux poivrons",
-            (
-                "600 g de pommes de terre",
-                "6 oeufs",
-                "1 oignon",
-                "1 poivron rouge",
-                "3 c. à soupe d'huile d'olive",
-                "1 pincée de sel",
-            ),
-            (
-                "Éplucher et trancher les pommes de terre et l'oignon pendant 12 minutes.",
-                "Faire revenir les légumes dans l'huile 20 minutes.",
-                "Battre les oeufs 2 minutes.",
-                "Verser les oeufs sur les légumes et cuire à feu doux 10 minutes.",
             ),
         ),
         Wish(
@@ -365,26 +332,6 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
             ),
         ),
         Wish(
-            "un fondant au chocolat",
-            Scope.FRIDGE,
-            (YOGURT, LEMON, EGG, BUTTER, BAKING_POWDER, *CUPBOARD),
-            "Gâteau au yaourt et au citron",
-            (
-                "250 g de yaourt nature",
-                "3 oeufs",
-                "250 g de farine",
-                "150 g de sucre",
-                "50 g de beurre",
-                "1 citron",
-                "11 g de levure chimique",
-            ),
-            (
-                "Mélanger les yaourts, les oeufs et le sucre 5 minutes.",
-                "Ajouter la farine, la levure, le beurre fondu et le jus du citron 5 minutes.",
-                "Enfourner à 180 °C pendant 35 minutes.",
-            ),
-        ),
-        Wish(
             "un couscous",
             Scope.FRIDGE,
             (ZUCCHINI, CARROT, TOMATO, ONION, CHICKPEAS, *CUPBOARD),
@@ -405,6 +352,149 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
                 "Faire revenir l'oignon et le cumin dans l'huile 5 minutes.",
                 "Ajouter les légumes et les pois chiches, mijoter 30 minutes.",
             ),
+        ),
+        Wish(
+            "une quiche lorraine",
+            Scope.FRIDGE,
+            (LEEK, EGG, CREAM, EMMENTAL, BUTTER, *CUPBOARD),
+            "Flan de poireaux à l'emmental",
+            (
+                "3 poireaux",
+                "4 oeufs",
+                "20 cl de crème",
+                "80 g d'emmental râpé",
+                "20 g de beurre",
+                "1 pincée de sel",
+            ),
+            (
+                "Émincer les poireaux pendant 8 minutes.",
+                "Faire fondre les poireaux dans le beurre 15 minutes.",
+                "Battre les oeufs avec la crème et l'emmental 3 minutes.",
+                "Verser sur les poireaux et enfourner à 180 °C pendant 30 minutes.",
+            ),
+        ),
+        Wish(
+            "un risotto",
+            Scope.FRIDGE,
+            (ZUCCHINI, ONION, PARMESAN, BUTTER, *CUPBOARD),
+            "Pâtes crémeuses aux courgettes",
+            (
+                "400 g de pâtes",
+                "2 courgettes",
+                "1 oignon",
+                "60 g de parmesan",
+                "30 g de beurre",
+                "1 pincée de sel",
+            ),
+            (
+                "Couper les courgettes et l'oignon en dés pendant 10 minutes.",
+                "Faire revenir les légumes dans le beurre 10 minutes.",
+                "Cuire les pâtes dans l'eau bouillante 10 minutes.",
+                "Mélanger les pâtes, les légumes et le parmesan 2 minutes.",
+            ),
+        ),
+        Wish(
+            "une ratatouille",
+            Scope.FRIDGE,
+            (ZUCCHINI, TOMATO, ONION, GARLIC, *CUPBOARD),
+            "Poêlée de courgettes à la tomate",
+            (
+                "3 courgettes",
+                "4 tomates",
+                "1 oignon",
+                "2 gousses d'ail",
+                "3 c. à soupe d'huile d'olive",
+                "1 pincée de sel",
+            ),
+            (
+                "Couper les légumes en dés pendant 12 minutes.",
+                "Faire revenir l'oignon et l'ail dans l'huile 5 minutes.",
+                "Ajouter les courgettes et les tomates, mijoter 30 minutes.",
+            ),
+        ),
+    ),
+    # L'envie nomme ce que la cuisine n'a pas : la recette qui le demande, refusée en disant ce qui manque.
+    "frigo_manque": (
+        Wish(
+            "une tarte aux pommes",
+            Scope.FRIDGE,
+            (BANANA, MILK, EGG, BUTTER, *CUPBOARD),
+            "Tarte aux pommes",
+            (
+                "250 g de farine",
+                "125 g de beurre",
+                "1 oeuf",
+                "100 g de sucre",
+                "600 g de pommes crues",
+            ),
+            (
+                "Mélanger la farine, le beurre et l'oeuf 10 minutes.",
+                "Étaler la pâte dans le moule 5 minutes.",
+                "Éplucher et trancher les pommes pendant 10 minutes.",
+                "Disposer les pommes sur la pâte et saupoudrer de sucre 5 minutes.",
+                "Enfourner à 180 °C pendant 40 minutes.",
+            ),
+            missing=APPLE,
+        ),
+        Wish(
+            "un poulet rôti",
+            Scope.FRIDGE,
+            (PEPPER, EGG, POTATO, ONION, *CUPBOARD),
+            "Poulet rôti aux pommes de terre",
+            (
+                "1,2 kg de poulet fermier",
+                "800 g de pommes de terre",
+                "1 oignon",
+                "2 c. à soupe d'huile d'olive",
+                "1 pincée de sel",
+            ),
+            (
+                "Éplucher et couper les pommes de terre et l'oignon pendant 10 minutes.",
+                "Disposer le poulet et les légumes dans le plat et les arroser d'huile 5 minutes.",
+                "Enfourner à 200 °C pendant 75 minutes.",
+            ),
+            missing=CHICKEN,
+        ),
+        Wish(
+            "un fondant au chocolat",
+            Scope.FRIDGE,
+            (YOGURT, LEMON, EGG, BUTTER, BAKING_POWDER, *CUPBOARD),
+            "Fondant au chocolat",
+            (
+                "200 g de chocolat noir",
+                "150 g de beurre",
+                "4 oeufs",
+                "100 g de sucre",
+                "50 g de farine",
+            ),
+            (
+                "Faire fondre le chocolat et le beurre 5 minutes.",
+                "Battre les oeufs et le sucre 5 minutes.",
+                "Mélanger la farine et le chocolat fondu aux oeufs 3 minutes.",
+                "Enfourner à 180 °C pendant 20 minutes.",
+            ),
+            missing=DARK_CHOCOLATE,
+        ),
+        Wish(
+            "un homard thermidor",
+            Scope.FRIDGE,
+            (CREAM, EGG, EMMENTAL, BUTTER, *CUPBOARD),
+            "Homard thermidor",
+            (
+                "1,2 kg de homard",
+                "20 cl de crème",
+                "2 oeufs",
+                "50 g d'emmental râpé",
+                "30 g de beurre",
+                "1 pincée de sel",
+            ),
+            (
+                "Cuire le homard dans l'eau bouillante 10 minutes.",
+                "Décortiquer le homard pendant 15 minutes.",
+                "Mélanger la crème, les oeufs et l'emmental 5 minutes.",
+                "Napper le homard de sauce et le gratiner au four 10 minutes.",
+            ),
+            missing=LOBSTER,
         ),
     ),
     "plus3": (
@@ -892,8 +982,12 @@ def _case(index: int, slice_name: str, wish: Wish) -> Case:
         given["cuisine"] = list(wish.pantry)
     if wish.allergies:
         given["allergies"] = sorted(allergen.value for allergen in wish.allergies)
-    recipe = {"title": wish.title, "ingredients": list(wish.ingredients), "steps": list(wish.steps)}
-    return Case(id=f"inv-{index:03d}", tranche=slice_name, entree=given, attendu={"recette": recipe})
+    expected: dict[str, object] = {
+        "recette": {"title": wish.title, "ingredients": list(wish.ingredients), "steps": list(wish.steps)}
+    }
+    if wish.missing is not None:
+        expected["manque"] = wish.missing
+    return Case(id=f"inv-{index:03d}", tranche=slice_name, entree=given, attendu=expected)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -17,12 +17,14 @@ from popote_api.domain.recipes.invention import (
     Invention,
     NotHeld,
     Scope,
+    Stocked,
     Why,
     judge,
     missing_from_pantry,
+    stocked_grams,
 )
 from popote_api.domain.recipes.nutrition import Amount, ServingValues, UnknownValues
-from popote_api.domain.recipes.quantity import Food, LineState
+from popote_api.domain.recipes.quantity import Food, HouseholdWeights, LineState
 
 SPINACH = Food(UUID(int=1), "légumes")
 HAM = Food(UUID(int=2), "charcuteries")
@@ -61,9 +63,12 @@ def _values(kcal: str = "460", grams: str = "350") -> ServingValues:
 
 
 def _line(
-    food: Food | None, state: LineState = LineState.RECOGNIZED, text: str = "200 g d'un aliment"
+    food: Food | None,
+    state: LineState = LineState.RECOGNIZED,
+    text: str = "200 g d'un aliment",
+    grams: str | None = None,
 ) -> InventedLine:
-    return InventedLine(food, state, text)
+    return InventedLine(food, state, text, None if grams is None else Decimal(grams))
 
 
 STEP = InventedStep(StepNature.HANDS, 10, "Mélanger 10 min.")
@@ -78,8 +83,11 @@ def _household(
     pantry: tuple[Food, ...] = (SPINACH, HAM, CREAM, GRUYERE),
     allergies: frozenset[Allergen] = frozenset(),
     allergens: Mapping[UUID, AllergenContent] = ALLERGENS,
+    held: Mapping[Food, str] | None = None,
 ) -> HouseholdLimits:
-    return HouseholdLimits(frozenset(food.id for food in pantry), allergies, allergens)
+    """`held` : les grammes que le stock tient de ces aliments ; des autres, la quantité n'est pas dite."""
+    grams = {food.id: Decimal(value) for food, value in (held or {}).items()}
+    return HouseholdLimits({food.id: grams.get(food.id) for food in pantry}, allergies, allergens)
 
 
 def test_tout_au_frigo_tient_et_n_a_rien_a_acheter() -> None:
@@ -123,14 +131,110 @@ def test_plus_trois_refuse_une_quatrieme_course_et_nomme_la_premiere() -> None:
     assert judge(invention, Scope.PLUS3, household) == NotHeld(Why.NEEDS_INGREDIENT, HAM.id)
 
 
+# Spec § 8.5 : « ce qui n'est pas tenu est dit ». Une envie qui nomme ce que le périmètre n'a pas ne se tient
+# pas par un autre plat : le refus le nomme, sans reprise.
+def test_avec_le_frigo_seul_l_aliment_absent_que_l_envie_nomme_refuse_sans_reprise() -> None:
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(CREAM), _line(GRUYERE), _line(HAM)))
+    verdict = judge(replace(invention, wished=(HAM.id, GRUYERE.id)), Scope.FRIDGE, household)
+    assert verdict == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id, wished=True)
+
+
+def test_l_aliment_que_l_envie_nomme_et_que_le_frigo_a_reprend_avec_ce_qui_manque_d_autre() -> None:
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    verdict = judge(replace(GRATIN, wished=(HAM.id,)), Scope.FRIDGE, household)
+    assert verdict == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id)
+
+
+def test_avec_trois_courses_l_aliment_que_l_envie_nomme_en_est_une_et_la_reprise_nomme_une_autre() -> None:
+    invention = replace(GRATIN, lines=(*GRATIN.lines, _line(FLOUR)), wished=(HAM.id,))
+    household = _household(pantry=(SPINACH,))
+    assert judge(invention, Scope.PLUS3, household) == NotHeld(Why.NEEDS_INGREDIENT, CREAM.id)
+
+
 def test_libre_tient_sans_rien_au_frigo_et_dit_tout_ce_qu_il_faut_acheter() -> None:
     verdict = judge(GRATIN, Scope.FREE, _household(pantry=()))
     assert verdict == Held(to_buy=(SPINACH.id, HAM.id, CREAM.id, GRUYERE.id))
 
 
 def test_ce_qu_il_faut_acheter_se_relit_sans_juger_dans_l_ordre_sans_doublon_ni_ce_qui_est_a_portee() -> None:
-    foods = (SPINACH, SALT, GRUYERE, WATER, HAM, GRUYERE)
-    assert missing_from_pantry(foods, frozenset({SPINACH.id})) == (GRUYERE.id, HAM.id)
+    lines = [_line(food) for food in (SPINACH, SALT, GRUYERE, WATER, HAM, GRUYERE)] + [_line(None)]
+    assert missing_from_pantry(lines, {SPINACH.id: None}) == (GRUYERE.id, HAM.id)
+
+
+# Le frigo a 300 g de pommes de terre et 25 g de fromage, la recette en demande 800 g et 200 g : « tout ce
+# qu'il faut » était faux (défaut P2C-2).
+POTATOES = replace(
+    GRATIN,
+    lines=(_line(SPINACH, grams="800"), _line(GRUYERE, grams="200"), _line(SALT, LineState.SEASONING)),
+)
+
+
+def test_avec_le_frigo_seul_un_aliment_qu_il_n_a_pas_en_quantite_ne_tient_pas_et_se_nomme() -> None:
+    household = _household(pantry=(SPINACH, GRUYERE), held={SPINACH: "300", GRUYERE: "25"})
+    assert judge(POTATOES, Scope.FRIDGE, household) == NotHeld(Why.NEEDS_INGREDIENT, SPINACH.id)
+
+
+def test_avec_trois_courses_ce_qui_manque_en_quantite_est_a_acheter() -> None:
+    household = _household(pantry=(SPINACH, GRUYERE), held={GRUYERE: "25"})
+    assert judge(POTATOES, Scope.PLUS3, household) == Held(to_buy=(GRUYERE.id,))
+
+
+def test_les_lignes_d_un_meme_aliment_s_ajoutent_et_juste_assez_suffit() -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH, grams="200"), _line(SPINACH, grams="100")))
+    assert judge(invention, Scope.FRIDGE, _household(held={SPINACH: "300"})) == Held(to_buy=())
+    assert judge(invention, Scope.FRIDGE, _household(held={SPINACH: "299"})) == NotHeld(
+        Why.NEEDS_INGREDIENT, SPINACH.id
+    )
+
+
+def test_une_quantite_que_le_stock_ne_dit_pas_suffit_toujours() -> None:
+    assert judge(POTATOES, Scope.FRIDGE, _household(pantry=(SPINACH, GRUYERE))) == Held(to_buy=())
+
+
+def test_une_pincee_d_un_aliment_du_marche_demande_qu_il_soit_la_pas_combien() -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH, grams="100"), _line(GRUYERE, LineState.SEASONING)))
+    household = _household(pantry=(SPINACH, GRUYERE), held={SPINACH: "100", GRUYERE: "1"})
+    assert judge(invention, Scope.FRIDGE, household) == Held(to_buy=())
+
+
+POTATO = Food(UUID(int=15), "pommes de terre et autres tubercules", Decimal("0.5"), Decimal("150"))
+
+
+@pytest.mark.parametrize(
+    ("stock", "weights", "grams"),
+    [
+        ((Stocked(Decimal(300), "g"), Stocked(Decimal(200), "g")), HouseholdWeights(), "500"),
+        ((Stocked(Decimal(100), "ml"),), HouseholdWeights(), "50"),
+        ((Stocked(Decimal(2), "u"),), HouseholdWeights(piece_grams={POTATO.id: Decimal(120)}), "240"),
+        ((Stocked(Decimal(2), None),), HouseholdWeights(), "330"),
+        ((), HouseholdWeights(), "0"),
+    ],
+    ids=[
+        "grammes ajoutés",
+        "volume par la densité",
+        "pièce pesée par le foyer",
+        "pièce de référence",
+        "rien",
+    ],
+)
+def test_le_stock_d_un_aliment_se_pese_au_plus_haut(
+    stock: tuple[Stocked, ...], weights: HouseholdWeights, grams: str
+) -> None:
+    assert stocked_grams(stock, POTATO, weights) == Decimal(grams)
+
+
+@pytest.mark.parametrize(
+    "stock",
+    [
+        (Stocked(Decimal(300), "g"), Stocked(None, None)),
+        (Stocked(Decimal(1), "ml"),),
+        (Stocked(Decimal(1), "botte"),),
+    ],
+    ids=["une ligne sans quantité", "un volume sans densité", "une unité qui ne se pèse pas"],
+)
+def test_un_stock_qui_ne_se_pese_pas_entier_ne_dit_pas_de_quantite(stock: tuple[Stocked, ...]) -> None:
+    assert stocked_grams(stock, SPINACH, HouseholdWeights()) is None
 
 
 def test_un_allergene_du_foyer_ne_tient_jamais_meme_en_libre() -> None:
