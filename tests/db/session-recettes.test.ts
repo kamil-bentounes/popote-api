@@ -231,7 +231,7 @@ describe('0335 · retenir une recette', () => {
       { p_op: null, p_session: session, p_recipe: recipe, p_servings: 2 })).toEqual({ status: 'parametre_invalide' })
   })
 
-  it('tient la recette : sa suppression attend, puis la voit cuisinée', async () => {
+  it('tient la recette : sa suppression attend, puis la voit au menu', async () => {
     const session = await newSession()
     const recipe = await addRecipe(cook.householdId)
     const first = await connexion()
@@ -247,7 +247,7 @@ describe('0335 · retenir une recette', () => {
       expect(removal.fini, 'la suppression attend la recette retenue').toBe(false)
       await first.query('commit')
 
-      expect((await removal.p).rows[0].r).toEqual({ status: 'deja_cuisinee' })
+      expect((await removal.p).rows[0].r).toEqual({ status: 'au_menu' })
       await second.query('commit')
     } finally {
       await first.end()

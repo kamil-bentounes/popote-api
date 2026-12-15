@@ -144,6 +144,11 @@ REFUSALS: Final[dict[str, Probleme]] = {
         "Cette recette a déjà été cuisinée : « Plus jamais » la retire de ta liste sans effacer ce que tu en "
         "as fait.",
     ),
+    "au_menu": Probleme(
+        409,
+        "recette_au_menu",
+        "Cette recette est au menu d'une session qui n'a pas commencé : retire-la du menu, puis supprime-la.",
+    ),
 }
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
@@ -475,11 +480,13 @@ async def set_recipe_preference(
     operation_id="delete_recipe",
     summary="Supprimer une recette du foyer",
     description=(
-        "Seulement une recette du foyer que rien n'a cuisinée : ni session de cuisine, ni portion, ni cycle "
-        'ne la nomme. `If-Match: "v<version>"` porte la `version` lue sur la fiche ; version périmée : '
-        "`412`. `403 recette_du_catalogue` pour une recette du catalogue ; `409 recette_deja_cuisinee` "
-        "sinon (« Plus jamais » la retire de la liste). Une copie supprimée rend la recette du catalogue "
-        "qu'elle remplaçait. Rejouer rend `404`."
+        "Seulement une recette du foyer que rien n'a cuisinée : ni session lancée qui l'avait au menu au "
+        "départ, ni portion, ni cycle ne la nomme ; une session annulée ou un menu dont elle a été retirée "
+        'avant le départ ne la retient pas. `If-Match: "v<version>"` porte la `version` lue sur la fiche ; '
+        "version périmée : `412`. `403 recette_du_catalogue` pour une recette du catalogue ; "
+        "`409 recette_deja_cuisinee` si elle a été cuisinée (« Plus jamais » la retire de la liste) ; "
+        "`409 recette_au_menu` si elle est au menu d'une session qui n'a pas commencé (la retirer du menu "
+        "d'abord). Une copie supprimée rend la recette du catalogue qu'elle remplaçait. Rejouer rend `404`."
     ),
     status_code=204,
     response_class=Response,

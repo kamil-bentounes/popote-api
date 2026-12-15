@@ -1,8 +1,10 @@
 /**
- * Ce que la migration 0333 doit tenir : `cuisiner_supprime_une_recette` ne supprime qu'une recette du foyer que rien
- * n'a cuisinée (spec § 7.2, K4). Une session de cuisine, une portion ou un cycle de l'ancienne appli qui la nomme la
- * garde : « Plus jamais » la retire de la liste à la place. Comme toute écriture d'une recette du foyer, elle porte la
- * version lue.
+ * Ce que les migrations 0333 et 0832 doivent tenir : `cuisiner_supprime_une_recette` ne supprime qu'une recette du
+ * foyer que rien n'a cuisinée (spec § 7.2, K4). Une session lancée qui l'avait au départ, une portion ou un cycle de
+ * l'ancienne appli qui la nomme la garde : « Plus jamais » la retire de la liste à la place. Au menu d'une session qui
+ * n'a pas commencé, elle est gardée aussi, et le refus le dit (`au_menu`). Une session annulée, ou un menu dont elle a
+ * été retirée avant le départ, ne la retient pas. Comme toute écriture d'une recette du foyer, elle porte la version
+ * lue.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -43,6 +45,26 @@ async function call(actor: Actor, recipe: string | null, version: number | null)
 
 async function remove(actor: Actor, recipe: string) {
   return (await call(actor, recipe, await versionOf(recipe))).status
+}
+
+async function sessionNaming(recipe: string, droppedAt: Date | null) {
+  const { rows } = await owner.query(
+    `insert into public.cook_session (id, household_id, target_servings, created_on)
+     values (gen_random_uuid(), $1, 4, current_date) returning id`, [cook.householdId])
+  sessions.push(rows[0].id)
+  await owner.query(
+    `insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position, dropped_at)
+     values ($1, $2, 'banc 0333', 4, 0, $3)`, [rows[0].id, recipe, droppedAt])
+  return rows[0].id as string
+}
+
+async function startCooking(session: string) {
+  await owner.query(`update public.cook_session set state = 'ready' where id = $1`, [session])
+  await owner.query(`update public.cook_session set state = 'cooking', started_at = now() where id = $1`, [session])
+}
+
+async function stopCooking(session: string) {
+  await owner.query(`update public.cook_session set state = 'stopped' where id = $1`, [session])
 }
 
 async function exists(recipe: string) {
@@ -98,19 +120,56 @@ describe('0333 · supprimer une recette', () => {
     expect(await exists(catalogue)).toBe(true)
   })
 
-  it('garde une recette qu’une session de cuisine nomme, même retirée du menu ou annulée', async () => {
+  it('supprime une recette qu’une session annulée nommait : la session garde son titre', async () => {
     const recipe = await addRecipe(cook.householdId)
-    const { rows } = await owner.query(
-      `insert into public.cook_session (id, household_id, target_servings, created_on)
-       values (gen_random_uuid(), $1, 4, current_date) returning id`, [cook.householdId])
-    sessions.push(rows[0].id)
-    await owner.query(
-      `insert into public.cook_session_recipe (session_id, recipe_id, servings, position, dropped_at)
-       values ($1, $2, 4, 0, now())`, [rows[0].id, recipe])
-    await owner.query(`update public.cook_session set state = 'cancelled' where id = $1`, [rows[0].id])
+    const session = await sessionNaming(recipe, null)
+    await owner.query(`update public.cook_session set state = 'cancelled' where id = $1`, [session])
 
-    expect(await remove(cook, recipe)).toBe('deja_cuisinee')
-    expect(await exists(recipe)).toBe(true)
+    expect(await remove(cook, recipe)).toBe('ok')
+
+    expect(await exists(recipe)).toBe(false)
+    const { rows } = await owner.query(
+      'select title_copy from public.cook_session_recipe where session_id = $1 and recipe_id = $2', [session, recipe])
+    expect(rows).toEqual([{ title_copy: 'banc 0333' }])
+  })
+
+  it('supprime une recette retirée du menu avant que la cuisine commence', async () => {
+    const recipe = await addRecipe(cook.householdId)
+    const session = await sessionNaming(recipe, new Date(Date.now() - 60_000))
+    await startCooking(session)
+    await stopCooking(session)
+
+    expect(await remove(cook, recipe)).toBe('ok')
+    expect(await exists(recipe)).toBe(false)
+  })
+
+  it('garde une recette au menu d’une session qui n’a pas commencé, et le dit', async () => {
+    for (const state of ['menu', 'shopping', 'ready']) {
+      const recipe = await addRecipe(cook.householdId)
+      const session = await sessionNaming(recipe, null)
+      if (state !== 'menu') await owner.query('update public.cook_session set state = $2 where id = $1', [session, state])
+
+      expect(await remove(cook, recipe), state).toBe('au_menu')
+      expect(await exists(recipe)).toBe(true)
+    }
+  })
+
+  it('garde une recette qu’une session a cuisinée, même retirée en cours de cuisine', async () => {
+    const kept = await addRecipe(cook.householdId)
+    const dropped = await addRecipe(cook.householdId)
+    const session = await sessionNaming(kept, null)
+    await owner.query(
+      `insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)
+       values ($1, $2, 'banc 0333', 4, 1)`, [session, dropped])
+    await startCooking(session)
+    await owner.query(
+      'update public.cook_session_recipe set dropped_at = now() where session_id = $1 and recipe_id = $2',
+      [session, dropped])
+    await stopCooking(session)
+
+    expect(await remove(cook, kept)).toBe('deja_cuisinee')
+    expect(await remove(cook, dropped)).toBe('deja_cuisinee')
+    expect(await exists(kept) && await exists(dropped)).toBe(true)
   })
 
   it('garde une recette qu’une portion nomme', async () => {
