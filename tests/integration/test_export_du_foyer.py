@@ -7,6 +7,7 @@ que la personne lit elle-même, moins ce qu'un foyer étranger ou ami lit aussi 
 partagées, la session rejointe). Données inventées.
 """
 
+import itertools
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from test_quitter_le_foyer_sql import quitte
 
 from popote_api.domain.export_registry import HOUSEHOLD_TABLES
 from popote_api.infra.db import Base
+from popote_api.security.debit import Debit
 
 pytestmark = pytest.mark.integration
 
@@ -37,7 +39,8 @@ SECTIONS_DU_FOYER = [f"foyer.{table}" for table in HOUSEHOLD_TABLES]
 # Ce que la section d'une table ajoute ou retire aux colonnes que la personne lit dans l'appli.
 AJOUTS = {"nutrition_target": {"effective_on"}}
 OPERATION_CACHEE = "Historique de Sam"
-MASQUEES = {"foyer_ami": {"jeton"}}
+# `hands_free_device` : une session de connexion, peut-être celle de l'autre membre.
+MASQUEES = {"foyer_ami": {"jeton"}, "cook_session": {"hands_free_device"}}
 # Les liens entre deux foyers : l'ami les lit aussi, ils sont à chacun des deux.
 ENTRE_FOYERS = {"foyer_ami", "session_convive"}
 
@@ -66,7 +69,11 @@ class Monde:
 
 @pytest.fixture
 def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
-    return client_de(application_de_test(base, monkeypatch))
+    app = application_de_test(base, monkeypatch)
+    # Lire chaque section d'un foyer rempli partout passe les 120 lectures par minute d'une personne : son
+    # horloge avance d'une seconde à chaque lecture, comme pour un client qui attend le `Retry-After`.
+    app.state.debit = Debit(itertools.count().__next__)
+    return client_de(app)
 
 
 @pytest.fixture
@@ -99,6 +106,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         )
     seme_les_recettes(fabrique, sam, dehors, ami)
     seme_les_sessions(admin, sam, ami)
+    seme_la_cuisine(admin, sam.foyer_id, dehors.foyer_id, ami.foyer_id)
     seme_la_banque(admin, sam)
     # L'historique bancaire d'avant la mise en place : dans le foyer, mais que la RLS cache à ses membres.
     for etat, libelle in [("history", OPERATION_CACHEE), ("proposed", "Carte de Sam")]:
@@ -141,11 +149,11 @@ def seme_les_recettes(fabrique: Fabrique, sam: Personne, dehors: Personne, ami: 
         for (recette,) in admin.execute(
             "select id from public.recipe where owner_household_id = %s", (foyer,)
         ).fetchall():
-            admin.execute(
+            ingredient = admin.execute(
                 "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text)"
-                " values (%s, 1, '2 oignons')",
+                " values (%s, 1, '2 oignons') returning id",
                 (recette,),
-            )
+            ).fetchall()[0][0]
             etapes = [
                 admin.execute(
                     "insert into public.recipe_step (recipe_id, ordinal, text)"
@@ -156,6 +164,10 @@ def seme_les_recettes(fabrique: Fabrique, sam: Personne, dehors: Personne, ami: 
             ]
             admin.execute(
                 "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s)", etapes
+            )
+            admin.execute(
+                "insert into public.recipe_step_ingredient (step_id, ingredient_id) values (%s, %s)",
+                (etapes[0], ingredient),
             )
             admin.execute(
                 "insert into public.recipe_nutrition"
@@ -187,6 +199,27 @@ def seme_les_sessions(admin: psycopg.Connection[Ligne], sam: Personne, ami: Pers
                     (cycle[0], sam.foyer_id),
                 )
             admin.execute("update public.session_convive set rejoint_le = now() where cycle_id = %s", cycle)
+
+
+def seme_la_cuisine(admin: psycopg.Connection[Ligne], *foyers: UUID) -> None:
+    """Dans chaque foyer, une session de cuisine avec une pause, et une ligne de courses. La pause a une clé
+    datée, à la microseconde près."""
+    for foyer in foyers:
+        session = admin.execute(
+            "insert into public.cook_session (id, household_id, target_servings, created_on)"
+            " values (gen_random_uuid(), %s, 4, '2026-11-02') returning id",
+            (foyer,),
+        ).fetchall()[0][0]
+        admin.execute(
+            "insert into public.cook_pause (session_id, from_at, to_at)"
+            " values (%s, '2026-11-02 18:30:00.123456+00', '2026-11-02 18:45:00+00')",
+            (session,),
+        )
+        admin.execute(
+            "insert into public.shopping_line (household_id, line_key, label)"
+            " values (%s, 'label:sel', 'Sel')",
+            (foyer,),
+        )
 
 
 def seme_la_banque(admin: psycopg.Connection[Ligne], sam: Personne) -> None:
@@ -244,9 +277,10 @@ def colonnes_lisibles(admin: psycopg.Connection[Ligne], table: str) -> set[str]:
 
 
 def cles_lues_par(admin: psycopg.Connection[Ligne], personne: UUID, table: str) -> set[tuple[str, ...]]:
-    """Les clés primaires des lignes de `table` que la personne lit elle-même, sous sa RLS."""
+    """Les clés primaires des lignes de `table` que la personne lit elle-même, sous sa RLS, écrites comme
+    dans la section (en JSON : un instant y a la forme ISO)."""
     colonnes = sql.SQL(", ").join(
-        sql.SQL("{}::text").format(sql.Identifier(c)) for c in cle_primaire(admin, table)
+        sql.SQL("to_jsonb({}) #>> '{{}}'").format(sql.Identifier(c)) for c in cle_primaire(admin, table)
     )
     with admin.transaction():
         en_tant_que(admin, personne)
@@ -316,7 +350,7 @@ async def test_chaque_table_du_foyer_sort_entiere_et_rien_d_ailleurs(
         "versement_epargne", "poche_epargne", "foyer_ami", "budget_operation", "recipe_ingredient",
         "recipe_step", "recipe_step_dependency", "recipe_nutrition", "cycle", "session_task",
         "session_convive", "budget_bank_connection", "budget_bank_read", "budget_bank_account",
-        "budget_balance",
+        "budget_balance", "recipe_step_ingredient", "cook_session", "cook_pause", "shopping_line",
     } <= remplies  # fmt: skip
 
 
@@ -576,7 +610,7 @@ LISIBLE = f"{SOUS_RLS} grant select on public.essai_export to authenticated"
         (LISIBLE, ", p_hidden_columns => '{absente}'", psycopg.errors.UndefinedColumn),
         (LISIBLE, ", p_hidden_columns => '{id}'", psycopg.errors.InvalidParameterValue),
         (LISIBLE, ", p_extra_fields => '1'", psycopg.errors.UndefinedFunction),
-        (LISIBLE.replace("id int", "id timestamptz"), "", psycopg.errors.DatatypeMismatch),
+        (LISIBLE.replace("id int", "id date"), "", psycopg.errors.DatatypeMismatch),
     ],
 )  # fmt: skip
 def test_l_inscription_refuse_une_table_qu_elle_ne_saurait_pas_lire(

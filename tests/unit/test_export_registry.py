@@ -55,10 +55,23 @@ def test_une_exception_dit_pourquoi(reason: str) -> None:
         ("public.foyer_ami", HouseholdContent.FRIEND_HOUSEHOLDS),
         ("public.revenu", HouseholdContent.BUDGET),
         ("public.depense_part", HouseholdContent.BUDGET),
+        ("public.cook_session", HouseholdContent.COOKING),
+        ("public.cook_pause", HouseholdContent.COOKING),
+        ("public.shopping_line", HouseholdContent.SHOPPING),
+        ("public.recipe_step_ingredient", HouseholdContent.RECIPES),
     ],
 )
 def test_les_tables_nommees_par_le_plan_sont_ou_il_les_range(table: str, content: object) -> None:
     assert EXPORT_REGISTRY[table] == content
+
+
+def test_aucune_exception_ne_renvoie_a_export_my_data() -> None:
+    """Le téléchargement ne lit pas `export_my_data` (0253) : ce qu'elle « sert » ne sort nulle part."""
+    assert [
+        table
+        for table, source in EXPORT_REGISTRY.items()
+        if isinstance(source, NotExported) and "export_my_data" in source.reason
+    ] == []
 
 
 def test_tout_le_budget_est_au_foyer_sauf_ses_secrets_et_le_perso() -> None:
