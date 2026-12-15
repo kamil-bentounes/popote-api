@@ -20984,6 +20984,47 @@
         "title": "PersonalFact",
         "type": "object"
       },
+      "PersonneDuVirement": {
+        "properties": {
+          "color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sa couleur dans le foyer ; nulle pour une place sans personne.",
+            "title": "Color Slot"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom ; nul si la place n'a jamais été nommée.",
+            "title": "First Name"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "first_name",
+          "is_me",
+          "color_slot"
+        ],
+        "title": "PersonneDuVirement",
+        "type": "object"
+      },
       "PersonneNommee": {
         "properties": {
           "first_name": {
@@ -21129,6 +21170,20 @@
       },
       "Place": {
         "properties": {
+          "color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de sa personne dans le foyer ; nulle pour une place sans personne.",
+            "title": "Color Slot"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -21188,6 +21243,7 @@
           "slot",
           "display_name",
           "is_me",
+          "color_slot",
           "linked",
           "income",
           "income_confirmed",
@@ -35444,7 +35500,7 @@
             "type": "string"
           },
           "person": {
-            "$ref": "#/components/schemas/PersonneNommee"
+            "$ref": "#/components/schemas/PersonneDuVirement"
           },
           "received": {
             "$ref": "#/components/schemas/Montant"
@@ -35466,6 +35522,14 @@
             "format": "uuid",
             "title": "Seat Id",
             "type": "string"
+          },
+          "shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux virements de ce mois, selon le partage : le manque entier de chaque charge, déjà compté dans `amount`.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "Shortfalls",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -35510,6 +35574,7 @@
           "month",
           "person",
           "amount",
+          "shortfalls",
           "state",
           "tied_credits",
           "announced_at",

@@ -1,7 +1,7 @@
 """La lecture de l'état du Budget (migration 0169) : virements, accord, pause, tuile, ouverture du mois."""
 
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from _budget_etat import (
@@ -51,6 +51,59 @@ def test_les_virements_disent_leur_etat_la_personne_d_abord(duo: Foyers) -> None
     ]
     assert all(t["forecast"] is False and t["calendar"] == "open" for t in sam["transfers"])
     assert etat(duo, duo.sam, LE_6_NOVEMBRE)["transfers"][0]["state"] == "late"
+
+
+def test_chaque_virement_porte_la_couleur_choisie_par_sa_personne(duo: Foyers) -> None:
+    # Les couleurs du foyer ne suivent ni la place du budget ni « moi » : Sam a pris la 3, Léa la 1.
+    duo.admin.execute("update public.user_profile set color_slot = 3 where id = %s", (duo.sam,))
+    duo.admin.execute("update public.user_profile set color_slot = 1 where id = %s", (duo.lea,))
+    commence_en_novembre(duo)
+    transferts = etat(duo, duo.lea, LE_3_NOVEMBRE)["transfers"]
+    assert [(t["person"]["is_me"], t["person"]["color_slot"]) for t in transferts] == [(True, 1), (False, 3)]
+
+
+def test_la_place_sans_personne_n_a_pas_de_couleur(fabrique: Fabrique) -> None:
+    duo = sam_et_la_place_de_lea(fabrique)
+    pose_le_budget(duo, OCTOBRE_15)
+    prepare(duo, "2026-11-01", LE_29_OCTOBRE)
+    ouvre(duo, "2026-11-01", LE_1ER_NOVEMBRE)
+    assert [t["person"]["color_slot"] is None for t in etat(duo, duo.sam, LE_3_NOVEMBRE)["transfers"]] == [
+        False,
+        True,
+    ]
+
+
+def test_les_virements_du_mois_d_echeance_disent_ce_que_la_charge_posee_en_cours_de_cycle_y_ajoute(
+    duo: Foyers,
+) -> None:
+    # La copropriété (240 € par trimestre, échéance en janvier) n'a que décembre et janvier pour se garder :
+    # il lui manquera 80 €, ajoutés aux virements de janvier (budget § 4, « Gardé pour plus tard »).
+    pose_et_accepte(duo, NOVEMBRE_15, NOVEMBRE_20)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    copropriete = [
+        {
+            "charge_id": str(charge_7(duo)),
+            "label": "Charge 7",
+            "amount": {"amount_cents": 8000, "currency": "EUR"},
+        }
+    ]
+    prevu = etat(duo, duo.sam, "2026-12-10 10:00:00+01")
+    assert [t["shortfalls"] for t in prevu["transfers"]] == [[], []]
+    assert [(t["forecast"], t["shortfalls"]) for t in prevu["next_transfers"]] == [(True, copropriete)] * 2
+    prepare(duo, "2027-01-01", "2026-12-29 00:00:00+01")
+    prepares = etat(duo, duo.lea, "2026-12-29 08:00:00+01")
+    assert [(t["forecast"], t["shortfalls"]) for t in prepares["next_transfers"]] == [
+        (False, copropriete)
+    ] * 2
+
+
+def charge_7(duo: Foyers) -> UUID:
+    ligne = duo.admin.execute(
+        "select id from public.budget_charge where household_id = %s and label = 'Charge 7'", (duo.a,)
+    ).fetchone()
+    assert ligne is not None
+    return ligne[0]  # type: ignore[no-any-return]
 
 
 def test_un_virement_annonce_recu_ou_recu_en_partie(duo: Foyers) -> None:

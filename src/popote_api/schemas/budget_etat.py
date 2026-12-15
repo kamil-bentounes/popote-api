@@ -213,6 +213,12 @@ class CreditADepartager(Sortie):
     )
 
 
+class PersonneDuVirement(PersonneNommee):
+    color_slot: int | None = Field(
+        ge=1, le=6, description="Sa couleur dans le foyer ; nulle pour une place sans personne."
+    )
+
+
 class Virement(Sortie):
     id: UUID | None = Field(description="Nul tant que le virement n'est qu'une prévision.")
     version: int | None
@@ -222,8 +228,14 @@ class Virement(Sortie):
     forecast: bool = Field(description="Vrai avant le 29 : le montant est recalculé si le budget change.")
     calendar: Literal["forecast", "prepared", "open"]
     month: Mois
-    person: PersonneNommee
+    person: PersonneDuVirement
     amount: Montant
+    shortfalls: list[ManqueDEcheance] = Field(
+        description=(
+            "Ce que les charges posées en cours de cycle ajoutent aux virements de ce mois, selon le"
+            " partage : le manque entier de chaque charge, déjà compté dans `amount`."
+        )
+    )
     state: EtatDuVirement
     tied_credits: list[CreditADepartager] = Field(
         description=(
