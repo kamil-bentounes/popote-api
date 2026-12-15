@@ -461,9 +461,10 @@ describe('le frigo en une lecture : public.frigo_etat (§ 8)', () => {
       await desParts(3, { due_on: '2027-02-01', location: 'congelateur' })
       const { fridge, freezer, pantry } = (await frigo())!.places
       expect(fridge.dishes).toEqual([{ dish_id: PLAT_1, short_name: 'Lasagnes', image_id: recetteEnPhoto, portions: 3,
-        to_discard: 1, urgency: { code: 'to_discard', since: AUJOURDHUI }, take_out: null }])
+        to_discard: 1, urgency: { code: 'to_discard', since: AUJOURDHUI }, take_out: null, cooked_on: '2026-11-14' }])
       expect(freezer.dishes).toEqual([{ dish_id: PLAT_1, short_name: 'Lasagnes', image_id: null, portions: 3,
-        to_discard: 0, urgency: { code: 'freezer_until', until: '2027-02-01' }, take_out: null }])
+        to_discard: 0, urgency: { code: 'freezer_until', until: '2027-02-01' }, take_out: null,
+        cooked_on: '2026-11-14' }])
       expect(pantry).toEqual({ products: [] })
     }))
 
@@ -557,11 +558,12 @@ describe('la fiche d’un plat : public.plat_detail (§ 9)', () => {
             urgency: { code: 'days_left', days: 3 },
             planned_on: { day: '2026-11-17', meal: 'dinner', person_id: lea,
               slot_version: await versionDeLaCase(caseDuRepas) },
+            cooked_on: '2026-11-14',
             allowed: { eat: true, freeze: 'yes', take_out: false, discard: true, correct: true, remove: true,
               ate_expired: false } },
           { portion_id: congelee, version: await versionDeLaPart(congelee), for_person_id: null, grams: 400, kcal: 480,
             protein_g: 31, place: 'freezer', state: 'freezer', due_on: '2027-02-01',
-            urgency: { code: 'freezer_until', until: '2027-02-01' }, planned_on: null,
+            urgency: { code: 'freezer_until', until: '2027-02-01' }, planned_on: null, cooked_on: '2026-11-13',
             allowed: { eat: true, freeze: 'no', take_out: true, discard: true, correct: true, remove: true,
               ate_expired: false } },
         ] })
