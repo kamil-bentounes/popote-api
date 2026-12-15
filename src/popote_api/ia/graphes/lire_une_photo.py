@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
-from popote_api.ia.adaptateurs.base import Block, Image, Message, Role, Text
+from popote_api.ia.adaptateurs.base import Image, Message, Role, Text
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
 from popote_api.infra.photos import PreparedPhoto
 from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind
@@ -36,6 +36,11 @@ JPEG: Final = "image/jpeg"
 PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "ranger" / "photo.v1.md"
 
 
+def photo_message(photos: tuple[PreparedPhoto, ...], kind: PhotoKind) -> Message:
+    """Le genre puis les photos : la route et les évaluations (`ia.evals.image`) envoient le même."""
+    return Message(Role.USER, (Text(KIND_TEXTS[kind]), *(Image(photo.jpeg, JPEG) for photo in photos)))
+
+
 @dataclass(frozen=True, slots=True)
 class PhotoReader:
     """Le lecteur de `POST /stock-photo-recaps` (`api.recapitulatif.StockPhotoReader`)."""
@@ -53,7 +58,6 @@ class PhotoReader:
         recap_id: UUID,
         member_names: tuple[str, ...],
     ) -> PhotoDraft | Unavailable | None:
-        blocks: tuple[Block, ...] = (Text(KIND_TEXTS[kind]), *(Image(photo.jpeg, JPEG) for photo in photos))
         request = Request(
             graph=GRAPH,
             node=NODE,
@@ -62,7 +66,7 @@ class PhotoReader:
             person_id=person_id,
             turn_id=recap_id,
             system=self.system,
-            messages=(Message(Role.USER, blocks),),
+            messages=(photo_message(photos, kind),),
             member_names=member_names,
         )
         match await self.router.structure(request, PhotoDraft):
