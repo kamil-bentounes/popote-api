@@ -9,6 +9,8 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    le four) : c'est l'instance. Une étape de nature inconnue (« je ne sais pas » d'une recette du foyer) y
    entre comme un geste des mains, qui retient un cuisinier. Une étape du four sans température prend celle
    que sa recette a donnée au four plus tôt (« Enfournez » après « Préchauffez à 200 °C » cuit à 200 °C).
+   L'étape « Préchauffez » elle-même ne cuit rien et personne ne la sort : le plan pose son propre
+   préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait.
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt. Un préchauffage
    règle le four pour le premier plat qui commence après lui, à 10 °C près (`validate` le juge) : le
    générateur le pose avec le premier plat qui l'attend, au plus tard avant lui, pour qu'un plat d'une

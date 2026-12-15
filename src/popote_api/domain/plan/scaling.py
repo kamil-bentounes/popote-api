@@ -26,6 +26,8 @@ PREHEAT_MINUTES: Final = 5
 TEMPERATURE_GROUP_GAP: Final = 10
 _GESTURE_MINUTES: Final = 1
 _TAKEN_OUT_OF: Final = frozenset({OVEN, "air_fryer", "micro_ondes"})
+# Le verbe du référentiel des durées qui règle le four : le plan pose lui-même ce préchauffage.
+_PREHEAT_GESTURE: Final = "préchauffer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,9 +161,16 @@ def _add_recipe(
         return f"{recipe.id}:{rank}"
 
     decimal_factor = Decimal(factor.numerator) / Decimal(factor.denominator)
+    written: dict[int, tuple[int, ...]] = {}
+    previous: int | None = None
+    for recipe_step in recipe.steps:
+        written[recipe_step.rank] = recipe_step.depends_on or (() if previous is None else (previous,))
+        previous = recipe_step.rank
+    # « Préchauffez le four » ne cuit rien : le plan préchauffe pour le plat, et ce qui suivait l'étape
+    # n'attend que ce qu'elle attendait.
+    preheats = {recipe_step.rank for recipe_step in recipe.steps if _is_preheat(recipe_step)}
     parents: dict[int, tuple[int, ...]] = {}
     incoming: dict[int, Link] = {}
-    previous: int | None = None
     # Le four reste à la température que la recette lui a donnée : « Enfournez » après « Préchauffez à
     # 200 °C » cuit à 200 °C.
     oven_temperature: int | None = None
@@ -171,9 +180,10 @@ def _add_recipe(
             if temperature is None:
                 temperature = oven_temperature
             oven_temperature = temperature
-        ranks = recipe_step.depends_on or (() if previous is None else (previous,))
+        if recipe_step.rank in preheats:
+            continue
+        ranks = _without_preheats(written[recipe_step.rank], written, preheats)
         parents[recipe_step.rank] = ranks
-        previous = recipe_step.rank
         identifier = step_id(recipe_step.rank)
         steps.append(
             Step(
@@ -205,7 +215,7 @@ def _add_recipe(
     exits: dict[str, str] = {}
     for recipe_step in recipe.steps:
         identifier = step_id(recipe_step.rank)
-        if not _is_cooking(recipe_step) or identifier in chained_after:
+        if recipe_step.rank in preheats or not _is_cooking(recipe_step) or identifier in chained_after:
             continue  # l'étape enchaînée qui suit la cuisson est son geste de sortie : « égoutte »
         exits[identifier] = f"{identifier}:exit"
         steps.append(
@@ -243,6 +253,30 @@ def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Depen
         steps.append(Step(heat, recipes, PREHEAT, StepNature.ALONE, PREHEAT_MINUTES, OVEN, target, 0))
         links.append(Link(light, heat, LinkKind.LAUNCH, 0))
         dependencies.extend(Dependency(heat, dish.id) for dish in served)
+
+
+def _without_preheats(
+    ranks: tuple[int, ...], written: Mapping[int, tuple[int, ...]], preheats: set[int]
+) -> tuple[int, ...]:
+    """Les étapes attendues, dans leur ordre, chaque préchauffage remplacé par ce qu'il attendait : une
+    recette écrite à la main peut enchaîner des préchauffages, ou les faire s'attendre en boucle."""
+    kept: dict[int, None] = {}
+    seen: set[int] = set()
+    pending = list(reversed(ranks))
+    while pending:
+        rank = pending.pop()
+        if rank in seen:
+            continue
+        seen.add(rank)
+        if rank in preheats:
+            pending.extend(reversed(written[rank]))
+        else:
+            kept[rank] = None
+    return tuple(kept)
+
+
+def _is_preheat(recipe_step: RecipeStep) -> bool:
+    return recipe_step.gesture == _PREHEAT_GESTURE and recipe_step.appliance == OVEN
 
 
 def _is_cooking(recipe_step: RecipeStep) -> bool:

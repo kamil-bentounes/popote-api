@@ -136,6 +136,60 @@ def test_an_oven_step_without_temperature_bakes_at_the_one_its_recipe_set_before
     assert Dependency("oven:200:heat", "gratin:3") in instance.dependencies
 
 
+def test_the_preheat_step_of_a_recipe_is_the_preheat_of_the_plan() -> None:
+    """« Mixez », « Préchauffez le four à 200 °C », « Versez dans un plat », « Enfournez » : le plan
+    préchauffe déjà le four pour le plat. L'étape de la recette ne cuit rien, personne ne la sort, et ce qui
+    la suit n'attend que ce qu'elle attendait."""
+    gratin = Recipe(
+        "gratin",
+        2,
+        (
+            step(1, HANDS, 3, gesture="mixer"),
+            step(2, ALONE, 12, appliance="four", temperature=200, gesture="préchauffer"),
+            step(3, HANDS, 1, gesture="verser"),
+            step(4, ALONE, 20, appliance="four", gesture="enfourner"),
+        ),
+    )
+
+    instance = retain([(gratin, 2)], cooks=(0,), appliances=KITCHEN)
+
+    steps = {s.id: s for s in instance.steps}
+    assert {"gratin:2", "gratin:2:exit"}.isdisjoint(steps)
+    assert steps["gratin:4"].temperature == 200
+    assert Dependency("gratin:1", "gratin:3") in instance.dependencies
+    assert Link("gratin:3", "gratin:4", LinkKind.LAUNCH, 0) in instance.links
+    assert [s.id for s in instance.steps if s.label_code == "preheat"] == ["oven:200:heat"]
+
+
+def test_a_step_waiting_on_two_recipe_preheats_waits_on_what_they_waited_on() -> None:
+    """Une recette écrite à la main peut dire qu'une étape attend une étape plus loin : chaque préchauffage
+    cède sa place à ce qu'il attendait, même en chaîne, même en boucle."""
+    tart = Recipe(
+        "tart",
+        2,
+        (
+            step(1, ALONE, 12, appliance="four", temperature=180, gesture="préchauffer", depends_on=(4,)),
+            step(2, HANDS, 5, depends_on=(1,)),
+            step(3, HANDS, 2),
+            step(4, ALONE, 12, appliance="four", temperature=180, gesture="préchauffer", depends_on=(1, 3)),
+            step(5, ALONE, 30, appliance="four", depends_on=(2, 4)),
+        ),
+    )
+
+    instance = retain([(tart, 2)], cooks=(0,), appliances=KITCHEN)
+
+    assert {s.id for s in instance.steps if s.id.startswith("tart:")} == {
+        "tart:2",
+        "tart:3",
+        "tart:5",
+        "tart:5:exit",
+    }
+    assert Dependency("tart:3", "tart:2") in instance.dependencies
+    assert Link("tart:3", "tart:5", LinkKind.LAUNCH, 0) in instance.links
+    assert Dependency("tart:2", "tart:5") in instance.dependencies
+    assert instance.dependencies.count(Dependency("oven:180:heat", "tart:5")) == 1
+
+
 @pytest.mark.parametrize(
     ("temperatures", "groups"),
     [
