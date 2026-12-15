@@ -14,7 +14,7 @@ from _connexions import (
 )
 from _fabrique import Fabrique
 
-from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, Pool, cree_pool
+from popote_api.infra.db import TAILLE_MAX_CONNEXION, TAILLE_MAX_GRAPHE, Base, Pool, cree_pool
 
 # Le projet de la pile locale. `Base` pose `iss` comme PostgREST : `tg_recipe_photo` en tire l'adresse
 # publique des photos de plats.
@@ -61,12 +61,23 @@ async def pools() -> AsyncIterator[tuple[Pool, Pool]]:
 
 
 @pytest.fixture
-async def base(pools: tuple[Pool, Pool]) -> AsyncIterator[Base]:
-    """La `Base` de l'application, avec son troisième pool : celui des points de contrôle de l'assistant, que
-    lisent aussi l'export et l'effacement d'un fil."""
+async def pool_de_connexion() -> AsyncIterator[Pool]:
+    """Le pool de `Base.connexion()`, ouvert, tel que l'application le bâtit (même attente que `pools`)."""
+    pool = cree_pool(DSN_API, TAILLE_MAX_CONNEXION, attente_s=ATTENTE_SOUS_CHARGE_S)
+    await pool.open(wait=False)
+    try:
+        yield pool
+    finally:
+        await pool.close()
+
+
+@pytest.fixture
+async def base(pools: tuple[Pool, Pool], pool_de_connexion: Pool) -> AsyncIterator[Base]:
+    """La `Base` de l'application, avec ses deux autres pools : celui de `connexion()`, et celui des points de
+    contrôle de l'assistant, que lisent aussi l'export et l'effacement d'un fil."""
     graph = cree_pool(DSN_API, TAILLE_MAX_GRAPHE, attente_s=ATTENTE_SOUS_CHARGE_S)
     await graph.open(wait=False)
     try:
-        yield Base(*pools, emetteur=f"{PROJET_LOCAL}/auth/v1", graphe=graph)
+        yield Base(*pools, emetteur=f"{PROJET_LOCAL}/auth/v1", graphe=graph, connexion=pool_de_connexion)
     finally:
         await graph.close()

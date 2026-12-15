@@ -3,18 +3,23 @@
 `POST …/cooks/{cook_id}/departures` et `…/arrivals` sortent un cuisinier de la cuisine ou l'y remettent, dans
 `public.cuisiner_change_de_presence` ; `POST …/appliance-outages` éteint un appareil, dans
 `public.cuisiner_signale_une_panne`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
-recalcul les relit. Un geste déjà fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
+recalcul les relit. Le geste le lance après sa réponse, une fois validé : son trigger différé ne le met en
+file qu'à la validation, et la personne qui part ne relit plus sa cuisine, qui le lancerait. Un geste déjà
+fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
 
 `POST` et `DELETE …/hands-free` prennent et rendent l'écoute en mains libres : un seul appareil à la fois
 (critère 52), la session de connexion de la requête, pour un bail de 60 s que l'écran reprend toutes les 20 s.
 Sans clé d'idempotence : prendre ou rendre deux fois revient au même, et l'écran ne garde aucune réponse.
 """
 
+import logging
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Path
+import psycopg
+from fastapi import APIRouter, BackgroundTasks, Path, Request
 
+from popote_api.api.kitchen import WAITING_REPLANS
 from popote_api.api.plans import NOT_FOUND
 from popote_api.errors import (
     AUCUN_FOYER,
@@ -24,7 +29,8 @@ from popote_api.errors import (
     Probleme,
     reponses_erreur,
 )
-from popote_api.infra.db import Curseur
+from popote_api.infra.db import Base, BaseError, Curseur
+from popote_api.infra.plan_worker import PlanWorker
 from popote_api.schemas.kitchen import (
     ApplianceDown,
     ApplianceOutage,
@@ -34,6 +40,8 @@ from popote_api.schemas.kitchen import (
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
+
+journal = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 hands_free_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
@@ -62,8 +70,16 @@ SessionId = Annotated[UUID, Path(alias="id")]
     response_model=CookPresence,
     responses=reponses_erreur(403, 404, 409, 422),
 )
-async def post_cook_departure(member: PersonneDuFoyer, session_id: SessionId, cook_id: UUID) -> CookPresence:
-    return await _change_presence(member.personne.curseur, session_id, cook_id, present=False)
+async def post_cook_departure(
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: SessionId,
+    cook_id: UUID,
+) -> CookPresence:
+    presence = await _change_presence(member.personne.curseur, session_id, cook_id, present=False)
+    _start_the_replan(request, background, member, session_id)
+    return presence
 
 
 @router.post(
@@ -80,8 +96,16 @@ async def post_cook_departure(member: PersonneDuFoyer, session_id: SessionId, co
     response_model=CookPresence,
     responses=reponses_erreur(403, 404, 409, 422),
 )
-async def post_cook_arrival(member: PersonneDuFoyer, session_id: SessionId, cook_id: UUID) -> CookPresence:
-    return await _change_presence(member.personne.curseur, session_id, cook_id, present=True)
+async def post_cook_arrival(
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: SessionId,
+    cook_id: UUID,
+) -> CookPresence:
+    presence = await _change_presence(member.personne.curseur, session_id, cook_id, present=True)
+    _start_the_replan(request, background, member, session_id)
+    return presence
 
 
 @router.post(
@@ -98,11 +122,16 @@ async def post_cook_arrival(member: PersonneDuFoyer, session_id: SessionId, cook
     responses=reponses_erreur(403, 404, 409, 422),
 )
 async def post_appliance_outage(
-    member: PersonneDuFoyer, session_id: SessionId, outage: ApplianceOutage
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: SessionId,
+    outage: ApplianceOutage,
 ) -> ApplianceDown:
     result = await _call(member.personne.curseur, OUTAGE, (session_id, outage.appliance))
     match result["status"]:
         case "ok":
+            _start_the_replan(request, background, member, session_id)
             return ApplianceDown(appliance=result["appliance"], outcome=result["outcome"])
         case "appareil_introuvable":
             raise Probleme(404, "appareil_introuvable", "Cette session n'a pas cet appareil.")
@@ -171,6 +200,31 @@ async def _change_presence(
             raise Probleme(409, "cuisinier_hors_du_foyer", "Ce cuisinier n'est plus membre du foyer.")
         case status:
             raise _refused(status, result)
+
+
+def _start_the_replan(
+    request: Request, background: BackgroundTasks, member: PersonneDuFoyer, session_id: UUID
+) -> None:
+    background.add_task(
+        _start_waiting_replans,
+        request.app.state.base,
+        request.app.state.plan_worker,
+        member.personne.id,
+        session_id,
+    )
+
+
+async def _start_waiting_replans(base: Base, worker: PlanWorker, person: UUID, session_id: UUID) -> None:
+    try:
+        async with base.personne(person) as cursor:
+            await cursor.execute(WAITING_REPLANS, (session_id,))
+            jobs = [row["id"] for row in await cursor.fetchall()]
+    except (BaseError, psycopg.Error) as error:
+        # La lecture de la cuisine ou la reprise de `pg_cron` le lanceront ; l'erreur se dit par son type.
+        journal.warning("Recalcul de la session %s non lancé : %s", session_id, type(error).__name__)
+        return
+    for job in jobs:
+        await worker.start(job)
 
 
 async def _call(cursor: Curseur, sql: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:

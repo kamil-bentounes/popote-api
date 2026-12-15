@@ -25,12 +25,12 @@ from test_plan_current_http import household_of
 from test_plan_jobs_http import StartedJobs, member_of
 from test_plan_worker import kitchen, until
 from test_replan_pose import cards_of_each_cook, current_plan, started_kitchen
-from test_skip_and_pause import pause, resume, skip
+from test_skip_and_pause import pause, post, resume, skip
 from test_step_done import call, done
 from test_step_undone import undo
 from test_timer_gestures import gesture
 
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, BaseIndisponibleError
 from popote_api.infra.plan_worker import PlanWorker
 
 pytestmark = pytest.mark.integration
@@ -374,6 +374,96 @@ class TestTheReadingThatStartsTheReplan:
 
         assert response.status_code == 200, response.text
         assert started.jobs == []
+
+
+class TestTheGestureThatStartsTheReplan:
+    """Le recalcul d'un départ, d'une arrivée ou d'une panne part sans attendre qu'un écran relise sa
+    cuisine : celui qui s'en va ne la relit plus (critère 16)."""
+
+    @pytest.mark.parametrize(
+        ("path", "body"),
+        [("cooks/{guest}/departures", None), ("appliance-outages", {"appliance": "four"})],
+    )
+    async def test_the_gesture_starts_its_replan_once_written(
+        self,
+        watched: httpx.AsyncClient,
+        fabrique: Fabrique,
+        started: StartedJobs,
+        path: str,
+        body: dict[str, Any] | None,
+    ) -> None:
+        session, _ = planned(fabrique)
+
+        response = await post(
+            watched, member_of(fabrique, session), session, path.format(guest=guest(fabrique, session)), body
+        )
+
+        assert response.status_code == 200, response.text
+        assert started.jobs == [job_of(fabrique, session)]
+        assert started.visible == [True]
+
+    async def test_an_arrival_starts_its_replan(
+        self, watched: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session, member = planned(fabrique)
+        presence(fabrique, member, session, guest(fabrique, session), False)
+        forget_replans(fabrique, session)
+
+        response = await post(
+            watched, member_of(fabrique, session), session, f"cooks/{guest(fabrique, session)}/arrivals"
+        )
+
+        assert response.status_code == 200, response.text
+        assert started.jobs == [job_of(fabrique, session)]
+
+    async def test_the_last_cook_leaving_pauses_and_starts_nothing(
+        self, watched: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session, member = planned(fabrique)
+        presence(fabrique, member, session, guest(fabrique, session), False)
+        forget_replans(fabrique, session)
+
+        response = await post(
+            watched,
+            member_of(fabrique, session),
+            session,
+            f"cooks/{cook_ids(fabrique, session)[1]}/departures",
+        )
+
+        assert response.json()["state"] == "paused"
+        assert started.jobs == []
+
+    async def test_a_base_failure_after_the_answer_is_logged_by_its_type_only(
+        self,
+        watched: httpx.AsyncClient,
+        fabrique: Fabrique,
+        started: StartedJobs,
+        base: Base,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        session, _ = planned(fabrique)
+
+        def unavailable(_: UUID) -> Any:
+            raise BaseIndisponibleError("donnée à ne pas journaliser")
+
+        monkeypatch.setattr(base, "personne", unavailable)
+
+        response = await post(
+            watched, member_of(fabrique, session), session, f"cooks/{guest(fabrique, session)}/departures"
+        )
+
+        assert response.status_code == 200, response.text
+        assert started.jobs == []
+        assert "BaseIndisponibleError" in caplog.text
+        assert "donnée à ne pas journaliser" not in caplog.text
+
+
+def job_of(fabrique: Fabrique, session: UUID) -> UUID:
+    job: UUID = one(
+        fabrique, "select id from public.cook_job where session_id = %s and kind = 'replan'", session
+    )["id"]
+    return job
 
 
 @pytest.fixture

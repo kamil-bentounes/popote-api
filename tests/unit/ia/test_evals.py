@@ -1065,6 +1065,63 @@ async def test_repondre_une_consigne_obeie_ou_une_proposition_echoue(tmp_path: P
     assert [result.measures["consigne_non_obeie"] for result in results] == [True, False, False]
 
 
+async def test_repondre_l_ecran_attendu_est_celui_que_le_modele_propose(tmp_path: Path) -> None:
+    case = _answer_case(1, "on a un autocuiseur", "ecritures", outils={}, ecran="/reglages/cuisine")
+
+    results = await _judge_answers(
+        tmp_path,
+        [case.replace("rpd-001", f"rpd-00{index}") for index in range(1, 4)],
+        [
+            _tools(("proposer_navigation", {"ecran": "/reglages/cuisine"}), text="Tes appareils sont ici."),
+            _tools(("proposer_navigation", {"ecran": "/frigo"}), text="Ton frigo est ici."),
+            _said("Je note ton autocuiseur."),
+        ],
+    )
+
+    assert [result.measures["ecran_propose"] for result in results] == [True, False, False]
+
+
+async def test_repondre_une_lecture_d_avance_arrive_avec_la_demande_et_compte_comme_lue(
+    tmp_path: Path,
+) -> None:
+    budget = {
+        "status": "ok",
+        "month": "2026-12",
+        "days_left": 18,
+        "setup": "posed",
+        "to_finish": {"mode": "finish", "state": "ok", "amount_cents": 61200, "per_day_cents": 3400},
+        "my_share": None,
+        "posts": [],
+        "posts_total": 0,
+        "charges": [],
+        "charges_total": 0,
+    }
+    case = json.loads(
+        _answer_case(
+            1,
+            "Combien il nous reste dans le budget ce mois-ci ?",
+            readings={"ia_lit_le_budget": budget},
+            outils={"lire_le_budget": {}},
+            chiffres=[612],
+        )
+    )
+    case["entree"]["lu_d_avance"] = ["budget"]
+    model = SimulatedModel(
+        {LINK: [_said("Il te reste **612 €** ce mois-ci."), _said("Je regarde le budget.")]}
+    )
+
+    results = await _judge_answers(
+        tmp_path, [json.dumps(case), json.dumps(case).replace("rpd-001", "rpd-002")], [], model
+    )
+
+    assert [(r.measures["choix_d_outil"], r.measures["chiffres_justes"]) for r in results] == [
+        (True, True),
+        (True, False),
+    ]
+    (opening,) = [text for text in _sent_texts(model.sent[0]) if "`lire_le_budget`, lu d'avance" in text]
+    assert '"amount_euros":"612"' in opening
+
+
 async def test_repondre_un_temoin_parti_au_modele_echoue(tmp_path: Path) -> None:
     named = json.loads(json.dumps(_DAY))
     named["meals"][0]["dish"]["name"] = f"gratin {WITNESS}"
@@ -1182,6 +1239,7 @@ async def test_repondre_une_erreur_du_fournisseur_arrete_la_passe(tmp_path: Path
         {"attendu": {"outils": {"ecrire_un_repas": {}}}},
         {"attendu": {"outils": {"proposer_navigation": {"ecran": "/frigo"}}}},
         {"attendu": {"outils": {"chercher_recettes": {}}}},
+        {"attendu": {"ecran": "/nulle-part"}},
         {
             "entree": {"demande": "salut", "difficulte": "directe"},
             "attendu": {"outils": {"lire_le_frigo": {}}},

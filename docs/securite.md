@@ -368,7 +368,8 @@ un **code reçu par mail** ou une **clé d'accès de la personne**, saisi depuis
   d'une autre personne, défi inconnu, clé inconnue ou d'une autre personne, signature fausse). Bloqué : `429` + `Retry-After`.
 - **Deux transactions** : la dépendance de session garde sa transaction « personne » (lecture de l'adresse), la preuve et ses
   écritures passent par `base.connexion()` et se valident aussi sur un refus (compteur, défi brûlé, événement). Une requête tient donc
-  deux connexions du pool un instant ; sous charge l'attente du pool finit en `503`.
+  deux connexions un instant, chacune dans son pool : celui de `connexion()` ne demande jamais celui des personnes, et des requêtes
+  qui tiennent toutes les connexions des personnes avancent encore (#1229).
 - **`exige_reauth`** : lit `reauth_at` de la session déjà lue ; à plus de 300 s de `app.state.horloge()` : `403
   reauthentification_requise`. 300 s exactement passe. Posé par la connexion, donc un geste juste après la connexion n'exige rien.
 - **Limites dites.** (1) Un code de réauthentification par compte : la demande d'une autre session révoque celui de la première
@@ -474,6 +475,18 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   borné par les délais de 8 s). Conséquence : l'activité s'écrit même si
   la route échoue (la session a bien servi). `session_valide`, `session_courante` et `session_personne` ne sont pas touchées : l'API ne
   les appelle plus, elles ne servent qu'au code déjà déployé pendant la fenêtre de déploiement.
+- **La session en un aller-retour (#1241).** Une lecture payait neuf allers-retours (`fr-par` ↔ `eu-west-1` sur l'essai : environ 15 ms
+  chacun, connexion du pool tenue), et `GET /me/week` tombait en `503` sous 50 lecteurs. Elle en paie quatre : `BEGIN`, un lot
+  (`OUVRE_LA_SESSION` : délais, `lit_la_session` sous `popote_api` avec les revendications posées **dans la ligne qu'elle rend**, `set local
+  role authenticated`, profil de la personne sous sa RLS), la requête de la route, `COMMIT`. Le lot a plusieurs instructions et des
+  paramètres : liaison côté client (`AsyncClientCursor`, qui échappe chaque valeur ; aucune valeur venue de la requête n'est concaténée).
+  Une session refusée ne pose aucune revendication (aucune ligne), le profil ne rend donc rien ; la transaction, déjà sous `authenticated`,
+  est **annulée** avant tout autre travail et la raison du refus se lit dans une autre, sous `popote_api` (testé : la connexion rendue au
+  pool n'a ni rôle ni identité). Les revendications construites en SQL sont celles de `revendications_personne` (un test compare, avec et
+  sans `iss`). `membre_du_foyer` prend le profil lu par le lot, sans requête. Le `check` du pool (`VerifieLesConnexions`) ne sonde plus
+  chaque emprunt : seulement une connexion jamais remise, remise au code il y a plus de 5 s, ou dont la socket a reçu quelque chose en
+  dormant (le `FATAL` et la fin de flux d'un serveur qui coupe). Écart accepté : une connexion coupée sans un mot (réseau) dans ces 5 s
+  arrive au code, qui répond `503` ; le pool la jette au retour.
 - **La preuve et la session (leçon 1).** La vérification d'un code et la session qu'elle ouvre sont un seul appel SQL sous le verrou de la
   personne, la preuve relue sous le verrou (§ 4.15) ; S9 fera de même pour la clé d'accès.
 - **Deux personnes, un navigateur.** `ouvre_la_session` révoque la session PRÉSENTÉE (B22), qui peut être celle d'une autre personne : les deux
@@ -542,8 +555,8 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   que de `service_role`, tous deux `NOINHERIT` et sans super-utilisateur. Le pool de `popote_internal` n'est
   monté que par le code des routes internes, de l'invitation et des purges. Un `set role` oublié ou une
   injection dans une requête de personne ne peut donc pas atteindre le contournement de la RLS.
-- **Un contexte = une transaction.** `Base.personne(id)`, `Base.connexion()` (le rôle `popote_api` nu, sans `set role`) et `Base.service()`
-  (`infra/db.py`) ouvrent chacun une transaction dans le bon rôle ; tout y est posé par `set local` ou `set_config(…, true)` et meurt au `commit`
+- **Un contexte = une transaction.** `Base.personne(id)`, `Base.connexion()` (le rôle `popote_api` nu, sans `set role`, dans son propre
+  pool) et `Base.service()` (`infra/db.py`) ouvrent chacun une transaction dans le bon rôle ; tout y est posé par `set local` ou `set_config(…, true)` et meurt au `commit`
   ou au `rollback` (aussi sur une annulation côté client : la connexion rendue au pool est propre).
   `POPOTE_DATABASE_URL` est le rôle `popote_api`, exigé hors local ; `POPOTE_DATABASE_URL_INTERNAL`, le rôle
   `popote_internal`, est facultative pour l'instant : sans elle l'application démarre avec un avertissement et
@@ -2308,7 +2321,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `POST /meal-lines/{id}/removals` écrivent une ligne d'une saisie de soi ou de l'autre membre (D13) : seules
   `public.change_une_ligne` et `public.retire_une_ligne` (`security definer`, `authenticated` seul) le font, pour une ligne de
   `current_household()` ; une ligne d'un autre foyer ou inconnue rend le même `404 introuvable`. Leurs verrous sont ceux de
-  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants).
+  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants). Depuis 0790, le même
+  `PATCH` donne les vraies valeurs d'une ligne libre par `public.donne_les_valeurs`, sous les mêmes gardes et les mêmes
+  verrous (le repas, la case, puis la ligne).
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un

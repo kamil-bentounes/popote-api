@@ -79,7 +79,10 @@ class ShoppingLine(Sortie):
         description="La personne qui l'a ajoutée à la main ; son nom est dans `added_by`. Nulle pour une "
         "ligne d'une recette ou gardée par « Je repasserai »."
     )
-    needs: list[SessionNeed]
+    needs: list[SessionNeed] = Field(
+        description="Les sessions que la ligne retient encore ; une session qu'elle couvre déjà (cochée, au "
+        "placard, « Je les ai déjà », « Je repasserai ») n'y est plus."
+    )
     for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
     recurring: bool = Field(description="« Le remettre à chaque fois ».")
     last_price_age_days: int | None = Field(

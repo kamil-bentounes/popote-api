@@ -20,6 +20,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
+    OUTPUT_CUT,
     AccessDeniedError,
     AudioChunk,
     Block,
@@ -142,6 +143,8 @@ class GeminiClient:
             async for chunk in chunks:
                 for text in answer.add(chunk):
                     yield TextDelta(text)
+                if _cut(chunk):
+                    raise InvalidOutputError(OUTPUT_CUT)
         yield answer.result(call.link)
 
     async def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
@@ -163,7 +166,7 @@ class GeminiClient:
                     if part.inline_data is not None and part.inline_data.data:
                         _check_pcm(part.inline_data.mime_type)
                         yield AudioChunk(part.inline_data.data)
-                if chunk.candidates and chunk.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS:
+                if _cut(chunk):
                     raise SpeechCutError()
         yield answer.result(call.link)
 
@@ -395,6 +398,12 @@ class _Answer:
     def result(self, link: str) -> Result:
         signatures = tuple(self._signatures) if any(self._signatures) else ()
         return Result(link, tuple(self._blocks), _usage(self._usage), signatures)
+
+
+def _cut(chunk: types.GenerateContentResponse) -> bool:
+    if not chunk.candidates:
+        return False
+    return chunk.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS
 
 
 def _usage(metadata: types.GenerateContentResponseUsageMetadata | None) -> Usage:
