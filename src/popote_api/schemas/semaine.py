@@ -57,7 +57,7 @@ class MealSlot(Sortie):
     state: Literal["nothing_planned", "planned", "away", "eaten", "eaten_other", "nothing_eaten"]
     needs_noting: bool = Field(
         description="Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté, fini après l'arrivée "
-        "de la personne au foyer."
+        "de la personne au foyer, d'un jour qu'elle n'a pas marqué « je ne note pas ce jour »."
     )
     plan: Plan | None = Field(description="Ce qui est prévu ou a été mangé ; nul s'il n'y a rien à montrer.")
     set_by: UUID | None = Field(description="Le membre qui a rempli la case ; nul si on ne le sait pas.")
