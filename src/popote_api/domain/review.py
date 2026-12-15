@@ -2,7 +2,8 @@
 
 Un jour complet a son midi et son soir chacun noté ; il compte tel quel, même petit. Un jour est dans les
 objectifs quand son énergie ne dépasse pas l'objectif de CE jour et que ses protéines l'atteignent : le seuil
-d'« Aujourd'hui ». Un jour complet sans objectif reste dans les moyennes mais sort du « sur N ».
+d'« Aujourd'hui ». Un jour complet sans objectif reste dans les moyennes mais sort du « sur N » ; à côté
+d'un jour qui en a un, il rend l'objectif variable : les moyennes ne se comparent alors à aucun chiffre.
 """
 
 from dataclasses import dataclass
@@ -38,7 +39,8 @@ class Review:
     # Moyennes des jours complets, arrondies à 10 kcal et au gramme, la moitié vers le haut.
     average_energy_kcal: int | None
     average_protein_g: int | None
-    # L'objectif des jours jugés, à côté des moyennes ; `None` s'il a changé ou sans jour jugé.
+    # L'objectif des jours complets, à côté de leurs moyennes ; `None` s'il a changé (un objectif réglé en
+    # cours de période compris) ou sans jour jugé.
     goal: Goal | None
     variable_goal: bool
     phrase: ReviewPhrase
@@ -54,7 +56,7 @@ def in_goals(day: ReviewDay) -> bool | None:
 def review(days: list[ReviewDay], *, period_days: int) -> Review:
     complete = [d for d in days if d.complete]
     judged = [(d, d.goal) for d in complete if d.goal is not None]
-    goals = {goal for _, goal in judged}
+    goals = {d.goal for d in complete}
     return Review(
         complete_days=len(complete),
         judged_days=len(judged),
