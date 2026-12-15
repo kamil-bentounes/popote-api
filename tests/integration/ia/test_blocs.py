@@ -241,10 +241,8 @@ async def test_un_bloc_inconnu_est_introuvable(world: World) -> None:
     thread, _ = await recap(world, TWO_YOGURTS)
 
     assert problem(await validate(world.sam, thread, uuid4(), 1)) == (404, "bloc_introuvable")
-    assert problem(await modify(world.sam, thread, uuid4(), {"version": 1, "lines": []})) == (
-        404,
-        "bloc_introuvable",
-    )
+    unknown = await modify(world.sam, thread, uuid4(), {"version": 1, "meal": "dinner", "lines": []})
+    assert problem(unknown) == (404, "bloc_introuvable")
 
 
 async def test_un_bloc_echu_ne_se_valide_plus(world: World) -> None:
@@ -337,6 +335,22 @@ async def test_corriger_une_ligne_inconnue_ou_une_version_ancienne_est_refuse(wo
     assert problem(unknown) == (422, "action_hors_liste")
     assert problem(stale) == (409, "bloc_version_perimee")
     assert stale.json()["block"]["version"] == 1
+
+
+@pytest.mark.parametrize(
+    "correction", [None, {}, {"remove": False}], ids=["aucune_ligne", "ligne_sans_rien", "ligne_gardee"]
+)
+async def test_une_correction_qui_ne_change_rien_est_refusee_sans_changer_la_version(
+    world: World, correction: dict[str, Any] | None
+) -> None:
+    thread, block = await recap(world, TWO_YOGURTS)
+    (line,) = block["content"]["lines"]
+    lines = [] if correction is None else [{"id": line["id"], **correction}]
+
+    response = await modify(world.sam, thread, block["id"], {"version": 1, "lines": lines})
+
+    assert problem(response) == (422, "donnees_invalides")
+    assert (await validate(world.sam, thread, block["id"], 1)).status_code == 200
 
 
 async def test_repondre_au_repas_le_donne_au_bloc(world: World) -> None:
