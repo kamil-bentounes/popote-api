@@ -1250,9 +1250,10 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   demandant (graphe `naviguer`).
 - **`proposer_fait`** propose de retenir un fait (catégorie, portée, et l'aliment par son nom ou une valeur
   fermée) : l'outil cherche l'aliment dans la table de référence (`public.ia_lit_aliment`) et refuse un nom
-  inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
-  qui en tient 60. Le fait l'emporte sur un
-  écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+  inconnu ; il retient le premier, l'aliment que le nom désigne (« les champignons » : « Champignon, tout
+  type, cru »), jamais un plat qui le contient (0782) ; `public.ia_lit_le_fait` (0327) lui fait refuser un
+  fait déjà retenu dans sa portée ou une portée qui en tient 60. Le fait l'emporte sur un écran proposé dans
+  le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
 - **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
   parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
   (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
