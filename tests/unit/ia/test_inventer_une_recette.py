@@ -269,6 +269,15 @@ async def test_une_reprise_dit_sa_raison_sans_passer_en_sante(correction: Correc
     assert said in sent_text(router.requests[0]).split("Reprise : ")[1]
 
 
+@pytest.mark.parametrize("scope", [Scope.FRIDGE, Scope.PLUS3])
+async def test_la_reprise_d_un_aliment_qui_manque_dit_que_la_quantite_compte(scope: Scope) -> None:
+    router = FakeRouter([invented()])
+
+    await invent(Brief(scope, "Un plat", PANTRY, Correction(Why.NEEDS_INGREDIENT, "Courgette")), router)
+
+    assert "plus qu'elle n'en a" in sent_text(router.requests[0]).split("Reprise : ")[1]
+
+
 async def test_la_reprise_d_une_invention_incomplete_cite_ce_qui_ne_se_lit_pas_comme_donnee_du_modele() -> (
     None
 ):
