@@ -20,7 +20,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Final, LiteralString, Protocol
 from uuid import UUID, uuid4
 
-from popote_api.domain.moment import REPAS_BASE, Repas
+from popote_api.domain.moment import REPAS_BASE, REPAS_SAISI_BASE, Repas
 from popote_api.domain.valeurs import valeurs_pour
 from popote_api.ia.blocs import (
     MAX_KCAL,
@@ -205,7 +205,7 @@ class DatabaseFoodFinder:
             return None
         async with self.base.personne(person) as cursor:
             await cursor.execute(
-                PLANNED_DISH, (eater, target.day, REPAS_BASE[target.meal], target.portion_id)
+                PLANNED_DISH, (eater, target.day, REPAS_SAISI_BASE[target.meal], target.portion_id)
             )
             row = await cursor.fetchone()
         return (

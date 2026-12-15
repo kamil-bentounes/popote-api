@@ -14,7 +14,7 @@ from uuid import UUID
 from langgraph.channels.untracked_value import UntrackedValue
 from pydantic import BaseModel, ConfigDict
 
-from popote_api.domain.moment import Repas
+from popote_api.domain.moment import RepasSaisi
 from popote_api.ia.graphes.naviguer import Ask, Go
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
@@ -145,12 +145,13 @@ class ThreadState(TypedDict, total=False):
 
 class MealTarget(BaseModel):
     """Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de
-    l'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu."""
+    l'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu (le reste de la journée n'en a
+    jamais)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     day: date
-    meal: Repas
+    meal: RepasSaisi
     portion_id: UUID | None
 
 

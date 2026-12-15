@@ -60,6 +60,7 @@ PORTION = UUID("00000000-0000-4000-8000-0000000000d4")
 FOOD = UUID("00000000-0000-4000-8000-0000000000e5")
 TODAY = date(2026, 11, 20)  # un vendredi
 LUNCH = MealTarget(day=TODAY, meal="lunch", portion_id=None)
+REST = MealTarget(day=TODAY, meal="rest", portion_id=None)
 DEMAND = "J'ai mangé une pomme, 60 g de pain et un yaourt"
 APPLE = ReferenceFood(Decimal("52"), Decimal("0.3"))
 BREAD = ReferenceFood(Decimal("270"), Decimal("8.8"))
@@ -585,6 +586,8 @@ async def test_un_bouton_tape_sans_recapitulatif_en_attente_est_une_phrase_comme
             LUNCH.model_copy(update={"portion_id": PORTION}),
             MealTarget(day=date(2026, 11, 19), meal="lunch", portion_id=None),
         ),
+        (None, None, REST, REST),
+        ("dinner", None, REST, MealTarget(day=TODAY, meal="dinner", portion_id=None)),
     ],
     ids=[
         "ecran",
@@ -594,6 +597,8 @@ async def test_un_bouton_tape_sans_recapitulatif_en_attente_est_une_phrase_comme
         "il-y-a-trois-jours",
         "repas-de-l-ecran",
         "meme-repas-autre-jour",
+        "reste-de-l-ecran",
+        "repas-nomme-sur-le-reste",
     ],
 )
 def test_le_repas_vient_de_la_phrase_sinon_de_l_ecran_jamais_de_l_horloge(
@@ -813,6 +818,45 @@ def test_chaque_ligne_a_son_identifiant() -> None:
     second = reconcile(said_line("pomme", None), Found(), None)
 
     assert first.id != second.id
+
+
+# --- Le reste de la journée (A-8) ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "target_person", "said_text"),
+    [
+        (None, None, "Voici le reste de ta journée : vérifie, puis valide."),
+        (1, None, "Voici le reste de ta journée d'hier : vérifie, puis valide."),
+        (3, OTHER, "Voici le reste de la journée de mardi de Léa : vérifie, puis valide."),
+    ],
+    ids=["aujourd-hui", "hier", "de-l-autre"],
+)
+async def test_le_reste_de_la_journee_de_l_ecran_se_dit_sans_renvoyer_aux_deux_repas(
+    days_ago: int | None, target_person: UUID | None, said_text: str
+) -> None:
+    day = TODAY if days_ago is None else date(2026, 11, 20 - days_ago)
+    screen = REST.model_copy(update={"day": day})
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("banane", (120, "g")))]}),
+        Finder({"banane": Found(reference=APPLE)}),
+    )
+
+    update = await meal.say("Une banane au goûter", target=screen, target_person=target_person)
+
+    assert meal.recap.target == screen
+    assert text(update) == said_text
+
+
+async def test_le_reste_de_la_journee_n_a_jamais_de_plat_prevu() -> None:
+    screen = REST.model_copy(update={"portion_id": PORTION})
+    meal = Meal(Router({"repas_dit": [phrase(said("le plat"))]}), Finder(planned=LASAGNA))
+
+    await meal.say(target=screen)
+
+    assert meal.finder.planned_asked == []
+    assert meal.recap.target == REST
+    assert meal.recap.lines[0].source != "plat_prevu"
 
 
 # --- Le repas de l'autre ------------------------------------------------------------------------------------
