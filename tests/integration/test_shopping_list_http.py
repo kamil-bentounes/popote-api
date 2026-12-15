@@ -26,6 +26,7 @@ from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 from fastapi import FastAPI
 
+from popote_api.api import shopping_list
 from popote_api.domain.tastes import Tastes
 from popote_api.ia.graphes.remplacer_un_aliment import Question, Suggestion
 from popote_api.ia.routeur import Unavailable, UnavailableReason
@@ -312,6 +313,26 @@ async def test_the_list_answers_304_to_its_etag_until_it_changes(
     changed = await application.get(URL, headers=sam.headers | etag)
     assert changed.status_code == 200
     assert changed.json()["estimate_cents"] == 72
+
+
+class _Untouchable:
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"un 304 ne passe pas par le modèle ({name})")
+
+
+async def test_a_304_neither_validates_nor_serializes_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _member(fabrique)
+    shop.menu(sam.household, "Riz blanc", {shop.food("Riz", None): (300, "g")})
+    first = await application.get(URL, headers=sam.headers)
+    monkeypatch.setattr(shopping_list, "ShoppingList", _Untouchable())
+
+    again = await application.get(URL, headers=sam.headers | {"If-None-Match": first.headers["ETag"]})
+
+    assert again.status_code == 304
+    assert again.headers["ETag"] == first.headers["ETag"]
+    assert again.headers["Cache-Control"] == first.headers["Cache-Control"] == "no-store"
 
 
 async def test_another_household_reads_none_of_it(
