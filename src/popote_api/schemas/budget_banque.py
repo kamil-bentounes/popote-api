@@ -119,6 +119,13 @@ class RetourRendu(Sortie):
             "refusé ou son code a expiré ; `no_accounts` : aucun compte à proposer (tous déjà branchés)."
         )
     )
+    account_use: Usage = Field(description="Le compte de la demande : celui du foyer ou un perso.")
+    purpose: Literal["new", "renew", "take_over"] = Field(
+        description="Le geste de la demande, tel que `POST /budget/bank-authorizations` l'a reçu."
+    )
+    supersedes: UUID | None = Field(
+        description="Le consentement renouvelé ou repris ; nul pour un accord neuf."
+    )
 
 
 class CompteDuConsentement(Sortie):

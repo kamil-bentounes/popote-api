@@ -13,6 +13,9 @@ import pytest
 from _budget_http import CHARGES, SEATS, Acteur, Monde, charge, revenu, si_match
 from _client import cookie
 
+from popote_api.schemas.budget_mise_en_place import ProblemePlanPerime
+from popote_api.schemas.budget_partage import ProblemeBudgetIncomplet
+
 pytestmark = pytest.mark.integration
 
 PLAN = "/api/v1/budget/plan"
@@ -155,7 +158,13 @@ async def test_sans_budget_pose_il_n_y_a_rien_a_accepter(monde: Monde) -> None:
     lu = await monde.lea.brouillon()
     reponse = await accepte(monde.lea, lu["plan_version"])
     assert reponse.status_code == 409
-    assert reponse.json()["code"] == "plan_non_pose"
+    assert ProblemePlanPerime.model_validate(reponse.json()).code == "plan_non_pose"
+
+
+async def test_un_corps_faux_a_la_validation_rend_le_422_du_contrat(monde: Monde) -> None:
+    reponse = await monde.sam.ecrit("POST", VALIDATIONS, {"plan_version": "deux"})
+    assert reponse.status_code == 422
+    assert ProblemeBudgetIncomplet.model_validate(reponse.json()).code == "donnees_invalides"
 
 
 async def test_lea_dit_d_accord_une_fois_et_rejouer_ne_change_rien(monde: Monde) -> None:

@@ -260,9 +260,10 @@ class Catalogue(Sortie):
 
 
 class ProblemePlanPerime(ProblemDetails, Sortie):
-    """Un `409 plan_perime` rend le brouillon à jour : le client le recharge sans second appel."""
+    """Le `409` d'une écriture du plan : `plan_perime` rend le brouillon à jour, que le client recharge sans
+    second appel ; les autres refus du même statut (en pause, pas encore posé…) n'en ont pas."""
 
-    draft: Setup
+    draft: Setup | None = Field(None, description="Présent pour `plan_perime`.")
 
 
 class ProblemeChargeExistante(ProblemDetails, Sortie):

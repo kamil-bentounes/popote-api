@@ -16,7 +16,8 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Les tests unitaires prennent déjà près de 9 min : à 10, un run sain était annulé et la PR bloquée.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

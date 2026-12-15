@@ -42,7 +42,7 @@ JOINT, PERSONNEL = "0189", "0912"  # les quatre derniers caractères des comptes
 async def propose(monde: Monde, banque: Banque, acteur: Acteur, usage: str = "joint", **plus: Any) -> UUID:
     """Départ, accord à la banque, retour sans cookie : la connexion candidate de l'acteur."""
     reponse = await revient(monde, await accorde(banque, await part(monde, acteur, usage, **plus)))
-    assert reponse.json() == {"outcome": "received"}, reponse.text
+    assert (reponse.json()["outcome"], reponse.json()["account_use"]) == ("received", usage), reponse.text
     [candidate] = [
         ligne[0] for ligne in connexions_de(monde, acteur) if ligne[1:3] == ("choosing_account", usage)
     ]
