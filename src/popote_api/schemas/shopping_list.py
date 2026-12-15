@@ -200,8 +200,8 @@ class NewItem(Entree):
 class AddedLine(Sortie):
     outcome: Literal["added", "already_on_list"] = Field(
         description="`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne "
-        "la même ligne (« sopalin » et « Essuie-tout »), ou un menu le demande encore sous ce nom "
-        "(« courgettes » : « Courgette ») ; rien n'a changé."
+        "la même ligne (« sopalin » et « Essuie-tout »), au singulier comme au pluriel, qu'un menu le "
+        "demande (« courgettes » : « Courgette ») ou qu'il ait été ajouté à la main ; rien n'a changé."
     )
     line_key: str = Field(
         description="La ligne de l'article : `label:<nom sans accent ni ponctuation>`, ou celle de l'aliment "

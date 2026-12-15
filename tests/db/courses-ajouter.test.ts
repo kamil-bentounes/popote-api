@@ -3,7 +3,8 @@
  *  - `public.cuisiner_ajoute_un_article(p_op, p_label, p_quantity)` : la fonction du bloc `item` de Popote (K17) et
  *    de « Ajouter un article » ; la ligne détachée apparaît dans son rayon deviné, rejouée elle n'agit qu'une fois ;
  *    elle retient qui l'a ajoutée (0382) ; son identifiant renvoyé avec un autre contenu, ou un nom qui porte un
- *    caractère invisible, est refusé (0830) ;
+ *    caractère invisible, est refusé (0830) ; un article redit au pluriel ou au singulier est la ligne encore à
+ *    acheter qui le porte, ajoutée à la main ou demandée par le menu (0751, 0834) ;
  *  - `public.cuisiner_change_le_rayon(p_line, p_aisle, p_version)` : le rayon deviné se change en touchant la ligne.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux téléphones, sur un foyer à eux, validés.
  */
@@ -227,6 +228,22 @@ describe('ajouter un article (§ 9.3)', () => {
     expect(await storedLines()).toMatchObject([{ amount: 2, unit: 'piece', version: 1 }])
   }))
 
+  it('un article ajouté à la main, redit au pluriel ou au singulier, est sa ligne (0834)', rolledBack(async () => {
+    expect(await add('Singe poireau')).toEqual({ status: 'ok', line_key: 'label:singe-poireau', version: 1 })
+    expect(await addAs(lea, crypto.randomUUID(), 'singe POIREAUX'))
+      .toEqual({ status: 'already_done', line_key: 'label:singe-poireau', version: 1 })
+    expect(await add('Singe radis noirs')).toEqual({ status: 'ok', line_key: 'label:singe-radis-noirs', version: 1 })
+    expect(await add('Singe radis noir'))
+      .toEqual({ status: 'already_done', line_key: 'label:singe-radis-noirs', version: 1 })
+    expect((await storedLines()).map(line => line.line_key)).toEqual(['label:singe-poireau', 'label:singe-radis-noirs'])
+  }))
+
+  it('un article ajouté à la main et déjà pris, même en partie, ne retient pas son pluriel', rolledBack(async () => {
+    await add('Bidule du banc', { amount: 2, unit: 'piece' })
+    await checkAs(sam.userId, 'label:bidule-du-banc', [{ amount: 1, unit: 'piece' }], 1)
+    expect(await add('Bidules du banc')).toEqual({ status: 'ok', line_key: 'label:bidules-du-banc', version: 1 })
+  }))
+
   it('un article déjà pris, redemandé, revient à acheter ; ce qu’il a mis au placard y reste', rolledBack(async () => {
     await add('Bidule du banc', { amount: 1, unit: 'piece' })
     await checkAs(sam.userId, 'label:bidule-du-banc', [{ amount: 1, unit: 'piece' }], 1)
@@ -390,6 +407,20 @@ describe('deux téléphones', () => {
       const results = await together([
         [home.actor.userId, 'public.cuisiner_ajoute_un_article($1, $2, null)', [crypto.randomUUID(), 'Piles']],
         [home.partner, 'public.cuisiner_ajoute_un_article($1, $2, null)', [crypto.randomUUID(), 'piles']],
+      ])
+      expect(results.map(result => result.status).sort()).toEqual(['already_done', 'ok'])
+      expect(await storedLines(home.actor.householdId)).toHaveLength(1)
+    } finally {
+      await forget(home)
+    }
+  })
+
+  it('deux téléphones ajoutent le même article, l’un au singulier, l’autre au pluriel : une ligne', async () => {
+    const home = await household('sam-deux-pluriels-0834')
+    try {
+      const results = await together([
+        [home.actor.userId, 'public.cuisiner_ajoute_un_article($1, $2, null)', [crypto.randomUUID(), 'Singe poireau']],
+        [home.partner, 'public.cuisiner_ajoute_un_article($1, $2, null)', [crypto.randomUUID(), 'Singe poireaux']],
       ])
       expect(results.map(result => result.status).sort()).toEqual(['already_done', 'ok'])
       expect(await storedLines(home.actor.householdId)).toHaveLength(1)
