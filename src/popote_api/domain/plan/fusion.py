@@ -15,7 +15,7 @@ from typing import Final
 
 from popote_api.domain.plan.model import Instance, Step, steps_in_cycles
 from popote_api.domain.recipes.durations import StepNature
-from popote_api.domain.recipes.food_recognition import head_word, stems
+from popote_api.domain.recipes.food_recognition import named_by_head, stems
 
 # La mise en place ne se paie qu'une fois : chaque étape sauf la plus longue économise sa moitié, plafonnée.
 _SETUP_SAVED_MAX: Final = Fraction(5, 2)
@@ -35,9 +35,8 @@ _CUT_SIZES: Final = frozenset(stems("très fines petits petites gros grosses"))
 def named_food(text: str, foods: Mapping[str, str]) -> str | None:
     """L'aliment des lignes de la recette (`foods` : son nom par identifiant) que nomme une étape, s'il est le
     seul : une étape qui en nomme deux (« les oignons avec le poulet ») n'en travaille aucun à part."""
-    words = set(stems(text))
-    named = {food for food, name in foods.items() if head_word(name) in words}
-    return named.pop() if len(named) == 1 else None
+    named = named_by_head(text, foods)
+    return named[0] if len(named) == 1 else None
 
 
 def written_cut(text: str) -> str | None:

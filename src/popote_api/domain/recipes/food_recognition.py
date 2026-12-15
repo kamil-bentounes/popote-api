@@ -459,12 +459,6 @@ def stems(text: str) -> tuple[str, ...]:
     return _tokens(text)
 
 
-def head_word(name: str) -> str | None:
-    """Le premier mot qui porte le sens d'un nom du référentiel : « oignon » pour « Oignon rouge, cru »."""
-    words = _words(name.split(",", 1)[0])
-    return words[0] if words else None
-
-
 def _score(query: _Query, entry: _Entry) -> float:
     """Moyenne harmonique du rappel (ai-je retrouvé ce que je cherche ?) et de la précision (la cible
     parle-t-elle d'autre chose ?) ; seul ce que la recette n'a pas demandé est pénalisé. Le calcul suit

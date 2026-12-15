@@ -174,6 +174,12 @@ def test_two_foods_with_the_same_head_word_leave_the_step_without_food() -> None
     assert named_food("Hachez l'ail.", foods) == "garlic"
 
 
+def test_a_longer_head_names_its_food_alone() -> None:
+    foods = {"apple": "Pomme, pulpe, crue", "potato": "Pomme de terre, chair, crue"}
+    assert named_food("Épluchez les pommes de terre.", foods) == "potato"
+    assert named_food("Épluchez les pommes.", foods) == "apple"
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
