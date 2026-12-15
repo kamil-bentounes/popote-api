@@ -207,7 +207,8 @@ RECAP: Final = {
     "question": None,
 }
 # Relu par l'API : une ligne enregistrée sans `packaged` garde l'étiquette proposée.
-READ_RECAP: Final = {**RECAP, "lines": [{**APPLE_LINE, "packaged": True}]}
+# Un bloc d'avant 0708 n'a pas de `person_id` : il se lit au nom de la personne qui parle (nul).
+READ_RECAP: Final = {**RECAP, "person_id": None, "lines": [{**APPLE_LINE, "packaged": True}]}
 
 
 def create_block(person: Personne, thread: UUID, token: UUID) -> UUID:

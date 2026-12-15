@@ -89,6 +89,30 @@ def test_la_bulle_d_un_virement_dit_son_montant_son_retard_et_si_l_autre_a_deja_
         {"amount_cents": 69100, "currency": "EUR"}, True, True, "prepared")  # fmt: skip
 
 
+# 433 € reçus sur 1 343 € (défaut 55) : le reste est à verser, comme un virement pas encore fait.
+RECU_EN_PARTIE = {**MA_PART, "state": "partly_received", "amount_cents": 134300, "received_cents": 43300}
+CE_QUI_MANQUE = {"amount_cents": 91000, "currency": "EUR"}
+
+
+@pytest.mark.parametrize("en_retard", [False, True])
+def test_un_virement_recu_en_partie_demande_ce_qui_manque(fabrique: Fabrique, en_retard: bool) -> None:
+    faits = {"virements": [{**RECU_EN_PARTIE, "announced": False, "overdue": en_retard}]}
+    bulle = appelle_la_fonction(fabrique, "budget_la_bulle", faits)
+    assert (bulle["situation"], bulle["amount"], bulle["late"]) == ("transfer_due", CE_QUI_MANQUE, en_retard)
+    tuile = appelle_la_fonction(fabrique, "budget_la_tuile", faits)
+    assert (tuile["state"], tuile["amount_cents"], tuile["late"]) == ("transfer_due", 91000, en_retard)
+
+
+def test_le_reste_annonce_d_un_virement_recu_en_partie_attend_le_soir(fabrique: Fabrique) -> None:
+    faits = {"virements": [{**RECU_EN_PARTIE, "announced": True, "overdue": True}]}
+    bulle = appelle_la_fonction(fabrique, "budget_la_bulle", faits)
+    assert (bulle["situation"], bulle["amount"]) == ("transfer_announced", CE_QUI_MANQUE)
+    annonce = {"virements": [{**MA_PART, "state": "announced"}]}
+    assert appelle_la_fonction(fabrique, "budget_la_tuile", faits) == appelle_la_fonction(
+        fabrique, "budget_la_tuile", annonce
+    )
+
+
 def test_la_bulle_du_refus_nomme_la_proposition_refusee(fabrique: Fabrique) -> None:
     bulle = appelle_la_fonction(fabrique, "budget_la_bulle", {"refus_a_lire": REFUSEE})
     assert (bulle["situation"], bulle["proposal_id"]) == ("proposal_refused", REFUSEE)
