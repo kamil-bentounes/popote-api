@@ -2957,8 +2957,9 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   personne d'un autre foyer, chacune avec sa raison.
 - **Preuves** : `docs/preuves-0.2.md`, « Preuve 0.4ter F11 » (les parcours, l'acteur, et une mutation par tâche de F2
   à F9, chacune cassant un test).
-- **Reste** : le parcours sur l'essai, avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), et la revue
-  adverse des deux dépôts sur tout 0.4ter.
+- **Reste** : la course de l'essai avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), après le secret
+  `popote_api_url` du coffre : sans lui, la passe planifiée écrit `sans_secret` et l'effacement à J+30 ne tourne
+  pas (relevé à blanc le 15/12). La revue adverse de 0.4ter est dans la même preuve : aucun point bloquant.
 
 ### 4.72 Appliquer un réglage validé : la liste fermée (plan Foyer et réglages G21, migration 0541)
 
