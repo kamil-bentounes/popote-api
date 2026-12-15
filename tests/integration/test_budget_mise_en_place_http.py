@@ -200,6 +200,23 @@ async def test_nommer_l_autre_pose_sa_place_et_rejouer_n_en_cree_pas_une_seconde
     assert [p["display_name"] for p in (await seul.brouillon())["places"] if not p["is_me"]] == ["Max"]
 
 
+async def test_chaque_place_porte_la_couleur_choisie_au_foyer_et_la_place_vide_aucune(
+    monde: Monde, foyer_de_deux_noms: Acteur
+) -> None:
+    # Les couleurs ne suivent ni la place ni « moi » : Sam a pris la 4, Léa la 1.
+    monde.fabrique.admin.execute(
+        "update public.user_profile set color_slot = 4 where id = %s", (monde.sam.id,)
+    )
+    monde.fabrique.admin.execute(
+        "update public.user_profile set color_slot = 1 where id = %s", (monde.lea.id,)
+    )
+    places = (await monde.lea.brouillon())["places"]
+    assert sorted((p["is_me"], p["color_slot"]) for p in places) == [(False, 4), (True, 1)]
+    seul = foyer_de_deux_noms
+    await seul.ecrit("POST", SEATS, {"id": str(uuid4()), "display_name": "Léa"})
+    assert [p["color_slot"] is None for p in (await seul.brouillon())["places"] if not p["is_me"]] == [True]
+
+
 async def test_un_foyer_de_deux_membres_n_a_pas_de_place_a_nommer(monde: Monde) -> None:
     complet = await monde.sam.ecrit("POST", SEATS, {"id": str(uuid4()), "display_name": "Max"})
     assert complet.status_code == 409

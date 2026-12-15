@@ -13207,7 +13207,8 @@
               "taken_out",
               "not_freezable",
               "freeze_too_late",
-              "still_notable"
+              "still_notable",
+              "cooked_after"
             ],
             "title": "Reason",
             "type": "string"
@@ -20984,6 +20985,47 @@
         "title": "PersonalFact",
         "type": "object"
       },
+      "PersonneDuVirement": {
+        "properties": {
+          "color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sa couleur dans le foyer ; nulle pour une place sans personne.",
+            "title": "Color Slot"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom ; nul si la place n'a jamais été nommée.",
+            "title": "First Name"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "first_name",
+          "is_me",
+          "color_slot"
+        ],
+        "title": "PersonneDuVirement",
+        "type": "object"
+      },
       "PersonneNommee": {
         "properties": {
           "first_name": {
@@ -21129,6 +21171,20 @@
       },
       "Place": {
         "properties": {
+          "color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de sa personne dans le foyer ; nulle pour une place sans personne.",
+            "title": "Color Slot"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -21188,6 +21244,7 @@
           "slot",
           "display_name",
           "is_me",
+          "color_slot",
           "linked",
           "income",
           "income_confirmed",
@@ -35444,7 +35501,7 @@
             "type": "string"
           },
           "person": {
-            "$ref": "#/components/schemas/PersonneNommee"
+            "$ref": "#/components/schemas/PersonneDuVirement"
           },
           "received": {
             "$ref": "#/components/schemas/Montant"
@@ -35466,6 +35523,14 @@
             "format": "uuid",
             "title": "Seat Id",
             "type": "string"
+          },
+          "shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux virements de ce mois, selon le partage : le manque entier de chaque charge, déjà compté dans `amount`.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "Shortfalls",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -35510,6 +35575,7 @@
           "month",
           "person",
           "amount",
+          "shortfalls",
           "state",
           "tied_credits",
           "announced_at",
@@ -90713,7 +90779,7 @@
                 }
               }
             },
-            "description": "Le plat a changé ou n'est plus prévu (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible` ; si un autre membre a pris la part prévue, `today.meal_row.other_ate_planned` le nomme), une part choisie a changé depuis la lecture (`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
+            "description": "Le plat a changé ou n'est plus prévu (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible` ; si un autre membre a pris la part prévue, `today.meal_row.other_ate_planned` le nomme), une part choisie a changé depuis la lecture (`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas (dont celles cuisinées après le jour du repas, `cooked_after`) ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

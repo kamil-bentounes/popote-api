@@ -3,8 +3,9 @@
 Repas par repas, dans l'ordre du temps : d'abord les parts que la date force (après ce repas, plus aucun ne
 pourra les prendre : une seule suffit à servir un convive) ; puis le même plat pour les convives qui restent
 quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé se finit avant d'en entamer un
-autre. Chaque convive reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de
-l'autre. Ce qui ne rentre pas reste libre ; ce qui ne tiendra pas avant sa date est dit.
+autre. Les parts sorties d'abord, puis le frigo, puis le congélateur ; à chacun de ces lieux, chaque convive
+reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de l'autre. Ce qui ne rentre
+pas reste libre ; ce qui ne tiendra pas avant sa date est dit.
 
 Les faits arrivent déjà filtrés : aucune part à jeter, aucun repas passé, seulement les repas vides à remplir.
 Une préférence (le même plat pour tous, le plat entamé) peut laisser un repas de plus vide qu'un appariement
@@ -12,6 +13,7 @@ maximal : la spec donne un ordre de règles, pas un maximum.
 """
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final, Literal
@@ -97,6 +99,10 @@ def _kind(portion: Portion, person_id: UUID) -> Kind:
     return "own" if portion.for_person_id == person_id else "other"
 
 
+def _of_dish(dish_id: UUID) -> Callable[[Portion], bool]:
+    return lambda portion: portion.dish_id == dish_id
+
+
 class _Placer:
     def __init__(self, portions: list[Portion], today: date, person_rank: dict[UUID, int]) -> None:
         self._free = list(portions)
@@ -109,23 +115,17 @@ class _Placer:
         day = table[0].day
         waiting = sorted(table, key=self._seat_order)
         # Les parts que la date force : après ce repas, aucun autre ne pourra les prendre.
-        for portion in [p for p in self._ordered() if self._placeable(p, day) and p.last_day <= day]:
-            if not waiting:
-                break
-            guest = min(
-                waiting, key=lambda m: (_KIND_RANK[_kind(portion, m.person_id)], *self._seat_order(m))
-            )
-            self._give(guest, portion, waiting)
+        self._serve(list(waiting), lambda p: p.last_day <= day, waiting)
         if not waiting:
             return
         shared_dish = self._choose_dish(day, guests=len(waiting))
         if shared_dish is not None:
-            self._serve(list(waiting), shared_dish, waiting)
+            self._serve(list(waiting), _of_dish(shared_dish), waiting)
             return
         for guest in list(waiting):
             own_dish = self._choose_dish(day, guests=1)
             if own_dish is not None:
-                self._serve([guest], own_dish, waiting)
+                self._serve([guest], _of_dish(own_dish), waiting)
 
     def result(self, horizon_end: date) -> Placement:
         left = Counter((p.dish_id, p.state) for p in self._free)
@@ -179,24 +179,29 @@ class _Placer:
             return None
         return self._started_dish if self._started_dish in candidates else candidates[0]
 
-    def _serve(self, guests: list[MealToFill], dish: UUID, waiting: list[MealToFill]) -> None:
-        # Une passe par sorte, tous convives confondus : la part de l'autre ne part pas chez l'un tant
-        # qu'il en reste une pour lui.
-        for kind in _KIND_RANK:
-            for guest in list(guests):
-                portion = next(
-                    (
-                        p
-                        for p in self._ordered()
-                        if p.dish_id == dish
-                        and self._placeable(p, guest.day)
-                        and _kind(p, guest.person_id) == kind
-                    ),
-                    None,
-                )
-                if portion is not None:
-                    self._give(guest, portion, waiting)
-                    guests.remove(guest)
+    def _serve(
+        self, guests: list[MealToFill], wanted: Callable[[Portion], bool], waiting: list[MealToFill]
+    ) -> None:
+        # Un lieu après l'autre : la part congelée ne passe pas avant celle du frigo, même dressée pour le
+        # convive. Dans chaque lieu, une passe par sorte, tous convives confondus : la part de l'autre ne part
+        # pas chez l'un tant qu'il en reste une pour lui.
+        for state in _STATE_RANK:
+            for kind in _KIND_RANK:
+                for guest in list(guests):
+                    portion = next(
+                        (
+                            p
+                            for p in self._ordered()
+                            if p.state == state
+                            and wanted(p)
+                            and self._placeable(p, guest.day)
+                            and _kind(p, guest.person_id) == kind
+                        ),
+                        None,
+                    )
+                    if portion is not None:
+                        self._give(guest, portion, waiting)
+                        guests.remove(guest)
 
     def _give(self, guest: MealToFill, portion: Portion, waiting: list[MealToFill]) -> None:
         self._assignments.append(Assignment(guest, portion, _kind(portion, guest.person_id)))

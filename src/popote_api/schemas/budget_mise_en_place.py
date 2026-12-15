@@ -170,6 +170,11 @@ class Place(Sortie):
     slot: int
     display_name: str | None = Field(description="Le prénom ; nul si la place est vide après un départ.")
     is_me: bool
+    color_slot: int | None = Field(
+        ge=1,
+        le=6,
+        description="La couleur de sa personne dans le foyer ; nulle pour une place sans personne.",
+    )
     linked: bool = Field(description="Faux tant que l'autre n'a pas rejoint le foyer.")
     income: Montant | None
     income_confirmed: bool
