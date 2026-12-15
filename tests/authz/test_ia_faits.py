@@ -78,12 +78,15 @@ class Households:
         return UUID(str(row[0]))
 
     def facts_held(self, person: UUID | None, count: int) -> None:
-        """`count` goûts retenus, sur d'autres aliments que celui du test."""
+        """`count` goûts retenus, sur d'autres aliments que celui du test.
+
+        Les aliments sont verrouillés au choix : un test parallèle qui supprime le sien attend, et celui
+        supprimé juste avant est sauté au profit du suivant, au lieu de rompre la clé étrangère."""
         self.fabrique.admin.execute(
             "insert into public.ia_fait (household_id, person_id, portee, categorie, food_id, revoir_le,"
             " cree_le, modifie_le)"
             " select %s, %s, %s, 'aime', f.id, now() + interval '6 months', now(), now()"
-            " from (select id from public.food where id <> %s order by id limit %s) f",
+            " from (select id from public.food where id <> %s order by id limit %s for key share) f",
             (self.home, person, "foyer" if person is None else "moi", self.food, count),
         )
 
