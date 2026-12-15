@@ -1,4 +1,4 @@
-"""Accès à Postgres : trois pools et leurs contextes (spec § 5.1, § 8.2 ; plan 0.5 IA pour le troisième).
+"""Accès à Postgres : quatre pools et leurs contextes (spec § 5.1, § 8.2 ; plan 0.5 IA pour le graphe).
 
 - `Base.personne(id)` : pool `popote_api`, `set local role authenticated`, identité de la personne.
 - `Base.session(empreinte)` : le contexte « personne » d'une requête portée par une session. Lit la session
@@ -6,12 +6,15 @@
   `authenticated`, dans la MÊME transaction. L'activité d'une session vue depuis plus de 5 minutes s'écrit
   dans sa propre transaction courte, validée AVANT celle de la route : aucun verrou de personne ni de ligne
   de session n'est tenu quand la route prend le sien (foyer, invitation, personne, lignes ; migration 0148).
-- `Base.connexion()` : pool `popote_api`, ni rôle emprunté ni identité (`current_user = popote_api`). Réservé
-  aux fonctions `security definer` dont seul `popote_api` a l'`execute` : connexion, limites, sessions,
-  vérification d'un mot de passe (liste fermée).
+- `Base.connexion()` : son propre pool `popote_api`, ni rôle emprunté ni identité (`current_user =
+  popote_api`). Réservé aux fonctions `security definer` dont seul `popote_api` a l'`execute` : connexion,
+  limites, sessions, vérification d'un mot de passe (liste fermée). Une route qui tient la transaction de sa
+  personne l'appelle : pris dans le même pool, des requêtes qui en tiendraient toutes les connexions
+  s'attendraient l'une l'autre jusqu'au délai (#1229). Qui tient ce pool ne demande jamais l'autre : aucune
+  attente ne boucle.
 - `Base.service()` : pool `popote_internal`, `set local role service_role`. Réservé aux routes internes,
   à l'invitation et aux purges (liste fermée).
-- `Base.graphe()` : un troisième pool `popote_api`, celui des points de contrôle de l'assistant, que le
+- `Base.graphe()` : un autre pool `popote_api`, celui des points de contrôle de l'assistant, que le
   checkpointer de LangGraph emprunte lui-même ; aucune identité n'y est posée (`ia/memoire.py` seul).
 
 Chaque contexte est UNE transaction, ouverte dans le bon rôle : `commit` en sortie normale, `rollback` sur
@@ -23,7 +26,9 @@ transaction peut passer à un autre client, ne garde rien.
 import asyncio
 import json
 import logging
+import selectors
 import time
+import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -32,7 +37,7 @@ from typing import Any, Final, LiteralString, Self
 from uuid import UUID
 
 import psycopg
-from psycopg import AsyncConnection, AsyncCursor
+from psycopg import AsyncClientCursor, AsyncConnection, AsyncCursor
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -42,9 +47,14 @@ DELAI_TOTAL_S = 3  # connexion et requête de la sonde comprises
 DUREE_DU_CACHE_S = 5.0
 ATTENTE_D_UNE_CONNEXION_S = 2.0  # au-delà : PoolTimeout, que la frontière rend en 503 base_indisponible
 DELAI_DE_CONNEXION_S = 5
-# Les routes, dont les outils d'un tour de l'assistant (deux au plus) ; le pool des points de contrôle est à
-# part. 8 + 3 + 2 = 13 connexions par instance (plan 0.5 IA, budget à mesurer en I16).
-TAILLE_MAX_API = 8
+# Une connexion rendue au pool depuis moins longtemps, dont la socket est restée muette, est remise sans
+# sonde : Supavisor ferme une connexion inactive bien plus tard, et un serveur qui la coupe l'annonce.
+INACTIVITE_SANS_SONDE_S = 5.0
+# Les routes, dont les outils d'un tour de l'assistant (deux au plus) ; `connexion()` et les points de
+# contrôle ont chacun leur pool. 6 + 2 + 3 + 2 = 13 connexions par instance (plan 0.5 IA, budget à mesurer
+# en I16) : les 2 de `connexion()` sont prises sur les 8 des routes.
+TAILLE_MAX_API = 6
+TAILLE_MAX_CONNEXION = 2
 TAILLE_MAX_GRAPHE = 3
 TAILLE_MAX_INTERNE = 2
 
@@ -70,10 +80,20 @@ DELAIS_INTERNE: LiteralString = (
 DELAI_DE_LA_BASE_DU_SERVICE = "20s"
 ROLE_PERSONNE: LiteralString = "set local role authenticated"
 PREAMBULE_PERSONNE: LiteralString = f"{ROLE_PERSONNE}; {DELAIS_API}"
-# La personne de la session, ou null. Se lit sous le rôle de connexion : `authenticated` n'a pas le droit.
-# Lecture seule : ni écriture de l'activité, ni verrou (voir `NOTE_L_ACTIVITE`).
-LIT_LA_SESSION: LiteralString = (
-    "select person_id, session_id, reauth_at, activite_perimee from public.lit_la_session(%s)"
+# Ouvre la session d'une requête en un aller-retour (#1241), dans cet ordre : les délais, qui bornent aussi
+# la lecture ; la session, lue sous le rôle de connexion (seul à pouvoir exécuter `lit_la_session`, sans
+# écriture ni verrou, voir `NOTE_L_ACTIVITE`) avec ses revendications, posées seulement si elle rend une
+# ligne ; le rôle `authenticated` ; le profil de la personne, sous sa RLS. Une session refusée ne pose aucune
+# revendication : le profil ne rend rien, et l'appelant annule la transaction avant tout autre travail.
+# Plusieurs instructions et des paramètres : la liaison se fait côté client (`AsyncClientCursor`).
+OUVRE_LA_SESSION: LiteralString = (
+    f"{DELAIS_API}; "  # noqa: S608  # des constantes ; les valeurs sont liées par le curseur
+    "select person_id, session_id, reauth_at, activite_perimee, "
+    "set_config('request.jwt.claims', "
+    "(%(revendications)s::jsonb || jsonb_build_object('sub', person_id))::text, true) "
+    "from public.lit_la_session(%(empreinte)s); "
+    f"{ROLE_PERSONNE}; "
+    "select household_id, role from public.user_profile where id = auth.uid()"
 )
 # L'activité d'une session vue depuis plus de 5 minutes : la personne d'abord, la ligne ensuite, en une
 # transaction à part que rien ne retient.
@@ -135,6 +155,21 @@ class SessionCourante:
     reauth_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class Profil:
+    """Le foyer d'une personne et son rôle (`owner` ou `member`)."""
+
+    foyer: UUID
+    role: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionOuverte(SessionCourante):
+    """La session valide d'une requête, et le profil de sa personne lu dans la même transaction."""
+
+    profil: Profil | None  # pas encore de foyer
+
+
 class SessionRefuseeError(Exception):
     """Aucune session valide n'a cette empreinte (inconnue, échue, révoquée, personne bannie ou supprimée).
 
@@ -166,10 +201,46 @@ def revendications_personne(personne_id: UUID, emetteur: str | None) -> dict[str
     `aud`, `exp`, `iat`, `email`, `phone`, `app_metadata`, `user_metadata`, `aal`, `amr`, `session_id` et
     `is_anonymous` : aucune requête ne les lit, on ne les invente pas.
     """
-    revendications = {"sub": str(personne_id), "role": "authenticated"}
+    return {"sub": str(personne_id), **_revendications_sans_sujet(emetteur)}
+
+
+def _revendications_sans_sujet(emetteur: str | None) -> dict[str, str]:
+    """Celles d'une personne, sauf `sub` : `OUVRE_LA_SESSION` l'ajoute en SQL, depuis la session lue."""
+    revendications = {"role": "authenticated"}
     if emetteur:
         revendications["iss"] = emetteur
     return revendications
+
+
+class VerifieLesConnexions:
+    """Le `check` du pool : ne sonde la base que pour une connexion douteuse, pas à chaque emprunt (#1241).
+
+    La sonde (`check_connection`) est un aller-retour de plus par requête. Une connexion est douteuse si elle
+    n'a pas été remise depuis `INACTIVITE_SANS_SONDE_S`, ou si sa socket a reçu quelque chose pendant qu'elle
+    dormait : rien n'y arrive sans demande, sauf l'annonce d'une fermeture (message `FATAL` d'un serveur qui
+    coupe, fin de flux). La sonde d'une connexion morte lève : le pool la jette et en prend une autre.
+    """
+
+    def __init__(self, *, horloge: Callable[[], float] = time.monotonic) -> None:
+        self._horloge = horloge
+        self._remise_a: weakref.WeakKeyDictionary[AsyncConnection[Any], float] = weakref.WeakKeyDictionary()
+
+    async def __call__(self, connexion: AsyncConnection[Any]) -> None:
+        remise_a = self._remise_a.get(connexion)
+        if remise_a is None or self._horloge() - remise_a > INACTIVITE_SANS_SONDE_S or _a_recu(connexion):
+            await AsyncConnectionPool.check_connection(connexion)
+        self._remise_a[connexion] = self._horloge()
+
+
+def _a_recu(connexion: AsyncConnection[Any]) -> bool:
+    """Vrai si la socket a quelque chose à lire, sans attendre ; une connexion fermée lève.
+
+    `selectors` plutôt que `select.select`, qui refuse un descripteur au-delà de 1024 : sous charge, toutes
+    les connexions seraient jetées.
+    """
+    with selectors.DefaultSelector() as selecteur:
+        selecteur.register(connexion.pgconn.socket, selectors.EVENT_READ)
+        return bool(selecteur.select(timeout=0))
 
 
 def cree_pool(dsn: str, taille_max: int, attente_s: float = ATTENTE_D_UNE_CONNEXION_S) -> Pool:
@@ -178,7 +249,7 @@ def cree_pool(dsn: str, taille_max: int, attente_s: float = ATTENTE_D_UNE_CONNEX
     Pas d'instruction préparée : le pooler en mode transaction change de serveur d'une transaction à l'autre.
     `autocommit` : la transaction est celle, explicite, de chaque contexte, et une connexion qui rentre au
     pool n'a jamais de transaction implicite ouverte. `check` : Supavisor ferme les connexions inactives, on
-    ne remet pas au code une connexion morte.
+    ne remet pas au code une connexion morte (`VerifieLesConnexions`).
     """
     return AsyncConnectionPool(
         dsn,
@@ -186,7 +257,7 @@ def cree_pool(dsn: str, taille_max: int, attente_s: float = ATTENTE_D_UNE_CONNEX
         max_size=taille_max,
         open=False,
         timeout=attente_s,
-        check=AsyncConnectionPool.check_connection,
+        check=VerifieLesConnexions(),
         kwargs={"autocommit": True, "prepare_threshold": None, "connect_timeout": DELAI_DE_CONNEXION_S},
     )
 
@@ -201,12 +272,14 @@ class Base:
         *,
         emetteur: str | None = None,
         graphe: Pool | None = None,
+        connexion: Pool | None = None,
     ) -> None:
         for nom in JOURNAUX_A_FILTRER:
             logging.getLogger(nom).addFilter(FILTRE_DU_POOL)  # sans doublon : même instance
         self._api = api
         self._interne = interne
         self._graphe = graphe
+        self._connexion = connexion
         self._emetteur = emetteur
 
     @classmethod
@@ -216,6 +289,7 @@ class Base:
             cree_pool(dsn_interne, TAILLE_MAX_INTERNE) if dsn_interne else None,
             emetteur=emetteur,
             graphe=cree_pool(dsn_api, TAILLE_MAX_GRAPHE) if dsn_api else None,
+            connexion=cree_pool(dsn_api, TAILLE_MAX_CONNEXION) if dsn_api else None,
         )
 
     @property
@@ -224,28 +298,32 @@ class Base:
 
     async def ouvre(self) -> None:
         """Ouvre les pools : `wait=False` ne bloque jamais, et `min_size=0` n'ouvre aucune connexion."""
-        for pool in (self._api, self._interne, self._graphe):
-            if pool is not None:
-                await pool.open(wait=False)
+        for pool in self._pools():
+            await pool.open(wait=False)
 
     async def ferme(self) -> None:
-        for pool in (self._api, self._interne, self._graphe):
-            if pool is not None:
-                await pool.close()
+        for pool in self._pools():
+            await pool.close()
+
+    def _pools(self) -> list[Pool]:
+        return [
+            pool for pool in (self._api, self._interne, self._graphe, self._connexion) if pool is not None
+        ]
 
     def personne(self, personne_id: UUID) -> AbstractAsyncContextManager[Curseur]:
         """Une transaction qui agit comme cette personne : la RLS et les gardes jouent comme pour elle."""
         revendications = revendications_personne(personne_id, self._emetteur)
         return _contexte(self._api, PREAMBULE_PERSONNE, revendications, BaseIndisponibleError())
 
-    def session(self, empreinte: bytes) -> AbstractAsyncContextManager[tuple[SessionCourante, Curseur]]:
+    def session(self, empreinte: bytes) -> AbstractAsyncContextManager[tuple[SessionOuverte, Curseur]]:
         """Une transaction qui lit la session, puis agit comme sa personne ; `SessionRefuseeError` sinon.
 
         Cas courant : un seul emprunt au pool, la lecture de la session (sans écriture ni verrou) et tout
         le travail de la requête partagent la transaction, que le contexte valide en sortie normale. Activité
         périmée (plus de 5 minutes) : la lecture est abandonnée, l'activité s'écrit dans une transaction
         courte validée tout de suite (un deuxième emprunt, jamais en même temps que le premier), puis la
-        requête recommence (un troisième). Rien n'est tenu quand la route démarre.
+        requête recommence (un troisième). Session refusée : la transaction est annulée, et sa raison se lit
+        dans une autre, sous le rôle de connexion. Rien n'est tenu quand la route démarre.
         """
         return _contexte_de_session(self._api, empreinte, self._emetteur)
 
@@ -254,9 +332,10 @@ class Base:
 
         Elle ne sert qu'à appeler les fonctions `security definer` réservées à `popote_api` (rien n'y
         identifie une personne : aucune revendication, et le schéma `auth` lui est fermé).
-        Seul le code de la liste fermée l'appelle.
+        Seul le code de la liste fermée l'appelle, avec ou sans la transaction de sa personne ouverte ; jamais
+        l'inverse : qui tient `connexion()` n'ouvre ni `personne()` ni `session()`.
         """
-        return _contexte(self._api, PREAMBULE_CONNEXION, None, BaseIndisponibleError())
+        return _contexte(self._connexion, PREAMBULE_CONNEXION, None, BaseIndisponibleError())
 
     def service(self) -> AbstractAsyncContextManager[Curseur]:
         """Une transaction `service_role`. Seul le code de la liste fermée l'appelle."""
@@ -299,10 +378,6 @@ async def _transaction(pool: Pool | None, absente: BaseError) -> AsyncIterator[C
             yield curseur
 
 
-async def _pose_les_revendications(curseur: Curseur, revendications: dict[str, str]) -> None:
-    await curseur.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(revendications),))
-
-
 @asynccontextmanager
 async def _contexte(
     pool: Pool | None,
@@ -311,9 +386,15 @@ async def _contexte(
     absente: BaseError,
 ) -> AsyncIterator[Curseur]:
     async with _transaction(pool, absente) as curseur:
-        await curseur.execute(preambule)
-        if revendications is not None:
-            await _pose_les_revendications(curseur, revendications)
+        if revendications is None:
+            await curseur.execute(preambule)
+        else:
+            # Un aller-retour : plusieurs instructions et un paramètre, liés côté client.
+            async with AsyncClientCursor(curseur.connection) as lot:
+                await lot.execute(
+                    preambule + "; select set_config('request.jwt.claims', %s, true)",
+                    (json.dumps(revendications),),
+                )
         yield curseur
 
 
@@ -327,36 +408,60 @@ class _ActivitePerimee(Exception):
     """La session lue n'a pas été vue depuis plus de 5 minutes : à écrire avant la transaction de la route."""
 
 
+class _SessionAbsente(Exception):
+    """Aucune session valide : la transaction, déjà sous `authenticated`, s'annule avant de lire le refus."""
+
+
 @asynccontextmanager
 async def _contexte_de_session(
     pool: Pool | None, empreinte: bytes, emetteur: str | None
-) -> AsyncIterator[tuple[SessionCourante, Curseur]]:
+) -> AsyncIterator[tuple[SessionOuverte, Curseur]]:
     activite_notee = False
     while True:
         try:
             async with _transaction(pool, BaseIndisponibleError()) as curseur:
-                # Les délais d'abord : la lecture de la session est elle aussi bornée. Elle se fait encore
-                # sous le rôle de connexion, seul à pouvoir exécuter `lit_la_session` ; `authenticated` après.
-                await curseur.execute(DELAIS_API)
-                await curseur.execute(LIT_LA_SESSION, (empreinte,))
-                ligne = await curseur.fetchone()
+                ligne, profil = await _ouvre_la_session(curseur, empreinte, emetteur)
                 if ligne is None:
-                    await curseur.execute(RAISON_DU_REFUS, (empreinte,))
-                    refus = await curseur.fetchone()
-                    assert refus is not None  # noqa: S101  # la fonction rend toujours une ligne
-                    raise _REFUS_PAR_RAISON.get(refus["raison"], SessionRefuseeError)
+                    raise _SessionAbsente
                 if ligne["activite_perimee"] and not activite_notee:
                     raise _ActivitePerimee  # rien n'est tenu : la lecture ne verrouille rien
-                session = SessionCourante(ligne["person_id"], ligne["session_id"], ligne["reauth_at"])
-                await curseur.execute(ROLE_PERSONNE)
-                await _pose_les_revendications(curseur, revendications_personne(session.personne, emetteur))
-                yield session, curseur
+                ouverte = SessionOuverte(ligne["person_id"], ligne["session_id"], ligne["reauth_at"], profil)
+                yield ouverte, curseur
             return
         except _ActivitePerimee:
             # Une fois : si l'activité reste périmée (écriture concurrente, session fermée entre-temps), la
             # requête continue sans elle ; la suivante réessaiera.
             await _note_l_activite(pool, empreinte)
             activite_notee = True
+        except _SessionAbsente:
+            raise await _refus_de_session(pool, empreinte) from None
+
+
+async def _ouvre_la_session(
+    curseur: Curseur, empreinte: bytes, emetteur: str | None
+) -> tuple[DictRow | None, Profil | None]:
+    """La ligne de la session (ou `None`) et le profil de sa personne, lus par `OUVRE_LA_SESSION`."""
+    parametres = {"empreinte": empreinte, "revendications": json.dumps(_revendications_sans_sujet(emetteur))}
+    async with AsyncClientCursor(curseur.connection, row_factory=dict_row) as lot:
+        await lot.execute(OUVRE_LA_SESSION, parametres)
+        lectures: list[list[DictRow]] = []
+        while True:
+            if lot.description is not None:  # les `set` ne rendent rien
+                lectures.append(await lot.fetchall())
+            if not lot.nextset():
+                break
+    sessions, profils = lectures
+    profil = Profil(profils[0]["household_id"], profils[0]["role"]) if profils else None
+    return (sessions[0] if sessions else None), profil
+
+
+async def _refus_de_session(pool: Pool | None, empreinte: bytes) -> SessionRefuseeError:
+    """Ce qui refuse la session : `session_fermee`, `compte_supprime`, ou un refus sans raison à dire."""
+    async with _contexte(pool, PREAMBULE_CONNEXION, None, BaseIndisponibleError()) as curseur:
+        await curseur.execute(RAISON_DU_REFUS, (empreinte,))
+        refus = await curseur.fetchone()
+    assert refus is not None  # noqa: S101  # la fonction rend toujours une ligne
+    return _REFUS_PAR_RAISON.get(refus["raison"], SessionRefuseeError)()
 
 
 async def _note_l_activite(pool: Pool | None, empreinte: bytes) -> None:

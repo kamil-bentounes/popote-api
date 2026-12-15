@@ -1079,6 +1079,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ligne_hors_saisie(uuid, uuid)": set(),
     "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
     "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
+    # 0790 : « Je les donne », les vraies valeurs d'une ligne estimée.
+    "public.donne_les_valeurs(uuid, integer, numeric, numeric, date, text)": {"authenticated"},
     # 0462 (W19) : Popote dans la Semaine et le Frigo, ses lectures et ses écritures de bloc.
     "private.semaine_pour_popote(jsonb)": set(),
     "public.ia_lit_semaine()": {"authenticated"},
@@ -1252,6 +1254,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.temps_pour_toi(uuid)": set(),
     # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
     "private.temps_en_tout(uuid)": set(),
+    # 0770 : les ingrédients cherchables de la liste, que le déclencheur de la recette recalcule.
+    "private.ingredients_comparables(uuid)": set(),
+    "private.tg_recette_ingredients_comparables()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

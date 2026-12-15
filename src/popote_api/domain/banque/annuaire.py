@@ -3,7 +3,9 @@
 Le prestataire rend une entrée par établissement ; un groupe (« Caisse d'Épargne ») en compte souvent une
 par caisse. La racine montre chaque groupe en une entrée qui compte ses caisses, et `?group=` les liste :
 l'écran demande la caisse seulement quand le groupe en a plus d'une. Un groupe d'une seule caisse se montre
-sous le nom de la caisse, celui que `POST /budget/bank-authorizations` attend.
+sous le nom de la caisse, celui que `POST /budget/bank-authorizations` attend. En production, le prestataire
+ne donne pas de groupe aux caisses régionales : une banque sans groupe qui en nomme une courante (« Crédit
+Agricole Alpes Provence ») rejoint le groupe de celle-ci quand elle n'y est pas seule.
 
 Les banques courantes viennent d'abord, dans l'ordre de `COURANTES`, puis toutes les autres par ordre
 alphabétique : l'écran ne montre que les premières, l'ordre est celui de l'API.
@@ -80,11 +82,17 @@ def replie(texte: str) -> str:
 _RANGS = {replie(nom): rang for rang, noms in enumerate(COURANTES) for nom in noms}
 
 
-def _rang(nom: str) -> int:
-    """Le rang de la banque courante que `nom` désigne, seul ou suivi d'autres mots ; sinon après elles."""
+def _courante(nom: str) -> int | None:
+    """Le rang de la banque courante que `nom` désigne, seul ou suivi d'autres mots."""
     mots = replie(nom).split(" ")
     debuts = (" ".join(mots[:longueur]) for longueur in range(len(mots), 0, -1))
-    return next((_RANGS[debut] for debut in debuts if debut in _RANGS), len(COURANTES))
+    return next((_RANGS[debut] for debut in debuts if debut in _RANGS), None)
+
+
+def _rang(nom: str) -> int:
+    """Le rang de la banque courante que `nom` désigne ; sinon après elles."""
+    rang = _courante(nom)
+    return len(COURANTES) if rang is None else rang
 
 
 def _entree(name: str, group: str | None, entities_count: int, *, genre: str) -> Entree:
@@ -109,13 +117,21 @@ def _par_groupe(liste: Iterable[BanqueDeLaListe]) -> tuple[list[str], dict[str, 
     # Des dictionnaires pour ordre et unicité : le prestataire peut répéter une entrée.
     seules: dict[str, None] = {}
     groupes: defaultdict[str, dict[str, None]] = defaultdict(dict)
+    d_une_courante: defaultdict[str, dict[str, None]] = defaultdict(dict)
     for banque in liste:
         if banque.country != PAYS or not _gardable(banque.name):
             continue
         if _gardable(banque.group):
             groupes[banque.group][banque.name] = None
+        elif (rang := _courante(banque.name)) is not None:
+            d_une_courante[COURANTES[rang][0]][banque.name] = None
         else:
             seules[banque.name] = None
+    for courante, caisses in d_une_courante.items():
+        if len(caisses) > 1 or courante in groupes:
+            groupes[courante].update(caisses)
+        else:
+            seules.update(caisses)
     return list(seules), {nom: list(caisses) for nom, caisses in groupes.items()}
 
 

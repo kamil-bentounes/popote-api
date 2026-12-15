@@ -9,7 +9,7 @@ en-têtes.
 import pytest
 import schemathesis
 from _client import application_de_test, client_de, cookie
-from _fixtures import base, fabrique, mots_de_passe_locaux, pools  # noqa: F401  # fixtures du module partagé
+from _fixtures import base, fabrique, mots_de_passe_locaux, pool_de_connexion, pools  # noqa: F401  # fixtures du module partagé
 from _ia import instance_locked
 from schemathesis import checks
 
