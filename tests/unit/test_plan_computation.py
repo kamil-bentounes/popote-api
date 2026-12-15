@@ -61,6 +61,7 @@ def read_step(recipe_step: RecipeStep) -> dict[str, Any]:
         "food": recipe_step.food,
         "gesture": recipe_step.gesture,
         "cut": recipe_step.cut,
+        "text": "",
         "household_minutes": None,
     }
 
@@ -78,7 +79,11 @@ def inputs_of(
             {
                 "recipe_id": recipe.id,
                 "servings": servings,
-                "recipe": {"yield_servings": recipe.servings, "steps": [read_step(s) for s in recipe.steps]},
+                "recipe": {
+                    "yield_servings": recipe.servings,
+                    "foods": {},
+                    "steps": [read_step(s) for s in recipe.steps],
+                },
             }
             for recipe, servings in menu
         ],
@@ -317,6 +322,48 @@ def test_a_merged_step_keeps_the_steps_it_merged_and_the_next_ones_wait_for_it()
     assert steps[merged]["origin_step_ids"] == ["a:1", "b:1", "c:1"]
     assert [steps[f"{name}:2"]["depends_on"] for name in ("a", "b", "c")] == [[merged]] * 3
     assert steps["a:2"]["origin_step_ids"] == ["a:2"]
+
+
+def written_menu(*texts: str) -> dict[str, Any]:
+    """Une recette par texte, d'une étape « émincer » sans aliment dit (rien ne l'écrit en base), de 8 puis 4
+    minutes, et une étape après elle ; les lignes de chaque recette ont l'oignon rouge et le poulet."""
+    menu = [
+        (
+            Recipe(
+                f"r{rank}", 2, (step(1, HANDS, 8 if rank == 0 else 4, gesture="émincer"), step(2, HANDS, 3))
+            ),
+            2,
+        )
+        for rank in range(len(texts))
+    ]
+    inputs = inputs_of(menu, cooks=(1,))
+    for item, text in zip(inputs["menu"], texts, strict=True):
+        item["recipe"]["foods"] = {"onion": "Oignon rouge, cru", "chicken": "Poulet, filet, cru"}
+        item["recipe"]["steps"][0]["text"] = text
+    return inputs
+
+
+def test_criterion_28_the_food_and_the_cut_of_a_step_are_read_in_its_text() -> None:
+    steps = {
+        posed["id"]: posed
+        for posed in compute(
+            written_menu("Épluchez puis émincez finement les oignons rouges.", "Émincez l'oignon.")
+        )["steps"]
+    }
+    merged = steps["fusion:r0:1+r1:1"]
+    assert (merged["duration"], merged["food"], merged["gesture"]) == (10, "onion", "émincer")
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("Émincez les oignons en rondelles.", "Émincez les oignons en dés."),
+        ("Émincez les oignons.", "Émincez le poulet."),
+        ("Émincez les oignons et le poulet.", "Émincez les oignons et le poulet."),
+    ],
+)
+def test_criterion_28_another_cut_or_food_does_not_merge(texts: tuple[str, str]) -> None:
+    assert not any(posed["id"].startswith("fusion:") for posed in compute(written_menu(*texts))["steps"])
 
 
 class TestPlanVersion:

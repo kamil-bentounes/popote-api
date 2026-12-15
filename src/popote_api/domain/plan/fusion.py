@@ -2,19 +2,51 @@
 
 Une fusion est un choix : `merge` rend une autre instance et laisse l'originale valable ; la recherche garde
 celle qui donne le meilleur plan.
+
+L'aliment et la coupe d'une étape se lisent dans son texte quand la recette ne les dit pas (aucune écriture ne
+les remplit) : l'aliment parmi ceux de ses lignes, la coupe après « en ».
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from typing import Final
 
 from popote_api.domain.plan.model import Instance, Step, steps_in_cycles
 from popote_api.domain.recipes.durations import StepNature
+from popote_api.domain.recipes.food_recognition import named_by_head, stems
 
 # La mise en place ne se paie qu'une fois : chaque étape sauf la plus longue économise sa moitié, plafonnée.
 _SETUP_SAVED_MAX: Final = Fraction(5, 2)
+
+
+# Les mots se comparent pliés et sans pluriel : « en fines rondelles » est la coupe « rondelle » ;
+# « émincez finement » n'en dit aucune.
+_CUTS: Final = frozenset(
+    stems(
+        "rondelles dés cubes lamelles tranches julienne brunoise bâtonnets quartiers morceaux lanières "
+        "rubans allumettes deux quatre huit"
+    )
+)
+_CUT_SIZES: Final = frozenset(stems("très fines petits petites gros grosses"))
+
+
+def named_food(text: str, foods: Mapping[str, str]) -> str | None:
+    """L'aliment des lignes de la recette (`foods` : son nom par identifiant) que nomme une étape, s'il est le
+    seul : une étape qui en nomme deux (« les oignons avec le poulet ») n'en travaille aucun à part."""
+    named = named_by_head(text, foods)
+    return named[0] if len(named) == 1 else None
+
+
+def written_cut(text: str) -> str | None:
+    words = stems(text)
+    for rank, word in enumerate(words[:-1]):
+        if word == "en":
+            cut = next((after for after in words[rank + 1 :] if after not in _CUT_SIZES), None)
+            if cut in _CUTS:
+                return cut
+    return None
 
 
 def merged_duration(durations: Sequence[int]) -> int:
