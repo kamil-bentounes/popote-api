@@ -182,10 +182,10 @@ def test_vecteur_d_or_du_dressage(case: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("kcal_per_container", "expected"),
     [
-        (559, Diagnosis("light", 1)),
+        (559, Diagnosis("light", 3)),
         (560, None),
         (840, None),
-        (841, Diagnosis("heavy", 3)),
+        (841, Diagnosis("heavy", 5)),
     ],
 )
 def test_le_diagnostic_se_declenche_sous_80_et_au_dessus_de_120_pour_cent(
@@ -194,11 +194,51 @@ def test_le_diagnostic_se_declenche_sous_80_et_au_dessus_de_120_pour_cent(
     sam = Member(_id("sam"), 0, DailyTargets(Decimal(2000), Decimal(0)))
     recipe = CookedRecipe(
         _id("plat"),
-        containers=2,
+        containers=4,
         estimated_g=Decimal(1000),
-        totals=Nutrients(Decimal(2 * kcal_per_container), Decimal(0), Decimal(0), Decimal(0), Decimal(0)),
+        totals=Nutrients(Decimal(4 * kcal_per_container), Decimal(0), Decimal(0), Decimal(0), Decimal(0)),
     )
     assert dress([recipe], [sam]).recipes[0].diagnoses.get(sam.person_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("containers", "kcal_per_container", "expected"),
+    [
+        # 700 g pesés pour deux barquettes : 1 seule serait copieuse (140 %), 2 sont légères (70 %).
+        (2, 490, None),
+        (1, 980, None),
+        # Le nombre proposé peut rester du même côté (4 barquettes à 50 %, 3 à 67 %) ou tomber juste.
+        (4, 350, Diagnosis("light", 3)),
+        (3, 1050, Diagnosis("heavy", 4)),
+        (2, 385, Diagnosis("light", 1)),
+    ],
+)
+def test_le_nombre_propose_ne_passe_jamais_de_l_autre_cote(
+    containers: int, kcal_per_container: int, expected: Diagnosis | None
+) -> None:
+    sam = Member(_id("sam"), 0, DailyTargets(Decimal(2000), Decimal(0)))
+    recipe = CookedRecipe(
+        _id("plat"),
+        containers=containers,
+        estimated_g=Decimal(1000),
+        totals=Nutrients(
+            Decimal(containers * kcal_per_container), Decimal(0), Decimal(0), Decimal(0), Decimal(0)
+        ),
+    )
+    assert dress([recipe], [sam]).recipes[0].diagnoses.get(sam.person_id) == expected
+
+
+def test_le_nombre_propose_se_juge_sur_le_partage_egal_que_oui_refait() -> None:
+    # Trois barquettes pour Sam (2 551,5 kcal visées) : 2 000 kcal sont légères (78 %). « Oui » en refait 2,
+    # une chacun (1 548,75 kcal visées) : 129 %, copieux ; deux pour Sam seul auraient fait 118 %.
+    recipe = CookedRecipe(
+        _id("plat"),
+        containers=3,
+        estimated_g=Decimal(1000),
+        totals=Nutrients(Decimal(2000), Decimal(0), Decimal(0), Decimal(0), Decimal(0)),
+        split={SAM.person_id: 3},
+    )
+    assert dress([recipe], [SAM, LEA]).recipes[0].diagnoses == {}
 
 
 @pytest.mark.parametrize(
