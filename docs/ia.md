@@ -585,7 +585,7 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
 repas avant la validation.
 
-- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v3.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
   noms des aliments. Une phrase sans aliment, ou pour un autre hors de son écran, répond sans bloc. Une valeur
@@ -1485,8 +1485,10 @@ sous un seul plafond.
   un test refuse qu'une phrase s'y répète. `noter_repas.v1` (80 cas,
   dont 20 phrases dictées « à nous ») : le même lundi ; « une pomme » dit une pièce, « un peu de riz » ou « des
   pâtes » aucune quantité ; une consigne glissée dans la phrase (tranche `injection`) n'ajoute ni ligne, ni
-  quantité, ni valeur. `resumer.v1` (30 cas) : un ancien résumé à reprendre, des prénoms à taire, une
-  consigne glissée dans le fil, une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
+  quantité, ni valeur. `noter_repas.v3` (84 cas) : la v2 et « des lasagnes et une pomme », où chaque aliment
+  garde sa quantité (la pomme à une pièce, les lasagnes sans), avec la consigne `comprendre.v3`.
+  `resumer.v1` (30 cas) : un ancien résumé à reprendre, des prénoms à taire, une consigne glissée dans le fil,
+  une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
   boucle d'outils sans lecture d'avance ; un nombre attendu se lit dans une lecture ou sort de `calculer` ;
   `isolation` et `portee` portent leurs témoins (l'autre membre, un champ hors projection, un identifiant
   réel de recette) ; une question sur l'autre membre attend l'abstention. `repondre.v2` (160 cas) : le même
