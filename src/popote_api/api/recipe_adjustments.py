@@ -374,7 +374,7 @@ async def adjust_a_recipe_draft(
         brief = Brief(
             Scope(row["invention_scope"]),
             body.phrase,
-            tuple(current.pantry.values()),
+            current.shown,
             adjusting=_written(before),
             tastes=current.tastes,
         )

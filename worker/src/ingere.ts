@@ -124,6 +124,8 @@ export interface RecettePrete {
  * Aucune source ne le porte. On le déduit du titre et des ingrédients, et on
  * rend `null` — jamais `false` — quand rien ne tranche : « on ne sait pas » et
  * « ça ne se congèle pas » ne doivent pas se confondre dans un filtre.
+ * `private.deduit_se_congele` (0783) en est la jumelle en SQL, pour le catalogue recopié :
+ * tests/db/recettes-heritees.test.ts les compare.
  */
 export function seCongele(titre: string | null, ingredients: IngredientPret[]): boolean | null {
   const t = (titre ?? '').toLowerCase()

@@ -164,11 +164,13 @@ class _Grid:
         return taken + remaining <= len(self._instance.cooks) * self._progress.leave_limit
 
     def _oven_changes_in_time(self) -> bool:
-        """Tous les plats posés, l'écart entre deux plats voisins ne peut plus changer : un plan qui le
-        manque se coupe ici plutôt qu'à chacune de ses feuilles. Plus tôt, un plat à venir pourrait encore
+        """Tous les plats posés, et les préchauffages qu'ils attendent avant eux, l'écart entre deux plats
+        voisins et le premier plat après un préchauffage ne peuvent plus changer : un plan qui les manque se
+        coupe ici plutôt qu'à chacune de ses feuilles. Plus tôt, un plat à venir pourrait encore
         s'intercaler entre eux."""
         return not any(
-            violation.rule is Rule.OVEN_CHANGE for violation in oven_violations(self._steps, self._placed)
+            violation.rule in (Rule.OVEN_CHANGE, Rule.OVEN_PREHEAT)
+            for violation in oven_violations(self._steps, self._placed)
         )
 
     def _starts(self, step: Step) -> range:

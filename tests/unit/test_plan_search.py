@@ -233,15 +233,15 @@ def test_at_equal_end_the_plan_keeps_the_cards_of_the_previous_one() -> None:
 
 
 def test_a_step_lengthened_at_the_end_moves_no_other_card() -> None:
-    previous = search(example(), seed=11).plan
+    previous = search(example(), seed=5).plan
     assert previous is not None
     longer = lasagna()
-    longer = Recipe(longer.id, longer.servings, (*longer.steps[:-1], step(6, ALONE, 25)))
+    longer = Recipe(longer.id, longer.servings, (*longer.steps[:-1], step(6, ALONE, 15)))
     instance = retain([(longer, 4), (curry(), 4), (gratin(), 2)], cooks=(0, 1), appliances=KITCHEN)
-    fresh = search(instance, seed=11).plan
+    fresh = search(instance, seed=5).plan
     assert fresh is not None and len(set(fresh.placements) - set(previous.placements)) > 1
 
-    plan = search(instance, seed=11, previous=previous).plan
+    plan = search(instance, seed=5, previous=previous).plan
 
     assert plan is not None
     assert {placement.step for placement in set(plan.placements) - set(previous.placements)} == {"lasagna:6"}

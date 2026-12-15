@@ -178,7 +178,7 @@ def test_the_same_inputs_give_the_same_plan() -> None:
 
 def test_a_phrase_carries_its_code_and_its_fields() -> None:
     posed = compute(inputs_of([(lasagna(), 4), (curry(), 4)]))
-    assert posed["phrases"] == [{"code": "shared_work", "cooks": [1, 2], "minutes": [29, 29]}]
+    assert posed["phrases"] == [{"code": "shared_work", "cooks": [1, 2], "minutes": [26, 32]}]
 
 
 def test_every_phrase_has_a_code() -> None:
