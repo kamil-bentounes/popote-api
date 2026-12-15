@@ -146,6 +146,7 @@ class TestTheDressing:
             recipe, 1, "400 g de riz", food=table.rice, quantity=400, unit="g", grams=400
         )
         table.kitchen.ingredient(recipe, 2, "un peu de sel de Guérande")
+        table.kitchen.step(recipe, 1, "Cuire le riz.", minutes=12, load_type="passif", appliance="plaques")
         session = table.to_store(recipe)
 
         body = (await dressing(application, sam, session)).json()
@@ -154,6 +155,27 @@ class TestTheDressing:
         assert (dressed["estimated_g"], dressed["values_unknown"], dressed["by_goals"]) == (1000, True, False)
         assert (dressed["diagnosis"], dressed["complement"]) == (None, None)
         assert dressed["shares"] == shares((sam, [250, 250]), (lea, [250, 250]))
+
+    async def test_a_recipe_that_heats_nothing_keeps_its_raw_weight(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        # Spec § 12.1 : le poids des ingrédients « corrigé de ce que la cuisson change » ; sans cuisson, rien
+        # ne change. Un blender ne cuit pas.
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Taboulé au poulet", household=table.household, servings=4)
+        table.kitchen.ingredient(
+            recipe, 1, "400 g de riz", food=table.rice, quantity=400, unit="g", grams=400
+        )
+        table.kitchen.ingredient(
+            recipe, 2, "600 g de poulet", food=table.chicken, quantity=600, unit="g", grams=600
+        )
+        table.kitchen.step(recipe, 1, "Mixer la sauce.", minutes=2, load_type="actif", appliance="blender")
+        table.kitchen.step(recipe, 2, "Mélanger.", minutes=3, load_type="actif")
+        session = table.to_store(recipe)
+
+        body = (await dressing(application, sam, session)).json()
+
+        assert body["recipes"][0]["estimated_g"] == 1000
 
     async def test_without_any_target_the_dish_is_shared_equally(
         self, application: httpx.AsyncClient, table: Table
