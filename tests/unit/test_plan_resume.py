@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable
+from contextlib import AsyncExitStack
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -250,10 +251,10 @@ async def test_the_shutdown_of_the_app_cancels_the_drains(monkeypatch: pytest.Mo
     monkeypatch.setattr(plan_worker, "RESUME_WAIT_S", 0.05)
     queue = drains(app.state.plan_worker, monkeypatch, Queue(jobs=5, hold=True))
 
-    async def starts_then_stops() -> None:
-        async with app.router.lifespan_context(app):
-            assert await app.state.plan_worker.resume() == 2
-
-    await bounded(starts_then_stops())
+    async with AsyncExitStack() as stack:
+        # Le démarrage bâtit les routes, plus long que la borne : seuls la reprise et l'arrêt sont bornés.
+        await stack.enter_async_context(app.router.lifespan_context(app))
+        assert await bounded(app.state.plan_worker.resume()) == 2
+        await bounded(stack.aclose())
 
     assert (queue.cancelled, queue.running) == (2, 0)
