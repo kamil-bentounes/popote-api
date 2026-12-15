@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relit les lignes du catalogue avec la reconnaissance d'aujourd'hui, puis recalcule leurs valeurs.
+"""Relit les lignes et les étapes du catalogue avec la lecture d'aujourd'hui, puis recalcule leurs valeurs.
 
 Usage :
     POPOTE_ADMIN_DSN=... uv run python ops/relit_les_recettes_heritees.py [--ecrit] [--lot N]
@@ -13,6 +13,13 @@ l'aliment change. La quantité et l'unité écrites restent. Une ligne qu'une pe
 section. Les valeurs par part de chaque recette (`public.recipe_nutrition`) sont ensuite recalculées comme la
 fiche les calcule : écrites quand elles sont connues, retirées sinon, car des valeurs tirées d'aliments faux
 sont pires qu'aucune.
+
+Chaque étape est relue de même (`StepReader`, comme un brouillon) : l'ancienne ingestion classait une étape
+sur un mot de son texte (« Versez… dans un plat à gratin » : gratiner, au four, 8 minutes sans toi) ou, faute
+de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce classement. Une étape dont la
+lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée estimée ; une
+durée que la recette écrivait reste. Une étape sans verbe connu, ou qu'un foyer a changée, ou dont la durée a
+été dite par une personne ou lue par un autre lecteur, reste telle quelle.
 
 Sans `--ecrit`, rien n'est écrit : la commande lit tout et dit ce qu'elle changerait. Avec `--ecrit`, chaque
 lot de `--lot` recettes (50 par défaut) a sa transaction : il verrouille ses recettes, suspend la garde de la
@@ -31,7 +38,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from decimal import Decimal
 from typing import Any, Final, LiteralString
 from uuid import UUID
@@ -40,17 +47,23 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 
+from popote_api.api.recipe_readings import ALIASES, DURATIONS, NON_ACTIONS, duration_row
 from popote_api.api.recipes import serving_values, weight_of
 from popote_api.domain.recipes import nutrition
+from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
 from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
 from popote_api.domain.recipes.ingredient_line import LineShape, read_line
 from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, weigh
+from popote_api.domain.recipes.step_reading import StepReader
+from popote_api.schemas.recipe_drafts import STEP_MINUTES_MAX
 
 VARIABLE: Final = "POPOTE_ADMIN_DSN"
 CONNECT_TIMEOUT_S: Final = 10
 DEFAULT_BATCH: Final = 50
 # Les sources qu'écrit l'ingestion ; `llm` vient d'un autre lecteur, que celui-ci ne remplace pas.
 REREAD_SOURCES: Final = frozenset({None, "reference", "aucune"})
+# `confirmee` est dite par une personne, `llm` vient d'un autre lecteur.
+REREAD_STEP_SOURCES: Final = frozenset({None, "defaut", "declaree"})
 
 FOODS: Final[LiteralString] = """
 select f.id, f.name, f.state, f.ciqual_subgroup, f.nutrients, d.grams_per_ml,
@@ -79,6 +92,13 @@ select i.id, i.recipe_id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.
  where i.recipe_id = any(%s)
  order by i.recipe_id, i.ordinal
 """
+STEPS: Final[LiteralString] = """
+select s.id, s.recipe_id, s.text, s.verb, s.load_type, s.appliance_type, s.duration_min, s.duration_source,
+       s.edited_by_household_id
+  from public.recipe_step s
+ where s.recipe_id = any(%s)
+ order by s.recipe_id, s.ordinal
+"""
 STORED_NUTRITION: Final[LiteralString] = """
 select recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g, kcal_margin, protein_g_margin, coverage
   from public.recipe_nutrition
@@ -87,15 +107,23 @@ select recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g, kcal_margin, p
 SUSPEND_GUARD: Final[tuple[LiteralString, ...]] = (
     "alter table public.recipe disable trigger class_b_guard",
     "alter table public.recipe_ingredient disable trigger class_b_guard",
+    "alter table public.recipe_step disable trigger class_b_guard",
 )
 RESTORE_GUARD: Final[tuple[LiteralString, ...]] = (
     "alter table public.recipe enable trigger class_b_guard",
     "alter table public.recipe_ingredient enable trigger class_b_guard",
+    "alter table public.recipe_step enable trigger class_b_guard",
 )
 UPDATE_LINE: Final[LiteralString] = """
 update public.recipe_ingredient
    set food_id = %(food_id)s, confidence = %(confidence)s, resolution_source = %(source)s,
        grams_reference = %(grams)s
+ where id = %(id)s
+"""
+UPDATE_STEP: Final[LiteralString] = """
+update public.recipe_step
+   set verb = %(verb)s, load_type = %(load_type)s, appliance_type = %(appliance_type)s,
+       duration_min = %(duration_min)s, duration_source = %(duration_source)s
  where id = %(id)s
 """
 WRITE_NUTRITION: Final[LiteralString] = """
@@ -123,23 +151,43 @@ class Reading:
 
 
 @dataclass(frozen=True)
+class StepReading:
+    """Ce que l'étape porterait, lue aujourd'hui ; les noms sont ceux des colonnes."""
+
+    verb: str
+    load_type: str | None
+    appliance_type: str | None
+    duration_min: Decimal | None
+    duration_source: str | None
+
+
+STEP_COLUMNS: Final = tuple(field.name for field in fields(StepReading))
+
+
+@dataclass(frozen=True)
 class RecipePlan:
     recipe_id: UUID
     kept_lines: int  # celles qui ne se relisent pas
     changed_lines: Mapping[UUID, Reading]
     changed_foods: int
+    kept_steps: int  # celles qui ne se relisent pas
+    changed_steps: Mapping[UUID, StepReading]
     nutrition: nutrition.StoredValues | None
     nutrition_changes: bool
 
 
 class References:
-    """Les aliments, leur index de reconnaissance et les mesures du référentiel, lus une fois."""
+    """Les aliments, leur index de reconnaissance, les mesures et la lecture des étapes du référentiel, lus
+    une fois."""
 
-    def __init__(self, foods: Iterable[Mapping[str, Any]], measures: Iterable[Mapping[str, Any]]) -> None:
+    def __init__(
+        self, foods: Iterable[Mapping[str, Any]], measures: Iterable[Mapping[str, Any]], steps: StepReader
+    ) -> None:
         rows = list(foods)
         self.index = FoodIndex(IndexedFood(row["id"], row["name"], row["state"]) for row in rows)
         self.rows = {row["id"]: row for row in rows}
         self.measures = {(row["unit_label"], row["ciqual_subgroup"]): row["grams"] for row in measures}
+        self.steps = steps
 
     def reading(self, line: Mapping[str, Any]) -> Reading | None:
         """La ligne relue ; `None` si elle ne se relit pas : confirmée, d'une autre source, ou une section."""
@@ -163,6 +211,27 @@ class References:
         )
         return Reading(food_id=food_id, confidence=recognition.confidence, source="reference", grams=grams)
 
+    def step_reading(self, step: Mapping[str, Any]) -> StepReading | None:
+        """L'étape relue ; `None` si elle se garde : changée par un foyer, durée dite par une personne ou lue
+        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas."""
+        if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
+            return None
+        read = self.steps.read(step["text"])
+        if read.verb is None:
+            return None
+        minutes, source = step["duration_min"], step["duration_source"]
+        timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
+        if source != "declaree" and timed:
+            minutes = read.minutes
+            source = "declaree" if read.time_origin is TimeOrigin.WRITTEN else "defaut"
+        return StepReading(
+            verb=read.verb,
+            load_type=load_type_of(read.nature),
+            appliance_type=read.appliance,
+            duration_min=minutes,
+            duration_source=source,
+        )
+
     def _grams(
         self, quantity: Decimal | None, unit: str | None, food_id: UUID, confidence: Decimal
     ) -> Decimal | None:
@@ -184,6 +253,7 @@ class References:
         recipe_id: UUID,
         servings: int | None,
         lines: Sequence[Mapping[str, Any]],
+        steps: Sequence[Mapping[str, Any]],
         stored_nutrition: nutrition.StoredValues | None,
     ) -> RecipePlan:
         kept = changed_foods = 0
@@ -202,8 +272,25 @@ class References:
                     "grams_reference": reading.grams,
                 }
             after.append(line)
+        kept_steps = 0
+        changed_steps: dict[UUID, StepReading] = {}
+        for step in steps:
+            step_reading = self.step_reading(step)
+            if step_reading is None:
+                kept_steps += 1
+            elif asdict(step_reading) != {column: step[column] for column in STEP_COLUMNS}:
+                changed_steps[step["id"]] = step_reading
         values = self._values(servings, after)
-        return RecipePlan(recipe_id, kept, changed, changed_foods, values, stored_nutrition != values)
+        return RecipePlan(
+            recipe_id,
+            kept,
+            changed,
+            changed_foods,
+            kept_steps,
+            changed_steps,
+            values,
+            stored_nutrition != values,
+        )
 
     def _values(
         self, servings: int | None, lines: Sequence[Mapping[str, Any]]
@@ -232,7 +319,7 @@ def _same(line: Mapping[str, Any], reading: Reading) -> bool:
 def read_arguments(argv: Sequence[str]) -> argparse.Namespace | None:
     parser = argparse.ArgumentParser(
         prog="relit_les_recettes_heritees.py",
-        description="Relit les lignes du catalogue avec la reconnaissance d'aujourd'hui.",
+        description="Relit les lignes et les étapes du catalogue avec la lecture d'aujourd'hui.",
     )
     parser.add_argument("--ecrit", action="store_true", help="écrit les changements (sans : à blanc)")
     parser.add_argument("--lot", type=int, default=DEFAULT_BATCH, help="recettes par transaction (50)")
@@ -255,7 +342,12 @@ def reread(connection: psycopg.Connection[dict[str, Any]], batch: int, write: bo
 
 
 def load_references(connection: psycopg.Connection[dict[str, Any]]) -> References:
-    return References(connection.execute(FOODS).fetchall(), connection.execute(MEASURES).fetchall())
+    steps = StepReader(
+        [duration_row(row) for row in connection.execute(DURATIONS).fetchall()],
+        {row["depuis"]: row["vers"] for row in connection.execute(ALIASES).fetchall()},
+        [row["pattern"] for row in connection.execute(NON_ACTIONS).fetchall()],
+    )
+    return References(connection.execute(FOODS).fetchall(), connection.execute(MEASURES).fetchall(), steps)
 
 
 def reread_batch(
@@ -294,15 +386,22 @@ def _batch(
     lines: dict[UUID, list[dict[str, Any]]] = {recipe_id: [] for recipe_id in present}
     for line in connection.execute(LINES, (present,)).fetchall():
         lines[line["recipe_id"]].append(line)
+    steps: dict[UUID, list[dict[str, Any]]] = {recipe_id: [] for recipe_id in present}
+    for step in connection.execute(STEPS, (present,)).fetchall():
+        steps[step["recipe_id"]].append(step)
     stored = {
         row.pop("recipe_id"): nutrition.StoredValues(**row)
         for row in connection.execute(STORED_NUTRITION, (present,)).fetchall()
     }
     for recipe in recipes:
         plan = references.plan(
-            recipe["id"], recipe["yield_servings"], lines[recipe["id"]], stored.get(recipe["id"])
+            recipe["id"],
+            recipe["yield_servings"],
+            lines[recipe["id"]],
+            steps[recipe["id"]],
+            stored.get(recipe["id"]),
         )
-        report += _counted(len(lines[recipe["id"]]), plan)
+        report += _counted(len(lines[recipe["id"]]), len(steps[recipe["id"]]), plan)
         if write:
             _apply(connection, plan)
     if write:
@@ -311,7 +410,7 @@ def _batch(
     return report
 
 
-def _counted(lines: int, plan: RecipePlan) -> Counter[str]:
+def _counted(lines: int, steps: int, plan: RecipePlan) -> Counter[str]:
     return Counter(
         {
             "recipes": 1,
@@ -319,7 +418,10 @@ def _counted(lines: int, plan: RecipePlan) -> Counter[str]:
             "kept": plan.kept_lines,
             "foods_changed": plan.changed_foods,
             "other_changes": len(plan.changed_lines) - plan.changed_foods,
-            "recipes_changed": int(bool(plan.changed_lines)),
+            "steps": steps,
+            "steps_kept": plan.kept_steps,
+            "steps_changed": len(plan.changed_steps),
+            "recipes_changed": int(bool(plan.changed_lines or plan.changed_steps)),
             "nutrition_written": int(plan.nutrition_changes and plan.nutrition is not None),
             "nutrition_removed": int(plan.nutrition_changes and plan.nutrition is None),
         }
@@ -338,6 +440,8 @@ def _apply(connection: psycopg.Connection[dict[str, Any]], plan: RecipePlan) -> 
                 "grams": reading.grams,
             },
         )
+    for step_id, step_reading in plan.changed_steps.items():
+        connection.execute(UPDATE_STEP, {"id": step_id, **asdict(step_reading)})
     if not plan.nutrition_changes:
         return
     if plan.nutrition is None:
@@ -376,6 +480,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         f"Lignes lues : {report['lines']} ; gardées telles quelles (confirmées, autre source, sections) :"
         f" {report['kept']} ; aliment changé : {report['foods_changed']} ;"
         f" confiance ou poids seuls changés : {report['other_changes']}."
+    )
+    print(
+        f"Étapes lues : {report['steps']} ; gardées telles quelles (verbe inconnu, changées ou dites) :"
+        f" {report['steps_kept']} ; relues autrement : {report['steps_changed']}."
     )
     print(
         f"Valeurs par part écrites : {report['nutrition_written']} ;"

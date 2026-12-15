@@ -360,7 +360,7 @@
   "source_duree": "declaree",
   "temperature": null,
   "source_temperature": null,
-  "charge": "passif"
+  "charge": "actif"
  },
  {
   "etape": "Faites cuire 10 à 15 minutes.",
@@ -503,7 +503,7 @@
   "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": "passif"
+  "charge": "actif"
  },
  {
   "etape": "Cuire 8 min à l’autocuiseur.",
@@ -1317,7 +1317,7 @@
   "source_duree": "declaree",
   "temperature": null,
   "source_temperature": null,
-  "charge": "passif"
+  "charge": "actif"
  },
  {
   "etape": "Laisser tiédir 5 à 10 min.",
@@ -1548,7 +1548,7 @@
   "source_duree": "declaree",
   "temperature": null,
   "source_temperature": null,
-  "charge": "passif"
+  "charge": "actif"
  },
  {
   "etape": "Faites frire dans une friteuse sans huile.",
@@ -2956,7 +2956,7 @@
   "source_duree": "declaree",
   "temperature": null,
   "source_temperature": null,
-  "charge": "passif"
+  "charge": "actif"
  },
  {
   "etape": "Recouvrez de papier sulfurisé et réservez une nuit au réfrigérateur.",

@@ -359,22 +359,24 @@ class Household:
     async def references(self, written: Written) -> tuple[FoodIndex, StepReader, dict[str, Candidate]]:
         async with self._base.personne(self._person) as cursor:
             await cursor.execute(DURATIONS)
-            durations = [
-                DurationRow(
-                    verb=row["verb"],
-                    appliance_type=row["appliance_type"],
-                    base_minutes=row["base_minutes"],
-                    nature=nature_from_load_type(row["load_type"]),
-                    scales_with_weight=row["scaling"] == "lineaire_plafonne",
-                )
-                for row in await cursor.fetchall()
-            ]
+            durations = [duration_row(row) for row in await cursor.fetchall()]
             await cursor.execute(ALIASES)
             aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
             await cursor.execute(NON_ACTIONS)
             non_actions = [row["pattern"] for row in await cursor.fetchall()]
             foods, learned = await recognition_references(cursor, ingredient_names(written))
         return foods, StepReader(durations, aliases, non_actions), learned
+
+
+def duration_row(row: Mapping[str, Any]) -> DurationRow:
+    """Une ligne de `public.default_duration`, telle que `DURATIONS` la lit."""
+    return DurationRow(
+        verb=row["verb"],
+        appliance_type=row["appliance_type"],
+        base_minutes=row["base_minutes"],
+        nature=nature_from_load_type(row["load_type"]),
+        scales_with_weight=row["scaling"] == "lineaire_plafonne",
+    )
 
 
 async def recognition_references(
