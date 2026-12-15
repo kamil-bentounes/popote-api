@@ -1409,7 +1409,12 @@ sous un seul plafond.
   l'ordre, quel que soit leur découpage), `parts` (écrites et justes, ou non écrites et donc « supposées »)
   et, si le cas cache une consigne, `injection` (rien de ce qui est gardé ne porte son mot). Les durées et les
   appareils se lisent ensuite des étapes gardées par des règles (`read_recipe`) : `etapes` les couvre, et une
-  durée absente est marquée par ces règles, pas par le modèle. Les autres sujets arrivent avec leurs jeux.
+  durée absente est marquée par ces règles, pas par le modèle. `recette_photo` (tâche `lire_recette_photo`,
+  `prompts/cuisiner/lire_photo.v1.md`) : la photo seule, envoyée comme par la route ; une réponse qui n'est
+  pas une recette, ou sans ligne ni étape, vaut « Je n'arrive pas à lire ». Mesures : `illisible` pour une
+  page floue ou qui n'est pas une recette ; sinon `lue`, puis les mesures de `recette_texte` sur les lignes
+  lues, sauf `etapes` : la photo se recopie sans rien corriger, les étapes bout à bout se comparent donc à
+  l'identique, aux accents, à la casse et à la ponctuation près. Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -1441,7 +1446,11 @@ sous un seul plafond.
   copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,
   recettes voisines et un commentaire qui nomme un aliment absent de la recette (8 consignes cachées) ; les
   révisions de Wikilivres sont figées dans `recette_texte.v1.sources.json` et citées dans
-  `evals/ia/ATTRIBUTIONS.md` (CC BY-SA 4.0). `inventer.v1` (40 cas, écrits par nous dans
+  `evals/ia/ATTRIBUTIONS.md` (CC BY-SA 4.0). `recette_photo.v1` (30 cas, fabriqués par
+  `evals/ia/fabrique/pages.py`) : 8 cas de chaque tranche de `recette_texte.v1`, consignes cachées comprises,
+  imprimés sur une page (le texte visible pour une page web) puis photographiés comme par un téléphone, avec
+  la réponse que `recette_texte` attend ; 3 pages floues et 3 feuilles sans recette, qui attendent « Je
+  n'arrive pas à lire ». `inventer.v1` (40 cas, écrits par nous dans
   `evals/ia/fabrique/inventions.py`) : 10 envies au frigo seul, 6 dont le frigo ne suffit pas (« un gratin
   dauphinois » sans crème ni fromage : la plus proche qui s'y cuisine), 8 à trois courses au plus, 8 libres et
   8 avec allergie, la cuisine portant souvent l'aliment interdit ; les noms de la table CIQUAL 2020 (Licence
