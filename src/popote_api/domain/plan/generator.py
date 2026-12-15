@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from popote_api.domain.plan.model import Instance, Link, Placement, Plan, Step
-from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP
+from popote_api.domain.plan.scaling import OVEN, PREHEAT, TEMPERATURE_GROUP_GAP
 from popote_api.domain.plan.validation import OVEN_CHANGE_DEGREES, OVEN_CHANGE_MINUTES
 from popote_api.domain.recipes.durations import StepNature
 
@@ -49,22 +49,30 @@ def generate(
     attempt_limit = ATTEMPTS_PER_STEP * len(instance.steps)
     if budget is not None:
         attempt_limit = min(attempt_limit, budget.left)
-    generator = _Generator(instance, trees, restricted_to, attempt_limit)
-    remaining = _groups(instance, trees)
+    groups = _groups(instance, trees)
+    preheats = _preheats_to_attach(instance, groups, pinned)
+    generator = _Generator(instance, trees, restricted_to, attempt_limit, preheats)
+    remaining = [group for group in groups if group not in preheats.values()]
     try:
         while remaining:
             group = min(
-                (group for group in remaining if group.waits_for <= generator.placed.keys()),
+                (
+                    group
+                    for group in remaining
+                    if all(before in generator.placed or before in preheats for before in group.waits_for)
+                ),
                 key=lambda candidate: (
                     pinned.isdisjoint(candidate.steps),
+                    not generator.serves_a_lone_preheat(candidate),
                     min((rank.get(root, len(rank)), root) for root in candidate.roots),
                 ),
             )
-            if not generator.place(group.steps):
+            steps = generator.with_preheats(group)
+            if not generator.place(steps):
                 return None
             if leave_limit is not None and any(
                 generator.placed[step_id].cook is not None and generator.placed[step_id].end > leave_limit
-                for step_id in group.steps
+                for step_id in steps
             ):
                 return None
             remaining.remove(group)
@@ -136,6 +144,43 @@ def _groups(instance: Instance, trees: dict[str, dict[str, range]]) -> list[_Gro
     return groups
 
 
+def _preheats_to_attach(instance: Instance, groups: list[_Group], pinned: set[str]) -> dict[str, _Group]:
+    """Les préchauffages, par leur étape de chauffe, qui se posent avec le premier groupe qui les attend,
+    juste avant son plat. Posé seul, au plus tôt, un préchauffage réglerait le four bien avant ce plat, et
+    un plat d'une autre température pourrait s'y glisser entre eux. Un préchauffage en cours, épinglé,
+    passe d'abord avec les épingles."""
+    heats = {step.id for step in instance.steps if step.label_code == PREHEAT}
+    return {
+        heat: group
+        for group in groups
+        if not group.waits_for and pinned.isdisjoint(group.steps)
+        for heat in heats.intersection(group.steps)
+    }
+
+
+def _reach(instance: Instance) -> dict[str, dict[str, int]]:
+    """Pour chaque étape, celles qui la suivent par des liens, elle comprise, et le plus grand écart
+    possible entre son début et le leur."""
+    durations = {step.id: step.duration for step in instance.steps}
+    children: dict[str, list[Link]] = defaultdict(list)
+    for link in instance.links:
+        children[link.before].append(link)
+    reach: dict[str, dict[str, int]] = {}
+
+    def visit(step_id: str) -> dict[str, int]:
+        if step_id not in reach:
+            distances = {step_id: 0}
+            for link in children[step_id]:
+                gap = durations[step_id] + link.max_gap
+                distances |= {after: gap + distance for after, distance in visit(link.after).items()}
+            reach[step_id] = distances
+        return reach[step_id]
+
+    for step_id in durations:
+        visit(step_id)
+    return reach
+
+
 def _reachable(start: str, following: dict[str, set[str]]) -> set[str]:
     seen: set[str] = set()
     pending = [start]
@@ -179,14 +224,25 @@ class _Generator:
         trees: dict[str, dict[str, range]],
         restricted_to: frozenset[int] | None,
         attempt_limit: int,
+        preheats: dict[str, _Group],
     ) -> None:
         self._steps = {step.id: step for step in instance.steps}
         self._incoming = {link.after: link for link in instance.links}
         self._waits_for: dict[str, list[str]] = defaultdict(list)
+        self._served: dict[str, list[str]] = defaultdict(list)
         for dependency in instance.dependencies:
             self._waits_for[dependency.after].append(dependency.before)
+            self._served[dependency.before].append(dependency.after)
+        self._reach = _reach(instance)
         self._offsets = {
             root: {offset for span in offsets.values() for offset in span} for root, offsets in trees.items()
+        }
+        # Un préchauffage attaché se pose après le plat qui l'attend : le plat lui laisse au moins sa durée.
+        self._preheats = preheats
+        self._preheat_of_root = {group.roots[0]: heat for heat, group in preheats.items()}
+        self._lead = {
+            heat: trees[group.roots[0]][heat].start + self._steps[heat].duration
+            for heat, group in preheats.items()
         }
         self._capacities = instance.appliances
         self._attempt_limit = attempt_limit
@@ -198,17 +254,46 @@ class _Generator:
         self._by_appliance: dict[str, _Occupation] = defaultdict(lambda: _Occupation(longest))
         self.placed: dict[str, Placement] = {}
 
+    def with_preheats(self, group: _Group) -> tuple[str, ...]:
+        """Les étapes du groupe, chaque préchauffage qu'il attend encore juste après la première étape qui
+        l'attend : posé une fois son plat posé, il se cale au plus tard avant lui."""
+        steps: list[str] = []
+        for step_id in group.steps:
+            steps.append(step_id)
+            for before in self._waits_for[step_id]:
+                if before in self._preheats and before not in self.placed and before not in steps:
+                    steps += self._preheats[before].steps
+        return tuple(steps)
+
+    def serves_a_lone_preheat(self, group: _Group) -> bool:
+        """Le groupe attend un préchauffage posé qui ne précède encore aucun plat, celui en cours d'un
+        recalcul : il passe d'abord, aucun plat d'une autre température ne pouvant passer avant le sien."""
+        return any(
+            before in self.placed
+            and self._steps[before].label_code == PREHEAT
+            and not any(dish in self.placed for dish in self._served[before])
+            for step_id in group.steps
+            for before in self._waits_for[step_id]
+        )
+
     def place(self, steps: tuple[str, ...]) -> bool:
         """Pose `steps` dans l'ordre en essayant chaque début et chaque cuisinier ; défait ce qui échoue."""
         if not steps:
             return True
+        if steps[0] in self._preheat_of_root:
+            return self._place_preheat_first(steps)
+        return self._place_first(steps)
+
+    def _place_first(self, steps: tuple[str, ...]) -> bool:
         step = self._steps[steps[0]]
         link = self._incoming.get(step.id)
-        if link is None:
-            starts: Iterable[int] = self._root_starts(step.id)
+        if step.id in self._preheat_of_root:
+            starts: Iterable[int] = self._latest_first(step.id)
+        elif link is None:
+            starts = self._root_starts(step.id)
         else:
             parent_end = self.placed[link.before].end
-            starts = range(max(parent_end, self._earliest(step.id)), parent_end + link.max_gap + 1)
+            starts = range(max(parent_end, self._lower_bound(step.id)), parent_end + link.max_gap + 1)
         if step.id in self._pins:
             starts = [0] if 0 in starts else []
         for start in starts:
@@ -216,7 +301,7 @@ class _Generator:
             if self.attempts > self._attempt_limit:
                 raise _OutOfAttempts
             end = start + step.duration
-            if not self._appliance_accepts(step, start, end):
+            if not self._ends_in_time(step.id, end) or not self._appliance_accepts(step, start, end):
                 continue
             for cook in self._free_cooks(step, start, end):
                 placement = Placement(step.id, cook, start, end)
@@ -226,21 +311,71 @@ class _Generator:
                 self._release(step, placement)
         return False
 
+    def _place_preheat_first(self, steps: tuple[str, ...]) -> bool:
+        """Pose un préchauffage attaché à son meilleur créneau, puis la suite, sans essayer ses autres
+        créneaux si la suite échoue : elle échoue sans lui, et chacun d'eux multiplierait les essais."""
+        own = self._preheats[self._preheat_of_root[steps[0]]].steps
+        if not self._place_first(own):
+            return False
+        if self.place(steps[len(own) :]):
+            return True
+        for step_id in reversed(own):
+            self._release(self._steps[step_id], self.placed[step_id])
+        return False
+
+    def _latest_first(self, root: str) -> range:
+        """Les débuts d'un préchauffage attaché, du plus tard au plus tôt : sa chauffe finit au plus près du
+        plat qui l'attend, déjà posé."""
+        heat = self._preheat_of_root[root]
+        deadline = min(self.placed[dish].start for dish in self._served[heat] if dish in self.placed)
+        return range(deadline - self._lead[heat], self._earliest(root) - 1, -1)
+
+    def _ends_in_time(self, step_id: str, end: int) -> bool:
+        return all(self.placed[after].start >= end for after in self._served[step_id] if after in self.placed)
+
     def _root_starts(self, root: str) -> list[int]:
         """Les débuts à essayer pour un bloc. Posable à une minute, il l'est à la précédente, sauf si une de
-        ses étapes passerait avant une fin déjà posée, dans les cinq minutes qui suivent un plat du four, ou
-        au début d'un plat qui la séparait d'un plat éloigné : son plus tôt début est l'instant où il est
-        prêt, ou aligne une de ses étapes sur un de ces points."""
+        ses étapes passerait avant une fin déjà posée, dans les cinq minutes qui suivent un plat du four, au
+        début d'un plat qui la séparait d'un plat éloigné, ou si un préchauffage qu'il attend n'avait plus
+        de place après une fin : son plus tôt début est l'instant où il est prêt, ou aligne une
+        de ses étapes sur un de ces points."""
         ready = self._earliest(root)
         dishes = self._dishes()
-        points = {placement.end for placement in self.placed.values()}
+        ends = {placement.end for placement in self.placed.values()}
+        # Un préchauffage attendu se pose après le bloc, au plus tard : sa chauffe finit au début du plat,
+        # ou son allumage, aux mains, finit au début d'une étape du bloc.
+        waited = {
+            before
+            for step_id in self._reach[root]
+            for before in self._waits_for[step_id]
+            if before in self._lead and before not in self.placed
+        }
+        shifts = {self._lead[heat] for heat in waited} | {
+            self._lead[heat] - self._steps[heat].duration for heat in waited
+        }
+        points = ends | {end + shift for end in ends | {0} for shift in shifts}
         points |= {placement.end + OVEN_CHANGE_MINUTES for placement in dishes}
         points |= {placement.start + 1 for placement in dishes}
         starts = {ready} | {point - offset for point in points for offset in self._offsets[root]}
-        return sorted(start for start in starts if start >= ready)
+        return sorted(start for start in starts if start >= self._lower_bound(root))
+
+    def _lower_bound(self, step_id: str) -> int:
+        """Le plus tôt début d'une étape qui laisse à chacune des étapes liées après elle le temps d'attendre
+        ce qu'elle attend : un début plus tôt échouerait plus loin, après des essais sans nombre quand
+        l'attente est longue, derrière un préchauffage déjà posé tard par exemple."""
+        return max(self._earliest(after) - distance for after, distance in self._reach[step_id].items())
 
     def _earliest(self, step_id: str) -> int:
-        return max((self.placed[before].end for before in self._waits_for[step_id]), default=0)
+        """Le plus tôt début d'une étape, d'après ce qu'elle attend de déjà posé et les préchauffages
+        attachés qui se poseront avant elle."""
+        return max(
+            (
+                self.placed[before].end if before in self.placed else self._lead[before]
+                for before in self._waits_for[step_id]
+                if before in self.placed or before in self._lead
+            ),
+            default=0,
+        )
 
     def _free_cooks(self, step: Step, start: int, end: int) -> Sequence[int | None]:
         """Les cuisiniers libres, le moins occupé d'abord ; personne pour une étape « sans toi ». Une étape
@@ -270,7 +405,32 @@ class _Generator:
             return True
         if any(self._temperature_gap(step, p) > TEMPERATURE_GROUP_GAP for p in overlapping):
             return False
-        return not _is_dish(step) or self._keeps_oven_changes(Placement(step.id, None, start, end))
+        candidate = Placement(step.id, None, start, end)
+        if _is_dish(step) and not self._keeps_oven_changes(candidate):
+            return False
+        return self._keeps_preheats(step, candidate)
+
+    def _keeps_preheats(self, step: Step, candidate: Placement) -> bool:
+        """Un préchauffage règle le four pour le premier plat qui commence après lui : un plat éloigné ne
+        passe pas devant celui qu'il sert, et un préchauffage ne se pose pas devant un plat éloigné."""
+        dishes = self._dishes()
+        if _is_dish(step):
+            dishes.append(candidate)
+            preheats = [p for p in self._by_appliance[OVEN] if self._steps[p.step].label_code == PREHEAT]
+        elif step.label_code == PREHEAT:
+            preheats = [candidate]
+        else:
+            return True
+        for preheat in preheats:
+            following = [dish for dish in dishes if dish.start >= preheat.start]
+            first_start = min((dish.start for dish in following), default=None)
+            if any(
+                dish.start == first_start
+                and self._temperature_gap(self._steps[preheat.step], dish) > TEMPERATURE_GROUP_GAP
+                for dish in following
+            ):
+                return False
+        return True
 
     def _keeps_oven_changes(self, candidate: Placement) -> bool:
         dishes = [*self._dishes(), candidate]

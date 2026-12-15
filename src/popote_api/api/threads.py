@@ -91,13 +91,20 @@ _ETAG_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
     ),
     status_code=201,
     response_model=CreatedThread,
-    responses=reponses_erreur(403, 409, 503),
+    responses={
+        201: {
+            "description": "Le fil est créé.",
+            "headers": {"Location": {"description": "Le fil, à lire.", "schema": {"type": "string"}}},
+        },
+        **reponses_erreur(403, 409, 503),
+    },
 )
-async def create_thread(request: Request, member: PersonneDuFoyer) -> CreatedThread:
+async def create_thread(request: Request, member: PersonneDuFoyer, response: Response) -> CreatedThread:
     await _require_the_assistant_on(member.personne.curseur)
     thread = await fil.create_thread(
         request.app.state.base, household=member.foyer, person=member.personne.id
     )
+    response.headers["Location"] = request.url_for("get_thread", id=thread).path
     return CreatedThread(id=thread)
 
 

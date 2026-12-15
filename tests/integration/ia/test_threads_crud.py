@@ -226,8 +226,11 @@ def create_block(person: Personne, thread: UUID, token: UUID) -> UUID:
 
 
 async def test_creer_un_fil_rend_201_et_son_identifiant(world: World) -> None:
-    thread = await create(world.sam)
+    response = await world.sam.ecrit("POST", THREADS)
 
+    assert response.status_code == 201, response.text
+    thread = UUID(response.json()["id"])
+    assert response.headers["Location"] == f"{THREADS}/{thread}"
     row = world.fabrique.admin.execute(
         "select person_id, household_id, expire_a - cree_le from public.ia_fil where id = %s", (thread,)
     ).fetchone()
@@ -242,6 +245,7 @@ async def test_rejouer_la_creation_rend_le_meme_fil(world: World) -> None:
 
     assert (first.status_code, second.status_code) == (201, 201)
     assert first.json() == second.json()
+    assert second.headers["Location"] == first.headers["Location"]
     assert world.count_threads(world.sam) == 1
 
 

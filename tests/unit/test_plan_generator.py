@@ -138,54 +138,97 @@ def late_dish(name: str, temperature: int, preparation: int, cooking: int = 10) 
     return recipe, 2
 
 
+def test_the_dish_of_a_preheat_in_progress_passes_before_a_dish_at_another_temperature() -> None:
+    menu = [late_dish("a", 200, preparation=3), late_dish("b", 150, preparation=3)]
+    instance = retain(menu, cooks=(0,), appliances=KITCHEN)
+    lit = replace(
+        instance,
+        steps=tuple(s for s in instance.steps if s.id != "oven:200:light"),
+        links=tuple(link for link in instance.links if link.before != "oven:200:light"),
+        pins=(Pin("oven:200:heat", None),),
+    )
+    placements = generated(lit, ["b:1", "a:1"])
+    assert placements["a:2"].start == placements["oven:200:heat"].end == 5
+    assert placements["b:2"].start > placements["a:2"].end
+
+
+def preheated(menu: list[tuple[Recipe, int]], oven_places: int) -> Instance:
+    """Le four déjà chaud : sans préchauffage, seule la règle entre deux plats voisins joue."""
+    instance = retain(menu, cooks=EVERY_COOK, appliances={"four": oven_places})
+    return replace(
+        instance,
+        steps=tuple(s for s in instance.steps if not s.id.startswith("oven:")),
+        links=tuple(link for link in instance.links if not link.before.startswith("oven:")),
+        dependencies=tuple(d for d in instance.dependencies if not d.before.startswith("oven:")),
+    )
+
+
 def test_a_dish_never_slips_in_less_than_five_minutes_before_a_far_one() -> None:
-    menu = [late_dish("a", 220, preparation=25), bake("c", 150)]
-    instance = retain(menu, cooks=EVERY_COOK, appliances=KITCHEN)
-    placements = generated(instance, ["oven:220:light", "a:1", "oven:150:light", "c:1"])
-    assert placements["oven:150:heat"].end == 11  # c serait prêt à 11 ; il finirait 4 minutes avant a
+    menu = [late_dish("a", 220, preparation=15), late_dish("c", 150, preparation=3)]
+    placements = generated(preheated(menu, oven_places=2), ["a:1", "c:1"])
+    assert placements["a:2"].start == 15
+    # c serait prêt à 3 : il finirait 2 minutes avant a.
     assert placements["c:2"].start == placements["a:2"].end + 5
 
 
+def test_a_preheat_never_slips_between_two_dishes_at_another_temperature() -> None:
+    twice = Recipe(
+        "a",
+        2,
+        (
+            step(1, HANDS, 2),
+            step(2, ALONE, 10, appliance="four", temperature=200),
+            step(3, HANDS, 5),
+            step(4, ALONE, 10, appliance="four", temperature=200),
+        ),
+    )
+    instance = retain([(twice, 2), late_dish("b", 150, preparation=40)], cooks=EVERY_COOK, appliances=KITCHEN)
+    placements = generated(instance, ["oven:200:light", "a:1", "oven:150:light", "b:1"])
+    # Libre dès la sortie de a:2, le four ne se règle à 150 °C qu'après a:4, à 200 °C.
+    assert placements["oven:150:heat"].start >= placements["a:4"].end
+    assert placements["b:2"].start == placements["b:1"].end
+
+
 def test_a_dish_waits_five_minutes_after_a_far_one_even_behind_a_close_one() -> None:
-    menu = [bake("a", 230), late_dish("b", 220, preparation=13), bake("c", 200)]
-    instance = retain(menu, cooks=EVERY_COOK, appliances={"four": 3})
-    placements = generated(instance, ["oven:200:light", "oven:230:light", "a:1", "b:1", "c:1"])
+    menu = [late_dish("a", 230, preparation=11), late_dish("b", 220, preparation=13), bake("c", 200)]
+    placements = generated(preheated(menu, oven_places=3), ["a:1", "b:1", "c:1"])
     assert (placements["a:2"].end, placements["b:2"].end) == (21, 23)
     # b finit entre a et c, mais rien ne commence entre eux : c reste le voisin d'après de a.
     assert placements["c:2"].start == placements["a:2"].end + 5
 
 
 def test_a_dish_starting_between_two_far_ones_does_not_separate_them_alone() -> None:
-    menu = [bake("a", 230), late_dish("b", 210, preparation=16), late_dish("c", 200, preparation=12)]
-    instance = retain(menu, cooks=EVERY_COOK, appliances={"four": 4})
-    placements = generated(instance, ["oven:210:light", "oven:230:light", "a:1", "b:1", "c:1"])
+    menu = [
+        late_dish("a", 230, preparation=11),
+        late_dish("b", 210, preparation=16),
+        late_dish("c", 200, preparation=12),
+    ]
+    placements = generated(preheated(menu, oven_places=4), ["a:1", "b:1", "c:1"])
     assert placements["b:2"].start == placements["a:2"].end
     assert placements["c:2"].start == placements["a:2"].end + 5
 
 
 def test_a_dish_starting_as_the_far_one_ends_and_another_ending_after_it_separate_them() -> None:
     menu = [
-        bake("a", 230),
+        late_dish("a", 230, preparation=11),
         late_dish("d", 220, preparation=13),
         late_dish("b", 210, preparation=16),
         late_dish("c", 200, preparation=12),
     ]
-    instance = retain(menu, cooks=EVERY_COOK, appliances={"four": 4})
-    placements = generated(instance, ["oven:210:light", "oven:230:light", "a:1", "d:1", "b:1", "c:1"])
+    placements = generated(preheated(menu, oven_places=4), ["a:1", "d:1", "b:1", "c:1"])
     assert placements["b:2"].start == placements["a:2"].end == 21
     assert placements["c:2"].start == placements["d:2"].end == 23
 
 
 def test_a_dish_starts_as_soon_as_a_dish_starting_before_it_separates_it_from_a_far_one() -> None:
     menu = [
-        bake("a", 230),
+        late_dish("a", 230, preparation=11),
         late_dish("d", 220, preparation=12),
         late_dish("b", 210, preparation=23),
         late_dish("c", 200, preparation=5, cooking=15),
     ]
-    instance = retain(menu, cooks=EVERY_COOK, appliances={"four": 4})
-    priority = ["b:1", "oven:210:light", "oven:230:light", "a:1", "d:1", "c:1", "a:2", "d:2", "b:2", "c:2"]
-    placements = generated(instance, priority)
+    priority = ["b:1", "a:1", "d:1", "c:1", "a:2", "d:2", "b:2", "c:2"]
+    placements = generated(preheated(menu, oven_places=4), priority)
     assert (placements["a:2"].end, placements["d:2"].end, placements["b:2"].start) == (21, 22, 23)
     # Aucune fin ne tombe à 24 : seul le début de b, plus une minute, propose ce début à c.
     assert placements["c:2"].start == 24

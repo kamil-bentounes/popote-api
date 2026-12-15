@@ -91,7 +91,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     assistant = build_assistant(settings.ai, llm_config, catalogue)
 
     @asynccontextmanager
-    async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
+    async def cycle_de_vie(application: FastAPI) -> AsyncIterator[None]:
+        build_routes(application)
         if not empreintes.disponible:
             avertissements.warning(
                 "POPOTE_IDENTITY_PEPPER absent : le journal de sécurité s'écrit sans clés de compte ni d'IP, "
@@ -243,3 +244,16 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     erreurs_base.installe(app)
     contrat.installe(app)
     return app
+
+
+def build_routes(app: FastAPI) -> None:
+    """Fait bâtir à FastAPI, avant la première requête, les routes de ses routeurs inclus.
+
+    Il les bâtit au premier passage d'une requête dans chaque routeur : plus d'une seconde de calcul sur un
+    poste, quatre fois plus au quota de 280 mvCPU de l'essai, la boucle bloquée pendant ce temps. Un chemin
+    qu'aucune route ne prend les parcourt tous. Uvicorn n'ouvre son port qu'une fois le démarrage du cycle
+    de vie fini : l'instance paie ce calcul avant de recevoir une requête.
+    """
+    scope = {"type": "http", "method": "GET", "path": "/\x00", "root_path": "", "headers": []}
+    for route in app.router.routes:
+        route.matches(scope)
