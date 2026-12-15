@@ -1,10 +1,12 @@
 """Ranger une session (spec § 12.2 à § 12.4 ; plan Cuisiner C7c ; critères 20, 22, 38).
 
 `GET …/storage-preview` propose où ranger les barquettes du dressage et dit ce que la session a pris au
-placard ; `POST …/storages` (« Tout ranger ») range tout, une fois. La route ne garde du client que ses
-choix (frigo ou congélateur, ce qu'il reste au placard) : les barquettes et les retraits se recalculent ici,
-du dressage lu à la version envoyée, et `public.cuisiner_range_la_session` (réservée à `popote_api`, d'où
-une connexion à part) revérifie cette version sous verrou avant d'écrire, tout ou rien.
+placard ; `PUT …/storage-placements` garde un jeton déplacé dans le dressage, dont il avance la version
+(« où ranger » en est un état, § 12.3) ; `POST …/storages` (« Tout ranger ») range tout, une fois. La route
+ne garde du client que ses choix (frigo ou congélateur, ce qu'il reste au placard) : les barquettes et les
+retraits se recalculent ici, du dressage lu à la version envoyée, et `public.cuisiner_range_la_session`
+(réservée à `popote_api`, d'où une connexion à part) revérifie cette version sous verrou avant d'écrire, tout
+ou rien.
 
 Deux niveaux de rejeu : l'`Idempotency-Key` rend la réponse gardée ; la clé du corps, tirée une fois par
 « Tout ranger », rend les mêmes barquettes quand la réponse s'est perdue avant d'être gardée (l'écriture est
@@ -18,7 +20,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Path, Query, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.api.dressing import (
@@ -28,8 +30,11 @@ from popote_api.api.dressing import (
     read_dressing,
     recipe_factor,
     scaled_weights,
+    stale_dressing,
+    write_dressing,
 )
 from popote_api.api.plans import NOT_FOUND
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain import dressing, rangement
 from popote_api.domain.recipes import nutrition
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
@@ -42,7 +47,9 @@ from popote_api.schemas.rangement import (
     PantryItem,
     Placement,
     Storage,
+    StoragePlaced,
     StoragePlacement,
+    StoragePlacements,
     StoragePreview,
     Stored,
     ToEatBefore,
@@ -66,6 +73,7 @@ STOCK: Final[LiteralString] = (
     " where food_id = any(%s) order by created_at, id"
 )
 STORE: Final[LiteralString] = "select public.cuisiner_range_la_session(%s, %s, %s, %s, %s, %s, %s) as result"
+PLACE: Final[LiteralString] = "select public.cuisiner_place_les_barquettes(%s, %s, %s) as result"
 
 TENTH: Final = Decimal("0.1")
 NO_VALUES: Final = dressing.Nutrients(
@@ -101,13 +109,15 @@ REFUSALS: Final[dict[str, Probleme]] = {
     summary="Où ranger les barquettes",
     description=(
         "Au frigo, pour chacun, une barquette par déjeuner ou dîner prévu d'ici la limite du frigo, deux "
-        "sans rien de prévu, en alternant les recettes ; au congélateur, le reste. Une recette qui ne se "
-        "congèle pas, ou dont on ne le sait pas, reste au frigo, avec `warnings` quand il y en a plus que "
-        "de repas pour les manger à temps. `pantry` : ce que la session a pris au placard, aliment par "
-        "aliment, et le nombre d'aliments qui ne se comptent pas. `cooked_on` : aujourd'hui par défaut, "
-        "trois jours en arrière au plus (`422 cuit_le_invalide`). `409 pesee_requise` (avec `recipe_ids`) "
-        "tant qu'un plat sans poids n'est pas pesé ; `409 session_etat_incompatible` (avec `state`) hors du "
-        "rangement ; `404 session_introuvable` hors du foyer."
+        "sans rien de prévu, en alternant les recettes ; au congélateur, le reste ; ou les places "
+        "choisies par `PUT …/storage-placements` tant que le nombre et le partage n'ont pas changé. Une "
+        "recette qui ne se congèle pas, ou dont on ne le sait pas, reste au frigo, avec `warnings` quand "
+        "quelqu'un en garde au frigo plus que de repas pour les manger à temps. `pantry` : ce que la "
+        "session a pris au placard, aliment par aliment, et le nombre d'aliments qui ne se comptent pas. "
+        "`cooked_on` : aujourd'hui par défaut, trois jours en arrière au plus (`422 cuit_le_invalide`). "
+        "`409 pesee_requise` (avec `recipe_ids`) tant qu'un plat sans poids n'est pas pesé ; "
+        "`409 session_etat_incompatible` (avec `state`) hors du rangement ; `404 session_introuvable` hors "
+        "du foyer."
     ),
     response_model=StoragePreview,
     responses=reponses_erreur(403, 404, 409, 422),
@@ -127,9 +137,9 @@ async def get_cooking_storage_preview(
         raise incompatible(read.state)
     _require_weights(read)
     cursor = member.personne.curseur
-    proposal = rangement.propose(
-        await _batches(cursor, read), await _planned(cursor, *rangement.meal_days(cooked_on, today))
-    )
+    batches = await _batches(cursor, read)
+    planned = await _planned(cursor, *rangement.meal_days(cooked_on, today))
+    placements = _chosen(read) or rangement.propose(batches, planned)
     card = await pantry_card(cursor, read.rows, read.lines)
     return StoragePreview(
         version=read.version,
@@ -144,7 +154,7 @@ async def get_cooking_storage_preview(
                 fridge=placement.fridge,
                 freezer=placement.freezer,
             )
-            for placement in proposal.placements
+            for placement in placements
         ],
         warnings=[
             NotFreezableWarning(
@@ -153,10 +163,56 @@ async def get_cooking_storage_preview(
                 count=warning.count,
                 until=rangement.last_fridge_day(cooked_on),
             )
-            for warning in proposal.warnings
+            for warning in rangement.warnings_for(batches, placements, planned)
         ],
         pantry=pantry_view(card),
     )
+
+
+@router.put(
+    "/{id}/storage-placements",
+    operation_id="set_cooking_storage_placements",
+    summary="Changer des barquettes de place",
+    description=(
+        "Garde les places de toutes les barquettes, comme `placements` de « Tout ranger » : l'autre "
+        "téléphone les lit dans la proposition, et son « Tout ranger » sur la version d'avant est refusé "
+        '(`409 dressage_change`). `If-Match: "v<version>"` porte la version du dressage lue ; version '
+        "périmée : `412` avec la version à jour. Reposer les mêmes places ne change pas la version. Changer "
+        "le nombre ou le partage d'une recette rend la main à la proposition. `422 rangement_invalide` quand "
+        "`placements` ne range pas chaque barquette une fois ; `409 pesee_requise` (avec `recipe_ids`) ; "
+        "`409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
+    ),
+    response_model=StoragePlaced,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        **reponses_erreur(400, 403, 404, 409, 412, 422, 428),
+    },
+)
+async def set_cooking_storage_placements(
+    request: Request,
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    change: StoragePlacements,
+) -> StoragePlaced:
+    version = exige_une_version(request)
+    read = await read_dressing(request.app.state.base, member, session_id)
+    if read.state != "to_store":
+        raise incompatible(read.state)
+    # Les comptes se valident sur le dressage de cette version : la base la revérifie sous verrou.
+    if read.version != version:
+        raise stale_dressing(read.version)
+    _require_weights(read)
+    places = [
+        {"recipe_id": str(recipe), "person_id": str(person), "freezer": placement.freezer}
+        for (recipe, person), placement in _placements(read, change.placements).items()
+    ]
+    result = await write_dressing(member, PLACE, (session_id, version, Jsonb(places)))
+    if result["status"] == "version_perimee":
+        raise stale_dressing(result["version"])
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return StoragePlaced(version=result["version"])
 
 
 @router.post(
@@ -260,6 +316,23 @@ async def _batches(cursor: Curseur, read: DressingRead) -> list[rangement.Batch]
         rangement.Batch(recipe, person, count, freezable.get(recipe))
         for (recipe, person), count in _counts(read).items()
     ]
+
+
+def _chosen(read: DressingRead) -> tuple[rangement.Placement, ...] | None:
+    """Les places gardées, si elles rangent encore chaque barquette du dressage une fois."""
+    counts = _counts(read)
+    freezer = {
+        (row["recipe_id"], UUID(person)): count
+        for row in read.rows
+        if row["freezer"] is not None
+        for person, count in row["freezer"].items()
+    }
+    if freezer.keys() != counts.keys() or any(freezer[key] > count for key, count in counts.items()):
+        return None
+    return tuple(
+        rangement.Placement(recipe, person, count - freezer[recipe, person], freezer[recipe, person])
+        for (recipe, person), count in counts.items()
+    )
 
 
 async def _planned(cursor: Curseur, first: date, last: date) -> dict[UUID, int]:
