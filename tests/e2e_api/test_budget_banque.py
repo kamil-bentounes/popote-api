@@ -105,7 +105,7 @@ class Preuve:
         retour = await accorde(self.banque, depart)
         self.vus.extend(retour.values())
         reponse = await self.client.post(RETOURS, json=retour, headers=ECRITURE)
-        assert reponse.json() == {"outcome": "received"}, reponse.text
+        assert reponse.json()["outcome"] == "received", reponse.text
 
     async def candidate(self, acteur: Acteur, usage: str) -> dict[str, Any]:
         [candidate] = [

@@ -64,6 +64,19 @@ def test_un_virement_annonce_recu_ou_recu_en_partie(duo: Foyers) -> None:
     assert etat(duo, duo.sam, LE_6_NOVEMBRE)["transfers"][1]["state"] == "received"
 
 
+def test_un_virement_recu_en_partie_demande_ce_qui_manque_jusqu_a_son_annonce(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    recoit(duo, 1, "2026-11-02", cents=30000)
+    b1 = etat(duo, duo.sam, LE_3_NOVEMBRE)
+    bulle = b1["bubble"]
+    assert (bulle["situation"], montant(bulle["amount"]), bulle["late"]) == ("transfer_due", 39100, False)
+    assert (b1["tile"]["state"], b1["tile"]["amount_cents"]) == ("transfer_due", 39100)
+    assert etat(duo, duo.sam, LE_6_NOVEMBRE)["bubble"]["late"] is True
+    annonce(duo, 1)
+    bulle = etat(duo, duo.sam, LE_6_NOVEMBRE)["bubble"]
+    assert (bulle["situation"], montant(bulle["amount"])) == ("transfer_announced", 39100)
+
+
 def test_le_mois_est_paye_quand_les_deux_sont_recus(duo: Foyers) -> None:
     commence_en_novembre(duo)
     assert etat(duo, duo.sam, LE_3_NOVEMBRE)["month_paid"] is False

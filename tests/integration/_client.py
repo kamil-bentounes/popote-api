@@ -1,5 +1,7 @@
 """L'application complète contre la base locale, et le cookie d'une session de test."""
 
+import random
+
 import httpx
 import pytest
 from _fabrique import SessionDeTest
@@ -11,6 +13,17 @@ from popote_api.infra.db import Base
 from popote_api.main import create_app
 
 NOM_DU_COOKIE = "__Host-popote_session"
+
+
+def ip_de_banc() -> str:
+    """Une IP à un seul banc : un /64 tiré parmi 2³² du préfixe de documentation `2001:db8::/32`.
+
+    Les limites de connexion et le journal de sécurité se rangent par IP (une IPv6 par /64), sous le même
+    poivre dans tous les tests. Deux bancs en parallèle sur la même IP se prendraient leurs essais, et le
+    nettoyage de l'un effacerait les événements de l'autre : 254 IPv4 ne suffisaient pas.
+    """
+    prefixe = random.getrandbits(32)
+    return f"2001:db8:{prefixe >> 16:x}:{prefixe & 0xFFFF:x}::1"
 
 
 def application_de_test(

@@ -282,9 +282,10 @@ def test_le_retour_sans_session_marche_avec_le_bon_secret(scene: Scene) -> None:
 def test_recharger_la_page_rend_la_meme_issue(scene: Scene) -> None:
     demande, connexion = uuid4(), uuid4()
     scene.demarre(scene.f.sam, id=demande)
-    scene.prend(demande)
+    requete = scene.prend(demande)["request"]
     scene.termine(demande, connexion=connexion)
-    assert scene.prend(demande) == {"status": "ok", "replay": True, "outcome": "consumed"}
+    # La demande revient avec l'issue : l'écran rechargé relance ou annonce le même parcours.
+    assert scene.prend(demande) == {"status": "ok", "replay": True, "outcome": "consumed", "request": requete}
     assert scene.prend(demande, AUTRE_SECRET) == {"status": "introuvable"}
     assert scene.prend(demande, personne=scene.f.lea) == {"status": "introuvable"}
     assert scene.prend(demande, apres=901) == {"status": "introuvable"}
@@ -294,12 +295,12 @@ def test_recharger_la_page_rend_la_meme_issue(scene: Scene) -> None:
 def test_un_refus_ou_aucun_compte_n_ecrit_aucune_connexion(scene: Scene, issue: str) -> None:
     demande = uuid4()
     scene.demarre(scene.f.sam, id=demande)
-    scene.prend(demande)
+    requete = scene.prend(demande)["request"]
     assert scene.termine(demande, resultat=issue) == {"status": "ok", "outcome": issue}
     assert scene.un(
         "select count(*) from public.budget_bank_connection where household_id = %s", scene.f.a
     ) == (0,)
-    assert scene.prend(demande) == {"status": "ok", "replay": True, "outcome": issue}
+    assert scene.prend(demande) == {"status": "ok", "replay": True, "outcome": issue, "request": requete}
 
 
 # ── L'issue du retour ─────────────────────────────────────────────────────────────────────────────────

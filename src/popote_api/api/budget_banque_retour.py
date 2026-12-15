@@ -34,10 +34,11 @@ INTROUVABLE = (
         "Publique : le `state` désigne la demande, aucune session n'est exigée ; celle d'une autre personne "
         "rend `404`. Échange le `code` et range les comptes à choisir (`received`), ou constate le refus "
         "(`refused` : `error` présent, `code` absent ou expiré) ; `no_accounts` si tous les comptes sont "
-        "déjà branchés dans le foyer. Recharger la page rend la même issue sans second échange pendant les "
-        "15 minutes de la demande. `404 autorisation_introuvable` pour toute demande inconnue, périmée, en "
-        "cours d'échange, d'une autre personne ou dont la banque n'est pas celle demandée. Sans "
-        "`Idempotency-Key` (route publique)."
+        "déjà branchés dans le foyer. La réponse dit aussi la demande terminée (`account_use`, `purpose`, "
+        "`supersedes`), pour relancer ou annoncer le bon parcours. Recharger la page rend la même réponse "
+        "sans second échange pendant les 15 minutes de la demande. `404 autorisation_introuvable` pour "
+        "toute demande inconnue, périmée, en cours d'échange, d'une autre personne ou dont la banque n'est "
+        "pas celle demandée. Sans `Idempotency-Key` (route publique)."
     ),
     response_model=RetourRendu,
     responses=reponses_erreur(404, 422, 429, 503),
@@ -67,4 +68,6 @@ async def revient_de_la_banque(corps: RetourDeBanque, request: Request) -> Retou
         raise Probleme(*INDISPONIBLE) from erreur
     if issue is None:
         raise Probleme(*INTROUVABLE)
-    return RetourRendu(outcome=issue)
+    return RetourRendu(
+        outcome=issue.issue, account_use=issue.account_use, purpose=issue.purpose, supersedes=issue.supersedes
+    )

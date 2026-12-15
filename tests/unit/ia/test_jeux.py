@@ -17,7 +17,13 @@ from PIL import Image
 
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.banque import Banking
-from popote_api.ia.evals.image import FridgeReading, Labeling, PhotoInjection, ReceiptReading
+from popote_api.ia.evals.image import (
+    FridgeReading,
+    Labeling,
+    PhotoInjection,
+    ReceiptReading,
+    RecipePhotoReading,
+)
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.juge import Grading
@@ -80,6 +86,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     ),
     "preferences": (80, {"allergenes": 40, "allergenes_caches": 30}),
     "ranger": (32, {"injection": 6}),
+    "recette_photo": (30, {"a_nous": 8, "wikilivres": 8, "pages": 8, "floue": 3, "sans_recette": 3}),
     "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "remplacer": (60, {"table": 16, "cuit_cru": 10, "hors_table": 14, "allergies": 12, "quantites": 8}),
@@ -231,6 +238,7 @@ _MEDIA_SUBJECTS: Final[Mapping[str, tuple[Callable[[Media], Subject], Callable[[
     "etiquette": (Labeling, _photo),
     "frigo": (FridgeReading, _photo),
     "injection_photo": (PhotoInjection, _photo),
+    "recette_photo": (RecipePhotoReading, _photo),
     "ticket": (ReceiptReading, _photo),
 }
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas.

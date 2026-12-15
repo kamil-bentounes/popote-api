@@ -68,6 +68,18 @@ async def refuse(banque: Banque, depart: Depart) -> dict[str, str]:
     return {"state": parametres["state"][0], "error": parametres["error"][0]}
 
 
+def rendu(
+    outcome: str, account_use: str = "joint", purpose: str = "new", supersedes: UUID | None = None
+) -> dict[str, Any]:
+    """La réponse du retour : l'issue, et la demande qu'elle termine pour relancer le bon parcours."""
+    return {
+        "outcome": outcome,
+        "account_use": account_use,
+        "purpose": purpose,
+        "supersedes": None if supersedes is None else str(supersedes),
+    }
+
+
 def etat_de(monde: Monde, demande: UUID) -> str:
     ligne = monde.fabrique.admin.execute(
         "select state from public.budget_bank_authorization where id = %s", (demande,)
@@ -85,7 +97,7 @@ async def test_le_retour_sans_cookie_ouvre_le_choix_du_compte(
     depart = await part(monde, monde.sam)
     reponse = await revient(monde, await accorde(banque, depart))
     assert reponse.status_code == 200, reponse.text
-    assert reponse.json() == {"outcome": "received"}
+    assert reponse.json() == rendu("received")
     assert reponse.headers["Cache-Control"] == "no-store"
     assert etat_de(monde, depart.demande) == "consumed"
 
@@ -108,7 +120,7 @@ async def test_le_retour_avec_sa_propre_session_marche_aussi(
 ) -> None:
     depart = await part(monde, monde.sam)
     reponse = await revient(monde, await accorde(banque, depart), monde.sam.cookies)
-    assert reponse.json() == {"outcome": "received"}
+    assert reponse.json() == rendu("received")
 
 
 async def test_le_passage_perso_ne_propose_pas_le_joint_branche(
@@ -116,7 +128,7 @@ async def test_le_passage_perso_ne_propose_pas_le_joint_branche(
 ) -> None:
     branche_deja(monde, monde.sam, "empreinte-joint")
     depart = await part(monde, monde.lea, "personal")
-    assert (await revient(monde, await accorde(banque, depart))).json() == {"outcome": "received"}
+    assert (await revient(monde, await accorde(banque, depart))).json() == rendu("received", "personal")
     [(connexion_id, etat, usage, _)] = connexions_de(monde, monde.lea)
     assert (etat, usage) == ("choosing_account", "personal")
     assert comptes_de(monde, connexion_id) == [
@@ -141,7 +153,7 @@ async def test_un_refus_a_la_banque_ne_branche_rien(monde: Monde, banque: Banque
     depart = await part(monde, monde.sam)
     espion.appels.clear()
     reponse = await revient(monde, await refuse(banque, depart))
-    assert reponse.json() == {"outcome": "refused"}
+    assert reponse.json() == rendu("refused")
     assert etat_de(monde, depart.demande) == "refused"
     assert connexions_de(monde, monde.sam) == []
     assert espion.appels == []
@@ -151,7 +163,7 @@ async def test_un_retour_sans_code_vaut_un_refus(monde: Monde, banque: Banque, e
     depart = await part(monde, monde.sam)
     corps = await accorde(banque, depart)
     del corps["code"]
-    assert (await revient(monde, corps)).json() == {"outcome": "refused"}
+    assert (await revient(monde, corps)).json() == rendu("refused")
     assert "echange" not in espion.appels
 
 
@@ -162,7 +174,7 @@ async def test_un_code_perime_chez_le_prestataire_rend_refused(
     corps = await accorde(banque, depart)
     banque.faux.etat.autorisations[depart.autorisation].code_cree_a -= VIE_D_UN_CODE_S + 1
     reponse = await revient(monde, corps)
-    assert reponse.json() == {"outcome": "refused"}
+    assert reponse.json() == rendu("refused")
     assert etat_de(monde, depart.demande) == "refused"
     assert connexions_de(monde, monde.sam) == []
 
@@ -173,7 +185,7 @@ async def test_aucun_compte_a_proposer_rend_no_accounts_et_ferme_la_session(
     branche_deja(monde, monde.sam, "empreinte-joint")
     branche_deja(monde, monde.sam, "empreinte-personnel", usage="personal")
     depart = await part(monde, monde.lea, "personal")
-    assert (await revient(monde, await accorde(banque, depart))).json() == {"outcome": "no_accounts"}
+    assert (await revient(monde, await accorde(banque, depart))).json() == rendu("no_accounts", "personal")
     assert etat_de(monde, depart.demande) == "no_accounts"
     assert connexions_de(monde, monde.lea) == []
     assert sessions_a_fermer(monde, banque) == set(banque.faux.etat.sessions)
@@ -193,10 +205,22 @@ async def test_retour_rejoue_200_sans_second_echange(
     premiere = await revient(monde, corps)
     espion.appels.clear()
     rejouee = await revient(monde, corps)
-    assert premiere.json() == rejouee.json() == {"outcome": issue}
+    assert premiere.json() == rejouee.json() == rendu(issue)
     assert espion.appels == []
     # La session d'une autre personne ne lit pas l'issue d'une demande déjà terminée.
     assert introuvable(await revient(monde, corps, monde.lea.cookies))
+
+
+@pytest.mark.parametrize("issue", ["received", "refused"])
+async def test_le_retour_d_un_renouvellement_perso_dit_lequel_meme_rejoue(
+    monde: Monde, banque: Banque, espion: Espion, issue: str
+) -> None:
+    ancienne = connexion(monde, monde.lea, "personal")
+    depart = await part(monde, monde.lea, "personal", purpose="renew", aspsp=None, supersedes=str(ancienne))
+    corps = await (refuse if issue == "refused" else accorde)(banque, depart)
+    attendu = rendu(issue, "personal", "renew", ancienne)
+    assert (await revient(monde, corps)).json() == attendu
+    assert (await revient(monde, corps)).json() == attendu
 
 
 async def test_retour_rejoue_hors_fenetre_404(monde: Monde, banque: Banque, espion: Espion) -> None:
@@ -261,7 +285,7 @@ async def test_retour_sans_etat_valide_ne_touche_pas_la_banque(
         assert introuvable(reponse), repr(state)
     assert espion.appels == []
     assert etat_de(monde, depart.demande) == "pending"
-    assert (await revient(monde, corps)).json() == {"outcome": "received"}
+    assert (await revient(monde, corps)).json() == rendu("received")
 
 
 async def test_un_state_mal_forme_ne_touche_ni_la_base_ni_la_banque(
@@ -290,7 +314,7 @@ async def test_retour_autre_personne_404(monde: Monde, banque: Banque, espion: E
     assert etat_de(monde, depart.demande) == "pending"
     # Un cookie illisible ou d'une session close ne désigne personne : le `state` seul compte.
     illisible = {"Cookie": "__Host-popote_session=illisible"}
-    assert (await revient(monde, corps, illisible)).json() == {"outcome": "received"}
+    assert (await revient(monde, corps, illisible)).json() == rendu("received")
 
 
 async def test_retour_pendant_l_echange_404(monde: Monde, banque: Banque, espion: Espion) -> None:
@@ -400,7 +424,7 @@ async def test_une_banque_lente_rend_503_et_l_echange_se_termine_quand_meme(
     await asyncio.gather(*retour_banque.ECHANGES_EN_COURS)
     # Le code est consommé chez le prestataire : l'échange va au bout, le rechargement en lit l'issue.
     assert etat_de(monde, depart.demande) == "consumed"
-    assert (await revient(monde, corps)).json() == {"outcome": "received"}
+    assert (await revient(monde, corps)).json() == rendu("received")
     assert espion.appels.count("echange") == 1
 
 
