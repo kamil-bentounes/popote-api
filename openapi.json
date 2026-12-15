@@ -26076,6 +26076,11 @@
             "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
             "title": "Version",
             "type": "integer"
+          },
+          "without_steps": {
+            "description": "Des ingrédients mais aucune étape : « Et les étapes ? », sans empêcher de la garder ; une recette sans étape n'entre dans aucun plan. Faux sans ingrédient : `missing` le dit déjà.",
+            "title": "Without Steps",
+            "type": "boolean"
           }
         },
         "required": [
@@ -26091,6 +26096,7 @@
           "values_unknown",
           "questions",
           "missing",
+          "without_steps",
           "parts"
         ],
         "title": "ReadyDraft",

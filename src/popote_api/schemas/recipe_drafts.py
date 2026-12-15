@@ -529,6 +529,10 @@ class ReadyDraft(_DraftHead):
     missing: list[Missing] = Field(
         description="Ce qui manque pour garder la recette ; vide : « Garder la recette » est possible."
     )
+    without_steps: bool = Field(
+        description="Des ingrédients mais aucune étape : « Et les étapes ? », sans empêcher de la garder ; "
+        "une recette sans étape n'entre dans aucun plan. Faux sans ingrédient : `missing` le dit déjà."
+    )
     parts: list[DraftPart] = Field(
         description="Les recettes que le texte contient, s'il en contient plusieurs : à garder ensemble ou "
         "séparées (`POST …/splits`) avant toute autre écriture ; vide sinon."
