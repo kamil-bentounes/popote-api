@@ -303,6 +303,26 @@ describe('les lignes cochées (T19)', () => {
     expect(await lineOf(rice)).toMatchObject({ state: 'to_buy', to_buy: { g: 300 }, taken: null, checked_by: null })
   }))
 
+  it("cochée il y a 3 h pour une session rangée depuis : la session ouverte après la redemande", rolledBack(async () => {
+    const tomato = await addFood(owner, 'Tomate')
+    const { session } = await sessionNeeding(tomato, 400, 'g', 'stored', hoursAgo(5))
+    await owner.query('update public.cook_session set ended_at = $2 where id = $1', [session, hoursAgo(2)])
+    await saveLine({ food: tomato, label: 'Tomate', taken: [{ amount: 400, unit: 'g' }], checkedAt: hoursAgo(3) })
+    await sessionNeeding(tomato, 300, 'g', 'menu', hoursAgo(1))
+    expect(await lineOf(tomato)).toMatchObject({ state: 'to_buy', to_buy: { g: 300 }, taken: null, checked_by: null })
+  }))
+
+  it('une session ouverte avant la coche la garde, même si une autre ouverte après demande aussi l’aliment',
+    rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz')
+      await sessionNeeding(rice, 300, 'g', 'shopping', hoursAgo(5))
+      await stock(rice, 300, 'g')
+      await saveLine({ food: rice, label: 'Riz', taken: [{ amount: 300, unit: 'g' }], checkedAt: hoursAgo(3) })
+      await sessionNeeding(rice, 200, 'g', 'menu', hoursAgo(1))
+      expect(await lineOf(rice)).toMatchObject({ state: 'partly', to_buy: { g: 200 },
+        taken: [{ amount: 300, unit: 'g' }], checked_by: sam.userId })
+    }))
+
   it.each<[SessionState, number, boolean]>([
     ['stored', 10, true], ['stopped', 10, true], ['cancelled', 10, true], ['stored', 30, false],
   ])('une session %s il y a %d h garde sa ligne cochée : %s', (state, hours, visible) => rolledBack(async () => {

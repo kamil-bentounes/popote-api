@@ -198,6 +198,11 @@ async def test_the_household_reads_its_list_with_its_estimate(
     recipe, session = shop.menu(sam.household, "Risotto", {rice: (300, "g"), zucchini: (2, None)})
     shop.price(sam.household, rice, 2.4)
     checked_at = datetime.now(UTC) - timedelta(minutes=5)
+    # La coche ne vaut que pour une session qui existait déjà : celle-ci est ouverte avant.
+    fabrique.admin.execute(
+        "update public.cook_session set created_at = %s where id = %s",
+        (checked_at - timedelta(minutes=1), session),
+    )
     shop.check(lea, zucchini, "Courgette", 2, checked_at)
 
     response = await application.get(URL, headers=sam.headers)
