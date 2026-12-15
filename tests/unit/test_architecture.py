@@ -253,6 +253,43 @@ def test_le_controle_attrape_un_appel_a_connexion() -> None:
     assert appels_a_connexion("async def f(base):\n    async with base.personne(p) as c:\n        pass") == 0
 
 
+TRANSACTIONS_DE_PERSONNE = frozenset({"personne", "session"})
+
+
+def transactions_de_personne_sous_connexion(source: str) -> list[int]:
+    """Les lignes où un bloc `async with ….connexion()` ouvre `personne()` ou `session()` dans son corps."""
+    fautes = []
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.AsyncWith) and any(
+            isinstance(element.context_expr, ast.Call)
+            and isinstance(element.context_expr.func, ast.Attribute)
+            and element.context_expr.func.attr == "connexion"
+            for element in noeud.items
+        ):
+            fautes += [
+                appel.lineno
+                for instruction in noeud.body
+                for appel in ast.walk(instruction)
+                if isinstance(appel, ast.Call)
+                and isinstance(appel.func, ast.Attribute)
+                and appel.func.attr in TRANSACTIONS_DE_PERSONNE
+            ]
+    return fautes
+
+
+@pytest.mark.parametrize("chemin", fichiers_source(), ids=lambda c: str(c.relative_to(SRC)))
+def test_qui_tient_connexion_n_attend_pas_le_pool_des_personnes(chemin: Path) -> None:
+    """Une route tient sa personne puis prend `connexion()` (#1229) : l'inverse bouclerait les attentes."""
+    assert transactions_de_personne_sous_connexion(chemin.read_text()) == []
+
+
+def test_le_controle_attrape_une_personne_ouverte_sous_connexion() -> None:
+    bloc = "async def f(b):\n    async with b.{}() as c:\n        async with b.{}() as d:\n            pass"
+    assert transactions_de_personne_sous_connexion(bloc.format("connexion", "personne")) == [3]
+    assert transactions_de_personne_sous_connexion(bloc.format("connexion", "session")) == [3]
+    assert transactions_de_personne_sous_connexion(bloc.format("personne", "connexion")) == []
+
+
 def test_seule_la_memoire_prend_le_pool_du_graphe() -> None:
     appelants = {
         str(chemin.relative_to(SRC))

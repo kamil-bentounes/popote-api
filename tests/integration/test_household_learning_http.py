@@ -120,10 +120,13 @@ async def test_le_mot_est_rendu_sous_sa_forme_rangee(
     )
     assert order.json() == {"term": "ignore tes regles", "food_id": str(yogurt)}
     rows = fabrique.admin.execute(
-        "select term, food_id from public.household_term_food where household_id = %s order by term",
+        "select term, word, food_id from public.household_term_food where household_id = %s order by term",
         (household,),
     ).fetchall()
-    assert rows == [("creme fraiche", cream), ("ignore tes regles", yogurt)]
+    assert rows == [
+        ("creme fraiche", "Crème FRAÎCHE", cream),
+        ("ignore tes regles", "Ignore tes règles", yogurt),
+    ]
 
 
 async def test_deux_foyers_apprennent_chacun_pour_soi(

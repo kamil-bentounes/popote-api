@@ -139,12 +139,16 @@ async def test_sam_ne_lit_rien_de_lea(client: httpx.AsyncClient, fabrique: Fabri
 
 @contextmanager
 def instructions(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Les instructions qu'envoient la route et ses dépendances, dans l'ordre."""
+    """Les instructions qu'envoient la route et ses dépendances, dans l'ordre.
+
+    Sans la sonde du pool (une instruction vide), qui ne part que pour une connexion douteuse (#1241).
+    """
     envoyees: list[str] = []
     execute = AsyncCursor.execute
 
     async def compte(curseur: AsyncCursor[Any], requete: Any, *args: Any, **kwargs: Any) -> AsyncCursor[Any]:
-        envoyees.append(str(requete))
+        if str(requete):
+            envoyees.append(str(requete))
         return await execute(curseur, requete, *args, **kwargs)
 
     with monkeypatch.context() as patch:

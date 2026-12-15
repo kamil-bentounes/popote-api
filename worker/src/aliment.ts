@@ -130,11 +130,11 @@ const DEMANDE_PAR_ETAT: Partial<Record<Etat, string>> = {
 /**
  * Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le
  * nomment jamais seuls. « Haricots noirs » rendait « Lieu noir », « poudre de
- * chili » une poudre cacaotée pour bébé.
+ * chili » une poudre cacaotée pour bébé, « coeur de céleri » un coeur de porc.
  */
 const QUALIFICATIFS = new Set([
   'noir', 'noire', 'blanc', 'blanche', 'rouge', 'vert', 'verte', 'jaune', 'poudre', 'filet', 'preparation',
-  'alimentaire',
+  'alimentaire', 'coeur',
 ])
 
 /**
@@ -302,6 +302,8 @@ export const SYNONYMES: Record<string, string> = {
   'sauce mayonnaise': 'mayonnaise preemballee',
   // Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
   'bouquet garni': 'thym frais',
+  // Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
+  'coeur de celeri': 'celeri branche',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -373,7 +375,11 @@ function score(
   const queue = cible._mots!
   if (!recherche.length || !c.size) return 0
   const partages = recherche.filter(m => c.has(m))
-  if (partages.every(m => QUALIFICATIFS.has(m))) return 0
+  // Un qualificatif ne nomme l'aliment qu'avec un autre mot cherché, de sa tête
+  // ou de sa queue : « coeur de bœuf » est « Coeur, boeuf, cru », « coeur de
+  // céleri » n'est pas « Coeur, porc, cru ».
+  const nommes = recherche.filter(m => !QUALIFICATIFS.has(m) && queue.has(m))
+  if (!partages.length || !nommes.length) return 0
   const communs = partages.length
 
   // ⚠️ « Tomate, crue » ne parle pas d'autre chose que de tomate : les mots

@@ -84,6 +84,17 @@ describe('rattachement à CIQUAL', () => {
   it('lit un bouquet garni comme son herbe, pas comme une brick garnie', () => {
     expect(nom('Bouquet garni')).toBe('Thym, frais')
   })
+
+  // Essai du 15/12/2026 : « 1 coeur de céleri » rendait « Coeur, porc, cru », sûr.
+  it('lit le coeur d’un légume comme ce légume, et celui d’un animal comme un abat', () => {
+    expect(nom('coeur de céleri')).toBe('Céleri branche, cru')
+    expect(nom('cœurs de laitue')).toBe('Laitue, crue')
+    expect(nom('coeurs d’artichaut')).toMatch(/^Artichaut, /)
+    expect(nom('coeur de bœuf')).toBe('Coeur, boeuf, cru')
+    expect(nom('coeurs de poulet')).toBe('Coeur, poulet, cru')
+    expect(nom('cœurs de palmier')).toBe('Coeur de palmier, appertisé, égoutté')
+    expect(nom('coeur')).toBeNull()
+  })
 })
 
 describe('la table des synonymes', () => {

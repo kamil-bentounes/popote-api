@@ -104,7 +104,7 @@ async def put_unit_weight(member: PersonneDuFoyer, food_id: FoodId, body: GramsS
     description=(
         "Le mot est rangé sans accents ni majuscules, ses blancs resserrés (`term` rendu) ; ce n'est qu'une "
         "donnée, jamais une consigne. Un mot vide une fois rangé : `422 mot_invalide`. Choisi de nouveau, "
-        "l'aliment est remplacé."
+        "l'aliment et l'écriture du mot (que « Ce que j'ai retenu » affiche) sont remplacés."
     ),
     response_model=IngredientResolution,
     responses=reponses_erreur(403, 404, 422),

@@ -317,9 +317,51 @@ def test_ce_que_le_foyer_a_dit_se_compte_et_se_lit(sam: Personne, aliment: Calla
     (mot,) = page(sam.id, "ingredient_word")[1]
     assert {k: v for k, v in mot.items() if k != "id"} == {
         "term": "creme",
+        "word": "Crème",
         "food_id": str(creme),
         "food_name": "Crème liquide 30 %",
     }
+
+
+def test_un_mot_se_lit_tel_qu_il_a_ete_redit_ses_blancs_resserres(
+    sam: Personne, lea: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    creme = aliment("Crème liquide 30 %")
+    dit_l_aliment(sam.id, "creme", creme)
+    dit_l_aliment(lea.id, "  Crème\u00a0 fraîche ", creme)
+    dit_l_aliment(lea.id, "CRÈME", creme)
+
+    mots = page(sam.id, "ingredient_word")[1]
+
+    assert [(mot["term"], mot["word"]) for mot in mots] == [
+        ("creme fraiche", "Crème fraîche"),
+        ("creme", "CRÈME"),
+    ]
+
+
+def test_un_mot_appris_avant_qu_on_garde_son_ecriture_se_lit_sous_sa_forme_rangee(
+    fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    fabrique.admin.execute(
+        "insert into public.household_term_food (household_id, term, food_id) values (%s, 'creme', %s)",
+        (sam.foyer_id, aliment("Crème liquide 30 %")),
+    )
+
+    (mot,) = page(sam.id, "ingredient_word")[1]
+
+    assert (mot["term"], mot["word"]) == ("creme", "creme")
+
+
+@pytest.mark.parametrize("ecrit", ["Lait", "", "Crème" + " " * 80])
+def test_la_table_refuse_une_ecriture_qui_ne_donne_pas_son_mot(
+    fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID], ecrit: str
+) -> None:
+    with pytest.raises(errors.CheckViolation):
+        fabrique.admin.execute(
+            "insert into public.household_term_food (household_id, term, word, food_id)"
+            " values (%s, 'creme', %s, %s)",
+            (sam.foyer_id, ecrit, aliment("Crème liquide 30 %")),
+        )
 
 
 def test_un_poids_dit_et_un_poids_appris_du_meme_aliment_sont_deux_lignes(

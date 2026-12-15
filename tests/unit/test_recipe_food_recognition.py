@@ -605,3 +605,41 @@ def test_un_bouquet_garni_est_une_herbe_pas_une_brick_garnie(index: FoodIndex, r
 
     assert found is not None
     assert found.candidates[0].name == "Thym, frais"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1 coeur de céleri", "Céleri branche, cru"),
+        ("2 cœurs de laitue", "Laitue, crue"),
+        ("4 coeurs d'artichaut", "Artichaut, "),
+    ],
+)
+def test_le_coeur_d_un_legume_est_ce_legume_pas_un_abat(index: FoodIndex, raw: str, expected: str) -> None:
+    """« 1 coeur de céleri » rendait « Coeur, porc, cru », sûr : des valeurs de viande dans un plat de légumes
+    (essai du 15/12/2026, lien d'un bortsch)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name.startswith(expected)
+    assert not any(candidate.name.startswith("Coeur, ") for candidate in found.candidates)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("300 g de coeur de bœuf", "Coeur, boeuf, cru"),
+        ("4 coeurs de poulet", "Coeur, poulet, cru"),
+        ("1 boîte de cœurs de palmier", "Coeur de palmier, appertisé, égoutté"),
+        ("2 tomates cœur de bœuf", "Tomate côtelée ou coeur de boeuf, crue"),
+    ],
+)
+def test_un_coeur_nomme_avec_son_aliment_le_garde(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+def test_un_coeur_seul_ne_nomme_aucun_aliment(index: FoodIndex) -> None:
+    assert _read("1 coeur", index) is None
