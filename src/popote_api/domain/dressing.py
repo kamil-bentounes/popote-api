@@ -7,10 +7,11 @@ visé de chacun (35 % de son énergie du jour, K-C4) : c'est la seule trace des 
 """
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
+from functools import partial
 from typing import Final, Literal
 from uuid import UUID
 
@@ -159,12 +160,14 @@ def dress(recipes: Sequence[CookedRecipe], members: Sequence[Member]) -> Dressin
     dressed = []
     rotation = 0
     for recipe in recipes:
+        # Le partage égal : celui de la recette sans partage choisi, celui que refait « Oui » à un diagnostic.
+        equal_shares = partial(_equal_counts, people=len(ordered), rotation=rotation)
         if recipe.split is None:
-            counts = _equal_counts(recipe.containers, len(ordered), rotation)
+            counts = equal_shares(recipe.containers)
             rotation += recipe.containers % len(ordered)
         else:
             counts = [recipe.split.get(member.person_id, 0) for member in ordered]
-        dressed.append(_dress_recipe(recipe, ordered, counts, targets))
+        dressed.append(_dress_recipe(recipe, ordered, counts, targets, equal_shares))
     return Dressing(tuple(dressed))
 
 
@@ -227,7 +230,11 @@ def _total_grams(recipe: CookedRecipe) -> int:
 
 
 def _dress_recipe(
-    recipe: CookedRecipe, members: Sequence[Member], counts: Sequence[int], targets: Sequence[Fraction | None]
+    recipe: CookedRecipe,
+    members: Sequence[Member],
+    counts: Sequence[int],
+    targets: Sequence[Fraction | None],
+    equal_shares: Callable[[int], list[int]],
 ) -> RecipeDressing:
     weights = [Fraction(1) if recipe.totals is None or target is None else target for target in targets]
     owners = [member for member, count in zip(members, counts, strict=True) for _ in range(count)]
@@ -244,16 +251,14 @@ def _dress_recipe(
 
     # Le diagnostic et le complément se jugent sur la part exacte, avant l'arrondi au gramme.
     weight_sum = sum(owner_weights, Fraction(0))
+    diagnosis = _diagnosis(recipe.containers, Fraction(recipe.totals.kcal), weights, counts, equal_shares)
     diagnoses: dict[UUID, Diagnosis] = {}
     complements: dict[UUID, Complement] = {}
     for member, count, weight in zip(members, counts, weights, strict=True):
         if not count or member.daily_targets is None:
             continue
-        kcal = Fraction(recipe.totals.kcal) * weight / weight_sum
-        if kcal < LIGHT_BELOW * weight and recipe.containers > 1:
-            diagnoses[member.person_id] = Diagnosis("light", recipe.containers - 1)
-        elif kcal > HEAVY_ABOVE * weight:
-            diagnoses[member.person_id] = Diagnosis("heavy", recipe.containers + 1)
+        if diagnosis is not None:
+            diagnoses[member.person_id] = diagnosis
         protein = Fraction(recipe.totals.protein_g) * weight / weight_sum
         protein_target = MEAL_SHARE * Fraction(member.daily_targets.protein_g)
         if protein < PROTEIN_SHORT_BELOW * protein_target:
@@ -267,6 +272,33 @@ def _dress_recipe(
         diagnoses=diagnoses,
         complements=complements,
     )
+
+
+def _diagnosis(
+    containers: int,
+    kcal: Fraction,
+    weights: Sequence[Fraction],
+    counts: Sequence[int],
+    equal_shares: Callable[[int], list[int]],
+) -> Diagnosis | None:
+    """Léger ou copieux : une barquette rapportée au repas visé de son mangeur, la même part pour tous puisque
+    le plat se partage à leur prorata. Le nombre proposé ne passe jamais de l'autre côté : « Oui » ramènerait
+    aussitôt le diagnostic contraire."""
+    fill = _fill(kcal, weights, counts)
+    if fill < LIGHT_BELOW and containers > 1:
+        proposal = Diagnosis("light", containers - 1)
+    elif fill > HEAVY_ABOVE:
+        proposal = Diagnosis("heavy", containers + 1)
+    else:
+        return None
+    proposed_fill = _fill(kcal, weights, equal_shares(proposal.proposed_count))
+    flips = proposed_fill > HEAVY_ABOVE if proposal.kind == "light" else proposed_fill < LIGHT_BELOW
+    return None if flips else proposal
+
+
+def _fill(kcal: Fraction, weights: Sequence[Fraction], counts: Sequence[int]) -> Fraction:
+    """L'énergie d'une barquette sur le repas visé de son mangeur."""
+    return kcal / sum((weight * count for weight, count in zip(weights, counts, strict=True)), Fraction(0))
 
 
 def _container_values(totals: Nutrients, grams: Sequence[int]) -> list[Nutrients]:
