@@ -26,6 +26,23 @@ Avec la seule clé secrète (`sb_secret_…`), passée dans l'en-tête `apikey`,
 - administration d'Auth : création d'un compte (e-mail confirmé, adresse en `example.com`), changement de son
   mot de passe, suppression du compte.
 
+**Rejouable depuis le 15/12/2026** (socle 0.4 T1) : `ops/preuve_admin_auth.py` (mode d'emploi dans
+[`exploitation.md`](exploitation.md)). Deux exécutions de suite sur l'essai, sorties identiques, sortie 0, aucun
+compte ni seau de test restant. Avec la seule clé secrète :
+- une clé `sb_secret_…` fausse : `401` ;
+- `createUser` (mot de passe de 16 caractères, `email_confirm`) : hachage bcrypt `2a`, coût 10, e-mail confirmé,
+  aucun mail parti ;
+- lecture d'un compte : `200` avec la clé dans `apikey` seul, `200` avec `apikey` et `Authorization: Bearer` (même
+  clé), `401` avec `Authorization` seul : la clé secrète va dans `apikey`, comme le fait l'API ;
+- `updateUserById` : un nouveau mot de passe change le hachage ; `abc` rend `422 weak_password` ; 73 octets (37
+  caractères, dont 36 de deux octets) rendent `400 validation_failed` ; dans les deux cas le hachage ne change pas.
+  Auth compte en octets, comme la règle des 72 octets de T2 ;
+- deuxième création, même casse ou majuscules : `422 email_exists`, un seul compte ;
+- `deleteUser` : `200`, le compte ne se relit plus ; la même suppression rend `404 user_not_found` (T4 en fait un
+  succès) ;
+- Storage : seau privé créé, objet de 4 096 octets déposé, relu à l'identique (SHA-256) et listé ; la clé publiable
+  ne le lit pas (`400` par la route authentifiée comme par la route publique) ; objet puis seau supprimés.
+
 Reste à prouver, avec un jeton de gestion qui écrit les clés et les réglages d'Auth : la même chose **clés
 historiques désactivées**, puis leur réactivation ; la suppression possible ou non de la clé publiable par
 défaut ; la coupure de `/auth/v1/token?grant_type=password` sans perdre `createUser` et `updateUserById`.
