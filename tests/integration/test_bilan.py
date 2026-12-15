@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from _client import application_de_test, client_de, cookie
+from _client import application_de_test, client_de, cookie, corps_sans_instance
 from _fabrique import Fabrique
 
 from popote_api.formats import PARIS
@@ -309,7 +309,7 @@ async def test_une_personne_hors_du_foyer_est_introuvable(bilan: Bilan, inconnu:
 
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "introuvable"
-    assert "1700" not in reponse.text
+    assert "1700" not in corps_sans_instance(reponse)
 
 
 async def test_l_etiquette_ignore_l_heure_et_rend_304(bilan: Bilan) -> None:

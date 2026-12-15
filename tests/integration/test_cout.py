@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from _client import application_de_test, client_de, cookie
+from _client import application_de_test, client_de, cookie, corps_sans_instance
 from _fabrique import Fabrique
 
 from popote_api.infra.db import Base
@@ -177,7 +177,7 @@ async def test_another_household_sees_no_session(application: httpx.AsyncClient,
     for response in responses:
         assert response.status_code == 404
         assert response.json()["code"] == "session_introuvable"
-        assert "6180" not in response.text
+        assert "6180" not in corps_sans_instance(response)
 
 
 async def test_a_link_names_its_operation(application: httpx.AsyncClient, fabrique: Fabrique) -> None:

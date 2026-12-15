@@ -313,10 +313,19 @@ def coeur(
     eve = acteur(fabrique.personne(autre), "Eve")
     coeur = Coeur(app, horloge, Banque(faux, client_banque, coffre), fabrique, sam, lea, eve, foyer)
     yield coeur
-    journal = "\n".join(f"{r.getMessage()} {vars(r)!r}" for r in caplog.get_records("call"))
+    journal = "\n".join(f"{r.getMessage()} {_sans_le_moment(r)!r}" for r in caplog.get_records("call"))
     assert journal
     for interdit in JOURNAL_SANS:
         assert interdit not in journal
+
+
+def _sans_le_moment(enregistrement: logging.LogRecord) -> dict[str, object]:
+    """Les attributs d'un enregistrement, sans son heure ni son fil.
+
+    Ils portent des chiffres quelconques : `created` valait 80588.608222, où « 588.60 » semblait fuir.
+    """
+    moment = {"created", "msecs", "relativeCreated", "thread", "process"}
+    return {nom: valeur for nom, valeur in vars(enregistrement).items() if nom not in moment}
 
 
 JOURNAL_SANS = (
