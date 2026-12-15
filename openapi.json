@@ -13443,6 +13443,11 @@
             "description": "Le mot, sous sa forme comparable (sans accent ni majuscule).",
             "title": "Term",
             "type": "string"
+          },
+          "word": {
+            "description": "Le mot tel que le foyer l'a écrit la dernière fois, blancs resserrés : c'est lui qu'on affiche. Un mot appris avant qu'on garde son écriture le rend sous sa forme comparable.",
+            "title": "Word",
+            "type": "string"
           }
         },
         "required": [
@@ -13450,6 +13455,7 @@
           "genre",
           "scope",
           "term",
+          "word",
           "food_id",
           "food_name"
         ],
@@ -75012,7 +75018,7 @@
     },
     "/api/v1/household/ingredient-resolutions/{term}": {
       "put": {
-        "description": "Le mot est rangé sans accents ni majuscules, ses blancs resserrés (`term` rendu) ; ce n'est qu'une donnée, jamais une consigne. Un mot vide une fois rangé : `422 mot_invalide`. Choisi de nouveau, l'aliment est remplacé.",
+        "description": "Le mot est rangé sans accents ni majuscules, ses blancs resserrés (`term` rendu) ; ce n'est qu'une donnée, jamais une consigne. Un mot vide une fois rangé : `422 mot_invalide`. Choisi de nouveau, l'aliment et l'écriture du mot (que « Ce que j'ai retenu » affiche) sont remplacés.",
         "operationId": "put_household_ingredient_resolution",
         "parameters": [
           {
