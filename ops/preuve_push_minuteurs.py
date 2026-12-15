@@ -86,6 +86,9 @@ class TestDevice:
 
     @classmethod
     def create(cls) -> "TestDevice":
+        # La clé `p256dh` d'un abonnement Web Push est P-256 (RFC 8291 § 3.1), comme celle d'un navigateur :
+        # semgrep, qui demande P-384, est écarté pour cette seule ligne.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         return cls(uuid4(), ec.generate_private_key(ec.SECP256R1()), _b64(secrets.token_bytes(16)))
 
     @property
