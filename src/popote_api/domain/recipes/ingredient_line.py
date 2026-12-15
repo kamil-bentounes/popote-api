@@ -81,6 +81,8 @@ _MEASURE: Final = re.compile(
 _MAX_UNIT_WORDS: Final = 4
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
+# « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids.
+_PIECES: Final = re.compile(r"^pi[èe]ces?\s+(?=d)", re.IGNORECASE)
 
 _TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]s")
 _TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]c")
@@ -156,6 +158,8 @@ def read_line(raw: str) -> ParsedLine:
         rest, unit = _leading_unit(text[leading.end() :])
         if quantity is None:
             unit = None
+        elif unit is None:
+            rest = _PIECES.sub("", rest)
     rest = _PREPOSITION.sub("", rest, count=1)
 
     preparations: list[str] = []

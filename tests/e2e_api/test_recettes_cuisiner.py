@@ -37,7 +37,7 @@ from popote_api.ia.adaptateurs.base import Call, Image, SimulatedModel, Text, Tr
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, Pool
 from popote_api.infra.link_reading import read_page
 
 pytestmark = pytest.mark.integration
@@ -372,7 +372,8 @@ async def test_the_list_reads_ten_by_ten_while_two_phones_keep_the_same_draft(sc
         pointers(title="Le pain", servings=4, servings_segment=2, ingredients=((3, "500 g de farine"),))
     )
     draft = uuid4()
-    bread = "Le pain\nPour 4 personnes\n500 g de farine\nCuire 40 minutes.\nServir."
+    # « Servir. » (sans durée connue) poserait une question : la garde sans `force` serait refusée.
+    bread = "Le pain\nPour 4 personnes\n500 g de farine\nCuire 40 minutes."
     assert (await scene.paste(draft, bread)).status_code == 201
     version = (await scene.draft(draft))["version"]
 
@@ -568,9 +569,21 @@ async def test_an_allergen_is_invented_again_without_the_allergy_ever_leaving(sc
     assert not any(word in call.casefold() for call in (first, second) for word in (MILK, "lait", "allerg"))
 
 
-async def test_fifty_readings_at_once_spend_forty_and_refuse_ten(scene: Scene) -> None:
+async def all_connections_returned(pools: tuple[Pool, Pool]) -> bool:
+    """Vrai quand chaque connexion ouverte est rentrée au pool ; une connexion encore en route a 5 s."""
+    for _ in range(100):
+        if all(pool.get_stats()["pool_available"] == pool.get_stats()["pool_size"] for pool in pools):
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+async def test_fifty_readings_at_once_spend_forty_and_refuse_ten(
+    scene: Scene, pools: tuple[Pool, Pool]
+) -> None:
     """Le quota du foyer tient sous la concurrence : 40 lectures servies, 10 refusées, aucun usage de trop.
-    Sam et Léa se partagent les appuis, chacun sous ses 30 écritures par minute."""
+    Sam et Léa se partagent les appuis, chacun sous ses 30 écritures par minute. Puis chaque connexion
+    revient au pool (R12 : l'essai n'appelle pas le modèle, la tenue du pool se prouve ici)."""
     scene.answers(*[pointers(title="Soupe", ingredients=((2, "200 g de farine"),), steps=((3, 3),))] * 50)
     texts = (f"Soupe {number}\n200 g de farine\nCuire 10 minutes." for number in range(50))
 
@@ -582,6 +595,7 @@ async def test_fifty_readings_at_once_spend_forty_and_refuse_ten(scene: Scene) -
     assert statuses == {(201, None): 40, (429, "quota_cuisiner_epuise"): 10}
     assert scene.used("read") == 40
     assert len(scene.sent()) == 40
+    assert await all_connections_returned(pools)
 
 
 async def test_a_reading_the_model_cannot_serve_gives_back_its_use(scene: Scene) -> None:

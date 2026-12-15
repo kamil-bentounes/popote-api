@@ -41,7 +41,7 @@ from popote_api.schemas.recipe_drafts import (
 
 GRAPH: Final = "inventer_une_recette"
 NODE: Final = "cuisiner_inventer"  # sa tâche, `inventer`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v4.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v5.md"
 
 SERVINGS: Final = 4  # la fiche propose 4 parts ; la personne en choisit d'autres ensuite
 # Assez pour un frigo bien garni, et l'entrée de la tâche tient : le serveur juge sur tout le stock.
@@ -78,10 +78,12 @@ class InventedRecipe(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class Correction:
-    """Pourquoi la proposition précédente n'a pas tenu ; `food_name` : l'aliment en cause, du référentiel."""
+    """Pourquoi la proposition précédente n'a pas tenu ; `food_name` : l'aliment en cause, du référentiel ;
+    `unread` : la ligne ou l'étape, écrite par le modèle, que le serveur n'a pas pu lire."""
 
     why: Why
     food_name: str | None = None
+    unread: str | None = None
 
     def __post_init__(self) -> None:
         if self.why in {Why.ALLERGEN, Why.DIET, Why.NEEDS_INGREDIENT} and self.food_name is None:
@@ -202,9 +204,14 @@ def _correction(correction: Correction, scope: Scope) -> str:
                 f"ta proposition précédente demande plus de trois aliments absents de la cuisine, dont {food}"
             )
         case Why.INCOMPLETE:
+            unread = (
+                ""
+                if correction.unread is None
+                else f" (je n'ai pas pu lire {delimit(Provenance.GENERATED, correction.unread)})"
+            )
             return (
-                "ta proposition précédente ne se vérifie pas : écris chaque ingrédient avec sa quantité "
-                "et un nom d'aliment courant, et chaque étape avec sa durée en minutes."
+                f"ta proposition précédente ne se vérifie pas{unread} : écris chaque ingrédient avec sa "
+                "quantité et un nom d'aliment courant, et chaque étape avec sa durée en minutes."
             )
         case Why.IMPLAUSIBLE:
             return (

@@ -460,8 +460,9 @@ describe('les gestes d’une étape (R6)', () => {
    */
   const g = (t: string) => gestesMin(t, REF)
 
-  it('compte le geste d’une étape passive : le smoothie ne se fait pas seul', () => {
-    const t = 'Dans un mixeur, versez le lait, la banane et les flocons. Mixez.'
+  it('compte le geste d’une étape passive : la pâte ne se verse pas seule', () => {
+    // Mixer prend désormais les mains : le constat se refait sur une étape que le four tient.
+    const t = 'Dans un moule, versez la pâte. Enfournez.'
     expect(a(t).charge, 'le constat de départ a changé').toBe('passif')
     expect(g(t)).toBe(1)
     expect(a(t).gestesMin).toBe(1)

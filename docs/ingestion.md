@@ -249,11 +249,16 @@ référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
 `tests/fixtures/generees/etapes.json` (régénéré par `etapes.mts` depuis
 `worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
 sont écrits en tête du module. Toucher à l'une, c'est régénérer le jeu et
-corriger l'autre.
+corriger l'autre. Ce que la lecture d'une étape écarte faute de verbe connu, la
+recette le garde (`reading._step`) : un geste inconnu (« Montez les blancs en
+neige », « Servir aussitôt ») reste une étape aux mains dont le brouillon
+demande la durée ; seuls un texte vide, un intertitre (« Pour la garniture : »)
+ou une phrase de `non_action_pattern` ne sont pas des étapes.
 
 Le modèle ne recopie jamais la recette : `domain/recipes/reading.py` coupe la
-source en segments numérotés (une ligne, ou les phrases d'une ligne de plus de
-300 caractères), et le nœud `cuisiner_lire`
+source en segments numérotés (une ligne, chaque élément d'une liste numérotée
+écrite sur une ligne, « Étapes : 1. … 2. … », ou les phrases d'une ligne de plus
+de 300 caractères), et le nœud `cuisiner_lire`
 (`ia/graphes/lire_une_recette.py`) rend des pointeurs : pour chaque ingrédient,
 son segment et ses mots ; pour chaque étape, une plage de segments. Le serveur ne
 garde un ingrédient que si ses mots sont dans son segment, à des frontières de
@@ -261,7 +266,9 @@ mots ; un modèle qui obéit à une consigne cachée n'ajoute donc ni aliment, n
 quantité, ni étape. Des parts que la source n'écrit pas sont « supposées ». Une
 page qui publie sa recette en JSON-LD se lit sans modèle. Quantités, aliments
 (un mot que le foyer a rattaché à un aliment d'abord), durées et appareils se
-lisent ensuite par le serveur, comme pour une recette écrite à la main.
+lisent ensuite par le serveur, comme pour une recette écrite à la main. Une
+étape perd le numéro qui l'ouvre (« 1. », « 2) », « Étape 3 : »), d'où qu'elle
+vienne : l'ordre des étapes le dit déjà.
 
 Un texte qui donne plusieurs recettes (une tarte et sa pâte) rend aussi, au
 plus, trois parties : le titre et le premier segment de chacune. Le serveur range chaque ligne et chaque étape dans la partie où elle
@@ -307,7 +314,7 @@ aliments que le titre ou une étape nomme sans les reprendre d'une ligne
 (`named_in_text`, par la même table que les lignes, mais sur des noms entiers :
 « sans lait » ou « lait de coco » ne sont pas du lait) ; un plat composé ainsi
 nommé (« Démoulez le gâteau ») ne compte que par ce qu'il contient sûrement. Ce qui ne tient pas est redemandé une fois avec sa raison et
-l'aliment en cause, puis refusé (`409 invention_non_tenue`). Les allergies ne
+l'aliment en cause (ou, si la lecture est incomplète, la première ligne ou étape non lue), puis refusé (`409 invention_non_tenue`). Les allergies ne
 partent jamais au modèle : seul l'aliment écarté est nommé. « Autre idée » est
 une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix au
 plus).

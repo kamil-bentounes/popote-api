@@ -1,5 +1,6 @@
-"""Ce qu'une base neuve pèse (`seed/conversions.json`, lu comme `npm run seed` le pose) : les liquides et les
-viandes qu'une recette française écrit le plus, sans rien demander à la personne."""
+"""Ce qu'une base neuve pèse et lit (`seed/conversions.json`, lu comme `npm run seed` le pose) : les liquides
+et les viandes qu'une recette française écrit le plus, sans rien demander à la personne, et qui tient le
+geste."""
 
 from decimal import Decimal
 
@@ -7,6 +8,7 @@ import pytest
 
 from popote_api.api.recipe_drafts import assess_content
 from popote_api.api.recipe_readings import draft_content
+from popote_api.domain.recipes.durations import StepNature
 from popote_api.domain.recipes.quantity import LineState
 from popote_api.domain.recipes.reading import Failure, Written, read_recipe
 from popote_api.ia.evals.referentiel import Referential, load_referential
@@ -66,3 +68,11 @@ def test_une_base_neuve_pese_les_liquides_et_les_viandes_de_base(
     referential: Referential, line: str, food: str, grams: str
 ) -> None:
     assert _weighed(line, referential) == (food, LineState.RECOGNIZED, Decimal(grams))
+
+
+@pytest.mark.parametrize(
+    "step", ["Mixez le tout.", "Dans un mixeur, versez le lait et la banane. Mixez.", "Mixez 30 secondes."]
+)
+def test_mixer_prend_les_mains(referential: Referential, step: str) -> None:
+    # « Tes gestes : on a les mains prises (et l'appareil, s'il y en a un) » : le mixeur ne tourne pas seul.
+    assert referential.steps.read(step).nature is StepNature.HANDS

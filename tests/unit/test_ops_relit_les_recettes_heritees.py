@@ -1,7 +1,9 @@
-"""Tests de ops/relit_les_recettes_heritees.py, sans base : la relecture d'une ligne héritée et ce qu'elle
-écrirait. Le passage sur une vraie base (verrous, garde, idempotence) est dans le test d'intégration."""
+"""Tests de ops/relit_les_recettes_heritees.py, sans base : la relecture d'une ligne et d'une étape héritées,
+et ce qu'elle écrirait. Le passage sur une vraie base (verrous, garde, idempotence) est dans le test
+d'intégration."""
 
 import sys
+from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,8 @@ from uuid import uuid4
 import pytest
 
 from popote_api.domain.recipes import nutrition
+from popote_api.domain.recipes.durations import StepNature
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
@@ -49,12 +53,17 @@ FOODS = [
     },
 ]
 MEASURES = [{"unit_label": "c. à soupe", "ciqual_subgroup": None, "grams": Decimal(15)}]
+DURATIONS = [
+    DurationRow("verser", None, Decimal(1), StepNature.HANDS, scales_with_weight=False),
+    DurationRow("gratiner", "four", Decimal(8), StepNature.ALONE, scales_with_weight=False),
+    DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+]
 RECIPE = uuid4()
 
 
 @pytest.fixture(scope="module")
 def references() -> script.References:
-    return script.References(FOODS, MEASURES)
+    return script.References(FOODS, MEASURES, StepReader(DURATIONS, {}, [r"^bon app[ée]tit"]))
 
 
 def legacy(raw: str, **columns: Any) -> dict[str, Any]:
@@ -70,6 +79,21 @@ def legacy(raw: str, **columns: Any) -> dict[str, Any]:
         "grams_reference": Decimal(100),
         "state": None,
         "resolution_source": "reference",
+        "edited_by_household_id": None,
+    } | columns
+
+
+def legacy_step(text: str, **columns: Any) -> dict[str, Any]:
+    """Une étape telle que l'ancienne ingestion l'a classée : « plat à gratin » la disait gratinée au four."""
+    return {
+        "id": uuid4(),
+        "recipe_id": RECIPE,
+        "text": text,
+        "verb": "gratiner",
+        "load_type": "passif",
+        "appliance_type": "four",
+        "duration_min": Decimal(8),
+        "duration_source": "defaut",
         "edited_by_household_id": None,
     } | columns
 
@@ -137,13 +161,60 @@ class TestReading:
         assert references.reading(line) is None
 
 
+class TestStepReading:
+    def test_a_step_classified_by_a_word_of_its_text_takes_the_verb_it_says(
+        self, references: script.References
+    ) -> None:
+        step = legacy_step("Versez le tout dans un plat à gratin. Tassez.")
+
+        assert references.step_reading(step) == script.StepReading(
+            verb="verser",
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(1),
+            duration_source="defaut",
+        )
+
+    def test_a_written_duration_replaces_an_estimated_one(self, references: script.References) -> None:
+        step = legacy_step("Faites cuire 10 minutes.", verb="faire revenir", load_type="bloquant")
+
+        reading = references.step_reading(step)
+
+        assert reading is not None
+        assert (reading.duration_min, reading.duration_source) == (Decimal(10), "declaree")
+
+    def test_a_duration_the_recipe_wrote_stays(self, references: script.References) -> None:
+        step = legacy_step("Versez dans le plat.", duration_min=Decimal(3), duration_source="declaree")
+
+        reading = references.step_reading(step)
+
+        assert reading is not None
+        assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree")
+
+    @pytest.mark.parametrize(
+        "columns",
+        [
+            {"text": "Tassez bien."},
+            {"text": "Bon appétit !"},
+            {"edited_by_household_id": uuid4()},
+            {"duration_source": "confirmee"},
+            {"duration_source": "llm"},
+        ],
+        ids=["unknown-verb", "not-an-action", "edited-by-a-household", "said-by-a-person", "other-source"],
+    )
+    def test_a_step_today_s_reader_does_not_know_or_a_person_settled_is_kept(
+        self, references: script.References, columns: dict[str, Any]
+    ) -> None:
+        assert references.step_reading(legacy_step("Versez dans le plat.") | columns) is None
+
+
 class TestPlan:
     def test_the_plan_changes_the_wrong_food_and_writes_the_values_it_gives(
         self, references: script.References
     ) -> None:
         line = legacy("100 g Pois chiches (cuits)")
 
-        plan = references.plan(RECIPE, 1, [line], None)
+        plan = references.plan(RECIPE, 1, [line], [], None)
 
         assert list(plan.changed_lines) == [line["id"]]
         assert (plan.changed_foods, plan.kept_lines, plan.nutrition_changes) == (1, 0, True)
@@ -152,21 +223,23 @@ class TestPlan:
 
     def test_a_second_pass_changes_nothing(self, references: script.References) -> None:
         line = legacy("100 g Pois chiches (cuits)")
-        first = references.plan(RECIPE, 1, [line], None)
+        first = references.plan(RECIPE, 1, [line], [], None)
 
-        second = references.plan(RECIPE, 1, [applied(line, first.changed_lines[line["id"]])], first.nutrition)
+        second = references.plan(
+            RECIPE, 1, [applied(line, first.changed_lines[line["id"]])], [], first.nutrition
+        )
 
         assert (second.changed_lines, second.nutrition_changes) == ({}, False)
 
     def test_values_drawn_from_a_line_no_longer_sure_are_removed(self, references: script.References) -> None:
         stored = nutrition.StoredValues(*[Decimal(1)] * 8)
 
-        plan = references.plan(RECIPE, 1, [legacy("1 c. à café de poudre de chili")], stored)
+        plan = references.plan(RECIPE, 1, [legacy("1 c. à café de poudre de chili")], [], stored)
 
         assert (plan.nutrition, plan.nutrition_changes) == (None, True)
 
     def test_a_recipe_without_servings_keeps_no_values(self, references: script.References) -> None:
-        plan = references.plan(RECIPE, None, [legacy("100 g Pois chiches (cuits)")], None)
+        plan = references.plan(RECIPE, None, [legacy("100 g Pois chiches (cuits)")], [], None)
 
         assert (plan.nutrition, plan.nutrition_changes) == (None, False)
 
@@ -175,11 +248,31 @@ class TestPlan:
     ) -> None:
         confirmed = legacy("100 g Pois chiches (cuits)", state="recognized", edited_by_household_id=uuid4())
 
-        plan = references.plan(RECIPE, 1, [confirmed], None)
+        plan = references.plan(RECIPE, 1, [confirmed], [], None)
 
         assert (plan.changed_lines, plan.kept_lines) == ({}, 1)
         assert plan.nutrition is not None
         assert plan.nutrition.kcal == 330
+
+    def test_the_plan_rewrites_the_misread_steps_and_keeps_the_others(
+        self, references: script.References
+    ) -> None:
+        misread = legacy_step("Versez le tout dans un plat à gratin. Tassez.")
+        unknown = legacy_step("Tassez bien.")
+
+        plan = references.plan(RECIPE, None, [], [misread, unknown], None)
+
+        assert list(plan.changed_steps) == [misread["id"]]
+        assert plan.kept_steps == 1
+
+    def test_a_second_pass_on_the_steps_changes_nothing(self, references: script.References) -> None:
+        step = legacy_step("Versez le tout dans un plat à gratin. Tassez.")
+        first = references.plan(RECIPE, None, [], [step], None)
+        reread = asdict(first.changed_steps[step["id"]])
+
+        second = references.plan(RECIPE, None, [], [step | reread], None)
+
+        assert (second.changed_steps, second.kept_steps) == ({}, 0)
 
 
 class TestCommand:

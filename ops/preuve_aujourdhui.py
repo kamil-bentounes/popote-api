@@ -39,12 +39,14 @@ from _charge import (
     READ_DURATION,
     Bench,
     Discrepancy,
+    Outcome,
     Person,
     Say,
     Target,
+    Write,
     prove,
+    race,
     read_load,
-    run_k6,
 )
 from mesure_today import CHARGEMENT, JOURS_D_HISTORIQUE
 
@@ -60,6 +62,9 @@ STOCK_DISH: Final[Mapping[str, Any]] = {
     "dish": {"recipe_id": None, "label": DISH, "location": "frigo", "state": "au_frais"},
 }
 TODAY_PATH: Final = "/api/v1/me/today"
+MEAL_ENTRIES_PATH: Final = "/api/v1/me/meal-entries"
+EATEN: Final = Outcome("manges", 201)
+EXHAUSTED: Final = Outcome("refuses", 409, "code", ("part_plus_disponible",))
 
 
 def today(now: datetime) -> date:
@@ -103,7 +108,7 @@ def seed_portions_household(bench: Bench) -> tuple[UUID, list[UUID]]:
     return household, people
 
 
-def taps(people: Sequence[Person], day: date) -> list[dict[str, Any]]:
+def taps(people: Sequence[Person], day: date) -> list[Write]:
     """Un « Mangé » du chili par repas libre : chaque midi et chaque soir des 7 jours passés, pour chacun.
 
     Chaque appui a sa clé d'idempotence et son identifiant de saisie, comme deux appuis du front.
@@ -115,17 +120,19 @@ def taps(people: Sequence[Person], day: date) -> list[dict[str, Any]]:
         for person in people
     ]
     return [
-        {
-            "token": person.token,
-            "key": str(uuid4()),
-            "body": {
+        Write(
+            "POST",
+            MEAL_ENTRIES_PATH,
+            person.token,
+            {
                 "id": str(uuid4()),
                 "day": eaten_on.isoformat(),
                 "meal": meal,
                 "habit_id": None,
                 "items": [STOCK_DISH],
             },
-        }
+            key=str(uuid4()),
+        )
         for person, eaten_on, meal in meals[:TAPS]
     ]
 
@@ -160,20 +167,16 @@ def portion_race(bench: Bench, target: Target, say: Say) -> None:
     """La course aux parts ; `Discrepancy` si un « Mangé » de trop passe, ou si la base ne suit pas."""
     household, members = seed_portions_household(bench)
     people = [bench.open_session(member) for member in members]
-    result = run_k6(
-        "parts.js",
-        {"api": target.api, "origin": target.origin, "taps": taps(people, today(datetime.now(UTC)))},
-    )
-    eaten, refused = round(result.value("manges", "count")), round(result.value("refuses", "count"))
+    result = race(target, taps(people, today(datetime.now(UTC))), [EATEN, EXHAUSTED])
+    eaten, refused = result.counts[EATEN.name], result.counts[EXHAUSTED.name]
     entries, available = portions_left(bench, household)
     discrepancy = portions_discrepancy(eaten, refused, entries, available)
-    if discrepancy is None and not result.passed:
+    if discrepancy is None and result.unexpected:
         discrepancy = "un « Mangé » a reçu une autre réponse que `201` ou `409 part_plus_disponible`"
     if discrepancy is not None:
         raise Discrepancy(discrepancy)
-    retries = round(result.value("reprises", "count"))
     say(
-        f"   {eaten} acceptés, {refused} refusés ({retries} reprises comme le front après un 5xx) ;"
+        f"   {eaten} acceptés, {refused} refusés ({result.retries} reprises comme le front après un 5xx) ;"
         f" la base garde {entries} saisies et aucune part au frigo."
     )
 
