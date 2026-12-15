@@ -472,6 +472,18 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   borné par les délais de 8 s). Conséquence : l'activité s'écrit même si
   la route échoue (la session a bien servi). `session_valide`, `session_courante` et `session_personne` ne sont pas touchées : l'API ne
   les appelle plus, elles ne servent qu'au code déjà déployé pendant la fenêtre de déploiement.
+- **La session en un aller-retour (#1241).** Une lecture payait neuf allers-retours (`fr-par` ↔ `eu-west-1` sur l'essai : environ 15 ms
+  chacun, connexion du pool tenue), et `GET /me/week` tombait en `503` sous 50 lecteurs. Elle en paie quatre : `BEGIN`, un lot
+  (`OUVRE_LA_SESSION` : délais, `lit_la_session` sous `popote_api` avec les revendications posées **dans la ligne qu'elle rend**, `set local
+  role authenticated`, profil de la personne sous sa RLS), la requête de la route, `COMMIT`. Le lot a plusieurs instructions et des
+  paramètres : liaison côté client (`AsyncClientCursor`, qui échappe chaque valeur ; aucune valeur venue de la requête n'est concaténée).
+  Une session refusée ne pose aucune revendication (aucune ligne), le profil ne rend donc rien ; la transaction, déjà sous `authenticated`,
+  est **annulée** avant tout autre travail et la raison du refus se lit dans une autre, sous `popote_api` (testé : la connexion rendue au
+  pool n'a ni rôle ni identité). Les revendications construites en SQL sont celles de `revendications_personne` (un test compare, avec et
+  sans `iss`). `membre_du_foyer` prend le profil lu par le lot, sans requête. Le `check` du pool (`VerifieLesConnexions`) ne sonde plus
+  chaque emprunt : seulement une connexion jamais remise, remise au code il y a plus de 5 s, ou dont la socket a reçu quelque chose en
+  dormant (le `FATAL` et la fin de flux d'un serveur qui coupe). Écart accepté : une connexion coupée sans un mot (réseau) dans ces 5 s
+  arrive au code, qui répond `503` ; le pool la jette au retour.
 - **La preuve et la session (leçon 1).** La vérification d'un code et la session qu'elle ouvre sont un seul appel SQL sous le verrou de la
   personne, la preuve relue sous le verrou (§ 4.15) ; S9 fera de même pour la clé d'accès.
 - **Deux personnes, un navigateur.** `ouvre_la_session` révoque la session PRÉSENTÉE (B22), qui peut être celle d'une autre personne : les deux

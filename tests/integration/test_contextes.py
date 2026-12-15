@@ -18,7 +18,15 @@ from psycopg_pool import PoolTimeout
 
 from popote_api import limites
 from popote_api.infra import db
-from popote_api.infra.db import Base, Pool, ServiceIndisponibleError, cree_pool
+from popote_api.infra.db import (
+    Base,
+    Pool,
+    Profil,
+    ServiceIndisponibleError,
+    SessionRefuseeError,
+    cree_pool,
+    revendications_personne,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -308,3 +316,48 @@ async def test_une_connexion_tuee_pendant_qu_elle_dormait_n_est_pas_rendue_au_co
     async with base.personne(personne.id) as curseur:  # `check=` écarte la connexion morte
         await curseur.execute("select 1 as un")
         assert await curseur.fetchone() == {"un": 1}
+
+
+@pytest.mark.parametrize("emetteur", ["https://p.supabase.co/auth/v1", None], ids=["iss", "sans_iss"])
+async def test_la_session_pose_les_revendications_du_contexte_personne(
+    pools: tuple[Pool, Pool], fabrique: Fabrique, emetteur: str | None
+) -> None:
+    # La session les construit en SQL depuis la ligne lue : elles doivent rester celles de `personne(id)`.
+    base = Base(*pools, emetteur=emetteur)
+    personne = fabrique.personne(fabrique.foyer())
+    session = fabrique.session(personne.id)
+    async with base.session(session.empreinte) as (_, curseur):
+        await curseur.execute(
+            "select current_user, current_setting('request.jwt.claims')::jsonb as revendications"
+        )
+        ligne = await curseur.fetchone()
+    assert ligne == {
+        "current_user": "authenticated",
+        "revendications": revendications_personne(personne.id, emetteur),
+    }
+
+
+async def test_la_session_rend_le_profil_de_sa_personne(base: Base, fabrique: Fabrique) -> None:
+    personne = fabrique.personne(fabrique.foyer())
+    with psycopg.connect(DSN_ADMIN, autocommit=True) as admin:
+        admin.execute("update public.user_profile set role = 'owner' where id = %s", (personne.id,))
+    async with base.session(fabrique.session(personne.id).empreinte) as (lue, _):
+        assert lue.profil == Profil(personne.foyer_id, "owner")
+
+
+async def test_la_session_d_une_personne_sans_foyer_n_a_pas_de_profil(base: Base, fabrique: Fabrique) -> None:
+    async with base.session(fabrique.session(fabrique.compte()).empreinte) as (lue, _):
+        assert lue.profil is None
+
+
+async def test_une_session_refusee_rend_une_connexion_sans_role_ni_identite(
+    base: Base, pools: tuple[Pool, Pool], fabrique: Fabrique
+) -> None:
+    # Le lot qui ouvre la session emprunte `authenticated` avant que le code sache qu'elle est refusée.
+    session = fabrique.session(fabrique.personne(fabrique.foyer()).id, revoquee=True)
+    with pytest.raises(SessionRefuseeError):
+        async with base.session(session.empreinte):
+            pytest.fail("une session refusée n'ouvre pas la route")
+    etat = await au_repos(pools[0])
+    assert not etat.pop("claims")  # jamais posées (`None`), ou effacées par l'annulation (`""`)
+    assert etat == {"role": "popote_api", "connexion": "popote_api", "etat": 0}
