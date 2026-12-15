@@ -5,8 +5,8 @@ les sessions devenues prêtes (`public.cuisiner_coche`, 0374) ; elle complète u
 coche d'une prise vide une ligne sans quantité (0381). `DELETE` décoche : la base sort l'article du
 placard, sans jamais en retirer plus qu'il n'en reste (`public.cuisiner_decoche`, 0375). `PUT …/aisle` range
 la ligne dans un autre rayon (`public.cuisiner_change_le_rayon`, 0376). Un geste pose un état, il n'a pas de
-clé d'idempotence : le rejouer rend `already_done`. La réponse porte la liste, que l'écran affiche sans la
-relire.
+clé d'idempotence : le rejouer rend `already_done`, sans attendre les verrous du foyer (0771). La réponse
+porte la liste, que l'écran affiche sans la relire.
 
 `DELETE /api/v1/shopping-lines/{line_key}` retire la ligne (`public.cuisiner_retire_une_ligne`, 0377) ; un
 article qu'une recette demande ne se retire pas, la réponse nomme ces recettes, et l'écran demande de les
@@ -83,7 +83,13 @@ router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=Rout
 replacement_router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=RouteSansTransaction)
 
 ADD: Final[LiteralString] = "select public.cuisiner_ajoute_un_article(%s, %s, %s) as result"
-CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as result"
+# Une coche rejouée se lit sans attendre les verrous du foyer (0771, C10) ;
+# `coalesce` ne coche que si elle n'a rien rendu.
+CHECK: Final[LiteralString] = (
+    "select coalesce(public.cuisiner_coche_rejouee(g.line, g.taken, g.version),"
+    " public.cuisiner_coche(g.line, g.taken, g.version)) as result"
+    " from (select %s::text as line, %s::jsonb as taken, %s::int as version) g"
+)
 UNCHECK: Final[LiteralString] = "select public.cuisiner_decoche(%s, %s) as result"
 MOVE: Final[LiteralString] = "select public.cuisiner_change_le_rayon(%s, %s, %s) as result"
 REMOVE: Final[LiteralString] = "select public.cuisiner_retire_une_ligne(%s, %s) as result"
