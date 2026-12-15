@@ -6,10 +6,14 @@ tables du journal et des sessions, que seule la nouvelle fonction écrit ou vide
 (test_suppression_compte).
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
+from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 from _suppression import FoyerSeme, en_tant_que, seme_foyer
 
@@ -41,6 +45,18 @@ def instantane(admin: psycopg.Connection[tuple[object, ...]]) -> Instantane:
         assert ligne is not None
         resultat[str(table)] = (int(str(ligne[0])), str(ligne[1]))
     return resultat
+
+
+@contextmanager
+def une_seule_photo(admin: psycopg.Connection[tuple[object, ...]]) -> Iterator[None]:
+    """Tous les instantanés du bloc voient la même base : une transaction REPEATABLE READ, annulée en sortie.
+
+    Les tests en série tournent pendant que pg_cron écrit (`ia-reserve-expirees` règle les réservations
+    expirées des autres tests) : prise dans deux transactions, cette écriture passerait pour un reste.
+    """
+    with admin.transaction(force_rollback=True):
+        admin.execute("set transaction isolation level repeatable read")
+        yield
 
 
 def joue(
@@ -90,16 +106,31 @@ _instantane_pris: list[Instantane] = []
 def test_les_deux_chemins_laissent_les_memes_lignes(fabrique: Fabrique, a_deux: bool, qui: str) -> None:
     graine = seme_foyer(fabrique, a_deux=a_deux)
     admin = fabrique.admin
-    avant = instantane(admin)
-    ancienne = joue(admin, graine, qui, ancienne=True)
-    nouvelle = joue(admin, graine, qui, ancienne=False)
-    # Seule différence (0.4ter F6) : l'avis de départ à la personne restée, que l'ancienne n'écrivait pas.
-    avis = nouvelle.pop("mail_outbox")[0] - ancienne.pop("mail_outbox")[0]
-    assert avis == (1 if a_deux else 0)
-    assert ancienne == nouvelle
-    # La comparaison n'est pas vide : la suppression a bien changé quelque chose.
-    assert ancienne != avant
-    assert avant["charge"][0] > 0
-    assert avant["facture"][0] > 0
-    assert avant["cloture"][0] > 0
-    assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
+    with une_seule_photo(admin):
+        avant = instantane(admin)
+        ancienne = joue(admin, graine, qui, ancienne=True)
+        nouvelle = joue(admin, graine, qui, ancienne=False)
+        # Seule différence (0.4ter F6) : l'avis de départ à la personne restée, que l'ancienne n'écrivait pas.
+        avis = nouvelle.pop("mail_outbox")[0] - ancienne.pop("mail_outbox")[0]
+        assert avis == (1 if a_deux else 0)
+        assert ancienne == nouvelle
+        # La comparaison n'est pas vide : la suppression a bien changé quelque chose.
+        assert ancienne != avant
+        assert avant["charge"][0] > 0
+        assert avant["facture"][0] > 0
+        assert avant["cloture"][0] > 0
+        assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
+
+
+def test_une_ecriture_validee_ailleurs_ne_change_pas_la_photo(fabrique: Fabrique) -> None:
+    admin = fabrique.admin
+    foyer = uuid4()
+    try:
+        with une_seule_photo(admin):
+            avant = instantane(admin)
+            with psycopg.connect(DSN_ADMIN, autocommit=True) as ailleurs:
+                ailleurs.execute("insert into public.household (id, name) values (%s, 'ailleurs')", (foyer,))
+            assert instantane(admin) == avant
+    finally:
+        with psycopg.connect(DSN_ADMIN, autocommit=True) as ailleurs:
+            ailleurs.execute("delete from public.household where id = %s", (foyer,))

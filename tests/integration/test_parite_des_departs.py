@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from _fabrique import Fabrique
 from _suppression import FoyerSeme, en_tant_que, seme_foyer
-from test_suppression_differentielle import Instantane, instantane
+from test_suppression_differentielle import Instantane, instantane, une_seule_photo
 
 pytestmark = [pytest.mark.integration, pytest.mark.serie("compare le contenu de toute la base")]
 
@@ -88,7 +88,6 @@ def test_quitter_et_supprimer_son_compte_laissent_les_memes_lignes(fabrique: Fab
     assert b is not None
     assert parts(admin, graine.foyer_id, "Loyer", NOVEMBRE) == {a.id: 5000, b.id: 5000}
     assert parts(admin, graine.foyer_id, "Électricité", NOVEMBRE) == {a.id: 5000, b.id: 5000}
-    avant = instantane(admin)
 
     def regle_du_mois_ouvert() -> None:
         # Le loyer confirmé garde son partage, la part de la personne partie à son identifiant ; ce qui n'est
@@ -97,17 +96,19 @@ def test_quitter_et_supprimer_son_compte_laissent_les_memes_lignes(fabrique: Fab
         assert parts(admin, graine.foyer_id, "Électricité", NOVEMBRE) == {b.id: 10000}
         assert parts(admin, graine.foyer_id, "Loyer", DECEMBRE) == {b.id: 10000}
 
-    depart = apres(admin, a.id, "select public.quitte_le_foyer()", regle_du_mois_ouvert)
-    suppression = apres(admin, a.id, "select public.efface_mes_donnees()", regle_du_mois_ouvert)
+    with une_seule_photo(admin):
+        avant = instantane(admin)
+        depart = apres(admin, a.id, "select public.quitte_le_foyer()", regle_du_mois_ouvert)
+        suppression = apres(admin, a.id, "select public.efface_mes_donnees()", regle_du_mois_ouvert)
 
-    differentes = {table for table in depart if depart[table] != suppression[table]}
-    assert differentes == DIFFERENCES
-    # La comparaison n'est pas vide : le départ a changé le foyer, et les lignes qui gardent l'identifiant de
-    # la personne partie (C4) sont là dans les deux cas.
-    assert depart["depense_part"] != avant["depense_part"]
-    for table in ("depense_part", "cloture_choix", "versement_epargne"):
-        assert depart[table][0] > 0, table
-    assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
+        differentes = {table for table in depart if depart[table] != suppression[table]}
+        assert differentes == DIFFERENCES
+        # La comparaison n'est pas vide : le départ a changé le foyer, et les lignes qui gardent l'identifiant
+        # de la personne partie (C4) sont là dans les deux cas.
+        assert depart["depense_part"] != avant["depense_part"]
+        for table in ("depense_part", "cloture_choix", "versement_epargne"):
+            assert depart[table][0] > 0, table
+        assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
 
 
 def test_etre_retiree_laisse_les_memes_lignes_que_partir_ou_supprimer_son_compte(fabrique: Fabrique) -> None:
@@ -116,27 +117,28 @@ def test_etre_retiree_laisse_les_memes_lignes_que_partir_ou_supprimer_son_compte
     responsable, membre = graine.a, graine.b
     assert membre is not None
     cookie = fabrique.session(responsable.id).empreinte.hex()
-    avant = instantane(admin)
 
     def regle_du_mois_ouvert() -> None:
         assert parts(admin, graine.foyer_id, "Loyer", NOVEMBRE) == {responsable.id: 5000, membre.id: 5000}
         assert parts(admin, graine.foyer_id, "Électricité", NOVEMBRE) == {responsable.id: 10000}
         assert parts(admin, graine.foyer_id, "Loyer", DECEMBRE) == {responsable.id: 10000}
 
-    retrait = apres(
-        admin,
-        responsable.id,
-        f"select public.retire_un_membre('\\x{cookie}', '{membre.id}')",
-        regle_du_mois_ouvert,
-    )
-    depart = apres(admin, membre.id, "select public.quitte_le_foyer()", regle_du_mois_ouvert)
-    suppression = apres(admin, membre.id, "select public.efface_mes_donnees()", regle_du_mois_ouvert)
+    with une_seule_photo(admin):
+        avant = instantane(admin)
+        retrait = apres(
+            admin,
+            responsable.id,
+            f"select public.retire_un_membre('\\x{cookie}', '{membre.id}')",
+            regle_du_mois_ouvert,
+        )
+        depart = apres(admin, membre.id, "select public.quitte_le_foyer()", regle_du_mois_ouvert)
+        suppression = apres(admin, membre.id, "select public.efface_mes_donnees()", regle_du_mois_ouvert)
 
-    # Le retrait et le départ ne diffèrent que par la raison de la ligne de départ et le mail.
-    assert {table for table in retrait if retrait[table] != depart[table]} == {
-        "account_departure",
-        "mail_outbox",
-    }
-    assert {table for table in retrait if retrait[table] != suppression[table]} == DIFFERENCES
-    assert retrait["depense_part"] != avant["depense_part"]
-    assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
+        # Le retrait et le départ ne diffèrent que par la raison de la ligne de départ et le mail.
+        assert {table for table in retrait if retrait[table] != depart[table]} == {
+            "account_departure",
+            "mail_outbox",
+        }
+        assert {table for table in retrait if retrait[table] != suppression[table]} == DIFFERENCES
+        assert retrait["depense_part"] != avant["depense_part"]
+        assert instantane(admin) == avant, "les transactions annulées ne laissent rien"
