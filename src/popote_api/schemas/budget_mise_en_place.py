@@ -173,6 +173,10 @@ class Place(Sortie):
     linked: bool = Field(description="Faux tant que l'autre n'a pas rejoint le foyer.")
     income: Montant | None
     income_confirmed: bool
+    income_editable: bool = Field(
+        description="L'appelant peut changer ce revenu : le sien, ou, s'il a ouvert le brouillon,"
+        " celui de l'autre tant que l'autre ne l'a pas confirmé (sinon `revenu_de_l_autre`)."
+    )
     share_accepted: bool
 
 
