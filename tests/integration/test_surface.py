@@ -1254,6 +1254,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.temps_pour_toi(uuid)": set(),
     # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
     "private.temps_en_tout(uuid)": set(),
+    # 0783 : « se congèle » déduit comme à l'ingestion, lu par la réparation des recettes héritées.
+    "private.deduit_se_congele(text, text[])": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
