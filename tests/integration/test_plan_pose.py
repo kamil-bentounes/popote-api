@@ -77,7 +77,8 @@ def read_step(rank: int, **fields: object) -> dict[str, object]:
     """Une étape telle que la lecture la rend ; les champs non nommés sont vides."""
     empty: dict[str, object] = {"load_type": None, "minutes": None, "scale_rule": None, "appliance": None,
                                 "temperature": None, "chained": False, "depends_on": [], "food": None,
-                                "gesture": None, "cut": None, "household_minutes": None}  # fmt: skip
+                                "gesture": None, "cut": None, "text": f"étape {rank}",
+                                "household_minutes": None}  # fmt: skip
     return {"rank": rank} | empty | fields
 
 
@@ -87,12 +88,18 @@ class TestReadInputs:
     ) -> None:
         household = fabrique.foyer()
         session = ready_session(fabrique, household)
-        food = fabrique.admin.execute("select id from public.food order by id limit 1").fetchone()
-        assert food is not None
+        food = fabrique.admin.execute("select id, name from public.food order by id limit 2").fetchall()
+        onion = food[0][0]
         stew, salad, dropped = (fabrique.recette(household) for _ in range(3))
         fabrique.admin.execute("update public.recipe set yield_servings = 2 where id = %s", (stew,))
+        # Les aliments des lignes, chacun une fois ; une ligne sans aliment n'y est pas.
+        fabrique.admin.execute(
+            "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id)"
+            " values (%s, 1, 'a', %s), (%s, 2, 'b', %s), (%s, 3, 'c', %s), (%s, 4, 'sel', null)",
+            (stew, onion, stew, food[1][0], stew, onion, stew),
+        )
         chop = add_step(fabrique, stew, 1, load_type="actif", duration_min=7.5, scale_rule="linear",
-                        food_id=food[0], verb="emincer", cut="lamelles")  # fmt: skip
+                        food_id=onion, verb="emincer", cut="lamelles")  # fmt: skip
         add_step(fabrique, stew, 2, load_type="passif", duration_min=40, scale_rule="fixed",
                  appliance_type="four", temperature_c=180, chained=True)  # fmt: skip
         stir = add_step(fabrique, stew, 3, load_type="bloquant", duration_min=5)
@@ -130,14 +137,15 @@ class TestReadInputs:
                 "session_id": str(session),
                 "epoch": 3,
                 "menu": [
-                    {"recipe_id": str(stew), "servings": 4, "recipe": {"yield_servings": 2, "steps": [
-                        read_step(1, load_type="actif", minutes=7.5, scale_rule="linear", food=str(food[0]),
+                    {"recipe_id": str(stew), "servings": 4, "recipe": {"yield_servings": 2, "foods": {
+                        str(onion): food[0][1], str(food[1][0]): food[1][1]}, "steps": [
+                        read_step(1, load_type="actif", minutes=7.5, scale_rule="linear", food=str(onion),
                                   gesture="emincer", cut="lamelles"),
                         read_step(2, load_type="passif", minutes=40, scale_rule="fixed", appliance="four",
                                   temperature=180, chained=True),
                         read_step(3, load_type="bloquant", minutes=5, depends_on=[1]),
                     ]}},
-                    {"recipe_id": str(salad), "servings": 3, "recipe": {"yield_servings": None,
+                    {"recipe_id": str(salad), "servings": 3, "recipe": {"yield_servings": None, "foods": {},
                                                                         "steps": [read_step(1)]}},
                 ],
                 "cooks": [1, 2],

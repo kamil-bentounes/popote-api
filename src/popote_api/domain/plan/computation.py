@@ -18,7 +18,7 @@ from uuid import UUID
 
 from popote_api.domain.plan.bounds import bounds
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
-from popote_api.domain.plan.fusion import merged_from
+from popote_api.domain.plan.fusion import merged_from, named_food, written_cut
 from popote_api.domain.plan.model import Instance, Link, Placement, Plan, Step, precedences
 from popote_api.domain.plan.scaling import PlanRefusal, PlanTooBig, Recipe, RecipeStep, check_size, retain
 from popote_api.domain.plan.search import SearchResult, score, search
@@ -168,11 +168,13 @@ def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) ->
     recipe = item["recipe"]
     if recipe is None or recipe["yield_servings"] is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
-    steps = tuple(_recipe_step(step, minutes_if_missing) for step in recipe["steps"])
+    steps = tuple(_recipe_step(step, recipe["foods"], minutes_if_missing) for step in recipe["steps"])
     return Recipe(item["recipe_id"], recipe["yield_servings"], steps), item["servings"]
 
 
-def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) -> RecipeStep:
+def _recipe_step(
+    step: Mapping[str, Any], foods: Mapping[str, str], minutes_if_missing: Decimal | None
+) -> RecipeStep:
     # Une nature inconnue (« je ne sais pas » d'une recette du foyer) se planifie comme un geste des mains :
     # le plan le plus prudent, qui garde un cuisinier sur l'étape plutôt que de la laisser se faire seule.
     nature = nature_from_load_type(step["load_type"]) or StepNature.HANDS
@@ -190,9 +192,9 @@ def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) ->
         temperature=step["temperature"],
         chained=step["chained"],
         depends_on=tuple(step["depends_on"]),
-        food=step["food"],
+        food=step["food"] or named_food(step["text"], foods),
         gesture=step["gesture"],
-        cut=step["cut"],
+        cut=step["cut"] or written_cut(step["text"]),
     )
 
 
