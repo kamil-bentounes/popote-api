@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 0781 · CE QUI RESTE À FINIR NE NOMME PLUS UNE SESSION DÉJÀ COUVERTE (défaut du second passage de test,
--- popote-api #1255)
+-- popote-api #1257)
 --
 -- `public.cuisiner_lit_la_liste` (le corps de 0751) : `needs`, que l'écran lit pour « Il en reste N » et pour les
 -- sessions à finir, nommait toute session qui demande l'article, même celle que la ligne couvre déjà (par la coche,
