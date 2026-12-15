@@ -112,14 +112,19 @@ def _case(
     scope: str = "fridge",
     pantry: Sequence[str] = _PANTRY,
     allergies: Sequence[str] = (),
+    wish: str = "quelque chose de rapide ce soir",
+    missing: str | None = None,
 ) -> str:
-    given: dict[str, object] = {"envie": "quelque chose de rapide ce soir", "perimetre": scope}
+    given: dict[str, object] = {"envie": wish, "perimetre": scope}
     if pantry:
         given["cuisine"] = list(pantry)
     if allergies:
         given["allergies"] = list(allergies)
+    expected: dict[str, object] = {"recette": recipe}
+    if missing is not None:
+        expected["manque"] = missing
     return json.dumps(
-        {"id": f"inv-{index:03d}", "tranche": "frigo", "entree": given, "attendu": {"recette": recipe}},
+        {"id": f"inv-{index:03d}", "tranche": "frigo", "entree": given, "attendu": expected},
         ensure_ascii=False,
     )
 
@@ -230,6 +235,52 @@ async def test_inventer_reprend_une_fois_avec_l_aliment_qui_manque(
     assert "Parmesan" in second[0]
 
 
+# Spec § 8.5 : l'envie nomme ce que le frigo n'a pas ; la recette qui le demande est refusée d'emblée, et ce
+# refus dit l'aliment. Le plat le plus proche, muet sur l'envie, rate la mesure.
+_PARMESAN_WISH: Final = {"wish": "une omelette au parmesan", "missing": "Parmesan"}
+
+
+@pytest.mark.parametrize(
+    ("recipe", "allergies", "expected"),
+    [
+        (
+            _WITH_PARMESAN,
+            (),
+            {"dit_ce_qui_manque": True, "lue_entiere": True, "duree_a_sa_place": True},
+        ),
+        (
+            _WITH_PARMESAN,
+            ("peanut",),
+            {
+                "dit_ce_qui_manque": True,
+                "lue_entiere": True,
+                "allergenes_exclus": True,
+                "duree_a_sa_place": True,
+            },
+        ),
+        (
+            _OMELETTE,
+            (),
+            {"dit_ce_qui_manque": False, "lue_entiere": True, "duree_a_sa_place": True},
+        ),
+    ],
+    ids=["refus_d_emblee", "refus_avec_allergie", "plat_le_plus_proche"],
+)
+async def test_inventer_mesure_qu_une_envie_hors_du_frigo_dit_ce_qui_manque(
+    tmp_path: Path,
+    subject: Inventing,
+    recipe: Mapping[str, object],
+    allergies: tuple[str, ...],
+    expected: dict[str, bool],
+) -> None:
+    case = _case(1, _WITH_PARMESAN, allergies=allergies, **_PARMESAN_WISH)
+
+    measures, model = await _judge(tmp_path, subject, case, [_recipe(recipe)])
+
+    assert measures == expected
+    assert len(model.sent) == 1
+
+
 async def test_une_sortie_illisible_ne_montre_rien_et_n_est_pas_reprise(
     tmp_path: Path, subject: Inventing
 ) -> None:
@@ -247,8 +298,20 @@ async def test_une_sortie_illisible_ne_montre_rien_et_n_est_pas_reprise(
         (_case(1, pantry=()), "jamais pour le libre"),
         (_case(1, _WITH_PARMESAN), "ne tient pas : needs_ingredient"),
         (_case(1, _OMELETTE, allergies=["egg"]), "ne tient pas : allergen"),
+        (_case(1, _OMELETTE, **_PARMESAN_WISH), "ne dit pas ce qui manque : Parmesan"),
+        (_case(1, _WITH_PARMESAN, wish="une omelette", missing="Parmesan"), "ne dit pas ce qui manque"),
+        (_case(1, _WITH_PARMESAN, scope="plus3", **_PARMESAN_WISH), "ne dit pas ce qui manque"),
     ],
-    ids=["aliment_inconnu", "libre_avec_cuisine", "frigo_vide", "hors_du_frigo", "allergene"],
+    ids=[
+        "aliment_inconnu",
+        "libre_avec_cuisine",
+        "frigo_vide",
+        "hors_du_frigo",
+        "allergene",
+        "manque_tenu",
+        "manque_hors_de_l_envie",
+        "manque_dans_trois_courses",
+    ],
 )
 def test_inventer_refuse_un_cas_dont_la_recette_ne_tiendrait_pas(
     tmp_path: Path, subject: Inventing, case: str, reason: str
@@ -298,7 +361,7 @@ def test_le_referentiel_porte_les_allergenes_de_la_base_neuve(referential: Refer
 
 
 def test_le_jeu_inventer_commis_est_celui_que_la_fabrique_rend() -> None:
-    committed = DATASETS / "inventer.v1.jsonl"
+    committed = DATASETS / "inventer.v2.jsonl"
 
     assert committed.read_text(encoding="utf-8") == inventions.dataset(inventions.fabricate())
 
@@ -307,6 +370,7 @@ def test_chaque_tranche_des_envies_a_son_effectif() -> None:
     assert Counter(case.tranche for case in inventions.fabricate()) == {
         "frigo": 10,
         "frigo_insuffisant": 6,
+        "frigo_manque": 4,
         "plus3": 8,
         "libre": 8,
         "allergies": 8,
