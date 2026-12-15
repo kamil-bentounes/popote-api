@@ -33,7 +33,8 @@ Fait : les réglages et leur état en une lecture (`GET /me/settings`), la cuisi
 couleur, les signalements, l'export et l'effacement, appliquer un réglage validé et régler en parlant, la carte
 « Popote et moi », « Ce que j'ai retenu » avec les faits et les habitudes, « Tout oublier de moi », et « Ce que je sais
 de toi » (`GET /me/popote-knows`). Preuves : la matrice (`tests/authz/`), les interblocages, les sorties préfixées, et
-les critères qui passent par l'assistant ([`preuves-0.2.md`](preuves-0.2.md), « Foyer et réglages » G24).
+les critères qui passent par l'assistant ([`preuves-0.2.md`](preuves-0.2.md), « Foyer et réglages » G24). Revue
+adverse faite (15/12) : l'effacement emporte aussi les faits et les habitudes de la personne, désormais prouvé.
 
 ## Le parcours « Entrer » (popote-web)
 
@@ -49,14 +50,14 @@ front reste à brancher sur ce code.
    sur le conteneur (`docs/exploitation.md`, « Le suivi des erreurs »).
 2. Le jeton de gestion de Supabase pour la preuve 1, puis la clé TEM de la prod avant la bascule (sans mail, plus de
    première connexion).
-3. Sur l'essai, le p95 de l'écran des réglages avec la carte « Popote et moi » (`ops/mesure_reglages.py`) ; sur une
-   copie de la prod, la répétition de l'index de la couleur (0303).
+3. Sur une copie de la prod, la répétition de l'index de la couleur (0303) ; le p95 de l'écran des réglages est
+   mesuré sur l'essai (19,7 ms, [`preuves-0.2.md`](preuves-0.2.md)).
 4. Rejouer dans Playwright, au premier domaine de 0.5, la connexion par code, par clé, l'invitation par mail et les
    appareils, sur l'essai (`ops/parcours_sans_mot_de_passe.py` en donne la version API).
-4. Les preuves outillées à lancer sur l'essai : la charge d'« Aujourd'hui » et du Budget (k6), les neuf notifications
-   du Budget sur son téléphone (`ops/demontre_les_pushs_budget.py`), le parcours sans mot de passe
-   (`ops/parcours_sans_mot_de_passe.py`) ; commandes et seuils dans [`preuves-0.2.md`](preuves-0.2.md).
-5. Trancher le plafond de refus du code de connexion sur le compte entier : 20 par jour aujourd'hui, 5 pour les ≈ 0,2 %
+5. Les neuf notifications du Budget sur son téléphone (`ops/demontre_les_pushs_budget.py`), et le parcours sans mot
+   de passe (`ops/parcours_sans_mot_de_passe.py`) ; les charges k6 sont passées sur l'essai le 15/12 (« Les relevés
+   sur l'essai », [`preuves-0.2.md`](preuves-0.2.md)).
+6. Trancher le plafond de refus du code de connexion sur le compte entier : 20 par jour aujourd'hui, 5 pour les ≈ 0,2 %
    visés par 0.4bis (`docs/securite.md`, #1041).
 
 ## Après la bascule

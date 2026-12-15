@@ -713,9 +713,25 @@ courses ne paie pas de compilation.
   `UNITS` descend de 250 000 à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »), à remesurer une fois
   déployé. `ops/measure_plan.py` ne peut pas tourner dans le conteneur sans console ; ces mesures passent par
   les routes.
-- **Pas fait** : la durée de construction des index et `tests/db` de l'appli d'avant (les migrations sont
-  passées sur l'essai par `migre-essai`, avant ces relevés) ; la latence du push du minuteur (un vrai
-  abonnement de test).
+- **La construction des index** : les douze index des migrations 0271, 0283, 0286, 0452, 0453 et 0454,
+  reconstruits chacun sur l'essai dans une transaction annulée (19 à 75 lignes par table), prennent 46 à 94 ms
+  de bout en bout, contre 45 à 92 ms pour un `select 1` par le même pooler : 1 à 6 ms côté serveur. Aucun ne
+  pèse sur un déploiement à ces volumes ; celui de la couleur des foyers (0303) se répète sur une copie de la
+  prod (« Réglages », plus bas).
+- **`tests/db` ne tourne pas sur l'essai** : la suite pose une horloge pour toute la base et coupe les
+  connexions de PostgREST, ce qui casserait l'appli en service. Son équivalent est le job `vitest` de la CI,
+  sur chaque PR, contre une pile neuve migrée par les mêmes fichiers que `migre-essai` : l'appli d'avant
+  n'y tourne pas, la compatibilité « expand, puis contract » tient par la règle des migrations.
+- **La latence du push du minuteur** (`ops/preuve_push_minuteurs.py`, 15/12) : 5 foyers d'une personne,
+  20 minuteurs de 1 à 4 minutes lancés à 15 s d'écart, chacun sur un vrai abonnement au service de push de
+  Mozilla ouvert par le script (déchiffré comme le navigateur le déchiffre). 20 pushs sur 20 reçus, de la fin
+  du minuteur à l'appareil : **p50 27,1 s, p95 46,0 s, pire 46,2 s**. Presque tout est l'attente du réveil
+  (`push-reveil`, chaque minute) : la file seule, de `ends_at` à l'envoi, fait p95 46,1 s ; le trajet par le
+  service de push se perd dans l'écart d'horloge mesuré (0,1 s). Conforme à la conception (au plus une minute
+  et le réveil du conteneur). **Défaut trouvé** : une session dont la dernière étape est un repos se ferme à
+  la fin de ce repos (`cuisiner-fin-des-cuissons`), et sa fermeture retire le push de ce dernier minuteur
+  avant son envoi : il ne sonne jamais (5 sessions sur 5, #1249). La mesure garde ses sessions en cuisine par
+  une étape des mains plus longue qu'elle.
 
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
@@ -1086,10 +1102,10 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
   plans sans ralentir `/api/healthz` tiennent ; la lecture de la cuisine non (p95 773 ms, #1241). Le plus grand
   plan accepté, seul, se calcule en 10,5 à 14,9 s sur le conteneur, par les routes ; la recherche exacte en
   38,7 s, d'où `UNITS` à 150 000 (`docs/plan-de-cuisine.md`, « Le pire cas »).
-- **Pas encore fait sur l'essai.**
-  - `tests/db` de l'appli d'avant après les migrations de la voie.
-  - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
-    attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
+- **Le push du minuteur sur l'essai** (`ops/preuve_push_minuteurs.py`) : 20 minuteurs, chacun sur un vrai
+  abonnement de test, 20 pushs reçus, p95 46,0 s de `ends_at` à la réception, sous les 70 s attendues
+  (`pg_cron` chaque minute, puis l'envoi). Le dernier repos d'une session ne sonne pas (#1249). `tests/db` ne
+  tourne pas sur l'essai : son équivalent est le job `vitest` de la CI (« Les relevés sur l'essai »).
 - **La preuve k6** : `ops/preuve_cuisine.py`, sur le cadre de `ops/_charge.py` (section « La Semaine, le Frigo, la
   liste… sous charge »). Une seule adresse tient 600 lectures et 120 écritures par minute : l'ordre des
   étapes les sépare.
@@ -1133,6 +1149,15 @@ projections : un nom de foyer écrit par la personne elle-même part comme une p
 les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
 part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
 
+**Revue adverse (G24, 15/12/2026)**. Relus en attaquant : la matrice des droits (`authz/test_matrice.py`, chaque
+route du contrat), les interblocages du foyer (`test_interblocages_foyer.py`), les sorties préfixées
+(`tests/db/sorties-prefixees.test.ts`), le contrat sans poids, aucune route réservée au propriétaire, l'image
+animée refusée. Aucun défaut bloquant. Un trou comblé : E-A6 veut que l'effacement emporte les faits de la
+personne (`ia_fait`, portée « moi ») et ses habitudes. Ils ne sont pas dans `private.efface_registre` : ils
+partent en cascade avec `user_profile`, que `efface_mes_donnees_avec_bilan` supprime avant d'appeler Auth.
+`test_effacement_foyer.py` le prouve à présent, Auth en panne comprise : ceux de Sam partent, ceux de Léa et les
+faits du foyer restent. Le p95 de `etat_des_reglages` sur l'essai est dans les relevés (19,7 ms).
+
 ## La voie recettes de bout en bout (Recettes R12)
 
 Ce qu'il faut prouver : la voie, du texte collé, du lien ou de l'envie à la recette gardée puis cuisinée, par
@@ -1164,3 +1189,12 @@ HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce q
   - k6 : 25 utilisateurs sur `GET /recipes`, p95 972 ms, aucun refus (#1241), `ops/preuve_recettes.py`. Les lectures
     simultanées avec le modèle simulé, sans fuite de connexion du pool, se prouvent sur le banc (50 à la fois,
     `test_fifty_readings_at_once_spend_forty_and_refuse_ten`) : sur l'essai, elles appelleraient le modèle.
+- **Revue adverse (15/12/2026)**, sans défaut bloquant :
+  - les photos : pixels et nombre de passes JPEG bornés avant de décoder, réencodées sans métadonnées,
+    parties bornées à la lecture (3 photos de 4 Mio), deux décodages à la fois au plus ;
+  - le quota : un usage se prend en une écriture (`used < limit`), se rend sur toute exception, à l'abri de
+    l'annulation ; chaque route qui dépense est sans transaction, donc sans pool imbriqué comme #1229 ;
+  - les brouillons : la RLS les borne à la personne et au foyer, `authenticated` n'a que la lecture, et
+    « Garder » recalcule le verdict depuis le contenu. PostgREST les lit encore jusqu'à J+2 (déjà admis) ;
+  - l'injection : `delimit` entoure chaque texte de l'utilisateur dans la lecture, l'invention et la
+    correction.
