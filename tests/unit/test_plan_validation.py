@@ -157,8 +157,36 @@ def test_dishes_at_180_and_190_share_the_oven_but_not_180_and_200() -> None:
     far = [bake("a", 180), bake("b", 200)]
     preheats = {"oven:200:light": 0, "oven:200:heat": 1, "oven:180:light": 5, "oven:180:heat": 6}
     assert validate(oven_plan(far, {**preheats, "a": 11, "b": 14})) == [
-        Violation(Rule.OVEN_TEMPERATURE, ("a:2", "b:2"))
+        Violation(Rule.OVEN_TEMPERATURE, ("a:2", "b:2")),
+        Violation(Rule.OVEN_PREHEAT, ("a:2", "oven:200:heat")),
     ]
+
+
+@pytest.mark.parametrize(
+    ("preheat_150", "valid"),
+    [
+        (16, False),  # entre deux plats à 200 °C : le second cuirait dans un four réglé à 150 °C
+        (31, True),
+    ],
+)
+def test_a_preheat_sets_the_oven_for_the_first_dish_after_it(preheat_150: int, valid: bool) -> None:
+    menu = [bake("a", 200), bake("b", 150), bake("c", 200)]
+    preheats = {
+        "oven:200:light": 0,
+        "oven:200:heat": 1,
+        "oven:150:light": preheat_150 - 1,
+        "oven:150:heat": preheat_150,
+    }
+    plan = oven_plan(menu, {**preheats, "a": 6, "c": 21, "b": 36})
+    assert validate(plan) == ([] if valid else [Violation(Rule.OVEN_PREHEAT, ("c:2", "oven:150:heat"))])
+
+
+def test_a_preheat_followed_at_once_by_a_close_and_a_far_dish_sets_the_oven_for_neither() -> None:
+    menu = [bake("a", 150), bake("b", 200)]
+    starts = {"oven:150:light": 0, "oven:150:heat": 1, "oven:200:light": 0, "oven:200:heat": 1}
+    assert Violation(Rule.OVEN_PREHEAT, ("b:2", "oven:150:heat")) in validate(
+        oven_plan(menu, {**starts, "a": 6, "b": 6})
+    )
 
 
 def test_a_dish_without_temperature_takes_places_but_no_temperature_rule() -> None:
