@@ -1,7 +1,9 @@
 """Les rappels push de la cuisine (spec § 11.3 et § 16 ; plan commun § 5 ; S9c).
 
 Un minuteur en cours est en file pour chaque cuisinier présent avec compte : à sa fin, puis dix minutes
-après ; « Sorti », « + 5 min » et l'annulation d'un « Fait » retirent ce qui n'est pas encore parti.
+après ; « Sorti », « + 5 min » et l'annulation d'un « Fait » retirent ce qui n'est pas encore parti. Un
+minuteur arrêté à son terme ou après (fin de la cuisine, « Sorti » en retard) a sonné : seul le rappel
+« oublié » est retiré.
 « C'est parti ! » prévient les autres cuisiniers, la fin de la cuisine rappelle de ranger une heure après.
 Les heures sont celles de l'horloge réelle : la file refuse une ligne déjà échue. Données inventées ; un
 foyer neuf par cas.
@@ -23,6 +25,7 @@ from test_step_undone import undo
 pytestmark = pytest.mark.integration
 
 GESTURE = "select public.cuisiner_geste_de_minuteur(%s, %s, %s, %s)"
+END_OF_COOKING = "select private.cuisiner_finit_la_cuisson(%s, %s)"
 START = "select public.cuisiner_lance_la_session(%s, %s, %s)"
 HOUR = timedelta(hours=1)
 
@@ -70,6 +73,21 @@ def baking(
     return session, first, second, row[0]
 
 
+def resting(fabrique: Fabrique, at: datetime) -> tuple[UUID, Personne, Personne, UUID]:
+    """En cuisine à trois, dont un sans compte. La dernière étape est un repos de 10 min, lancé par Hacher
+    fait à `at`. Rend aussi son minuteur."""
+    session = launched(fabrique, cooks=3)
+    first, second = members(fabrique, session)
+    step(fabrique, session, "chop", 1, 1)
+    step(fabrique, session, "rest", 2, None, nature="alone", depends_on=("chop",))
+    assert done(fabrique, first.id, session, "chop", now=at)["status"] == "ok"
+    row = fabrique.admin.execute(
+        "select id from public.cook_timer where session_id = %s and step_id = 'rest'", (session,)
+    ).fetchone()
+    assert row is not None
+    return session, first, second, row[0]
+
+
 def gesture(
     fabrique: Fabrique, person: Personne, session: UUID, kind: str, timer_id: UUID, at: datetime
 ) -> None:
@@ -95,6 +113,13 @@ def rings(
     return {
         (person.id, "cook_timer_rang", key, state, ends_at, ends_at + HOUR, ended),
         (person.id, "cook_timer_forgotten", f"{key}:forgot", state, later, later + HOUR, ended),
+    }
+
+
+def rang_kept(person: Personne, timer_id: UUID, ends_at: datetime) -> set[Any]:
+    """Le minuteur est allé à son terme : « Un minuteur a sonné. » reste en file, le rappel « oublié » non."""
+    return {row for row in rings(person, timer_id, 1, ends_at) if row[1] == "cook_timer_rang"} | {
+        row for row in rings(person, timer_id, 1, ends_at, "dropped") if row[1] == "cook_timer_forgotten"
     }
 
 
@@ -168,6 +193,27 @@ class TestCancellation:
         ends_at = at + timedelta(minutes=10)
         assert outbox(fabrique, first, second) == rings(first, bake, 1, ends_at, "dropped") | rings(
             second, bake, 1, ends_at, "dropped"
+        )
+
+    def test_the_last_rest_still_rings_when_its_end_closes_the_kitchen(self, fabrique: Fabrique) -> None:
+        at = clock() - timedelta(minutes=11)
+        session, first, second, rest = resting(fabrique, at)
+
+        assert fabrique.admin.execute(END_OF_COOKING, (session, clock())).fetchone() != (None,)
+
+        ends_at = at + timedelta(minutes=10)
+        timers = {row for row in outbox(fabrique, first, second) if row[1] != "cook_to_store"}
+        assert timers == rang_kept(first, rest, ends_at) | rang_kept(second, rest, ends_at)
+
+    def test_out_after_the_end_keeps_the_ring_and_takes_back_the_reminder(self, fabrique: Fabrique) -> None:
+        at = clock() - timedelta(minutes=11)
+        session, first, second, bake = baking(fabrique, at)
+
+        gesture(fabrique, second, session, "out", bake, clock())
+
+        ends_at = at + timedelta(minutes=10)
+        assert outbox(fabrique, first, second) == rang_kept(first, bake, ends_at) | rang_kept(
+            second, bake, ends_at
         )
 
     def test_two_plus_five_in_a_row_leave_one_live_line_per_phone_and_kind(self, fabrique: Fabrique) -> None:
