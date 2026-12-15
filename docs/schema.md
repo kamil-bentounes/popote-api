@@ -1366,8 +1366,9 @@ petit-déjeuner puis de la collation) ; chaque ligne est ce que `private.journee
 repas, puis les extras dans l'ordre où ils ont été notés), avec `kind` (`portion`, `food`, `free`), `provenance`,
 `quantity` (la quantité de la saisie, sinon les grammes de l'extra), ses valeurs, `entry_id` et `line_version` quand
 elle vient d'une saisie (celle de l'autre membre se lit ici, jamais par la RLS), et `editable` (d'une saisie, jour
-d'aujourd'hui − 7 ou après). S'y ajoutent les jauges contre l'objectif valable ce jour-là (aucune pour un jour à venir),
-`complete` et `marked` comme le bilan, `editable`, `future` et `server_now`. A-7 : `private.ecrit_un_repas` écrit la
+d'aujourd'hui − 7 ou après). Un repas noté « rien » porte `nothing_entry` (`id`, `version`) quand cette saisie est sa
+dernière et que le jour se change encore (0880) : `annule_une_saisie` la retire. S'y ajoutent les jauges contre
+l'objectif valable ce jour-là (aucune pour un jour à venir), `complete` et `marked` comme le bilan, `editable`, `future` et `server_now`. A-7 : `private.ecrit_un_repas` écrit la
 quantité, la part et la version de chaque ligne ; les lignes déjà écrites ont reçu leur part (d'après
 `meal_entry_portion`) ou les grammes de leur extra ; l'export de la personne porte ces champs. Retour arrière : en tête
 de la migration.

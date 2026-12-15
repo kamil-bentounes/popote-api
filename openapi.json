@@ -15219,10 +15219,22 @@
           },
           "meal": {
             "$ref": "#/components/schemas/MealSlot"
+          },
+          "nothing_entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NothingEntry"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas noté « rien », quand c'est sa dernière saisie et que le jour se change encore ; nulle sinon, et pour un « rien » de l'ancienne appli."
           }
         },
         "required": [
           "meal",
+          "nothing_entry",
           "lines"
         ],
         "title": "MealBlock",
@@ -18804,6 +18816,28 @@
           "situation"
         ],
         "title": "NothingBubble",
+        "type": "object"
+      },
+      "NothingEntry": {
+        "description": "La saisie « rien mangé » d'un repas : `POST /me/meal-entries/{entry_id}/cancellations` la retire.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre comme `entry_version`.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "NothingEntry",
         "type": "object"
       },
       "NotificationsCard": {

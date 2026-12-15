@@ -465,8 +465,9 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **Le détail d'un jour** (plan « Semaine et Frigo » W10, `api/jour.py`) : `GET /api/v1/days/{day}?person_id=` (moi par défaut, ou
   l'autre membre en lecture ; `ETag` fort calculé sans `server_now`, `304`, `no-store`, `403 aucun_foyer`, `422` sur un jour ou un
   `person_id` mal formés). Une requête (`public.jour_detail`, 0456), à l'heure de la base : `blocks` (`lunch` et `dinner`, le repas
-  dans la forme d'une case de la semaine et ses lignes ; `rest`, le petit-déjeuner puis la collation), chaque ligne avec `kind`,
-  `provenance`, `quantity`, ses valeurs, `entry_id` et `line_version` quand elle vient d'une saisie, et `editable` ; `gauges` contre
+  dans la forme d'une case de la semaine, ses lignes, et `nothing_entry`, la saisie « rien » que
+  `POST /me/meal-entries/{entry_id}/cancellations` retire, 0880 ; `rest`, le petit-déjeuner puis la collation), chaque
+  ligne avec `kind`, `provenance`, `quantity`, ses valeurs, `entry_id` et `line_version` quand elle vient d'une saisie, et `editable` ; `gauges` contre
   l'objectif valable ce jour-là (nulles pour un jour à venir), `complete`, `marked` (de l'autre aussi, comme au bilan), `editable`
   (jusqu'à 7 jours en arrière), `future`. Une personne d'un autre foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
 - **Changer ou retirer une ligne du jour** (plan « Semaine et Frigo » W14, `api/jour.py`) : `PATCH /api/v1/meal-lines/{line_id}`
