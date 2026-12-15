@@ -3,7 +3,8 @@
 `POST /stock-batches` écrit un lot validé, tout ou rien, par `public.range_des_produits` (0452) : des plats
 tout prêts (des parts achetées), des produits, et des changements de stock dont la base recalcule l'avant et
 l'après. C'est la même route pour « Ranger » à la main (S10), après une photo (S11) et pour le bloc
-`rangement` de Popote (S13).
+`rangement` de Popote (S13). Un produit y porte l'aliment que son nom nomme sûrement (0860), que la liste de
+courses compte.
 
 Le lot se rejoue à trois niveaux : la même `Idempotency-Key` rend la même réponse (`RouteIdempotente`), le
 même `id` ne range rien de plus (`already_done`), un plat ou un produit dont l'identifiant existe déjà refuse
@@ -24,6 +25,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.api.frigo import ETAG_200
 from popote_api.conditionnel import (
     EN_TETES_CONDITIONNELS,
@@ -32,9 +34,13 @@ from popote_api.conditionnel import (
     exige_une_version,
     repond_ou_304,
 )
+from popote_api.domain.recipes.food_recognition import FoodIndex, recognize
+from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 from popote_api.errors import AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.frigo import Places
 from popote_api.schemas.produits import (
+    Item,
+    NewProduct,
     ProblemeDeProduitPerime,
     ProblemeDeStock,
     ProductChange,
@@ -98,11 +104,26 @@ REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     },
 )
 async def store_stock_batch(body: StockBatch, response: Response, member: PersonneDuFoyer) -> StockBatchDone:
-    items = Jsonb([item.model_dump(mode="json") for item in body.items])
+    foods = None
+    if any(isinstance(item, NewProduct) for item in body.items):
+        foods = await FOOD_INDEXES.current(member.personne.curseur)
+    items = Jsonb([_stored(item, foods) for item in body.items])
     result = await _call(member, WRITE_BATCH, (body.id, items))
     if result["outcome"] == "already_done":
         response.status_code = 200
     return StockBatchDone.model_validate(result)
+
+
+def _stored(item: Item, foods: FoodIndex | None) -> dict[str, Any]:
+    """Un produit porte l'aliment que son nom nomme sûrement, ou aucun : la liste de courses compte le stock
+    par aliment, et un produit sans aliment n'y couvre jamais rien."""
+    stored = item.model_dump(mode="json")
+    if isinstance(item, NewProduct) and foods is not None:
+        found = recognize(item.label, foods)
+        stored["food_id"] = None
+        if found is not None and found.confidence >= SURE_CONFIDENCE:
+            stored["food_id"] = str(found.food_id)
+    return stored
 
 
 @router.get(
