@@ -137,6 +137,7 @@ async def test_le_frigo_rend_la_porte_la_bulle_et_chaque_lieu(frigo: Frigo) -> N
     jours_restants = (
         frigo.valeur("select due_on from public.portion where id = %s", parts[0]) - frigo.jour_de_la_base()
     ).days
+    cuites_le: date = frigo.valeur("select cooked_on from public.portion where id = %s", parts[0])
 
     reponse = await frigo.lit(FRIDGE, frigo.sam)
 
@@ -158,6 +159,7 @@ async def test_le_frigo_rend_la_porte_la_bulle_et_chaque_lieu(frigo: Frigo) -> N
                     "to_discard": 0,
                     "urgency": {"code": "days_left", "days": jours_restants},
                     "take_out": None,
+                    "cooked_on": cuites_le.isoformat(),
                 }
             ],
             "products": [],
@@ -258,6 +260,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
 
     def part(identifiant: UUID, planned_on: dict[str, Any] | None) -> dict[str, Any]:
         due_on: date = frigo.valeur("select due_on from public.portion where id = %s", identifiant)
+        cooked_on: date = frigo.valeur("select cooked_on from public.portion where id = %s", identifiant)
         return {
             "portion_id": str(identifiant),
             "version": frigo.valeur("select version from public.portion where id = %s", identifiant),
@@ -270,6 +273,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
             "due_on": due_on.isoformat(),
             "urgency": {"code": "days_left", "days": (due_on - aujourdhui).days},
             "planned_on": planned_on,
+            "cooked_on": cooked_on.isoformat(),
             "allowed": {
                 "eat": True,
                 "freeze": "check",
@@ -303,6 +307,24 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
     attendues = sorted([part(prevue, repas), part(libre, None)], key=lambda p: (p["due_on"], p["portion_id"]))
     assert corps["portions"] == attendues
     assert reponse.headers["cache-control"] == "no-store"
+
+
+async def test_le_frigo_et_la_fiche_disent_le_jour_de_cuisson_de_chaque_part(frigo: Frigo) -> None:
+    ancienne, recente = frigo.parts(LASAGNES, 2)
+    cuite_le: date = frigo.valeur("select cooked_on from public.portion where id = %s", recente)
+    avant: date = cuite_le - timedelta(days=2)
+    frigo.fabrique.admin.execute("update public.portion set cooked_on = %s where id = %s", (avant, ancienne))
+    dish = frigo.plat_de(ancienne)
+
+    carte = (await frigo.lit(FRIDGE, frigo.sam)).json()["places"]["fridge"]["dishes"][0]
+    fiche = (await frigo.lit(plat(dish), frigo.sam)).json()
+
+    # La carte dit le jour de la plus ancienne : le plat était au frigo dès ce jour-là, pas toutes ses parts.
+    assert carte["cooked_on"] == avant.isoformat()
+    assert {p["portion_id"]: p["cooked_on"] for p in fiche["portions"]} == {
+        str(ancienne): avant.isoformat(),
+        str(recente): cuite_le.isoformat(),
+    }
 
 
 async def test_la_fiche_ne_donne_pas_de_poids_a_une_part_achetee_sans_poids(frigo: Frigo) -> None:

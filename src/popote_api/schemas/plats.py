@@ -201,6 +201,7 @@ class IneligiblePortion(Sortie):
         "not_freezable",
         "freeze_too_late",
         "still_notable",
+        "cooked_after",
     ]
 
 

@@ -192,6 +192,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "des de jambon": "jambon cuit superieur",
     # « Blanc » qualifie sans nommer : « jambon blanc » rendait « Jambon cru », sûr (vérification du 15/12).
     "jambon blanc": "jambon cuit superieur",
+    # Sans précision, la forme de tous les jours : « pain de mie » rendait le pain au son (le nom le plus
+    # court à score égal), « maïs doux » l'épi cuit plutôt que la boîte (vérification du 15/12).
+    "pain de mie": "pain de mie courant",
+    "mais doux": "mais doux appertise egoutte",
     "lait": "lait entier uht",
     "sauce tomate": "tomate coulis appertise puree",
     "eau de fleur d oranger": "eau de fleur d oranger",

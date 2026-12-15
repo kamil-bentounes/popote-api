@@ -95,6 +95,13 @@ describe('rattachement à CIQUAL', () => {
     expect(nom('cœurs de palmier')).toBe('Coeur de palmier, appertisé, égoutté')
     expect(nom('coeur')).toBeNull()
   })
+
+  // Vérification du 15/12/2026 : « pain de mie » rendait le pain au son, « maïs doux » l'épi cuit.
+  it('lit un aliment sans précision comme sa forme de tous les jours', () => {
+    expect(nom('pain de mie')).toBe('Pain de mie, courant')
+    expect(nom('pain de mie complet')).toBe('Pain de mie, complet')
+    expect(nom('maïs doux')).toBe('Maïs doux, appertisé, égoutté')
+  })
 })
 
 describe('la table des synonymes', () => {

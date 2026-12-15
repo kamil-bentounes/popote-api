@@ -163,6 +163,34 @@ def test_chacun_sa_part_puis_une_part_pour_personne_puis_celle_de_l_autre() -> N
     assert kinds == {SAM: ("none", None), LEA: ("own", LEA)}
 
 
+def test_les_parts_que_la_date_force_vont_d_abord_a_qui_elles_sont_dressees() -> None:
+    # Les deux parts de Sam viennent avant celle de Léa dans l'ordre des parts : la seconde ne doit pas
+    # partir chez Léa tant que la sienne attend.
+    parts = [
+        *portions("croque", 2, "fridge", day(1), for_person_id=SAM),
+        *portions("croque", 1, "fridge", day(1), for_person_id=LEA),
+    ]
+    placement = run(parts, dinners(0, 0, LEA, SAM))
+    kinds = {a.meal.person_id: (a.kind, a.portion.for_person_id) for a in placement.assignments}
+    assert kinds == {SAM: ("own", SAM), LEA: ("own", LEA)}
+    assert placement.left_free == ((dish_id("croque"), "fridge", 1),)
+
+
+def test_le_frigo_passe_avant_le_congelateur_meme_quand_la_part_congelee_est_la_sienne() -> None:
+    parts = [
+        *portions("salade", 1, "fridge", day(4), for_person_id=SAM),
+        *portions("salade", 2, "fridge", day(4), for_person_id=LEA),
+        *portions("salade", 1, "freezer", date(2027, 1, 18), for_person_id=SAM),
+    ]
+    placement = run(parts, dinners(1, 2, SAM))
+    served = [(a.meal.day, a.portion.state, a.kind) for a in placement.assignments]
+    assert served == [(day(1), "fridge", "own"), (day(2), "fridge", "other")]
+    assert placement.left_free == (
+        (dish_id("salade"), "freezer", 1),
+        (dish_id("salade"), "fridge", 1),
+    )
+
+
 def test_la_part_de_l_autre_faute_de_mieux_est_dite() -> None:
     placement = run(portions("lasagnes", 1, "fridge", day(3), for_person_id=LEA), dinners(0, 0, SAM))
     assert [(a.meal.person_id, a.kind) for a in placement.assignments] == [(SAM, "other")]

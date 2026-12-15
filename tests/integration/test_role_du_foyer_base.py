@@ -358,16 +358,27 @@ class TestLeRemplissage:
         assert instruction is not None
         foyer = fabrique.foyer()
         a, b, c = (fabrique.personne(foyer) for _ in range(3))
+        # Un foyer voisin dont le responsable n'est pas le plus ancien, comme après une passation : la base
+        # partagée en porte à tout moment, et le remplissage rejoué sur toute la table s'y heurterait.
+        voisin = fabrique.foyer()
+        ancien, responsable = fabrique.personne(voisin), fabrique.personne(voisin)
         with connecte(DSN_ADMIN) as connexion:
             connexion.execute(
                 "update public.user_profile set created_at = '2020-01-01', role = 'member'"
-                " where household_id = %s",
-                (foyer,),
+                " where household_id = any(%s)",
+                ([foyer, voisin],),
             )
-            connexion.execute(instruction.group(1))
+            connexion.execute(
+                "update public.user_profile set created_at = '2019-01-01' where id = %s", (ancien.id,)
+            )
+            connexion.execute(
+                "update public.user_profile set role = 'owner' where id = %s", (responsable.id,)
+            )
+            connexion.execute(f"{instruction.group(1).removesuffix(';')} and p.household_id = %s", (foyer,))
             connexion.commit()
         attendu = min(a.id, b.id, c.id, key=str)
         assert roles(fabrique, foyer) == {p.id: ("owner" if p.id == attendu else "member") for p in (a, b, c)}
+        assert roles(fabrique, voisin) == {ancien.id: "member", responsable.id: "owner"}
 
 
 class TestLesPlaces:

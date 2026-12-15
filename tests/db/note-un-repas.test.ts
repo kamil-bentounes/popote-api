@@ -611,24 +611,22 @@ describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à
     expect(await saisies(sam)).toMatchObject([{ prev_portion_id: null, prev_state: 'saute', slot_created: false }])
   })
 
-  it('l’ordre du choix : la part de ma case, puis la mienne, puis celle de personne ; jamais une autre destinée à Léa', async () => {
-    const { sam, lea } = await foyer('stock-ordre')
-    const deLea = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-10T20:00:00+01:00' })
-    const dePersonne = await part(sam, { label: CHILI, expire: '2027-03-11T12:00:00+01:00' })
-    const aMoi = await part(sam, { label: CHILI, pour: sam, expire: '2027-03-12T12:00:00+01:00' })
-    const deMaCase = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-13T12:00:00+01:00' })
-    await repas(sam, AUJOURDHUI, 'diner', 'prevu', deMaCase)
+  it('l’ordre du choix : la part de ma case, puis la mienne, celle de personne, et celle destinée à Léa en dernier',
+    async () => {
+      const { sam, lea } = await foyer('stock-ordre')
+      const deLea = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-10T20:00:00+01:00' })
+      const dePersonne = await part(sam, { label: CHILI, expire: '2027-03-11T12:00:00+01:00' })
+      const aMoi = await part(sam, { label: CHILI, pour: sam, expire: '2027-03-12T12:00:00+01:00' })
+      const deMaCase = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-13T12:00:00+01:00' })
+      await repas(sam, AUJOURDHUI, 'diner', 'prevu', deMaCase)
 
-    const choisies = []
-    for (const jour of [AUJOURDHUI, HIER, '2027-03-08']) {
-      await note(sam, { jour, items: duStock() })
-      choisies.push((await saisies(sam)).at(-1)!.portion_id)
-    }
-    expect(choisies).toEqual([deMaCase, aMoi, dePersonne])
-
-    expect(await note(sam, { jour: '2027-03-07', items: duStock() })).toMatchObject({ status: 'part_plus_disponible' })
-    expect(await etatDe(deLea)).toBe('au_frais')
-  })
+      const choisies = []
+      for (const [jour, meal] of [[AUJOURDHUI, 'diner'], [HIER, 'diner'], [HIER, 'dejeuner'], [AUJOURDHUI, 'dejeuner']]) {
+        await note(sam, { jour, meal, items: duStock() })
+        choisies.push((await saisies(sam)).at(-1)!.portion_id)
+      }
+      expect(choisies).toEqual([deMaCase, aMoi, dePersonne, deLea])
+    })
 
   it('jamais une part qu’une autre case prévue réclame, même la mienne d’un autre jour : part_plus_disponible', async () => {
     const { sam, lea } = await foyer('stock-reclamee')

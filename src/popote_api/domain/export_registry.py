@@ -68,19 +68,6 @@ _SERVICE: Final = NotExported("file ou journal du service : rien que la personne
 _UNDO: Final = NotExported(
     "trace d'un geste annulable, rien de lisible : ce qu'il a changé sort avec sa table"
 )
-# Les tables du plan Cuisiner nées après 0308 (0330 à 0349, 0370) : `export_my_data` les sert encore ;
-# leur inscription à l'export du foyer (`private.inscrit_a_export`) revient à une migration du plan Cuisiner.
-_COOKING_NOT_YET_REGISTERED: Final = NotExported(
-    "session de cuisine du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
-)
-_SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
-    "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
-)
-# Celles des migrations 0384 et 0398 à 0412 : aucune section `foyer.<table>` ne les sert encore.
-_COOKING_TO_REGISTER: Final = NotExported(
-    "table de la cuisine du foyer, pas encore inscrite à l'export du foyer (`private.inscrit_a_export`) : "
-    "son inscription revient à une migration du plan Cuisiner"
-)
 _ASSISTANT_SETTING: Final = NotExported(
     "modèle choisi par tâche pour le foyer, et son journal : un réglage technique, sans contenu"
 )
@@ -132,6 +119,7 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_step": HouseholdContent.RECIPES,
     "public.recipe_step_dependency": HouseholdContent.RECIPES,
     "public.recipe_nutrition": HouseholdContent.RECIPES,
+    "public.recipe_step_ingredient": HouseholdContent.RECIPES,
     "public.recipe_preference": HouseholdContent.RECIPES,
     "public.household_recipe_override": HouseholdContent.RECIPES,
     "public.stock_item": HouseholdContent.FRIDGE,
@@ -157,9 +145,31 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.session_task_recipe": HouseholdContent.COOKING,
     "public.weighing": HouseholdContent.COOKING,
     "public.duration_observation": HouseholdContent.COOKING,
+    "public.cook_session": HouseholdContent.COOKING,
+    "public.cook_session_appliance": HouseholdContent.COOKING,
+    "public.cook_session_cook": HouseholdContent.COOKING,
+    "public.cook_session_recipe": HouseholdContent.COOKING,
+    "public.cook_gesture": HouseholdContent.COOKING,
+    "public.cook_pause": HouseholdContent.COOKING,
+    "public.cook_step_state": HouseholdContent.COOKING,
+    "public.cook_timer": HouseholdContent.COOKING,
+    "public.cook_plan": HouseholdContent.COOKING,
+    "public.cook_need_override": HouseholdContent.COOKING,
+    "public.cook_substitution": HouseholdContent.COOKING,
+    "public.cook_duration_sample": HouseholdContent.COOKING,
+    "public.household_step_duration": HouseholdContent.COOKING,
+    "public.cook_menu_proposal": HouseholdContent.COOKING,
+    "public.cook_extension": HouseholdContent.COOKING,
+    "public.cook_extension_decision": HouseholdContent.COOKING,
+    "public.cook_dressing_recipe": HouseholdContent.COOKING,
+    "public.cook_storage": HouseholdContent.COOKING,
+    "public.cook_pantry_debit": HouseholdContent.COOKING,
+    "public.cook_cost_link": HouseholdContent.COOKING,
+    "public.cook_cost_refusal": HouseholdContent.COOKING,
     "public.shopping_item": HouseholdContent.SHOPPING,
     "public.shopping_trip": HouseholdContent.SHOPPING,
     "public.shopping_habit": HouseholdContent.SHOPPING,
+    "public.shopping_line": HouseholdContent.SHOPPING,
     "public.store": HouseholdContent.SHOPPING,
     "public.aisle_order": HouseholdContent.SHOPPING,
     "public.household_price": HouseholdContent.SHOPPING,
@@ -243,51 +253,30 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_quota": NotExported(
         "compteur du mois des lectures de recettes : un plafond du service, rien que le foyer écrive"
     ),
+    "public.cook_job": NotExported(
+        "recalcul en file d'une session, avec son bail et ses tentatives : le plan qu'il pose sort"
+        " dans `cook_plan`"
+    ),
     "public.recipe_draft": NotExported(
         "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
     ),
     "public.receipt_draft": NotExported(
-        "ticket lu à relire, purgé au bout de sept jours : `export_my_data` le sert à qui l'a lu ;"
-        " le ticket enregistré sort dans `receipt`"
+        "ticket lu à relire, purgé au bout de sept jours : le ticket enregistré sort dans `receipt`"
     ),
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
     "public.product_finish": NotExported(
-        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : `export_my_data` le sert à qui l'a dit,"
-        " avec le produit retiré"
+        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : la copie du produit retiré, gardée pour"
+        " l'annulation"
     ),
     "public.meal_line_stock": NotExported(
         "stock qu'une ligne de repas a pris, rendu si la saisie est annulée et purgé à 8 jours :"
-        " `export_my_data` le sert à qui a mangé"
+        " la ligne du repas sort dans `meal_extra`"
     ),
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
-    "public.cook_session": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_session_appliance": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_session_cook": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_session_recipe": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_gesture": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_pause": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_step_state": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_timer": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_job": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_need_override": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_substitution": _COOKING_NOT_YET_REGISTERED,
-    "public.cook_duration_sample": _COOKING_TO_REGISTER,
-    "public.household_step_duration": _COOKING_TO_REGISTER,
-    "public.cook_menu_proposal": _COOKING_TO_REGISTER,
-    "public.recipe_step_ingredient": _COOKING_TO_REGISTER,
-    "public.cook_extension": _COOKING_TO_REGISTER,
-    "public.cook_extension_decision": _COOKING_TO_REGISTER,
-    "public.cook_dressing_recipe": _COOKING_TO_REGISTER,
-    "public.cook_storage": _COOKING_TO_REGISTER,
-    "public.cook_pantry_debit": _COOKING_TO_REGISTER,
-    "public.cook_cost_link": _COOKING_TO_REGISTER,
-    "public.cook_cost_refusal": _COOKING_TO_REGISTER,
-    "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
     "public.checkpoints": PersonalContent.ASSISTANT,

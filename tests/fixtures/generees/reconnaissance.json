@@ -1010,6 +1010,16 @@
   "confiance": 1
  },
  {
+  "ecrit": "pain de mie",
+  "code": "7200",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mais doux",
+  "code": "20066",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1230,6 +1240,16 @@
   "confiance": 1
  },
  {
+  "ecrit": "pain de mie courant",
+  "code": "7200",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mais doux appertise egoutte",
+  "code": "20066",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -1418,5 +1438,30 @@
   "ligne": "1 coeur",
   "code": null,
   "confiance": null
+ },
+ {
+  "ligne": "180 g Pain de mie",
+  "code": "7200",
+  "confiance": 1
+ },
+ {
+  "ligne": "4 tranches de pain de mie complet",
+  "code": "7111",
+  "confiance": 1
+ },
+ {
+  "ligne": "150 g Maïs doux",
+  "code": "20066",
+  "confiance": 1
+ },
+ {
+  "ligne": "150 g de maïs doux égoutté",
+  "code": "20066",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 épis de maïs doux cuits",
+  "code": "20049",
+  "confiance": 0.827
  }
 ]
