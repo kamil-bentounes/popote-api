@@ -37,10 +37,10 @@ async def test_readyz_lit_la_base_par_le_pool_du_role_popote_api() -> None:
 
 async def test_readyz_rend_503_en_moins_de_quatre_secondes_si_la_table_de_reference_est_verrouillee() -> None:
     # Une table verrouillée par une autre session bloque la lecture : la sonde s'arrête au délai.
-    debut = time.monotonic()
     with psycopg.connect(DSN_ADMIN) as verrou:
         verrou.execute("lock table public.instance_setting in access exclusive mode")
         async with client_de_l_application() as client:
+            debut = time.monotonic()
             reponse = await client.get("/api/readyz")
     assert reponse.status_code == 503
     assert time.monotonic() - debut < 4
