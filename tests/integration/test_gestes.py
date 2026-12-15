@@ -43,16 +43,19 @@ class Foyer:
         jour: date = ligne[0]
         return jour
 
-    def part(self, *, lieu: str = "frigo", foyer: UUID | None = None, label: str = LASAGNES) -> UUID:
-        """Une part cuite aujourd'hui, au frigo (bonne trois jours) ou au congélateur (bonne 60 jours)."""
+    def part(
+        self, *, lieu: str = "frigo", foyer: UUID | None = None, label: str = LASAGNES, cuite_il_y_a: int = 0
+    ) -> UUID:
+        """Une part cuite il y a `cuite_il_y_a` jours, au frigo (bonne trois jours après aujourd'hui) ou au
+        congélateur (60 jours)."""
         identifiant = uuid4()
         self.fabrique.admin.execute(
             "insert into public.portion (id, household_id, label, grams, kcal, protein_g, fiber_g, carb_g,"
             " fat_g, cooked_on, due_on, location, frozen_at)"
-            " values (%s, %s, %s, 340, 480, 31, 5, 40, 15, private.jour_de_paris(public.maintenant()),"
+            " values (%s, %s, %s, 340, 480, 31, 5, 40, 15, private.jour_de_paris(public.maintenant()) - %s,"
             " private.jour_de_paris(public.maintenant()) + case when %s = 'congelateur' then 60 else 3 end,"
             " %s, case when %s = 'congelateur' then now() end)",
-            (identifiant, foyer or self.foyer, label, lieu, lieu, lieu),
+            (identifiant, foyer or self.foyer, label, cuite_il_y_a, lieu, lieu, lieu),
         )
         return identifiant
 
@@ -674,7 +677,7 @@ async def test_en_manger_une_remplace_le_plat_prevu_et_rend_la_saisie_la_fiche_e
     foyer: Foyer,
 ) -> None:
     prevue = foyer.part()
-    mangee, restee = foyer.part(label="Curry"), foyer.part(label="Curry")
+    mangee, restee = foyer.part(label="Curry", cuite_il_y_a=1), foyer.part(label="Curry", cuite_il_y_a=1)
     hier = foyer.aujourdhui() - timedelta(days=1)
     foyer.prevoit(foyer.sam, hier, prevue)
     corps = repas_d_hier(foyer, foyer.choisies(mangee))
@@ -702,7 +705,7 @@ async def test_en_manger_une_remplace_le_plat_prevu_et_rend_la_saisie_la_fiche_e
 
 
 async def test_en_manger_une_puis_annuler_rend_les_parts_et_le_plat_prevu(foyer: Foyer) -> None:
-    prevue, mangee = foyer.part(), foyer.part(label="Curry")
+    prevue, mangee = foyer.part(), foyer.part(label="Curry", cuite_il_y_a=1)
     hier = foyer.aujourdhui() - timedelta(days=1)
     foyer.prevoit(foyer.sam, hier, prevue)
     corps = repas_d_hier(foyer, foyer.choisies(mangee))
@@ -716,7 +719,7 @@ async def test_en_manger_une_puis_annuler_rend_les_parts_et_le_plat_prevu(foyer:
 
 
 async def test_en_manger_une_renvoyee_ne_mange_rien_de_plus(foyer: Foyer) -> None:
-    premiere, seconde = foyer.part(label="Curry"), foyer.part(label="Curry")
+    premiere, seconde = foyer.part(label="Curry", cuite_il_y_a=1), foyer.part(label="Curry", cuite_il_y_a=1)
     corps, cle = repas_d_hier(foyer, foyer.choisies(premiere)), uuid4()
     envoi = await foyer.geste("eatings", foyer.plat(premiere), corps, cle=cle)
 
@@ -749,7 +752,7 @@ async def test_en_manger_une_qui_a_change_rend_409_et_la_fiche_relue(foyer: Foye
 
 
 async def test_en_manger_une_quand_la_part_prevue_ne_prend_pas_son_devenir_dit_pourquoi(foyer: Foyer) -> None:
-    sortie, mangee = foyer.part(lieu="congelateur"), foyer.part(label="Curry")
+    sortie, mangee = foyer.part(lieu="congelateur"), foyer.part(label="Curry", cuite_il_y_a=1)
     foyer.fabrique.admin.execute("update public.portion set location = 'frigo' where id = %s", (sortie,))
     foyer.prevoit(foyer.sam, foyer.aujourdhui() - timedelta(days=1), sortie)
     corps = repas_d_hier(foyer, foyer.choisies(mangee), part_fate="freezer")
