@@ -1,8 +1,8 @@
 /**
- * Ce que les migrations 0660 et 0722 doivent tenir : les recettes reprises telles quelles de l'ancienne appli se
- * lisent comme celles qu'écrit la nouvelle. Une recette sans étape n'a ni temps actif ni plan, et les textes n'ont
+ * Ce que les migrations 0660, 0722 et 0783 doivent tenir : les recettes reprises telles quelles de l'ancienne appli
+ * se lisent comme celles qu'écrit la nouvelle. Une recette sans étape n'a ni temps actif ni plan, et les textes n'ont
  * plus d'apostrophe encodée ni de `<br>` laissés par les sites, ni les abréviations, les mots doublés et les titres
- * en capitales des sites.
+ * en capitales des sites ; « se congèle » se déduit comme à l'ingestion.
  *
  * `private.repare_les_recettes_heritees()` touche toute la base : chaque cas joue dans une transaction annulée,
  * qui ne voit que ses recettes et ne laisse rien derrière elle.
@@ -10,6 +10,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { connexion } from './helpers/pg'
+import { seCongele } from '../../worker/src/ingere'
+import type { IngredientPret } from '../../worker/src/ingere'
 
 let owner: pg.Client
 
@@ -183,10 +185,51 @@ describe('les recettes héritées de l’ancienne appli', () => {
     })
   })
 
+  // Le filtre « Se congèle » ne trouvait aucune recette du catalogue recopié : l'ingestion seule le déduisait.
+  it('une recette du catalogue reçoit « se congèle » par la règle de l’ingestion', async () => {
+    const recipes: [string, string[]][] = [
+      ['Soupe de potiron', ['500 g de potiron']],
+      ['VELOUTÉ DE CAROTTES', []],
+      ['Parmentier', ['1 kg de purée de pommes de terre']],
+      ['Salade de lentilles', ['200 g de lentilles']],
+      ['Gratin de courgettes', ['3 c. à soupe de mayonnaise']],
+      ['Poulet, sauce froide', ['20 cl de crème fraîche']],
+      ['Tarte aux pommes', ['4 pommes']],
+      ['Yaourts maison', ['1 l de lait']],
+    ]
+    await inRolledBackTransaction(async () => {
+      const ids = []
+      for (const [title, lines] of recipes) ids.push(await legacyRecipe([], lines, title))
+      await repair()
+      const { rows } = await owner.query(
+        'select freezable from public.recipe where id = any($1) order by array_position($1, id)', [ids])
+      const freezable = rows.map((r) => r.freezable)
+      expect(freezable).toEqual([true, true, true, false, false, false, null, null])
+      expect(freezable).toEqual(recipes.map(([title, lines]) =>
+        seCongele(title, lines.map((raw_text) => ({ raw_text }) as IngredientPret))))
+    })
+  })
+
+  it('« se congèle » déjà dit, ou d’une recette d’un foyer, ne change pas', async () => {
+    await inRolledBackTransaction(async () => {
+      const said = await legacyRecipe([], [], 'Soupe froide de concombre')
+      await owner.query('update public.recipe set freezable = false where id = $1', [said])
+      const household = await owner.query(`insert into public.household (name) values ('Banc 0783') returning id`)
+      const own = await owner.query(
+        `insert into public.recipe (title, origin, yield_servings, owner_household_id)
+         values ('Soupe de mamie', 'importee', 2, $1) returning id`, [household.rows[0].id])
+      await repair()
+      const { rows } = await owner.query(
+        'select freezable from public.recipe where id = any($1) order by array_position($1, id)',
+        [[said, own.rows[0].id]])
+      expect(rows.map((r) => r.freezable)).toEqual([false, null])
+    })
+  })
+
   it('ne retouche rien la seconde fois', async () => {
     await inRolledBackTransaction(async () => {
       await legacyRecipe([{ text: 'Verse l&#39;huile.<br>', duration_min: 1 }])
-      await legacyRecipe([])
+      await legacyRecipe([], [], 'Soupe de potiron')
       await legacyRecipe(
         [], ['1 c à s miel', '2 gou. Ail', { text: '1 5 kg châtaigne', qty: 1, grams: 1000 }], 'Boeuf Tiramitsu')
       expect(await repair()).toBeGreaterThanOrEqual(5)
