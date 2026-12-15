@@ -1,6 +1,6 @@
 /**
- * Ce que les migrations 0374, 0381 et 0771 doivent tenir : `public.cuisiner_coche`, cocher une ligne de la liste (spec
- * § 9.2, critères 9 et 46). Cocher pose un état : la quantité prise, qui l'a prise, et l'article au placard, une fois.
+ * Ce que les migrations 0374 et 0381 doivent tenir : `public.cuisiner_coche`, cocher une ligne de la liste (spec
+ * § 9.2, critères 9 et 46) ; et 0771 : `public.cuisiner_coche_rejouee`, la réponse d'une coche rejouée, sans verrou. Cocher pose un état : la quantité prise, qui l'a prise, et l'article au placard, une fois.
  * Une ligne prise en partie se complète de ce qui manque ; une ligne sans quantité se coche sans quantité (0381).
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux téléphones, sur un foyer à eux, validés.
  */
@@ -36,6 +36,20 @@ async function checkAs(person: string, line: string, taken: unknown, version: nu
   await owner.query('set local role authenticated')
   try {
     const { rows } = await owner.query('select public.cuisiner_coche($1, $2, $3) as result',
+      [line, typeof taken === 'string' ? taken : JSON.stringify(taken), version])
+    return rows[0].result
+  } finally {
+    await owner.query('reset role')
+  }
+}
+
+/** La réponse d'une coche rejouée, comme la route la demande avant de cocher (0771) : `null` s'il faut cocher. */
+async function replayAs(person: string, line: string, taken: unknown, version: number): Promise<Result | null> {
+  await owner.query(`select set_config('request.jwt.claims', $1, true)`,
+    [JSON.stringify({ sub: person, role: 'authenticated' })])
+  await owner.query('set local role authenticated')
+  try {
+    const { rows } = await owner.query('select public.cuisiner_coche_rejouee($1, $2, $3) as result',
       [line, typeof taken === 'string' ? taken : JSON.stringify(taken), version])
     return rows[0].result
   } finally {
@@ -290,6 +304,52 @@ describe('cocher une ligne (§ 9.2)', () => {
   })
 })
 
+describe('une coche rejouée (0771)', () => {
+  const RICE_300 = [{ amount: 300, unit: 'g' }]
+
+  it('la ligne déjà prise de cette quantité : déjà fait, à sa version, quelle que soit celle lue', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    await menu([{ food: rice, qty: 300, unit: 'g' }])
+    expect(await replayAs(sam.userId, foodKey(rice), RICE_300, 0)).toBeNull()
+    await checkAs(sam.userId, foodKey(rice), RICE_300, 0)
+    expect(await replayAs(lea, foodKey(rice), RICE_300, 0)).toEqual({ status: 'already_done', version: 1 })
+    expect(await replayAs(lea, foodKey(rice), '[{"amount": 300.0, "unit": "g"}]', 1))
+      .toEqual({ status: 'already_done', version: 1 })
+    expect(await stockOf(foodKey(rice))).toHaveLength(1)
+  }))
+
+  it('tout le reste revient à la coche : une autre quantité, une ligne jamais vue, un autre foyer, sans foyer',
+    rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      await menu([{ food: rice, qty: 300, unit: 'g' }])
+      await checkAs(sam.userId, foodKey(rice), RICE_300, 0)
+      expect(await replayAs(sam.userId, foodKey(rice), [{ amount: 400, unit: 'g' }], 1)).toBeNull()
+      expect(await replayAs(sam.userId, foodKey(rice), [{ amount: 0, unit: 'g' }], 1)).toBeNull()
+      expect(await replayAs(neighbour.userId, foodKey(rice), RICE_300, 1)).toBeNull()
+      expect(await replayAs(stranger, foodKey(rice), RICE_300, 1)).toBeNull()
+      expect(await replayAs(sam.userId, 'label:jamais-vue', [], 0)).toBeNull()
+    }))
+
+  it('une ligne prise en partie se complète à sa version ; à une version périmée, elle est déjà faite',
+    rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      await menu([{ food: rice, qty: 300, unit: 'g' }])
+      await checkAs(lea, foodKey(rice), RICE_300, 0)
+      await menu([{ food: rice, qty: 300, unit: 'g' }], 'shopping')
+      expect(await lineOf(foodKey(rice))).toMatchObject({ state: 'partly', version: 1 })
+      expect(await replayAs(sam.userId, foodKey(rice), RICE_300, 1)).toBeNull()
+      expect(await replayAs(sam.userId, foodKey(rice), RICE_300, 0)).toEqual({ status: 'already_done', version: 1 })
+    }))
+
+  it('n’est exécutable que par `authenticated`', async () => {
+    const { rows } = await owner.query(
+      `select r.rolname from pg_roles r
+        where has_function_privilege(r.oid, 'public.cuisiner_coche_rejouee(text, jsonb, integer)', 'execute')
+          and r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')`)
+    expect(rows.map(row => row.rolname)).toEqual(['authenticated'])
+  })
+})
+
 describe('compléter une ligne prise en partie (0381)', () => {
   /** Léa a pris 300 g de riz pour une session ; une autre, en courses, en demande ensuite davantage. */
   async function partly(more: { qty: number; unit?: string }[], food?: string) {
@@ -441,28 +501,24 @@ describe('deux téléphones (critère 9)', () => {
     }
   })
 
-  it('une coche rejouée ne fait pas la queue : la ligne déjà prise de cette quantité répond sans attendre le foyer',
-    async () => {
-      const home = await household('sam-coche-rejouee-0771', 2)
-      const [samPhone, leaPhone, holder] = [await phone(), await phone(), await phone()]
-      try {
-        expect(await check(samPhone, home.actor.userId, home.foods[0], 100)).toMatchObject({ status: 'ok' })
-        // Un autre geste du foyer, en cours : il tient les sessions et la ligne qu'il coche.
-        expect(await check(holder, home.partner, home.foods[1], 100, false)).toMatchObject({ status: 'ok' })
-        const replayed = suivie(check(leaPhone, home.partner, home.foods[0], 100))
-        await attends(500)
-        expect(replayed.fini, 'la coche rejouée a attendu le geste en cours').toBe(true)
-        expect(await replayed.p).toEqual({ status: 'already_done', version: 1 })
-        const otherQuantity = suivie(check(samPhone, home.actor.userId, home.foods[0], 70))
-        await attends(500)
-        expect(otherQuantity.fini, 'une autre quantité n’a pas attendu le geste en cours').toBe(false)
-        await holder.query('commit')
-        expect(await otherQuantity.p).toEqual({ status: 'ligne_changee' })
-      } finally {
-        await holder.query('rollback')
-        await forget(home)
-      }
-    })
+  it('une coche rejouée ne fait pas la queue : elle répond pendant qu’un autre geste tient le foyer', async () => {
+    const home = await household('sam-coche-rejouee-0771', 2)
+    const [samPhone, leaPhone, holder] = [await phone(), await phone(), await phone()]
+    try {
+      expect(await check(samPhone, home.actor.userId, home.foods[0], 100)).toMatchObject({ status: 'ok' })
+      expect(await check(holder, home.partner, home.foods[1], 100, false)).toMatchObject({ status: 'ok' })
+      await commeLui(leaPhone, home.partner)
+      const replayed = suivie(leaPhone.query('select public.cuisiner_coche_rejouee($1, $2, 0) as result',
+        [foodKey(home.foods[0]), JSON.stringify([{ amount: 100, unit: 'g' }])]))
+      await attends(500)
+      expect(replayed.fini, 'la coche rejouée a attendu le geste en cours').toBe(true)
+      expect((await replayed.p).rows[0].result).toEqual({ status: 'already_done', version: 1 })
+    } finally {
+      await holder.query('rollback')
+      await leaPhone.query('rollback')
+      await forget(home)
+    }
+  })
 
   it('la ligne se verrouille avant son placard : qui tient la ligne puis le placard ne s’interbloque pas', async () => {
     const home = await household('sam-ordre-0374', 1)

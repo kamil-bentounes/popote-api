@@ -8,6 +8,7 @@ Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses ban
 dans `tests/db/`) ; ici, ce que les routes en rendent, à qui, et leurs conditions. Données inventées.
 """
 
+import asyncio
 import json
 import secrets
 from collections.abc import Callable, Iterator
@@ -18,8 +19,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import psycopg
 import pytest
 from _client import application_de_test, client_de, cookie
+from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 from fastapi import FastAPI
 
@@ -412,6 +415,26 @@ async def test_checking_again_is_already_done(
     assert again.status_code == 200, again.text
     assert again.headers["ETag"] == '"v1"'
     assert again.json()["outcome"] == "already_done"
+
+
+async def test_checking_again_answers_while_another_gesture_holds_the_household(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    """25 « Pris » de la même ligne attendaient chacun les verrous du foyer, jusqu'au `503` (C10, #1295)."""
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    _, session = shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    url = _taken_url(f"food:{rice}")
+    await application.put(url, json=RICE_300, headers=sam.headers | _once() | {"If-Match": '"v0"'})
+
+    with psycopg.connect(DSN_ADMIN) as gesture_in_progress:
+        gesture_in_progress.execute("select 1 from public.cook_session where id = %s for update", (session,))
+        again = await asyncio.wait_for(
+            application.put(url, json=RICE_300, headers=sam.headers | _once() | {"If-Match": '"v0"'}), 2
+        )
+
+    assert (again.status_code, again.json()["outcome"]) == (200, "already_done"), again.text
+    assert again.headers["ETag"] == '"v1"'
 
 
 async def test_the_last_line_makes_the_session_ready(

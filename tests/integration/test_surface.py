@@ -893,6 +893,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_retire_une_recette(uuid, integer, uuid)": {"authenticated"},
     "public.cuisiner_lit_la_liste()": {"authenticated"},
     "public.cuisiner_coche(text, jsonb, integer)": {"authenticated"},
+    "public.cuisiner_coche_rejouee(text, jsonb, integer)": {"authenticated"},
     "public.cuisiner_decoche(text, integer)": {"authenticated"},
     "public.cuisiner_ajoute_un_article(uuid, text, jsonb)": {"authenticated"},
     "public.cuisiner_change_le_rayon(text, text, integer)": {"authenticated"},
