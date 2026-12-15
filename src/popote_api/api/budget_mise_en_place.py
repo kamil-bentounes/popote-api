@@ -89,7 +89,7 @@ LIT_LE_PLAN_COURANT: Final[LiteralString] = (
 )
 # `income_editable` suit `private.budget_peut_dire_le_revenu` (0157), qui garde l'écriture du revenu.
 LIT_LES_PLACES: Final[LiteralString] = """
-    select s.id, s.slot, s.person_id, coalesce(u.display_name, s.display_name) as display_name,
+    select s.id, s.slot, s.person_id, coalesce(u.display_name, s.display_name) as display_name, u.color_slot,
            s.income_cents, s.income_confirmed_at is not null as income_confirmed,
            coalesce(s.person_id = auth.uid(), false)
              or (s.income_confirmed_at is null and coalesce(p.author_id = auth.uid(), false))
@@ -365,6 +365,7 @@ async def lit_le_brouillon(personne: PersonneConnectee) -> Setup:
                 slot=p["slot"],
                 display_name=p["display_name"],
                 is_me=p["person_id"] == personne.id,
+                color_slot=p["color_slot"],
                 linked=p["person_id"] is not None,
                 income=_montant(p["income_cents"]) if p["income_cents"] is not None else None,
                 income_confirmed=p["income_confirmed"],
