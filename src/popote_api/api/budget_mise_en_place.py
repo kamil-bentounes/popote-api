@@ -73,17 +73,15 @@ from popote_api.security.session import PersonneConnectee, PersonneDeLaSession
 
 router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
-# Un membre du foyer sans place, et une place pour lui : `budget_lie_mon_siege` l'y mettrait.
-MEMBRE_SANS_PLACE: Final[LiteralString] = """(
-           exists (select 1 from public.user_profile p
-                    where not exists (select 1 from public.budget_seat s where s.person_id = p.id))
-           and (select count(*) < 2 or bool_or(person_id is null) from public.budget_seat))"""
-LIT_LE_PLAN: Final[LiteralString] = f"""
+LIT_LE_PLAN: Final[LiteralString] = """
     select public.current_household() as foyer_id,
            (select state from public.budget_plan) as etat,
            exists (select 1 from public.budget_seat where person_id = auth.uid()) as a_une_place,
-           {MEMBRE_SANS_PLACE} as membre_sans_place
-"""  # noqa: S608  # constante
+           (exists (select 1 from public.user_profile p
+                     where not exists (select 1 from public.budget_seat s where s.person_id = p.id))
+            and (select count(*) < 2 or bool_or(person_id is null)
+                   from public.budget_seat)) as membre_sans_place
+"""
 DEMARRE: Final[LiteralString] = "select public.budget_demarre() as resultat"
 LIE_MON_SIEGE: Final[LiteralString] = "select public.budget_lie_mon_siege() as resultat"
 LIT_LE_PLAN_COURANT: Final[LiteralString] = (
