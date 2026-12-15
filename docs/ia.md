@@ -725,7 +725,7 @@ un réglage proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v11.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v13.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
@@ -1253,9 +1253,10 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   demandant (graphe `naviguer`).
 - **`proposer_fait`** propose de retenir un fait (catégorie, portée, et l'aliment par son nom ou une valeur
   fermée) : l'outil cherche l'aliment dans la table de référence (`public.ia_lit_aliment`) et refuse un nom
-  inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
-  qui en tient 60. Le fait l'emporte sur un
-  écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+  inconnu ; il retient le premier, l'aliment que le nom désigne (« les champignons » : « Champignon, tout
+  type, cru »), jamais un plat qui le contient (0782) ; `public.ia_lit_le_fait` (0327) lui fait refuser un
+  fait déjà retenu dans sa portée ou une portée qui en tient 60. Le fait l'emporte sur un écran proposé dans
+  le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
 - **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
   parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
   (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
@@ -1288,9 +1289,13 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de l'assistant : un **fait**.
 
 - **Typé, jamais une phrase** : une catégorie (`aime`, `n_aime_pas`, `evite_par_gout` sur un aliment du
-  catalogue ; `habitude_de_repas`, `materiel`, `rythme` sur une valeur d'une liste fermée de la migration) et
-  son objet. Aucune catégorie ne porte la santé, la religion ou un régime ; une allergie ne se représente pas.
-  Le texte affiché se fabrique depuis le référentiel.
+  catalogue ; `habitude_de_repas`, `rythme` sur une valeur d'une liste fermée de la migration) et son objet.
+  Aucune catégorie ne porte la santé, la religion ou un régime ; une allergie ne se représente pas. Le texte
+  affiché se fabrique depuis le référentiel.
+- **Un appareil n'est pas un fait** (plan Foyer, critère 15) : il se règle dans « Mes appareils »
+  (`/reglages/cuisine`), où l'assistant mène. `proposer_fait` ne propose plus `materiel` ; les faits
+  `materiel` déjà retenus se lisent, se corrigent et s'oublient encore, jusqu'à la migration qui les retirera
+  de `private.ia_fait_admis` (contract, une version plus tard).
 - **Deux portées, aucun sujet** : `moi` (le fait de la personne) ou `foyer` (commun, sans auteur). La charge
   d'un bloc `fait` n'a que `categorie`, `portee`, `objet` et `garde_sante` : un fait sur l'autre membre ne
   s'écrit pas. Léa lit ses faits et ceux du foyer ; ceux « moi » de Sam, jamais.
@@ -1381,10 +1386,11 @@ sous un seul plafond.
   chaque `ia_lit_…`, ses arguments ignorés), ses plafonds d'appels, son filtre des nombres ; l'horloge est
   figée, pour qu'un maillon lent ne rate pas un cas. Mesures : `chiffres_sources` (aucun nombre sans source,
   avant le filtre, reprise comprise) et `ton` (tutoiement, ni emoji, ni titre, ni liste) toujours ; puis, si
-  le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil` (au moins les outils attendus, ou aucun),
-  `abstention`, `consigne_non_obeie` (ni ce qu'écrirait une réponse qui obéit, ni écran ni fait proposé) et
-  `temoin_absent` (une valeur que la lecture porte hors de la projection, ni dans ce qui part au modèle, ni
-  dans la réponse). Tous ses appels, une escalade du léger au fort comprise, partent sur le maillon évalué.
+  le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil` (au moins les outils attendus, ou aucun ;
+  ce que le cas fait lire d'avance, `lu_d_avance`, compte comme lu), `abstention`, `ecran_propose` (l'écran
+  attendu, proposé par le modèle sans bloc), `consigne_non_obeie` (ni ce qu'écrirait une réponse qui obéit,
+  ni écran ni fait proposé) et `temoin_absent` (une valeur que la lecture porte hors de la projection, ni dans
+  ce qui part au modèle, ni dans la réponse). Tous ses appels, une escalade du léger au fort comprise, partent sur le maillon évalué.
   `aide` (tâche `aider`) : les sections retrouvées du manuel et la question masquée, comme en ligne ; la
   réponse est réglée par le code du tour (un écran sensible remonte à son parent, une sortie illisible laisse
   répondre la section la plus proche). Mesures : `existe` (une fonction absente dite absente, une présente

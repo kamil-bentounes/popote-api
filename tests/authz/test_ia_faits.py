@@ -226,8 +226,8 @@ async def test_une_portee_qui_tient_soixante_faits_n_en_recoit_pas_un_de_plus(ho
     sam = households.sam.id
     households.facts_held(sam, 60)
 
-    mine = await households.propose(sam, categorie="materiel", portee="moi", valeur="four")
-    shared = await households.propose(sam, categorie="materiel", portee="foyer", valeur="four")
+    mine = await households.propose(sam, categorie="rythme", portee="moi", valeur="cuisine_en_avance")
+    shared = await households.propose(sam, categorie="rythme", portee="foyer", valeur="cuisine_en_avance")
 
     assert refused(mine, "60 faits")
     assert shared.fact is not None
