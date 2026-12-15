@@ -63,6 +63,7 @@ class Kitchen:
         self._recipes: list[UUID] = []
         self._foods: list[UUID] = []
         self._portions: list[UUID] = []
+        self._sessions: list[UUID] = []
 
     def recipe(
         self,
@@ -198,6 +199,20 @@ class Kitchen:
         assert row is not None
         self._portions.append(row[0])  # type: ignore[arg-type]
 
+    def on_the_menu(self, household: UUID, recipe: UUID) -> None:
+        session = uuid4()
+        self._admin.execute(
+            "insert into public.cook_session (id, household_id, target_servings, created_on)"
+            " values (%s, %s, 4, current_date)",
+            (session, household),
+        )
+        self._admin.execute(
+            "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+            " values (%s, %s, 'test', 4, 0)",
+            (session, recipe),
+        )
+        self._sessions.append(session)
+
     def exists(self, recipe: UUID) -> bool:
         return (
             self._admin.execute("select 1 from public.recipe where id = %s", (recipe,)).fetchone() is not None
@@ -205,6 +220,7 @@ class Kitchen:
 
     def clean(self) -> None:
         self._admin.execute("delete from public.portion where id = any(%s)", (self._portions,))
+        self._admin.execute("delete from public.cook_session where id = any(%s)", (self._sessions,))
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
 
@@ -911,6 +927,19 @@ async def test_deleting_a_catalogue_recipe_or_a_cooked_one_is_refused(
     assert (kept.status_code, kept.json()["code"]) == (409, "recette_deja_cuisinee")
     assert kitchen.exists(catalogue)
     assert kitchen.exists(cooked)
+
+
+async def test_deleting_a_recipe_on_the_menu_of_a_session_says_so(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Tarte", household=member.household)
+    kitchen.on_the_menu(member.household, recipe)
+
+    response = await _delete(application, member, recipe)
+
+    assert (response.status_code, response.json()["code"]) == (409, "recette_au_menu")
+    assert kitchen.exists(recipe)
 
 
 async def test_deleting_a_recipe_of_another_household_is_not_found(
