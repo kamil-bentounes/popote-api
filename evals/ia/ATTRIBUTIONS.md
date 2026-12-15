@@ -242,3 +242,26 @@ n'entre pas dans les dépendances du projet.
 |---|---|---|---|
 | Emballages, frigos et tickets à consigne, rendus et photographiés | Popote | rendu par nous | evals/ia/fabrique/injections.py |
 | Police Aileron Regular, intégrée à Pillow | Sora Sagano (dotcolon) | CC0 1.0 | https://dotcolon.net/fonts/aileron |
+
+## recette_photo
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Pages imprimées et photographiées, textes `a_nous`, feuilles sans recette | Popote | rendu par nous | evals/ia/fabrique/pages.py |
+| Police Aileron Regular, intégrée à Pillow | Sora Sagano (dotcolon) | CC0 1.0 | https://dotcolon.net/fonts/aileron |
+| rp-009.jpg, « Anchois aux pommes reinettes » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=327703 |
+| rp-010.jpg, « Beignets de pommes de terre » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640710 |
+| rp-011.jpg, « Champignons farcis » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647625 |
+| rp-012.jpg, « Cookies aux pépites de chocolat » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=638583 |
+| rp-013.jpg, « Crème dessert au chocolat » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=493860 |
+| rp-014.jpg, « Flan blanc » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=766304 |
+| rp-015.jpg, « Gratinée à la bière » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=660731 |
+| rp-016.jpg, « Mousse aux fraises » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=650293 |
+| rp-017.jpg, « Panna cotta » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644958 |
+| rp-018.jpg, « Pommes à la canadienne » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452770 |
+| rp-019.jpg, « Porc au lait de coco » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649875 |
+| rp-020.jpg, « Pâtes à la carbonara » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=682814 |
+| rp-021.jpg, « Salade de riz » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330019 |
+| rp-022.jpg, « Tarte au chèvre » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=645024 |
+| rp-023.jpg, « Tarte aux mirabelles » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=684297 |
+| rp-024.jpg, « Bananes et patates douces en feuilles de bananier » (modifié : imprimée et photographiée) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=361125 |

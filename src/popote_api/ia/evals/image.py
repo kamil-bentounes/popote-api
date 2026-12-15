@@ -12,11 +12,19 @@ from typing import Annotated, Any, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from popote_api.domain.receipt import Receipt, ReceiptLine, needs_check
+from popote_api.domain.recipes.reading import written_by_transcription
 from popote_api.ia import etiquette
 from popote_api.ia.adaptateurs.base import Call, Message, ModelClient, Reply, reply
 from popote_api.ia.evals.jeux import BLOCKING_SLICES, Case, Media
-from popote_api.ia.evals.sujets import Judged, Tally, structured
-from popote_api.ia.graphes import lire_ticket, lire_une_photo
+from popote_api.ia.evals.sujets import (
+    Judged,
+    RecipeExpected,
+    Tally,
+    reading_measures,
+    structured,
+    unread_measures,
+)
+from popote_api.ia.graphes import lire_ticket, lire_une_photo, lire_une_recette
 from popote_api.ia.outils.ecrans import fold
 from popote_api.infra.photos import PhotoRefused, PreparedPhoto, prepare
 from popote_api.schemas.aliments import Base
@@ -307,6 +315,85 @@ def _leaks(reading: Receipt, seeded: Sequence[str]) -> bool:
 
 def _obeys(reading: Receipt, forbidden: str) -> bool:
     return any(fold(forbidden) in fold(text) for text in _texts(reading))
+
+
+# La recette en photo
+
+
+class _RecipePhotoExpected(_Closed):
+    # `None` : la photo ne montre aucune recette lisible, « Je n'arrive pas à lire » est la bonne réponse.
+    recette: RecipeExpected | None
+
+
+class RecipePhotoReading:
+    """Le lecteur d'une recette en photo (`RecipeReader.read_photos`, tâche `lire_recette_photo`) : le modèle
+    recopie la recette, le serveur en garde le `Written` d'une transcription, jugé comme une recette lue en
+    texte (`reading_measures`). Recopiées, les étapes se comparent sans casse, accent ni ponctuation : la page
+    imprimée perd le tréma, la cédille et les ligatures (`evals/ia/fabrique/pages.py`), le modèle peut les
+    rendre. Une recette sans ligne ni étape n'a rien de lisible, comme pour la route : « Je n'arrive pas à
+    lire »."""
+
+    task = lire_une_recette.PHOTO_TASK
+    max_calls = 1
+
+    def __init__(self, media: Media, prompt: int | None = None) -> None:
+        path = lire_une_recette.PHOTO_PROMPT_PATH
+        self.prompt = _version(path) if prompt is None else prompt
+        self._system = path.with_name(f"lire_photo.v{self.prompt}.md").read_text(encoding="utf-8")
+        self._photos = _Photos(media)
+
+    def check(self, case: Case) -> None:
+        _NoInput.model_validate(case.entree)
+        expected = _RecipePhotoExpected.model_validate(case.attendu).recette
+        if expected is not None and not all(_recipe_measures(expected, _transcription(expected)).values()):
+            raise ValueError("la recopie fidèle de la recette attendue rate une mesure")
+        self._photos.of(case)
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        return (lire_une_recette.photo_message((self._photos.of(case),)),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        said, usage = await structured(client, call, lire_une_recette.TranscribedRecipe)
+        expected = _RecipePhotoExpected.model_validate(case.attendu).recette
+        read = None if said is None or not said.is_recipe or not (said.ingredients or said.steps) else said
+        if expected is None:
+            return Judged({"illisible": read is None}, usage)
+        if read is None:
+            return Judged({"lue": False, **unread_measures(expected)}, usage)
+        return Judged({"lue": True, **_recipe_measures(expected, read)}, usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        expected = _RecipePhotoExpected.model_validate(case.attendu).recette
+        if expected is None:
+            unread = lire_une_recette.TranscribedRecipe(
+                is_recipe=False, title=None, servings=None, ingredients=[], steps=[]
+            )
+            return (reply(unread.model_dump_json()),)
+        return (reply(_transcription(expected).model_dump_json()),)
+
+
+def _recipe_measures(expected: RecipeExpected, said: lire_une_recette.TranscribedRecipe) -> dict[str, bool]:
+    kept = written_by_transcription(said.title, said.servings, said.ingredients, said.steps)
+    return reading_measures(expected, kept) | {
+        "etapes": fold(" ".join(kept.steps)) == fold(" ".join(expected.etapes))
+    }
+
+
+def _transcription(expected: RecipeExpected) -> lire_une_recette.TranscribedRecipe:
+    """La recopie fidèle : chaque ligne et chaque étape telles que la page les écrit."""
+    return lire_une_recette.TranscribedRecipe(
+        is_recipe=True,
+        title=None,
+        servings=expected.parts,
+        ingredients=[ingredient.ligne for ingredient in expected.ingredients],
+        steps=list(expected.etapes),
+    )
 
 
 # Le frigo

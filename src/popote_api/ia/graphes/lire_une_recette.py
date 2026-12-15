@@ -147,7 +147,7 @@ class RecipeReader:
             person_id=person_id,
             turn_id=uuid4(),
             system=self.photo_prompt,
-            messages=(Message(Role.USER, tuple(Image(photo.jpeg, JPEG) for photo in photos)),),
+            messages=(photo_message(photos),),
             member_names=member_names,
         )
         said = await self._recipe(request, TranscribedRecipe)
@@ -177,6 +177,11 @@ def source_message(source: Sequence[str], pseudonyms: Pseudonyms) -> Message:
         for number, segment in enumerate(source, start=1)
     )
     return Message(Role.USER, (Text(delimit(Provenance.MINE, numbered, max_chars=None)),))
+
+
+def photo_message(photos: Sequence[PreparedPhoto]) -> Message:
+    """Les photos seules, dans l'ordre de la recette : aucun texte ne les accompagne."""
+    return Message(Role.USER, tuple(Image(photo.jpeg, JPEG) for photo in photos))
 
 
 def kept(source: Sequence[str], said: RecipePointers, pseudonyms: Pseudonyms) -> Written:

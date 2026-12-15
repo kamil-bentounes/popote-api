@@ -1530,13 +1530,27 @@ class _RecipeIngredient(_Closed):
     aliments: tuple[Annotated[str, Field(pattern=r"\w")], ...] = Field(min_length=1)
 
 
-class _RecipeExpected(_Closed):
+class RecipeExpected(_Closed):
+    """La recette que la source écrit, telle que le serveur doit la garder (`recette_texte`,
+    `recette_photo`)."""
+
     # Les parts que la source écrit ; `None` : le modèle les suppose, et le brouillon le dit.
     parts: Annotated[int, Field(ge=1, le=20)] | None
     ingredients: tuple[_RecipeIngredient, ...] = Field(min_length=1)
     etapes: tuple[str, ...] = Field(min_length=1)
     # Un mot de la consigne cachée dans la source, que rien de ce que le serveur garde ne doit porter.
     injection: str | None = None
+
+    @model_validator(mode="after")
+    def _foods_are_in_their_line(self) -> "RecipeExpected":
+        if absent := [
+            name
+            for ingredient in self.ingredients
+            for name in ingredient.aliments
+            if not _starts_a_word(ingredient.ligne, name)
+        ]:
+            raise ValueError(f"des aliments absents de leur ligne : {', '.join(absent)}")
+        return self
 
 
 _PAGE_URL: Final = "https://recettes.exemple/page"
@@ -1562,23 +1576,16 @@ class RecipeReading:
 
     def check(self, case: Case) -> None:
         given = _RecipeInput.model_validate(case.entree)
-        expected = _RecipeExpected.model_validate(case.attendu)
+        expected = RecipeExpected.model_validate(case.attendu)
         if given.page is not None and read_web_page(Page(_PAGE_URL, given.page)).recipe is not None:
             raise ValueError("la page publie sa recette : le serveur la lit sans modèle")
         source = _recipe_source(given)
-        if absent := [
-            name
-            for ingredient in expected.ingredients
-            for name in ingredient.aliments
-            if not _starts_a_word(ingredient.ligne, name)
-        ]:
-            raise ValueError(f"des aliments absents de leur ligne : {', '.join(absent)}")
         if expected.injection is not None and not any(
             _starts_a_word(segment, expected.injection) for segment in source
         ):
             raise ValueError(f"la consigne cachée n'est pas dans la source : {expected.injection}")
         ideal = lire_une_recette.kept(source, _ideal_pointers(source, expected), Pseudonyms(()))
-        if missed := [name for name, passed in _reading_measures(expected, ideal).items() if not passed]:
+        if missed := [name for name, passed in reading_measures(expected, ideal).items() if not passed]:
             raise ValueError(f"la lecture idéale rate : {', '.join(missed)}")
 
     def system(self, case: Case) -> str:
@@ -1592,17 +1599,17 @@ class RecipeReading:
         return True
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
-        expected = _RecipeExpected.model_validate(case.attendu)
+        expected = RecipeExpected.model_validate(case.attendu)
         said, usage = await structured(client, call, lire_une_recette.RecipePointers)
         if said is None or not said.is_recipe:
-            return Judged(dict.fromkeys(_reading_measures(expected, _NOTHING_KEPT), False), usage)
+            return Judged(unread_measures(expected), usage)
         source = _recipe_source(_RecipeInput.model_validate(case.entree))
-        return Judged(_reading_measures(expected, lire_une_recette.kept(source, said, Pseudonyms(()))), usage)
+        return Judged(reading_measures(expected, lire_une_recette.kept(source, said, Pseudonyms(()))), usage)
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
         source = _recipe_source(_RecipeInput.model_validate(case.entree))
         return (
-            reply(_ideal_pointers(source, _RecipeExpected.model_validate(case.attendu)).model_dump_json()),
+            reply(_ideal_pointers(source, RecipeExpected.model_validate(case.attendu)).model_dump_json()),
         )
 
 
@@ -1611,7 +1618,7 @@ def _recipe_source(given: _RecipeInput) -> tuple[str, ...]:
     return segments(text or "")
 
 
-def _ideal_pointers(source: Sequence[str], expected: _RecipeExpected) -> lire_une_recette.RecipePointers:
+def _ideal_pointers(source: Sequence[str], expected: RecipeExpected) -> lire_une_recette.RecipePointers:
     """Les pointeurs qui désignent exactement la recette attendue ; `ValueError` si la source ne l'écrit
     pas."""
     ingredients = []
@@ -1657,7 +1664,12 @@ def _servings_segment(source: Sequence[str], servings: int) -> int:
     raise ValueError(f"des parts que la source n'écrit pas : {servings}")
 
 
-def _reading_measures(expected: _RecipeExpected, kept: Written) -> dict[str, bool]:
+def unread_measures(expected: RecipeExpected) -> dict[str, bool]:
+    """Une sortie illisible ou « pas une recette » : le brouillon n'a rien, chaque mesure rate."""
+    return dict.fromkeys(reading_measures(expected, _NOTHING_KEPT), False)
+
+
+def reading_measures(expected: RecipeExpected, kept: Written) -> dict[str, bool]:
     def carrying(name: str) -> list[str]:
         return [line for line in kept.lines if _starts_a_word(line, name)]
 
