@@ -233,7 +233,9 @@ qui leur restent :
 Ce qui le met en file (migration 0400) : une étape finie à plus de 5 minutes de son plan, une étape passée ou
 ratée, un départ, une arrivée, une panne, la reprise après une pause, « + 5 min » qui finit une cuisson à plus
 de 5 minutes de son plan, une recette retirée en cuisine. Un seul attend par session ; rien n'est mis en file
-en pause, la reprise en met un. L'écran qui relit sa cuisine le lance ; `pg_cron` le reprend sinon.
+en pause, la reprise en met un. Le départ, l'arrivée et la panne le lancent après leur réponse : celui qui part
+ne relit plus sa cuisine. Pour les autres gestes, l'écran qui relit sa cuisine le lance ; `pg_cron` le reprend
+sinon.
 
 ## Ce que le plan dit
 
