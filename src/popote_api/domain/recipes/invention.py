@@ -6,7 +6,8 @@ entière est incomplète ; puis aucun aliment ne contient une allergie du foyer,
 peut pas exclure (§ 4.7), qu'une ligne le porte ou que le titre ou une étape le nomme ; puis, pour un
 foyer végétarien, aucun aliment n'est de la viande ou du poisson, de la même façon ; puis le périmètre
 choisi (le frigo seul, ou trois courses au plus), où un aliment que le stock n'a pas en quantité compte
-comme une course ; enfin une part reste dans les bornes de masse et d'énergie. Une étape « à vérifier »
+comme une course, et où l'aliment que l'envie nomme ne se remplace pas par un autre plat : sans lui, le refus
+le dit, sans reprise ; enfin une part reste dans les bornes de masse et d'énergie. Une étape « à vérifier »
 (une cuisson trop courte, un four trop chaud) ne refuse pas l'invention : elle se montre, et empêche de la
 garder tant qu'elle n'est pas relue.
 """
@@ -89,13 +90,15 @@ class InventedStep:
 
 @dataclass(frozen=True, slots=True)
 class Invention:
-    """Ce que le serveur a lu de la recette inventée : ses lignes, ses étapes, ses valeurs par part, et les
-    aliments que son titre ou ses étapes nomment (`named`), qu'une ligne les porte ou non."""
+    """Ce que le serveur a lu de la recette inventée : ses lignes, ses étapes, ses valeurs par part, les
+    aliments que son titre ou ses étapes nomment (`named`), qu'une ligne les porte ou non, et ceux de ses
+    lignes que l'envie nomme (`wished`)."""
 
     lines: tuple[InventedLine, ...]
     steps: tuple[InventedStep, ...]
     values: ServingValues | UnknownValues | NothingToWeigh | None
     named: tuple[UUID, ...] = ()
+    wished: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +132,7 @@ class NotHeld:
     why: Why
     food: UUID | None = None  # l'aliment en cause, pour un allergène, le régime ou un ingrédient manquant
     unread: str | None = None  # la ligne ou l'étape que le serveur n'a pas pu lire, pour la reprise
+    wished: bool = False  # l'envie nomme l'aliment qui manque : une reprise ne la tiendrait pas
 
 
 def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Held | NotHeld:
@@ -152,7 +156,11 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
     to_buy = missing_from_pantry(invention.lines, household.pantry)
     allowed = MISSING_AT_MOST.get(scope)
     if allowed is not None and len(to_buy) > allowed:
-        return NotHeld(Why.NEEDS_INGREDIENT, to_buy[0])
+        wished = [food for food in to_buy if food in invention.wished]
+        if len(wished) > allowed:
+            return NotHeld(Why.NEEDS_INGREDIENT, wished[0], wished=True)
+        # La reprise écarte l'aliment nommé : jamais celui de l'envie, quand le périmètre le permet.
+        return NotHeld(Why.NEEDS_INGREDIENT, next(food for food in to_buy if food not in wished))
     if KCAL_PER_SERVING.excludes(values.kcal.value) or GRAMS_PER_SERVING.excludes(values.grams.value):
         return NotHeld(Why.IMPLAUSIBLE)
     return Held(to_buy)

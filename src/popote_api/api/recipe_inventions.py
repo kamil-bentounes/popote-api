@@ -5,8 +5,9 @@ comme une recette collée (quantités, aliments, durées, valeurs), puis la juge
 tout lu, aucun allergène du foyer (dans une ligne, ou nommé par le titre ou une étape), ni viande ni
 poisson pour un foyer végétarien, pas plus de courses que le périmètre n'en permet, des parts
 vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa raison et l'aliment en cause, puis
-refusé. Les allergies du foyer ne partent jamais au modèle : seul l'aliment écarté est nommé. Ses goûts
-(végétarien, plus protéiné) partent, écrits par le serveur.
+refusé ; sans reprise quand l'aliment qui manque est celui que l'envie nomme (« un homard thermidor » sans
+homard) : une autre recette ne serait plus l'envie. Les allergies du foyer ne partent jamais au modèle :
+seul l'aliment écarté est nommé. Ses goûts (végétarien, plus protéiné) partent, écrits par le serveur.
 
 Le brouillon s'ouvre, se paie et s'écrit comme une lecture (`recipe_readings`), sous un usage du mois.
 L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer.
@@ -36,6 +37,7 @@ from popote_api.api.recipe_readings import (
 )
 from popote_api.domain.allergens import Allergen, AllergenContent
 from popote_api.domain.rangement import PIECE_UNITS
+from popote_api.domain.recipes.food_recognition import named_by_head
 from popote_api.domain.recipes.invention import (
     Held,
     HouseholdLimits,
@@ -127,6 +129,7 @@ class _Rejected:
     why: Why
     food: IngredientFood | None = None
     unread: str | None = None
+    wished: bool = False
 
 
 async def kitchen(base: Base, person: UUID) -> Kitchen:
@@ -236,7 +239,7 @@ class Inventing:
     async def accepted(self) -> Accepted:
         """La recette qui tient, au plus à la deuxième proposition ; sinon `409 invention_non_tenue`."""
         proposal = await self._propose(None)
-        if isinstance(proposal, _Rejected):
+        if isinstance(proposal, _Rejected) and not proposal.wished:
             food = None if proposal.food is None else proposal.food.name
             proposal = await self._propose(Correction(proposal.why, food, proposal.unread))
         if isinstance(proposal, _Rejected):
@@ -279,15 +282,17 @@ class Inventing:
             flesh = await _flesh(cursor, mentioned) if vegetarian else frozenset[UUID]()
         limits = HouseholdLimits(kitchen.pantry, kitchen.allergies, allergens, vegetarian, flesh)
         read = dataclasses.replace(
-            invention(content, references), named=tuple(food.food_id for food in named)
+            invention(content, references),
+            named=tuple(food.food_id for food in named),
+            wished=named_by_head(self._brief.wish, references.names),
         )
         names = {food.food_id: food.name for food in named} | references.names
         match judge(read, self._brief.scope, limits):
             case Held(to_buy=to_buy):
                 return Accepted(content, [_named(references, food) for food in to_buy])
-            case NotHeld(why=why, food=food, unread=unread):
+            case NotHeld(why=why, food=food, unread=unread, wished=wished):
                 return _Rejected(
-                    why, None if food is None else IngredientFood(id=food, name=names[food]), unread
+                    why, None if food is None else IngredientFood(id=food, name=names[food]), unread, wished
                 )
 
 
@@ -314,7 +319,9 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
         "contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien "
         "et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
         "(`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou "
-        "`implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) "
+        "`implausible`, et l'aliment en cause, `food`). Une envie qui nomme un aliment que le périmètre "
+        "n'a pas (« un homard thermidor » sans homard) est refusée d'emblée, `needs_ingredient` avec cet "
+        "aliment ; une envie vague a le plat le plus proche. Les goûts du foyer (végétarien, plus protéiné) "
         "guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; "
         "le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un "
         "autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en "

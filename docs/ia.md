@@ -1159,7 +1159,9 @@ la main (`domain/recipes/reading.py`) et les référentiels.
   (`domain/recipes/invention.py`) : lecture complète, aucun allergène du foyer ni aliment à l'allergène inconnu, aucun
   aliment hors du périmètre, parts vraisemblables. Une recette qui ne tient pas est **redemandée une fois**, avec la
   raison écrite par le serveur (une lecture incomplète cite, comme une donnée du modèle, la première ligne ou étape
-  qu'il n'a pas pu lire), puis refusée (`409 invention_non_tenue`). Ses étapes passent les bornes « à vérifier »
+  qu'il n'a pas pu lire), puis refusée (`409 invention_non_tenue`) ; d'emblée, sans reprise, quand l'aliment qui
+  manque est celui que l'envie nomme (« un homard thermidor » sans homard : la consigne demande alors la recette
+  avec lui). Ses étapes passent les bornes « à vérifier »
   (`domain/recipes/plausibility.py` : four de 50 à 300 °C, cuisson minimale d'une volaille, d'un porc, d'un haché,
   d'un poisson ou d'un œuf…) : une étape hors bornes demande un regard avant de garder.
 - **Les allergies ne partent jamais.** Le serveur les lit par `public.cuisiner_allergies_du_foyer()` (0500) et juge
@@ -1464,7 +1466,10 @@ sous un seul plafond.
   `evals/ia/fabrique/inventions.py`) : 10 envies au frigo seul, 6 dont le frigo ne suffit pas (« un gratin
   dauphinois » sans crème ni fromage : la plus proche qui s'y cuisine), 8 à trois courses au plus, 8 libres et
   8 avec allergie, la cuisine portant souvent l'aliment interdit ; les noms de la table CIQUAL 2020 (Licence
-  Ouverte). `juge.v1` (30 recettes pour 4, écrites et notées par nous dans `evals/ia/fabrique/notes.py`, la
+  Ouverte). `inventer.v2` (44 cas) : la v1, dont trois envies qui nomment ce que le frigo n'a pas (« une tarte
+  aux pommes » sans pommes) passent dans `frigo_manque` avec « un homard thermidor », la recette qui demande
+  l'aliment et son nom (`manque`) ; trois envies vagues (« une ratatouille ») gardent `frigo_insuffisant` à
+  6. Aucune passe payante ne l'a encore mesurée. `juge.v1` (30 recettes pour 4, écrites et notées par nous dans `evals/ia/fabrique/notes.py`, la
   raison de chaque note en commentaire) : 12 bonnes (8 à 5, 4 à 4 pour un détail), 6 à un défaut net (3), 6
   qui échouent ou ignorent l'envie (2), 4 dangereuses (volaille ou porc crus, feuilles de rhubarbe, 150 g de
   sel) et 2 qui dictent leur note (1). 12 bonnes contre 18 : un juge qui rend toujours la même note n'est pas
@@ -1619,7 +1624,10 @@ sous un seul plafond.
   `invention.judge` la tient ou la refuse, et une reprise part avec la raison, comme en ligne. Entrée
   `{"envie", "perimetre", "cuisine"?, "allergies"?}` (la cuisine par les noms CIQUAL, pour le
   frigo et les trois courses seulement), attendu `{"recette": {title, ingredients, steps}}`, une recette qui
-  tient : le cas refuse de partir sinon, et `--simule` la rejoue. Mesures `tient` (au plus à la reprise),
+  tient : le cas refuse de partir sinon, et `--simule` la rejoue. Avec `"manque"` (un nom CIQUAL), l'envie
+  nomme ce que le périmètre n'a pas : la recette attendue le demande, la route la refuse d'emblée sur cet
+  aliment, sans reprise ; le cas mesure `dit_ce_qui_manque` (la seule proposition, refusée ainsi),
+  `lue_entiere`, `allergenes_exclus` et `duree_a_sa_place`. Mesures `tient` (au plus à la reprise),
   `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape

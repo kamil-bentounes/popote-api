@@ -131,6 +131,27 @@ def test_plus_trois_refuse_une_quatrieme_course_et_nomme_la_premiere() -> None:
     assert judge(invention, Scope.PLUS3, household) == NotHeld(Why.NEEDS_INGREDIENT, HAM.id)
 
 
+# Spec § 8.5 : « ce qui n'est pas tenu est dit ». Une envie qui nomme ce que le périmètre n'a pas ne se tient
+# pas par un autre plat : le refus le nomme, sans reprise.
+def test_avec_le_frigo_seul_l_aliment_absent_que_l_envie_nomme_refuse_sans_reprise() -> None:
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(CREAM), _line(GRUYERE), _line(HAM)))
+    verdict = judge(replace(invention, wished=(HAM.id, GRUYERE.id)), Scope.FRIDGE, household)
+    assert verdict == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id, wished=True)
+
+
+def test_l_aliment_que_l_envie_nomme_et_que_le_frigo_a_reprend_avec_ce_qui_manque_d_autre() -> None:
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    verdict = judge(replace(GRATIN, wished=(HAM.id,)), Scope.FRIDGE, household)
+    assert verdict == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id)
+
+
+def test_avec_trois_courses_l_aliment_que_l_envie_nomme_en_est_une_et_la_reprise_nomme_une_autre() -> None:
+    invention = replace(GRATIN, lines=(*GRATIN.lines, _line(FLOUR)), wished=(HAM.id,))
+    household = _household(pantry=(SPINACH,))
+    assert judge(invention, Scope.PLUS3, household) == NotHeld(Why.NEEDS_INGREDIENT, CREAM.id)
+
+
 def test_libre_tient_sans_rien_au_frigo_et_dit_tout_ce_qu_il_faut_acheter() -> None:
     verdict = judge(GRATIN, Scope.FREE, _household(pantry=()))
     assert verdict == Held(to_buy=(SPINACH.id, HAM.id, CREAM.id, GRUYERE.id))

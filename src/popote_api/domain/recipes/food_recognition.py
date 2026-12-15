@@ -390,6 +390,46 @@ def named_in_text(text: str, index: FoodIndex, covered: Iterable[str] = ()) -> t
     return tuple(named.values())
 
 
+def named_by_head[K](text: str, names: Mapping[K, str]) -> tuple[K, ...]:
+    """Ceux de `names` (des noms du référentiel) qu'un texte nomme par leur tête, dans l'ordre du texte : le
+    premier mot du nom, et ce que « de » y lie (« pomme de terre », « huile d'olive ») ; ses précisions
+    (« noir », « à croquer ») ne comptent pas. Une tête plus longue au même endroit l'emporte : « pommes de
+    terre » ne nomme pas la pomme ; ce qui suit « sans » ou « ni » n'est pas nommé. Une tête nomme chaque
+    nom qui la porte : « poulet » nomme la cuisse comme le filet."""
+    folded = _fold(text).split(" ")
+    words = tuple(_stem(word) for word in folded)
+    by_head: dict[tuple[str, ...], list[K]] = {}
+    for key, name in names.items():
+        by_head.setdefault(_head(name), []).append(key)
+    found: dict[K, int] = {}
+    covered: set[int] = set()
+    for head in sorted(by_head, key=len, reverse=True):
+        spans = (range(start, start + len(head)) for start in range(len(words) - len(head) + 1))
+        span = next((s for s in spans if covered.isdisjoint(s) and words[s.start : s.stop] == head), None)
+        if head and span is not None:
+            covered.update(span)
+            if not _negated(folded, span.start):
+                found.update(dict.fromkeys(by_head[head], span.start))
+    return tuple(sorted(found, key=found.__getitem__))
+
+
+def _negated(words: Sequence[str], start: int) -> bool:
+    for word in reversed(words[:start]):
+        if word in _NEGATIONS:
+            return True
+        if word not in _STOP_WORDS and len(word) > 1:
+            return False
+    return False
+
+
+def _head(name: str) -> tuple[str, ...]:
+    words = _tokens(name.split(",", 1)[0])
+    end = 1
+    while end + 1 < len(words) and words[end] in ("de", "d"):
+        end += 2
+    return words[:end]
+
+
 def _after_negation(words: Sequence[str], tokens: Sequence[str], start: int, index: FoodIndex) -> int:
     """Où reprendre après ce que la négation écarte : ses déterminants, puis un nom d'aliment ou un mot."""
     while start < len(words) and (words[start] in _STOP_WORDS or len(words[start]) == 1):

@@ -284,6 +284,40 @@ async def test_what_is_still_not_held_after_one_retry_is_refused_with_why_and_th
     assert (await _draft(invention, kitchen.member, draft))["reason"] == "not_held"
 
 
+# « Un homard thermidor » sans homard rendait un gratin sans un mot (P2C-1) : spec § 8.5, ce qui n'est pas
+# tenu est dit, sans reprise, et l'usage du mois est rendu.
+async def test_a_wish_that_names_a_food_the_fridge_lacks_is_refused_at_once_with_that_food(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft = uuid4()
+    invention.inventor.outcomes = [WITH_GRUYERE]
+
+    response = await _post(invention, kitchen.member, _body(draft, wish="Un gratin au gruyère"))
+
+    assert response.status_code == 409, response.text
+    problem = response.json()
+    assert (problem["why"], problem["food"]) == (
+        "needs_ingredient",
+        {"id": str(kitchen.gruyere), "name": "Gruyère du test"},
+    )
+    assert len(invention.inventor.briefs) == 1
+    assert _used(fabrique, kitchen.member) == 0
+    assert (await _draft(invention, kitchen.member, draft))["reason"] == "not_held"
+
+
+async def test_a_wish_that_names_a_food_three_purchases_allow_holds_with_it_to_buy(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    invention.inventor.outcomes = [WITH_GRUYERE]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "plus3", "Un gratin au gruyère"))
+
+    assert response.status_code == 201, response.text
+    assert response.json()["to_buy"] == [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}]
+
+
 def _holds(fabrique: Fabrique, kitchen: Kitchen, food: UUID, *amounts: tuple[str, str]) -> None:
     """Le stock de `food` tient désormais ces quantités, une ligne chacune."""
     fabrique.admin.execute(
@@ -754,7 +788,7 @@ async def test_an_adjustment_is_judged_like_an_invention_and_what_does_not_hold_
     draft, version = await _invented(invention, kitchen.member, WITHOUT_GRUYERE, "fridge")
     invention.inventor.outcomes = [WITH_GRUYERE, WITH_GRUYERE]
 
-    response = await _adjust(invention, kitchen.member, draft, version, "Avec du gruyère")
+    response = await _adjust(invention, kitchen.member, draft, version, "Plus gourmand")
 
     assert response.status_code == 409, response.text
     assert (response.json()["code"], response.json()["why"]) == ("invention_non_tenue", "needs_ingredient")
@@ -766,6 +800,23 @@ async def test_an_adjustment_is_judged_like_an_invention_and_what_does_not_hold_
     read = await _draft(invention, kitchen.member, draft)
     assert (read["state"], read["title"], read["version"]) == ("ready", WITHOUT_GRUYERE.title, version)
     assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_an_adjustment_that_names_a_food_the_fridge_lacks_is_refused_at_once_and_leaves_the_recipe(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member, WITHOUT_GRUYERE, "fridge")
+    invention.inventor.outcomes = [WITH_GRUYERE]
+
+    response = await _adjust(invention, kitchen.member, draft, version, "Avec du gruyère")
+
+    assert response.status_code == 409, response.text
+    refused = response.json()
+    assert (refused["why"], refused["food"]["name"]) == ("needs_ingredient", "Gruyère du test")
+    assert len(invention.inventor.briefs) == 2
+    read = await _draft(invention, kitchen.member, draft)
+    assert (read["state"], read["version"]) == ("ready", version)
 
 
 async def test_an_adjustment_holds_the_vegetarian_household_like_an_invention(

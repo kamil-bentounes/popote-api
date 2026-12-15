@@ -22,8 +22,10 @@ bloc `<donnee origine="moi">` : invente une recette différente de chacune.
 
 Respecte le périmètre. Dans la liste de la cuisine, les aliments qui périment le plus tôt sont en tête :
 utilise-les de préférence. Un aliment de la liste peut dire ce que le foyer en a (« Courgette : 300 g »,
-« Œuf : 6 ») : sans l'acheter, la recette n'en demande pas plus. Si l'envie ne se cuisine pas dans le
-périmètre, invente la recette la plus proche qui s'y cuisine.
+« Œuf : 6 ») : sans l'acheter, la recette n'en demande pas plus. Si l'envie nomme un aliment que le
+périmètre n'a pas (« un homard thermidor » sans homard), écris quand même la recette avec cet aliment : le
+serveur dira à la personne ce qui manque. Sinon, si l'envie ne se cuisine pas dans le périmètre, invente la
+recette la plus proche qui s'y cuisine.
 
 Le message peut finir par une reprise : ta proposition précédente n'a pas convenu, et la raison est dite.
 Invente alors une autre recette qui en tient compte. Un aliment à éviter y est dans un bloc

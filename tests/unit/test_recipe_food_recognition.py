@@ -17,6 +17,7 @@ from popote_api.domain.recipes.food_recognition import (
     FoodIndex,
     IndexedFood,
     Recognition,
+    named_by_head,
     named_in_text,
     recognize,
 )
@@ -393,6 +394,43 @@ def test_une_ligne_ne_couvre_que_les_aliments_dont_elle_porte_tous_les_mots(inde
     ]
 
     assert [re.sub(",.*", "", name) for name in named] == ["Lait entier"]
+
+
+# Des noms du référentiel : la tête, jusqu'à la virgule, dit l'aliment ; « de » y lie un nom composé.
+_HEADS = {
+    "lobster": "Homard, cru",
+    "potato": "Pomme de terre, sans peau, crue",
+    "apple": "Pomme, pulpe et peau, crue",
+    "ham": "Jambon cuit, choix",
+    "chocolate": "Chocolat noir à moins de 70% de cacao, à croquer, tablette",
+    "olive_oil": "Huile d'olive vierge extra",
+    "egg": "Oeuf, cru",
+}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Un homard thermidor aux truffes", ("lobster",)),
+        ("un gratin de pommes de terre au jambon", ("potato", "ham")),
+        ("une tarte aux pommes", ("apple",)),
+        ("un fondant au chocolat", ("chocolate",)),
+        ("des légumes à l'huile d'olive", ("olive_oil",)),
+        ("une omelette de trois œufs", ("egg",)),
+        ("une soupe bien chaude", ()),
+        ("un truc à l'huile", ()),
+        ("Sans jambon, et avec des œufs", ("egg",)),
+        ("ni le chocolat ni l'huile d'olive", ()),
+    ],
+)
+def test_un_texte_nomme_un_aliment_par_la_tete_de_son_nom(text: str, expected: tuple[str, ...]) -> None:
+    assert named_by_head(text, _HEADS) == expected
+
+
+def test_un_texte_nomme_chaque_aliment_qui_partage_la_tete_qu_il_dit() -> None:
+    names = {"thigh": "Poulet, cuisse, viande, cru", "farm": "Poulet fermier, viande et peau, cru"}
+
+    assert named_by_head("un poulet rôti", names) == ("thigh", "farm")
 
 
 @pytest.mark.parametrize("text", ["", "Enfournez 25 minutes à 180 °C.", "Bon appétit !"])
