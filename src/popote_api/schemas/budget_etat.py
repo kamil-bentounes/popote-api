@@ -139,7 +139,10 @@ class AFaireParMoi(Sortie):
 
 class Bulle(Sortie):
     situation: SituationDeLaBulle
-    amount: Montant | None
+    amount: Montant | None = Field(
+        description="Pour `transfer_due` et `transfer_announced` : ce qui reste à verser ; "
+        "d'un virement reçu en partie, ce qui manque."
+    )
     count: int | None
     days: int | None
     other_already_paid: bool
@@ -371,7 +374,9 @@ class TuilePoint(Sortie):
 
 class TuileVirement(Sortie):
     state: Literal["transfer_due"]
-    amount_cents: int
+    amount_cents: int = Field(
+        description="Ce qui reste à verser ; d'un virement reçu en partie, ce qui manque."
+    )
     late: bool
 
 
