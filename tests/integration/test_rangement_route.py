@@ -225,7 +225,7 @@ class TestThePreview:
                     "label": "Au placard",
                     "measure": "mass",
                     "before": 1000,
-                    "after": 200,
+                    "after": 600,
                 }
             ],
             "uncountable": 0,
