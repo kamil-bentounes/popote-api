@@ -21110,6 +21110,11 @@
             "title": "Income Confirmed",
             "type": "boolean"
           },
+          "income_editable": {
+            "description": "L'appelant peut changer ce revenu : le sien, ou, s'il a ouvert le brouillon, celui de l'autre tant que l'autre ne l'a pas confirmé (sinon `revenu_de_l_autre`).",
+            "title": "Income Editable",
+            "type": "boolean"
+          },
           "is_me": {
             "title": "Is Me",
             "type": "boolean"
@@ -21136,6 +21141,7 @@
           "linked",
           "income",
           "income_confirmed",
+          "income_editable",
           "share_accepted"
         ],
         "title": "Place",

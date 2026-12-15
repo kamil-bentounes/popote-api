@@ -87,11 +87,16 @@ LIE_MON_SIEGE: Final[LiteralString] = "select public.budget_lie_mon_siege() as r
 LIT_LE_PLAN_COURANT: Final[LiteralString] = (
     "select state, version, draft_step, draft_theme, share_rule from public.budget_plan"
 )
+# `income_editable` suit `private.budget_peut_dire_le_revenu` (0157), qui garde l'écriture du revenu.
 LIT_LES_PLACES: Final[LiteralString] = """
     select s.id, s.slot, s.person_id, coalesce(u.display_name, s.display_name) as display_name,
            s.income_cents, s.income_confirmed_at is not null as income_confirmed,
+           coalesce(s.person_id = auth.uid(), false)
+             or (s.income_confirmed_at is null and coalesce(p.author_id = auth.uid(), false))
+             as income_editable,
            s.share_accepted_at is not null as share_accepted
       from public.budget_seat s
+      join public.budget_plan p on p.household_id = s.household_id
       left join public.user_profile u on u.id = s.person_id
      order by s.slot
 """
@@ -363,6 +368,7 @@ async def lit_le_brouillon(personne: PersonneConnectee) -> Setup:
                 linked=p["person_id"] is not None,
                 income=_montant(p["income_cents"]) if p["income_cents"] is not None else None,
                 income_confirmed=p["income_confirmed"],
+                income_editable=p["income_editable"],
                 share_accepted=p["share_accepted"],
             )
             for p in places

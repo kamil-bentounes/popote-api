@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from _budget_foyers import comme
 from _budget_http import (
     CHARGES,
     INJECTION,
@@ -285,6 +286,29 @@ async def test_l_auteur_dit_le_revenu_de_l_autre_tant_qu_elle_n_a_rien_confirme_
     )
     assert refus.status_code == 403
     assert refus.json()["code"] == "revenu_de_l_autre"
+
+
+async def test_chaque_place_dit_si_l_appelant_peut_changer_son_revenu(monde: Monde) -> None:
+    async def modifiables(acteur: Acteur) -> dict[bool, bool]:
+        return {p["is_me"]: p["income_editable"] for p in (await acteur.brouillon())["places"]}
+
+    await monde.sam.brouillon()  # Sam ouvre le budget : il en est l'auteur
+    assert await modifiables(monde.sam) == {True: True, False: True}
+    assert await modifiables(monde.lea) == {True: True, False: False}
+    with comme(monde.fabrique.admin, None, accord=True, garde=True) as curseur:
+        curseur.execute(
+            "update public.budget_seat set income_confirmed_at = now() where person_id = %s", (monde.lea.id,)
+        )
+    assert await modifiables(monde.sam) == {True: True, False: False}
+    assert await modifiables(monde.lea) == {True: True, False: False}
+
+
+async def test_l_auteur_peut_dire_le_revenu_de_la_place_qu_il_a_nommee(foyer_de_deux_noms: Acteur) -> None:
+    seul = foyer_de_deux_noms
+    nommee = await seul.ecrit("POST", SEATS, {"id": str(uuid4()), "display_name": "Léa"})
+    assert nommee.status_code == 201
+    place = next(p for p in (await seul.brouillon())["places"] if not p["is_me"])
+    assert (place["linked"], place["income_editable"]) == (False, True)
 
 
 async def test_un_revenu_sur_une_version_perimee_rend_409_avec_le_brouillon_a_jour(monde: Monde) -> None:
