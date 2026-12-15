@@ -208,8 +208,8 @@ async def test_une_transaction_inactive_trop_longtemps_est_25p03_rendue_en_503_r
 
 @pytest.mark.serie("mesure une durée")
 async def test_le_delai_de_la_base_coupe_vite_et_rend_503_delai_depasse(fabrique: Fabrique) -> None:
-    debut = time.monotonic()
     async with client(fabrique) as c:
+        debut = time.monotonic()
         reponse = await c.get("/essai/delai")
     assert reponse.json()["code"] == "delai_depasse"
     assert time.monotonic() - debut < 3

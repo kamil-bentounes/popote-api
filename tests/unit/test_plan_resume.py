@@ -5,7 +5,6 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable
-from contextlib import AsyncExitStack
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -17,7 +16,7 @@ from test_internes import SECRET, app_interne, appel, introuvable
 from popote_api.infra import plan_worker
 from popote_api.infra.db import Base
 from popote_api.infra.plan_worker import PlanWorker
-from popote_api.main import create_app
+from popote_api.main import build_routes, create_app
 
 ROUTE = "/internal/cooking/jobs/resume"
 BOUND_S = 1
@@ -250,11 +249,12 @@ async def test_the_shutdown_of_the_app_cancels_the_drains(monkeypatch: pytest.Mo
     app = create_app(reglages("local", internal_secret=SECRET))
     monkeypatch.setattr(plan_worker, "RESUME_WAIT_S", 0.05)
     queue = drains(app.state.plan_worker, monkeypatch, Queue(jobs=5, hold=True))
+    build_routes(app)  # bâtir les routes au démarrage dépasse la borne, qui ne vise que la reprise et l'arrêt
 
-    async with AsyncExitStack() as stack:
-        # Le démarrage bâtit les routes, plus long que la borne : seuls la reprise et l'arrêt sont bornés.
-        await stack.enter_async_context(app.router.lifespan_context(app))
-        assert await bounded(app.state.plan_worker.resume()) == 2
-        await bounded(stack.aclose())
+    async def starts_then_stops() -> None:
+        async with app.router.lifespan_context(app):
+            assert await app.state.plan_worker.resume() == 2
+
+    await bounded(starts_then_stops())
 
     assert (queue.cancelled, queue.running) == (2, 0)
