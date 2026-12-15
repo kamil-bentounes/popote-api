@@ -750,6 +750,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
         # 0540 : les faits (`les_faits`, partagé par `household_fact` et `fact`) et les habitudes.
         for genre in (
             "unit_weight",
+            "ingredient_word",
             "step_duration",
             "aisle_order",
             "les_faits",
@@ -853,6 +854,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.avant_des_parts(uuid[])": set(),
     "private.note_les_parts(uuid, uuid[], jsonb)": set(),
     "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.lache_les_cases(uuid, uuid[], date)": set(),
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),

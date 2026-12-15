@@ -8038,7 +8038,7 @@
                 "type": "null"
               }
             ],
-            "description": "La part prévue ou mangée ; nul pour « autre chose ».",
+            "description": "La part prévue ou mangée ; nul pour autre chose qu'un plat du stock.",
             "title": "Portion Id"
           },
           "short_name": {
@@ -13384,6 +13384,54 @@
         "title": "IngredientResolution",
         "type": "object"
       },
+      "IngredientWord": {
+        "description": "« La crème, c'est celle-ci » : l'aliment que le foyer a choisi pour un mot de ses recettes.",
+        "properties": {
+          "food_id": {
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "food_name": {
+            "description": "Le nom du produit, tel que le foyer l'a écrit.",
+            "title": "Food Name",
+            "type": "string"
+          },
+          "genre": {
+            "const": "ingredient_word",
+            "title": "Genre",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "household",
+              "person"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "term": {
+            "description": "Le mot, sous sa forme comparable (sans accent ni majuscule).",
+            "title": "Term",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "genre",
+          "scope",
+          "term",
+          "food_id",
+          "food_name"
+        ],
+        "title": "IngredientWord",
+        "type": "object"
+      },
       "InspectionDemandee": {
         "additionalProperties": false,
         "description": "Le lien à lire, dans le corps : jamais dans l'adresse de la route (journaux d'accès).",
@@ -15913,7 +15961,7 @@
             "description": "L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu, ou s'il a pris la part prévue de la personne, dont le repas n'a plus de plat ; nul sinon."
           },
           "state": {
-            "description": "Lu sur la case de la personne, jamais sur une saisie. `away` : « pas là » ; `other_planned` : autre chose de prévu, comme « Resto ».",
+            "description": "Lu sur la case de la personne et la saisie qui l'a remplie. `eaten` : le plat prévu ; `other_noted` : autre chose, dont un plat du stock noté à la place du plat prévu ou sans rien de prévu (`dish` porte sa part). `away` : « pas là » ; `other_planned` : autre chose de prévu, comme « Resto ».",
             "enum": [
               "planned",
               "eaten",
@@ -27886,6 +27934,7 @@
           "genre": {
             "enum": [
               "unit_weight",
+              "ingredient_word",
               "step_duration",
               "aisle_order",
               "household_fact",
@@ -27974,6 +28023,7 @@
                   "fact": "#/components/schemas/PersonalFact",
                   "habit": "#/components/schemas/RememberedHabit",
                   "household_fact": "#/components/schemas/HouseholdFact",
+                  "ingredient_word": "#/components/schemas/IngredientWord",
                   "step_duration": "#/components/schemas/StepDurations",
                   "unit_weight": "#/components/schemas/popote_api__schemas__remembered__UnitWeight"
                 },
@@ -27982,6 +28032,9 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/popote_api__schemas__remembered__UnitWeight"
+                },
+                {
+                  "$ref": "#/components/schemas/IngredientWord"
                 },
                 {
                   "$ref": "#/components/schemas/StepDurations"
@@ -33070,6 +33123,7 @@
         "type": "object"
       },
       "TakeOutDone": {
+        "description": "`released_meals` : les repas prévus à la nouvelle date de la part, ou après, ne la portent plus.",
         "properties": {
           "dish": {
             "anyOf": [
@@ -33104,6 +33158,14 @@
             "title": "Outcome",
             "type": "string"
           },
+          "released_meals": {
+            "description": "Les repas prévus que le geste a vidés ; vide pour `already_done` (dit au premier envoi).",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Released Meals",
+            "type": "array"
+          },
           "undo_until": {
             "description": "« Annuler » est permis jusque-là, à l'heure de la base (l'écran ne l'offre que 6 s).",
             "format": "date-time",
@@ -33121,6 +33183,7 @@
           "undo_until",
           "dish",
           "week_patch",
+          "released_meals",
           "offers"
         ],
         "title": "TakeOutDone",
@@ -36081,7 +36144,7 @@
         "type": "object"
       },
       "popote_api__schemas__remembered__UnitWeight": {
-        "description": "« Un pot de yaourt, c'est 125 g » : le poids d'une pièce ou d'un contenant, appris des pesées.",
+        "description": "« Un pot de yaourt, c'est 125 g » : le poids d'une pièce ou d'un contenant, pesé ou dit.",
         "properties": {
           "food_id": {
             "format": "uuid",
@@ -71054,7 +71117,7 @@
     },
     "/api/v1/dishes/{dish_id}/take-outs": {
       "post": {
-        "description": "Des parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, chacune une fois), tout ou rien. Le même `id` renvoyé ne refait rien (`200`, `already_done`) ; « Annuler » le désigne jusqu'à `undo_until`. La réponse porte la fiche relue (`dish`, nulle si le plat n'a plus de part) et la semaine relue (`week_patch`). Un plat d'un autre foyer : `404`. Les parts passent au frigo, à manger d'ici demain ; chaque part sans repas reçoit un repas vide de demain à proposer (`offers`). `part_non_eligible` : `not_frozen`, `take_out_too_late`, `to_discard`, `eaten`, `discarded`.",
+        "description": "Des parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, chacune une fois), tout ou rien. Le même `id` renvoyé ne refait rien (`200`, `already_done`) ; « Annuler » le désigne jusqu'à `undo_until`. La réponse porte la fiche relue (`dish`, nulle si le plat n'a plus de part) et la semaine relue (`week_patch`). Un plat d'un autre foyer : `404`. Les parts passent au frigo, à manger d'ici demain ; un repas prévu plus tard les lâche (`released_meals`). Chaque part sans repas reçoit un repas vide de demain à proposer (`offers`). `part_non_eligible` : `not_frozen`, `take_out_too_late`, `to_discard`, `eaten`, `discarded`.",
         "operationId": "take_out_portions",
         "parameters": [
           {
