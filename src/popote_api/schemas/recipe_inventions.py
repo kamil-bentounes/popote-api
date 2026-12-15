@@ -41,9 +41,16 @@ class RecipeAdjustment(Entree):
     )
 
 
+class FoodToBuy(IngredientFood):
+    spoken_name: str = Field(
+        description="Le nom court avec son article, pour une phrase : « la courgette », « l'huile », « des "
+        "pâtes » ; sans article quand le premier mot n'est pas connu (une marque, un nom d'Open Food Facts)."
+    )
+
+
 class InventionResult(Sortie):
     draft_id: UUID = Field(description="La recette inventée, dans son brouillon : `GET /recipe-drafts/{id}`.")
-    to_buy: list[IngredientFood] = Field(
+    to_buy: list[FoodToBuy] = Field(
         description=(
             "Ce qu'il faut acheter, dans l'ordre de la recette : ce que la cuisine n'a pas, ou pas autant "
             "que la recette en demande (une quantité que le stock ne dit pas suffit) ; vide avec `fridge`."
