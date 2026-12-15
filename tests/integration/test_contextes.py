@@ -294,6 +294,31 @@ async def test_une_requete_annulee_cote_client_rend_une_connexion_propre(
         assert await curseur.fetchone() == (0,)
 
 
+async def test_une_annulation_tombee_sur_le_begin_ne_rend_pas_une_connexion_empoisonnee() -> None:
+    """L'annulation d'une requête précédente, transmise en retard par le pooler, peut couper le `BEGIN` de la
+    suivante (journaux de l'essai, 15/12). Avant psycopg 3.3.7, l'entrée ratée laissait la connexion compter
+    une transaction ouverte : rendue au pool, chaque emprunt suivant levait `AssertionError`, en 500."""
+    api = cree_pool(DSN_API, 1)
+    await api.open(wait=False)
+    base = Base(api, None)
+    try:
+        async with api.connection() as connexion:
+
+            def debut_annule() -> bytes:
+                del connexion._get_tx_start_command  # une fois : le `BEGIN` suivant redevient ordinaire
+                return b"select pg_cancel_backend(pg_backend_pid())"
+
+            connexion._get_tx_start_command = debut_annule  # type: ignore[method-assign]
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            async with base.personne(uuid4()):
+                pass
+        async with base.personne(uuid4()) as curseur:
+            await curseur.execute("select current_user as role")
+            assert await curseur.fetchone() == {"role": "authenticated"}
+    finally:
+        await api.close()
+
+
 async def test_les_set_local_posent_les_delais_meme_si_la_connexion_arrive_sans(fabrique: Fabrique) -> None:
     # Une connexion ouverte avec des délais nuls (options de démarrage, qui l'emportent sur le rôle) : seuls
     # les `set local` du contexte peuvent lui donner ceux du code.
