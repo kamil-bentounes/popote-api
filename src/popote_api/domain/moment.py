@@ -17,10 +17,15 @@ HEURE_FIN_DEJEUNER = 15
 SALUTATION_JOUR = (5, 18)
 
 Repas = Literal["lunch", "dinner"]
+# Ce qu'une saisie note : un repas, ou le reste de la journée (A-8), qui n'existe que pour noter.
+RepasSaisi = Literal[Repas, "rest"]
 Salutation = Literal["daytime", "evening"]
 
-# Le code du repas dans la base (`meal_slot.meal`) ; le miroir de `private.repas_de_la_base` (0232).
-REPAS_BASE: Final[Mapping[Repas, str]] = MappingProxyType({"lunch": "dejeuner", "dinner": "diner"})
+# Le code du repas dans la base (`meal_slot.meal`) ; le miroir de `private.repas_de_la_base` (0232), qui ne
+# connaît pas le reste de la journée : il se range en `collation` (0709).
+REPAS_BASE: Final[Mapping[RepasSaisi, str]] = MappingProxyType(
+    {"lunch": "dejeuner", "dinner": "diner", "rest": "collation"}
+)
 
 
 @dataclass(frozen=True)

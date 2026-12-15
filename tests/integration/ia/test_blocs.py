@@ -381,6 +381,21 @@ async def test_mon_propre_identifiant_vise_mon_repas(world: World) -> None:
     assert block["content"]["person_id"] is None
 
 
+async def test_le_reste_de_la_journee_se_valide_en_s_ajoutant_a_la_case_mangee_du_jour(world: World) -> None:
+    rest = lunch(world) | {"meal": "rest"}
+    for _ in range(2):
+        thread, block = await recap(world, TWO_YOGURTS, target=rest)
+        assert block["content"]["target"] == rest
+
+        response = await validate(world.sam, thread, block["id"], 1)
+
+        assert response.status_code == 200, response.text
+        entry = response.json()["meal_entry"]["entry"]
+        assert (entry["meal"], entry["kind"]) == ("rest", "addition")
+    assert slots(world) == [(world.sam.id, "collation", "mange")]
+    assert counts(world)["meal_extra"] == 2
+
+
 async def test_un_membre_hors_du_foyer_est_introuvable_et_aucun_tour_ne_s_ouvre(world: World) -> None:
     stranger = world.fabrique.personne(world.fabrique.foyer()).id
     world.answers(reply("Ne devrait pas répondre."))

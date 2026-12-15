@@ -2825,7 +2825,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -15383,7 +15384,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -16109,7 +16111,7 @@
       },
       "MealTarget": {
         "additionalProperties": false,
-        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu.",
+        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu (le reste de la journée n'en a\njamais).",
         "properties": {
           "day": {
             "format": "date",
@@ -16119,7 +16121,8 @@
           "meal": {
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -18215,9 +18218,11 @@
             "type": "array"
           },
           "meal": {
+            "description": "`rest` : le reste de la journée, qui ne prend que des lignes `food` et `free`, sans `part_fate` ; chaque saisie s'y ajoute (`addition`).",
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"
@@ -34768,9 +34773,11 @@
             "type": "string"
           },
           "meal": {
+            "description": "`rest` : le reste de la journée (le bloc « + Ajouter » du jour), qui n'a jamais de plat prévu.",
             "enum": [
               "lunch",
-              "dinner"
+              "dinner",
+              "rest"
             ],
             "title": "Meal",
             "type": "string"

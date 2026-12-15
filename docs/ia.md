@@ -595,6 +595,9 @@ repas avant la validation.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **Le reste de la journée** (0709, A-8) : l'écran du bloc « + Ajouter » envoie `target.meal = "rest"`. Le
+  récapitulatif s'y note sans plat prévu (« Voici le reste de ta journée »), et un goûter ou une collation n'y
+  sont pas renvoyés au déjeuner et au dîner : c'est leur place.
 - **Le repas de l'autre** (0708, « Rattraper pour Léa ») : `target.person_id` nomme l'autre membre du foyer
   dont l'écran montre le repas (hors du foyer : `404 introuvable`, sans ouvrir de tour). Le récapitulatif
   prend sa part prévue, porte son identifiant (`MealRecap.person_id`, gardé quand le repas change ou se

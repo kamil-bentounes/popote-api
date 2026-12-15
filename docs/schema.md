@@ -1138,6 +1138,18 @@ foyer, et un membre parti (`introuvable`) rend le bloc `a_recomposer` (`moment_c
 `resultat` porte ce membre (`person_id`). Compatible avec l'appli en ligne (même signature, une charge sans
 `person_id` se valide comme avant). Retour arrière : en tête de la migration.
 
+## Le reste de la journée se note (migration 0709, plan Semaine et Frigo A-8)
+
+Le bloc « reste de la journée » du détail d'un jour (0456) s'écrit : l'API reçoit `meal: "rest"`, rangé en
+`collation`. `private.ecrit_un_repas` n'y admet que des aliments et des lignes libres (un plat, une part ou un
+devenir : `cible_impossible`) ; chaque saisie est un ajout (`addition`) dans une case `mange` à 16 h (l'heure de la
+collation de l'ancienne appli, `private.moment_du_repas`), ou maintenant si 16 h n'est pas passée. Une case laissée
+`saute` ou `prevu` sans plat par l'ancienne appli devient `mange` ; `prevu` avec un plat, `repas_change`. La saisie
+garde l'état d'avant (`prev_state`, `slot_created`) : `annule_une_saisie` rend la case, une fois vide, à cet état
+(supprimée si la saisie l'avait posée). Les deux rendent `meal: "rest"`. `ia_valide_le_bloc` note un récapitulatif
+dont la cible est `rest`. Compatible avec l'appli en ligne (mêmes signatures, le midi et le soir inchangés). Retour
+arrière : en tête de la migration.
+
 ## Avancer en parlant (migration 0604, spec Budget § 9)
 
 Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,

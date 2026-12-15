@@ -14,7 +14,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from popote_api.domain.moment import Repas
+from popote_api.domain.moment import RepasSaisi
 from popote_api.ia.blocs import DatabaseBlocks, MealRecap, Modified
 from popote_api.ia.gabarits_reglage import SettingContent, recompose_setting, summarize
 from popote_api.ia.graphes.etat import MealTarget
@@ -25,10 +25,11 @@ MOMENT_CHANGED = "moment_change"
 
 
 async def planned_target(
-    finder: DatabaseFoodFinder, person: UUID, day: date, meal: Repas, *, eater: UUID
+    finder: DatabaseFoodFinder, person: UUID, day: date, meal: RepasSaisi, *, eater: UUID
 ) -> MealTarget:
-    """Le repas de `eater`, avec la part que le planning y prévoit aujourd'hui."""
-    portion = await finder.planned_portion(person, day, meal, eater=eater)
+    """Le repas de `eater`, avec la part que le planning y prévoit aujourd'hui ; le reste de la journée
+    n'en a jamais."""
+    portion = None if meal == "rest" else await finder.planned_portion(person, day, meal, eater=eater)
     return MealTarget(day=day, meal=meal, portion_id=portion)
 
 

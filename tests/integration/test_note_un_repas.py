@@ -819,3 +819,128 @@ async def test_sans_cle_d_idempotence_rien_n_est_note(repas: Repas) -> None:
 
     assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
     assert repas.saisies(repas.sam) == 0
+
+
+# --- Le reste de la journée (A-8) ------------------------------------------------------------------------
+# `rest` se range en `collation` : chaque saisie s'y ajoute (`addition`), dans une case mangée à 16 h (l'heure
+# de la collation de l'ancienne appli) ou maintenant, si 16 h n'est pas encore passée.
+
+
+def case_du_reste(repas: Repas, jour: date) -> list[tuple[str, datetime | None, int]]:
+    return [
+        (etat, mange_le, extras)
+        for etat, mange_le, extras in repas.fabrique.admin.execute(
+            "select s.state, s.eaten_at,"
+            " (select count(*) from public.meal_extra x where x.meal_slot_id = s.id)"
+            " from public.meal_slot s where s.user_profile_id = %s and s.day = %s and s.meal = 'collation'",
+            (repas.sam, jour),
+        ).fetchall()
+    ]
+
+
+async def test_le_reste_de_la_journee_s_ajoute_a_chaque_saisie_dans_une_case_mangee_a_16h(
+    repas: Repas,
+) -> None:
+    hier = repas.jour - timedelta(days=1)
+
+    premiere = await repas.note(repas.sam, saisie(hier, "rest", libre(label="Pomme", kcal=80)))
+    seconde = await repas.note(repas.sam, saisie(hier, "rest", libre(label="Biscuits", kcal=150)))
+
+    for reponse in (premiere, seconde):
+        assert reponse.status_code == 201, reponse.text
+        entree = reponse.json()["entry"]
+        assert (entree["kind"], entree["day"], entree["meal"]) == ("addition", hier.isoformat(), "rest")
+        assert reponse.json()["patch"]["outcome"] == "done"
+    assert case_du_reste(repas, hier) == [("mange", datetime.combine(hier, time(16), PARIS), 2)]
+    jour = await repas.client.get(
+        f"/api/v1/days/{hier.isoformat()}", headers=cookie(repas.fabrique.session(repas.sam))
+    )
+    lignes = jour.json()["blocks"]["rest"]["lines"]
+    assert [(ligne["label"], ligne["entry_id"]) for ligne in lignes] == [
+        ("Pomme", premiere.json()["entry"]["id"]),
+        ("Biscuits", seconde.json()["entry"]["id"]),
+    ]
+
+
+async def test_le_reste_d_aujourd_hui_compte_dans_la_journee_sans_noter_le_repas(repas: Repas) -> None:
+    repas.a(10)
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "rest", libre()))
+
+    assert reponse.status_code == 201, reponse.text
+    morceau = reponse.json()["patch"]
+    assert morceau["journey"]["energy"]["value"] == 950
+    assert morceau["meal_row"]["state"] == "nothing_planned"
+    [(etat, mange_le, extras)] = case_du_reste(repas, repas.jour)
+    # L'heure est celle de la base (B19) : 16 h, ou maintenant si 16 h n'est pas encore passée.
+    assert (etat, extras) == ("mange", 1)
+    assert mange_le is not None
+    assert mange_le <= datetime.combine(repas.jour, time(16), PARIS)
+
+
+async def test_le_reste_d_un_jour_saute_par_l_ancienne_appli_devient_mange(repas: Repas) -> None:
+    hier = repas.jour - timedelta(days=1)
+    repas.case("collation", "saute", None, jour=hier)
+
+    reponse = await repas.note(repas.sam, saisie(hier, "rest", libre()))
+
+    assert reponse.status_code == 201, reponse.text
+    assert case_du_reste(repas, hier) == [("mange", datetime.combine(hier, time(16), PARIS), 1)]
+
+
+async def test_le_reste_qui_porte_une_part_prevue_de_l_ancienne_appli_rend_409_sans_la_manger(
+    repas: Repas,
+) -> None:
+    hier = repas.jour - timedelta(days=1)
+    parts = repas.parts(LASAGNES, 1)
+    repas.case("collation", "prevu", parts[0], jour=hier)
+
+    reponse = await repas.note(repas.sam, saisie(hier, "rest", libre()))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "repas_change")
+    assert repas.etat(parts[0]) == "au_frais"
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_sam_note_le_reste_de_la_journee_de_lea(repas: Repas) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    corps = saisie(repas.jour - timedelta(days=2), "rest", libre())
+
+    reponse = await repas.note(repas.sam, corps, pour=lea)
+
+    assert reponse.status_code == 201, reponse.text
+    assert reponse.json()["entry"]["meal"] == "rest"
+    assert repas.fabrique.admin.execute(
+        "select person_id, noted_by, meal, kind from public.meal_entry where id = %s", (corps["id"],)
+    ).fetchall() == [(lea, repas.sam, "collation", "addition")]
+
+
+@pytest.mark.parametrize("decalage", [1, -8], ids=["demain", "il y a 8 jours"])
+async def test_le_reste_hors_de_la_semaine_passee_est_impossible(repas: Repas, decalage: int) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour + timedelta(days=decalage), "rest", libre()))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "cible_impossible")
+    assert repas.saisies(repas.sam) == 0
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        lambda jour, portion: saisie(jour, "rest", plat_prevu(portion)),
+        lambda jour, portion: saisie(jour, "rest", plat_du_stock(LASAGNES)),
+        lambda jour, portion: saisie(jour, "rest", part_choisie(portion, 1)),
+        lambda jour, portion: saisie(jour, "rest", libre()) | {"part_fate": "fridge"},
+    ],
+    ids=["plat prevu", "plat du stock", "part choisie", "devenir"],
+)
+async def test_le_reste_de_la_journee_ne_prend_ni_plat_ni_part_ni_devenir(
+    repas: Repas, corps: Callable[[date, UUID], dict[str, Any]]
+) -> None:
+    parts = repas.parts(LASAGNES, 1)
+
+    reponse = await repas.note(repas.sam, corps(repas.jour, parts[0]))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert reponse.json()["errors"], "refusé par la route, avant la base"
+    assert repas.etat(parts[0]) == "au_frais"
+    assert repas.saisies(repas.sam) == 0

@@ -77,11 +77,11 @@ class Foyer:
         en_tetes = cookie(self.fabrique.session(personne)) | ECRITURE
         return en_tetes if cle is None else en_tetes | {"Idempotency-Key": f'"{cle}"'}
 
-    async def note(self, personne: UUID, *items: dict[str, Any]) -> dict[str, Any]:
-        """Note le dîner d'aujourd'hui par la route, et rend la saisie."""
+    async def note(self, personne: UUID, *items: dict[str, Any], meal: str = "dinner") -> dict[str, Any]:
+        """Note le dîner d'aujourd'hui (ou `meal`) par la route, et rend la saisie."""
         reponse = await self.client.post(
             ENTREES,
-            json={"id": str(uuid4()), "day": self.jour.isoformat(), "meal": "dinner", "items": list(items)},
+            json={"id": str(uuid4()), "day": self.jour.isoformat(), "meal": meal, "items": list(items)},
             headers=self._en_tetes(personne, str(uuid4())),
         )
         assert reponse.status_code == 201, reponse.text
@@ -413,3 +413,44 @@ async def test_sans_cle_d_idempotence_rien_n_est_annule(foyer: Foyer) -> None:
 
     assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
     assert foyer.saisie(kebab) == (1, False, None)
+
+
+def reste_de(foyer: Foyer) -> tuple[str, bool] | None:
+    """L'état de la case du reste de la journée de Sam, et si elle a une heure ; `None` sans case."""
+    ligne = foyer.fabrique.admin.execute(
+        "select state, eaten_at is not null from public.meal_slot"
+        " where user_profile_id = %s and day = %s and meal = 'collation'",
+        (foyer.sam, foyer.jour),
+    ).fetchone()
+    return None if ligne is None else (str(ligne[0]), bool(ligne[1]))
+
+
+async def test_le_reste_de_la_journee_s_annule_et_sa_case_s_en_va_avec_la_derniere_saisie(
+    foyer: Foyer,
+) -> None:
+    pomme = await foyer.note(foyer.sam, KEBAB | {"label": "Pomme", "kcal": 80}, meal="rest")
+    biscuits = await foyer.note(foyer.sam, DESSERT, meal="rest")
+
+    derniere = await foyer.annule(foyer.sam, biscuits)
+
+    assert derniere.status_code == 200, derniere.text
+    assert (derniere.json()["entry"]["meal"], derniere.json()["entry"]["kind"]) == ("rest", "addition")
+    assert reste_de(foyer) == ("mange", True)
+    premiere = await foyer.annule(foyer.sam, pomme)
+    assert premiere.status_code == 200, premiere.text
+    assert reste_de(foyer) is None
+
+
+async def test_le_reste_annule_rend_a_l_ancienne_appli_sa_case_sautee(foyer: Foyer) -> None:
+    foyer.fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state)"
+        " values (%s, %s, %s, 'collation', 'saute')",
+        (foyer.foyer, foyer.sam, foyer.jour),
+    )
+    pomme = await foyer.note(foyer.sam, KEBAB, meal="rest")
+    assert reste_de(foyer) == ("mange", True)
+
+    reponse = await foyer.annule(foyer.sam, pomme)
+
+    assert reponse.status_code == 200, reponse.text
+    assert reste_de(foyer) == ("saute", False)
