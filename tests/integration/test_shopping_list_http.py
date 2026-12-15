@@ -219,7 +219,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home_unknown": False,
                         "checked_by": str(lea.person),
                         "added_by": None,
-                        "needs": [{"session_id": str(session), "amount": 2.0, "unit": "piece"}],
+                        "needs": [],
                         "for": for_risotto,
                         "recurring": False,
                         "last_price_age_days": None,
@@ -1945,6 +1945,29 @@ async def test_sam_has_the_rest_already_and_the_session_is_ready(
     assert finished.json() == {"state": "ready", "blocking": []}
     after = (await application.get(URL, headers=sam.headers)).json()
     assert {f"food:{spinach}", f"food:{nutmeg}"} <= {line["line_key"] for line in after["at_home"]}
+
+
+async def test_what_sam_will_come_back_for_no_longer_waits_for_a_finished_session(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, spinach, nutmeg = _lasagna(fabrique, shop, sam)
+    _, later = shop.menu(sam.household, "Riz au lait", {nutmeg: (1, "g")})
+    kept = await application.post(
+        _completions_url(session), json={"mode": "keep_them"}, headers=sam.headers | _once()
+    )
+    blocked = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    had = await application.post(
+        _completions_url(session), json={"mode": "have_them"}, headers=sam.headers | _once()
+    )
+    after = _lines((await application.get(URL, headers=sam.headers)).json())
+
+    assert kept.json()["blocking"] == [f"food:{spinach}"], kept.text
+    assert [need["session_id"] for need in blocked[f"food:{spinach}"][1]["needs"]] == [str(session)]
+    assert had.json() == {"state": "ready", "blocking": []}, had.text
+    assert after[f"food:{nutmeg}"][1]["state"] == "to_resume"
+    assert after[f"food:{nutmeg}"][1]["needs"] == [{"session_id": str(later), "amount": 1.0, "unit": "g"}]
 
 
 async def test_finishing_a_session_out_of_reach_is_404_or_409(

@@ -31065,6 +31065,7 @@
             "type": "string"
           },
           "needs": {
+            "description": "Les sessions que la ligne retient encore ; une session qu'elle couvre déjà (cochée, au placard, « Je les ai déjà », « Je repasserai ») n'y est plus.",
             "items": {
               "$ref": "#/components/schemas/SessionNeed"
             },
