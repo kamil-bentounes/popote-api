@@ -1254,6 +1254,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.temps_pour_toi(uuid)": set(),
     # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
     "private.temps_en_tout(uuid)": set(),
+    # 0770 : les ingrédients cherchables de la liste, que le déclencheur de la recette recalcule.
+    "private.ingredients_comparables(uuid)": set(),
+    "private.tg_recette_ingredients_comparables()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
