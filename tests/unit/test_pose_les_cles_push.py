@@ -21,8 +21,11 @@ import pose_les_cles_push as pose
 API = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 JETABLE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 ESPACE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+PROD = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+ESPACE_PROD = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 DOMAINE = "popoteessai-api.functions.fnc.fr-par.scw.cloud"
 PUBLIC = "essai.popote.example"
+PUBLIC_PROD = "popote.example"
 CLE_SCALEWAY = "scw-cle-secrete-de-test"
 AUTRE_SECRET = "valeur-d-un-autre-secret"
 
@@ -30,6 +33,7 @@ AUTRE_SECRET = "valeur-d-un-autre-secret"
 @dataclass
 class Conteneur:
     nom: str
+    espace: str = ESPACE
     variables: dict[str, str] = field(default_factory=dict)
     secrets: dict[str, str] = field(default_factory=dict)
     statuts: list[str] = field(default_factory=lambda: ["ready"])
@@ -39,7 +43,7 @@ class Conteneur:
         return {
             "id": identifiant,
             "name": self.nom,
-            "namespace_id": ESPACE,
+            "namespace_id": self.espace,
             "status": statut,
             "domain_name": DOMAINE,
             "environment_variables": self.variables,
@@ -52,8 +56,14 @@ class Conteneur:
 
 @dataclass
 class FauxScaleway:
-    """Les conteneurs du projet, et chaque requête reçue (hôte, méthode, chemin, corps)."""
+    """Les espaces de noms et conteneurs du projet, et chaque requête reçue (hôte, méthode, chemin, corps).
 
+    L'essai et la prod ont chacun leur conteneur `api`, dans le même projet.
+    """
+
+    espaces: dict[str, str] = field(
+        default_factory=lambda: {"popote-essai": ESPACE, "popote-prod": ESPACE_PROD}
+    )
     conteneurs: dict[str, Conteneur] = field(default_factory=dict)
     patch_remplace_les_secrets: bool = False
     patch_abime_un_secret: bool = False
@@ -70,28 +80,42 @@ class FauxScaleway:
             variables={"POPOTE_ENV": "essai", "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC}/", "AUTRE": "v"},
             secrets={"POPOTE_INTERNAL_SECRET": AUTRE_SECRET},
         )
+        self.conteneurs[PROD] = Conteneur(
+            "api",
+            espace=ESPACE_PROD,
+            variables={"POPOTE_ENV": "prod", "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC_PROD}"},
+            secrets={"POPOTE_INTERNAL_SECRET": AUTRE_SECRET},
+        )
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
         self.requetes.append((requete.url.host, requete.method, requete.url.path, corps))
-        if requete.url.host == PUBLIC:
+        if requete.url.host in (PUBLIC, PUBLIC_PROD):
             self.entetes_de_sante.append(requete.headers)
             return httpx.Response(self.sante if requete.url.path == "/api/healthz" else 404)
         if requete.url.host == DOMAINE:
             # Sans l'en-tête du relais, l'API répond 404 à tout appel direct.
             return httpx.Response(404)
+        if requete.url.path == "/containers/v1beta1/regions/fr-par/namespaces":
+            nom = requete.url.params["name"]
+            trouves = [{"id": i, "name": n} for n, i in self.espaces.items() if n == nom]
+            return httpx.Response(200, json={"namespaces": trouves})
         chemin = requete.url.path.removeprefix("/containers/v1beta1/regions/fr-par/containers")
         identifiant, _, action = chemin.strip("/").partition("/")
         match requete.method, identifiant, action:
             case "GET", "", "":
-                nom = requete.url.params["name"]
-                trouves = [c.vu(i) for i, c in self.conteneurs.items() if c.nom == nom]
+                nom, espace = requete.url.params["name"], requete.url.params.get("namespace_id")
+                trouves = [
+                    c.vu(i) for i, c in self.conteneurs.items() if c.nom == nom and espace in (None, c.espace)
+                ]
                 return httpx.Response(200, json={"containers": trouves})
             case "POST", "", "":
-                if any(c.nom == corps["name"] for c in self.conteneurs.values()):
+                espace = corps["namespace_id"]
+                if any(c.nom == corps["name"] and c.espace == espace for c in self.conteneurs.values()):
                     return httpx.Response(409, json={})
                 self.conteneurs[JETABLE] = Conteneur(
                     corps["name"],
+                    espace=espace,
                     secrets={s["key"]: s["value"] for s in corps["secret_environment_variables"]},
                     statuts=list(self.statuts_du_jetable),
                 )
@@ -106,7 +130,7 @@ class FauxScaleway:
         return httpx.Response(404, json={})
 
     def patch(self, identifiant: str, corps: dict[str, Any]) -> httpx.Response:
-        if identifiant == API and self.patch_api_refuse:
+        if identifiant != JETABLE and self.patch_api_refuse:
             return httpx.Response(500, json={})
         conteneur = self.conteneurs[identifiant]
         if conteneur.statuts[0] in ("pending", "creating", "deploying"):
@@ -115,10 +139,10 @@ class FauxScaleway:
         conteneur.secrets = recus if self.patch_remplace_les_secrets else conteneur.secrets | recus
         if "environment_variables" in corps:
             conteneur.variables = corps["environment_variables"]
-        if identifiant == API and self.patch_abime_un_secret:
+        if identifiant != JETABLE and self.patch_abime_un_secret:
             conteneur.secrets["POPOTE_INTERNAL_SECRET"] = "autre"
         reponse = conteneur.vu(identifiant)
-        if identifiant == API:
+        if identifiant != JETABLE:
             # Le `PATCH` redéploie : chaque lecture suivante rend le statut suivant.
             conteneur.statuts = list(self.statuts_apres_deploiement)
             reponse["status"] = conteneur.statuts[0]
@@ -128,9 +152,13 @@ class FauxScaleway:
     def api(self) -> Conteneur:
         return self.conteneurs[API]
 
+    @property
+    def prod(self) -> Conteneur:
+        return self.conteneurs[PROD]
+
     def ecritures(self) -> list[tuple[str, str]]:
         """(méthode, conteneur visé) de chaque requête qui écrit, dans l'ordre."""
-        cibles = {API: "api", JETABLE: "jetable"}
+        cibles = {API: "api", PROD: "prod", JETABLE: "jetable"}
         ecrites = []
         for hote, methode, chemin, _ in self.requetes:
             if hote == "api.scaleway.com" and methode != "GET":
@@ -141,6 +169,9 @@ class FauxScaleway:
     def corps_poses_sur_l_api(self) -> list[dict[str, Any]]:
         return [c for _, m, chemin, c in self.requetes if m == "PATCH" and chemin.endswith(API)]
 
+    def creation_du_jetable(self) -> dict[str, Any]:
+        return next(c for _, m, chemin, c in self.requetes if m == "POST" and chemin.endswith("s"))
+
 
 @dataclass
 class Banc:
@@ -148,7 +179,9 @@ class Banc:
     capture: pytest.CaptureFixture[str]
     attentes: list[float] = field(default_factory=list)
 
-    def lance(self, *arguments: str, environnement: dict[str, str] | None = None) -> int:
+    def lance(
+        self, *arguments: str, cible: str = "essai", environnement: dict[str, str] | None = None
+    ) -> int:
         poste = pose.Poste(
             environnement={"SCW_SECRET_KEY": CLE_SCALEWAY, "SCW_DEFAULT_PROJECT_ID": "projet"}
             if environnement is None
@@ -156,7 +189,7 @@ class Banc:
             transport=httpx.MockTransport(self.scaleway),
             attend=self.attentes.append,
         )
-        return pose.lance(arguments, poste)
+        return pose.lance(["--cible", cible, *arguments], poste)
 
     def sortie(self) -> str:
         lu = self.capture.readouterr()
@@ -174,8 +207,9 @@ def poser_des_cles(banc: Banc) -> None:
     banc.scaleway.api.variables[pose.SUJET] = pose.SUJET_DE_POPOTE
 
 
-def test_a_blanc_ne_fait_que_lire(banc: Banc) -> None:
-    assert banc.lance("--a-blanc") == 0
+@pytest.mark.parametrize("cible", ["essai", "prod"])
+def test_a_blanc_ne_fait_que_lire(banc: Banc, cible: str) -> None:
+    assert banc.lance("--a-blanc", cible=cible) == 0
     assert banc.scaleway.ecritures() == []
     assert {hote for hote, *_ in banc.scaleway.requetes} == {"api.scaleway.com"}
     sortie = banc.sortie()
@@ -254,10 +288,51 @@ def test_tourne_suppose_des_cles_posees(banc: Banc) -> None:
     assert banc.scaleway.ecritures() == []
 
 
-def test_un_conteneur_qui_n_est_pas_celui_de_l_essai_est_refuse(banc: Banc) -> None:
-    banc.scaleway.api.variables["POPOTE_ENV"] = "prod"
-    assert banc.lance() == 2
+def test_la_prod_se_pose_dans_son_conteneur_sans_toucher_a_l_essai(banc: Banc) -> None:
+    essai_avant = (dict(banc.scaleway.api.variables), dict(banc.scaleway.api.secrets))
+    assert banc.lance(cible="prod") == 0
+    assert banc.scaleway.ecritures() == [
+        ("POST", "projet"),
+        ("PATCH", "jetable"),
+        ("DELETE", "jetable"),
+        ("PATCH", "prod"),
+    ]
+    assert banc.scaleway.creation_du_jetable()["namespace_id"] == ESPACE_PROD
+    prod = banc.scaleway.prod
+    assert set(prod.secrets) == {"POPOTE_INTERNAL_SECRET", pose.PRIVEE}
+    assert prod.variables[pose.SUJET] == pose.SUJET_DE_POPOTE
+    assert (banc.scaleway.api.variables, banc.scaleway.api.secrets) == essai_avant
+    assert banc.scaleway.requetes[-1][:3] == (PUBLIC_PROD, "GET", "/api/healthz")
+
+
+def test_l_espace_de_noms_de_la_cible_doit_exister(banc: Banc) -> None:
+    del banc.scaleway.espaces["popote-prod"]
+    assert banc.lance("--a-blanc", cible="prod") == 2
     assert banc.scaleway.ecritures() == []
+    assert "popote-prod" in banc.sortie()
+
+
+@pytest.mark.parametrize(("cible", "lu"), [("essai", "prod"), ("prod", "essai"), ("prod", None)])
+def test_un_conteneur_dont_l_environnement_n_est_pas_la_cible_est_refuse(
+    banc: Banc, cible: str, lu: str | None
+) -> None:
+    conteneur = banc.scaleway.api if cible == "essai" else banc.scaleway.prod
+    del conteneur.variables["POPOTE_ENV"]
+    if lu is not None:
+        conteneur.variables["POPOTE_ENV"] = lu
+    assert banc.lance(cible=cible) == 2
+    assert banc.scaleway.ecritures() == []
+
+
+@pytest.mark.parametrize("arguments", [[], ["--a-blanc"], ["--cible", "staging"]])
+def test_la_cible_est_exigee(banc: Banc, arguments: list[str]) -> None:
+    poste = pose.Poste(
+        environnement={"SCW_SECRET_KEY": CLE_SCALEWAY, "SCW_DEFAULT_PROJECT_ID": "projet"},
+        transport=httpx.MockTransport(banc.scaleway),
+    )
+    with pytest.raises(SystemExit):
+        pose.lance(arguments, poste)
+    assert banc.scaleway.requetes == []
 
 
 def test_les_variables_scaleway_sont_exigees(banc: Banc) -> None:
@@ -273,7 +348,7 @@ def test_l_epreuve_precede_toute_ecriture_sur_l_api(banc: Banc) -> None:
         ("DELETE", "jetable"),
         ("PATCH", "api"),
     ]
-    creation = next(c for _, m, chemin, c in banc.scaleway.requetes if m == "POST" and chemin.endswith("s"))
+    creation = banc.scaleway.creation_du_jetable()
     assert creation["name"] == "popote-jetable-vapid"
     assert creation["namespace_id"] == ESPACE
     assert creation["privacy"] == "private"

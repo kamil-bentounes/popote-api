@@ -14,6 +14,9 @@ from banque_essai import AccesError, EcartError
 SCALEWAY = "https://api.scaleway.com"
 REGION = "fr-par"
 NOM_DU_CONTENEUR = "api"
+# L'essai et la prod ont chacun leur conteneur `api`, dans le même projet : l'espace de noms les distingue.
+ESPACE_DE_LA_CIBLE = {"essai": "popote-essai", "prod": "popote-prod"}
+ESPACES = f"/containers/v1beta1/regions/{REGION}/namespaces"
 CONTENEURS = f"/containers/v1beta1/regions/{REGION}/containers"
 INTERVALLE_S = 10.0
 TENTATIVES = 60  # dix minutes
@@ -45,11 +48,21 @@ class Scaleway:
             contenu = {}
         return reponse.status_code, contenu if isinstance(contenu, dict) else {}
 
-    def conteneur(self, projet: str) -> dict[str, Any]:
-        statut, liste = self.appelle("GET", f"{CONTENEURS}?project_id={projet}&name={NOM_DU_CONTENEUR}")
+    def conteneur(self, projet: str, cible: str) -> dict[str, Any]:
+        """Le conteneur `api` de l'espace de noms de la cible ; refuse s'il n'y en a pas exactement un."""
+        nom_de_l_espace = ESPACE_DE_LA_CIBLE[cible]
+        statut, liste = self.appelle("GET", f"{ESPACES}?project_id={projet}&name={nom_de_l_espace}")
+        espaces = [e for e in liste.get("namespaces", []) if e.get("name") == nom_de_l_espace]
+        if statut != 200 or len(espaces) != 1:
+            raise AccesError(f"espace de noms « {nom_de_l_espace} » introuvable (HTTP {statut})")
+        statut, liste = self.appelle(
+            "GET", f"{CONTENEURS}?namespace_id={espaces[0]['id']}&name={NOM_DU_CONTENEUR}"
+        )
         trouves = [c for c in liste.get("containers", []) if c.get("name") == NOM_DU_CONTENEUR]
         if statut != 200 or len(trouves) != 1:
-            raise AccesError(f"conteneur « {NOM_DU_CONTENEUR} » introuvable (HTTP {statut})")
+            raise AccesError(
+                f"conteneur « {NOM_DU_CONTENEUR} » introuvable dans « {nom_de_l_espace} » (HTTP {statut})"
+            )
         premier: dict[str, Any] = trouves[0]
         return premier
 

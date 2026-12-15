@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Pose les clés VAPID dans le conteneur de l'essai (plan push, N8) : un geste du propriétaire.
+"""Pose les clés VAPID dans le conteneur de l'essai ou de la prod (plan push, N8) : un geste du propriétaire.
 
 Ce que le script fait, dans l'ordre :
-1. trouve le conteneur `api` du projet de l'essai et le refuse si `POPOTE_ENV` n'y vaut pas `essai` : la prod
-   est un autre geste, au jour J, avec ses propres variables ;
+1. trouve le conteneur `api` de l'espace de noms de la cible (`--cible essai` : `popote-essai`,
+   `--cible prod` : `popote-prod`) et le refuse si `POPOTE_ENV` n'y vaut pas la cible ;
 2. éprouve le `PATCH` des secrets sur un conteneur jetable (`popote-jetable-vapid`, privé, sans instance) :
    deux secrets factices, un troisième en `PATCH` une fois sa création finie (avant, Scaleway répond 409),
    relecture. Si le `PATCH` remplaçait la collection au lieu de la compléter, poser la clé effacerait les
-   autres secrets de l'essai, et leurs valeurs ne se relisent pas : le script s'arrête alors sans écrire sur
-   l'essai. Le jetable est effacé dans tous les cas ;
+   autres secrets du conteneur, et leurs valeurs ne se relisent pas : le script s'arrête alors sans écrire sur
+   la cible. Le jetable, créé dans l'espace de noms de la cible, est effacé dans tous les cas ;
 3. génère en mémoire une paire P-256 : la privée (32 octets) va en secret `POPOTE_VAPID_PRIVATE_KEY`, la
    publique (65 octets) et le sujet en variables, avec toutes les variables déjà là (le `PATCH` remplace la
    carte des variables) ; puis relit : les autres secrets et variables n'ont pas bougé ;
 4. attend la fin du redéploiement que le `PATCH` déclenche, puis lit `GET /api/healthz` à l'adresse publique
    (`POPOTE_PUBLIC_BASE_URL` ; l'adresse du conteneur répond 404 sans l'en-tête du relais) : l'API démarre
-   avec ces clés (elle refuse de démarrer sur une paire incohérente).
+   avec ces clés (elle refuse de démarrer sur une paire incohérente). Tant que le front de la prod ne sert pas
+   son adresse publique, cette lecture échoue après la pose (sortie 1) : la santé se lit alors à la mise en
+   service.
 Il ne teste pas l'envoi d'une notification : l'API exige une session (preuve de bout en bout : N14).
 
 `--a-blanc` ne fait que lire. `--epreuve` ne joue que l'étape 2. `--tourne` remplace des clés déjà posées :
@@ -37,7 +39,14 @@ import httpx
 from banque_essai import AccesError, EcartError, EssaiError
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid02, b64urlencode
-from scaleway import CONTENEURS, INTERVALLE_S, TENTATIVES, Scaleway, attends_le_redeploiement
+from scaleway import (
+    CONTENEURS,
+    ESPACE_DE_LA_CIBLE,
+    INTERVALLE_S,
+    TENTATIVES,
+    Scaleway,
+    attends_le_redeploiement,
+)
 
 PRIVEE = "POPOTE_VAPID_PRIVATE_KEY"
 PUBLIQUE = "POPOTE_VAPID_PUBLIC_KEY"
@@ -121,7 +130,7 @@ def eprouve_le_patch_des_secrets(
     gardes = all(nom in avant and apres.get(nom) == avant[nom] for nom in factices)
     if not gardes or troisieme["key"] not in apres:
         raise EcartError(
-            "le PATCH remplace les secrets au lieu de les compléter : rien n'est écrit sur l'essai"
+            "le PATCH remplace les secrets au lieu de les compléter : rien n'est écrit sur la cible"
         )
     sortie("Épreuve : le PATCH fusionne les secrets (deux factices gardés, le troisième ajouté).")
 
@@ -138,7 +147,8 @@ def _efface_le_jetable(scaleway: Scaleway, jetable: str, sortie: Callable[[str],
 
 
 def lis_les_arguments(argv: Sequence[str]) -> argparse.Namespace:
-    analyseur = argparse.ArgumentParser(description="Pose les clés VAPID dans le conteneur de l'essai.")
+    analyseur = argparse.ArgumentParser(description="Pose les clés VAPID dans le conteneur de l'API.")
+    analyseur.add_argument("--cible", required=True, choices=tuple(ESPACE_DE_LA_CIBLE))
     analyseur.add_argument("--a-blanc", action="store_true", help="ne fait que lire")
     analyseur.add_argument("--tourne", action="store_true", help="remplace des clés déjà posées")
     analyseur.add_argument("--epreuve", action="store_true", help="seulement l'épreuve du PATCH")
@@ -156,10 +166,10 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
     except KeyError:
         raise AccesError("SCW_SECRET_KEY et SCW_DEFAULT_PROJECT_ID sont attendus (lanceur .sh)") from None
     scaleway = Scaleway(cle_scaleway, poste.transport)
-    api = scaleway.conteneur(projet)
+    api = scaleway.conteneur(projet, arguments.cible)
     variables, secrets_avant = scaleway.etat(api["id"])
-    if variables.get("POPOTE_ENV") != "essai":
-        raise AccesError("le conteneur trouvé n'est pas celui de l'essai : rien n'est fait")
+    if variables.get("POPOTE_ENV") != arguments.cible:
+        raise AccesError("le conteneur trouvé n'est pas celui de la cible demandée : rien n'est fait")
     if arguments.epreuve:
         eprouve_le_patch_des_secrets(scaleway, api["namespace_id"], sortie, poste.attend)
         return
@@ -200,7 +210,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
     privee_posee = PRIVEE in secrets_apres and secrets_apres[PRIVEE] != secrets_avant.get(PRIVEE)
     if abimes or not privee_posee or variables_apres != attendues:
         raise EcartError(
-            "le conteneur n'est pas dans l'état attendu : préviens-moi tout de suite, l'essai en dépend"
+            "le conteneur n'est pas dans l'état attendu : préviens-moi tout de suite, l'API en dépend"
         )
     sortie(f"Clés posées (clé publique : {publique[:8]}…) ; redéploiement…")
     attends_le_redeploiement(scaleway, api["id"], vu, poste.attend, poste.transport)

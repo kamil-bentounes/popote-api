@@ -1,0 +1,57 @@
+name: Réveil de la prod
+# Le remplaçant de `reveil.yml` de l'ancien dépôt (docs/exploitation.md, « J+2, la fermeture ») : il ne fait rien tant
+# que la variable `PROD_ACTIVE` de l'environnement `prod` ne vaut pas `oui`.
+on:
+  schedule:
+    - cron: "53 6 * * *" # chaque jour à 06:53 UTC, hors des heures rondes
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: reveil-prod
+  cancel-in-progress: false
+jobs:
+  reveil:
+    # Un échec fait échouer le run : GitHub prévient par mail.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: prod # porte les variables PROD_ACTIVE, PROD_SUPABASE_URL et PROD_SUPABASE_PUBLISHABLE_KEY
+    permissions: {}
+    env:
+      PROD_SUPABASE_URL: ${{ vars.PROD_SUPABASE_URL }}
+      # Clé publiable du projet de prod : publique par conception (elle part dans le bundle du front).
+      PROD_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PROD_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      # Un `if` de job ne voit pas les variables d'un environnement : la porte est la première étape du job.
+      - name: Ouvrir la porte de la prod
+        id: porte
+        env:
+          PROD_ACTIVE: ${{ vars.PROD_ACTIVE }}
+        run: |
+          set -euo pipefail
+          if [ "$PROD_ACTIVE" = oui ]; then
+            echo "ouverte=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::la prod n'est pas en service (PROD_ACTIVE de l'environnement prod ne vaut pas oui) : rien n'est lancé."
+            echo "ouverte=non" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Réveiller l'API par le relais
+        if: steps.porte.outputs.ouverte == 'oui'
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail-with-body --max-time 60 \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            https://notre-popote.fr/api/readyz
+          echo
+      - name: Réveiller le projet Supabase
+        if: steps.porte.outputs.ouverte == 'oui'
+        run: |
+          set -euo pipefail
+          if [ -z "$PROD_SUPABASE_URL" ] || [ -z "$PROD_SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::PROD_SUPABASE_URL ou PROD_SUPABASE_PUBLISHABLE_KEY manque dans l'environnement prod."
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body --max-time 60 \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            --header "apikey: $PROD_SUPABASE_PUBLISHABLE_KEY" \
+            "$PROD_SUPABASE_URL/auth/v1/health"
+          echo

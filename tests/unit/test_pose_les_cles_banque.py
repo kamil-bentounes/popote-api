@@ -20,6 +20,10 @@ import pose_les_cles_banque as pose
 
 APPLICATION = "00000000-0000-4000-8000-000000000001"
 CONTENEUR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+ESPACES = {
+    "popote-essai": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "popote-prod": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+}
 CLE_SCALEWAY = "scw-cle-secrete-de-test"
 AUTRE_SECRET = "valeur-d-un-autre-secret"
 PUBLIC = "essai.popote.example"
@@ -27,7 +31,10 @@ PUBLIC = "essai.popote.example"
 
 @dataclass
 class FauxServeurs:
+    """Le conteneur visé vit dans `espace` ; le projet a un autre conteneur `api`, dans l'autre espace."""
+
     env: str = "essai"
+    espace: str = "popote-essai"
     application_active: bool = True
     application_env: str = "PRODUCTION"
     patch_abime_un_secret: bool = False
@@ -58,8 +65,16 @@ class FauxServeurs:
                 json={"active": self.application_active, "environment": self.application_env},
             )
         chemin = requete.url.path
+        if chemin.endswith("/namespaces") and requete.method == "GET":
+            nom = requete.url.params["name"]
+            return httpx.Response(200, json={"namespaces": [{"id": ESPACES[nom], "name": nom}]})
         if chemin.endswith("/containers") and requete.method == "GET":
-            return httpx.Response(200, json={"containers": [{"id": CONTENEUR, "name": "api"}]})
+            espace = requete.url.params.get("namespace_id")
+            if espace is None:
+                autre = {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "api"}
+                return httpx.Response(200, json={"containers": [{"id": CONTENEUR, "name": "api"}, autre]})
+            trouves = [{"id": CONTENEUR, "name": "api"}] if espace == ESPACES[self.espace] else []
+            return httpx.Response(200, json={"containers": trouves})
         if chemin.endswith(CONTENEUR) and requete.method == "GET":
             return httpx.Response(200, json=self.conteneur())
         if chemin.endswith(CONTENEUR) and requete.method == "PATCH":
@@ -174,6 +189,16 @@ def test_un_conteneur_d_un_autre_environnement_est_refuse_avant_tout(banc: Banc)
     assert banc.lance("--cible", "essai", "--application", "production") == 2
     assert ecritures(banc) == []
     assert banc.copies == []
+
+
+@pytest.mark.parametrize(("cible", "attendu"), [("prod", 0), ("essai", 2)])
+def test_le_conteneur_se_cherche_dans_l_espace_de_noms_de_la_cible(
+    banc: Banc, cible: str, attendu: int
+) -> None:
+    banc.serveurs.espace = "popote-prod"
+    banc.serveurs.variables["POPOTE_ENV"] = "prod"
+    assert banc.lance("--cible", cible, "--application", "production", "--a-blanc") == attendu
+    assert ecritures(banc) == []
 
 
 def test_un_secret_du_conteneur_qui_change_fait_echouer_le_script(banc: Banc) -> None:

@@ -54,7 +54,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from scaleway import CONTENEURS, Scaleway, attends_le_redeploiement
+from scaleway import CONTENEURS, ESPACE_DE_LA_CIBLE, Scaleway, attends_le_redeploiement
 
 from popote_api.infra.jwt_banque import CleRefusee, SignataireBanque
 
@@ -115,7 +115,7 @@ def cle_enregistree(chemin: Path) -> bytes:
 
 def lis_les_arguments(argv: Sequence[str]) -> argparse.Namespace:
     analyseur = argparse.ArgumentParser(description="Pose les clés de la banque dans le conteneur de l'API.")
-    analyseur.add_argument("--cible", required=True, choices=("essai", "prod"))
+    analyseur.add_argument("--cible", required=True, choices=tuple(ESPACE_DE_LA_CIBLE))
     analyseur.add_argument("--application", required=True, choices=tuple(ENVIRONNEMENT_DE_L_APPLICATION))
     analyseur.add_argument("--a-blanc", action="store_true")
     analyseur.add_argument("--tourne", action="store_true", help="remplace seulement la clé privée")
@@ -133,7 +133,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
     except KeyError:
         raise AccesError("SCW_SECRET_KEY et SCW_DEFAULT_PROJECT_ID sont attendus (lanceur .sh)") from None
     scaleway = Scaleway(cle_scaleway, poste.transport)
-    conteneur = scaleway.conteneur(projet)["id"]
+    conteneur = scaleway.conteneur(projet, arguments.cible)["id"]
     variables, secrets_avant = scaleway.etat(conteneur)
     if variables.get("POPOTE_ENV") != arguments.cible:
         raise AccesError("le conteneur trouvé n'est pas celui de la cible demandée : rien n'est fait")

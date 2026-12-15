@@ -1,6 +1,7 @@
 name: Lectures planifiées de la banque
 # Le filet du réveil par `pg_cron` (docs/exploitation.md, « Les lectures planifiées de la banque ») : deux fois par jour,
-# dans le créneau du soir puis dans celui du matin, une passe signée sur l'essai. Elle échoue si le réveil est en panne,
+# dans le créneau du soir puis dans celui du matin, une passe signée sur l'essai et sur la prod
+# (celle-ci seulement si `PROD_ACTIVE` vaut `oui`). Elle échoue si le réveil est en panne,
 # si du travail reste dû, si un consentement n'a pas été lu depuis 48 h ou si une fermeture a été refusée : GitHub prévient
 # par mail. Elle rattrape aussi ce qui attendait, mais ne remplace pas `pg_cron`.
 on:
@@ -14,30 +15,55 @@ concurrency:
   cancel-in-progress: false
 jobs:
   lectures:
+    strategy:
+      fail-fast: false
+      matrix:
+        environnement: [essai, prod]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: essai
+    environment: ${{ matrix.environnement }}
     permissions:
       contents: read
     steps:
+      # Un `if` de job ne voit pas les variables d'un environnement : la porte est la première étape du job.
+      - name: Ouvrir la porte de la prod
+        id: porte
+        env:
+          ENVIRONNEMENT: ${{ matrix.environnement }}
+          PROD_ACTIVE: ${{ vars.PROD_ACTIVE }}
+        run: |
+          set -euo pipefail
+          if [ "$ENVIRONNEMENT" != prod ] || [ "$PROD_ACTIVE" = oui ]; then
+            echo "ouverte=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::la prod n'est pas en service (PROD_ACTIVE de l'environnement prod ne vaut pas oui) : rien n'est lancé."
+            echo "ouverte=non" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.porte.outputs.ouverte == 'oui'
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.porte.outputs.ouverte == 'oui'
         with:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
           # Un run planifié qui porte un secret ne restaure aucun cache.
           enable-cache: false
       - name: Appeler la passe et lire le bilan
+        if: steps.porte.outputs.ouverte == 'oui'
         env:
           POPOTE_INTERNAL_SECRET: ${{ secrets.POPOTE_INTERNAL_SECRET }}
-          # Un secret : une variable s'imprimerait dans le journal d'un dépôt public.
-          API_INTERNE: ${{ secrets.ESSAI_API_INTERNE_URL }}
+          # Un secret : une variable s'imprimerait dans le journal d'un dépôt public. Vide si celui de
+          # l'environnement manque : jamais l'adresse de l'autre.
+          API_INTERNE: >-
+            ${{ matrix.environnement == 'prod' && secrets.PROD_API_INTERNE_URL
+            || matrix.environnement == 'essai' && secrets.ESSAI_API_INTERNE_URL || '' }}
+          ENVIRONNEMENT: ${{ matrix.environnement }}
         run: |
           set -euo pipefail
           if [ -z "$POPOTE_INTERNAL_SECRET" ] || [ -z "$API_INTERNE" ]; then
-            echo "::error::POPOTE_INTERNAL_SECRET ou ESSAI_API_INTERNE_URL manque dans l'environnement essai."
+            echo "::error::POPOTE_INTERNAL_SECRET ou ${ENVIRONNEMENT^^}_API_INTERNE_URL manque dans l'environnement $ENVIRONNEMENT."
             exit 1
           fi
           # Les octets signés sont ceux envoyés : pas de saut de ligne final.
