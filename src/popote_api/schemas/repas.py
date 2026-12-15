@@ -10,7 +10,7 @@ from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
+from pydantic import BeforeValidator, Field, StrictInt, model_validator
 
 from popote_api.domain.moment import RepasSaisi
 from popote_api.errors import ProblemDetails, ValeurRefusee
@@ -26,15 +26,15 @@ from popote_api.schemas.plats import (
     ReleasedMeal,
 )
 from popote_api.schemas.produits import Place
-from popote_api.schemas.valeurs import SANS_CONTROLE, au_dixieme, sans_controle
+from popote_api.schemas.valeurs import AU_DIXIEME, SANS_CONTROLE, sans_controle
 
 LIGNES_MAX: Final = 20
 GRAMMES_MAX: Final = 5000
 PIECES_MAX: Final = 20
 
 # Les bornes avant la vérification du dixième : placées après, elles ne passeraient pas dans le contrat.
-Proteines = Annotated[float, Field(ge=0, le=500, allow_inf_nan=False), AfterValidator(au_dixieme)]
-Grammes = Annotated[float, Field(ge=0.1, le=GRAMMES_MAX, allow_inf_nan=False), AfterValidator(au_dixieme)]
+Proteines = Annotated[float, Field(ge=0, le=500, allow_inf_nan=False), AU_DIXIEME]
+Grammes = Annotated[float, Field(ge=0.1, le=GRAMMES_MAX, allow_inf_nan=False), AU_DIXIEME]
 
 
 class PlannedDish(Entree):
@@ -73,7 +73,7 @@ class Quantity(Entree):
     @model_validator(mode="after")
     def _selon_l_unite(self) -> Self:
         if self.unit == "g":
-            au_dixieme(self.amount)
+            AU_DIXIEME.verifie(self.amount)
         elif not (self.amount.is_integer() and 1 <= self.amount <= PIECES_MAX):
             raise ValeurRefusee(f"Une quantité en pièces est un entier de 1 à {PIECES_MAX}.")
         return self

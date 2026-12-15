@@ -56,6 +56,9 @@ PHOTO_FORM_EXPECTED = "Le corps doit être un formulaire de photos (multipart/fo
 EXPECTED_BODY = {DICTATION_PATH: "Le corps doit être un son WAV (audio/wav)."} | dict.fromkeys(
     PHOTO_ONLY_PATHS, PHOTO_FORM_EXPECTED
 )
+IMAGE_EXPECTED = "Le corps doit être une image JPEG ou PNG (image/jpeg, image/png)."
+RECIPE_PHOTO_EXPECTED = "Le corps doit être une image JPEG, PNG ou WEBP (image/jpeg, image/png, image/webp)."
+JSON_EXPECTED = "Le corps doit être du JSON (application/json)."
 LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
 
@@ -178,8 +181,8 @@ class TypeJson:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and self._refuse(scope):
-            attendu = EXPECTED_BODY.get(scope["path"], "Le corps doit être du JSON (application/json).")
-            await _refuse(scope, receive, send, 415, "type_non_supporte", attendu, {})
+            expected = _expected_body(scope["method"], scope["path"])
+            await _refuse(scope, receive, send, 415, "type_non_supporte", expected, {})
             return
         await self.app(scope, receive, send)
 
@@ -193,6 +196,14 @@ class TypeJson:
         return a_un_corps and not _type_json_accepte(
             en_tetes.getlist("content-type"), scope["method"], scope["path"]
         )
+
+
+def _expected_body(method: str, path: str) -> str:
+    if method == "PUT" and IMAGE_PATH.fullmatch(path):
+        return IMAGE_EXPECTED
+    if method == "PUT" and RECIPE_PHOTO_PATH.fullmatch(path):
+        return RECIPE_PHOTO_EXPECTED
+    return EXPECTED_BODY.get(path, JSON_EXPECTED)
 
 
 def _depasse_la_taille_declaree(longueur: str, limite: int) -> bool:

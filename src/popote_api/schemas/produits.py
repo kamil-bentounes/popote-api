@@ -11,13 +11,13 @@ from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
+from pydantic import BeforeValidator, Field, StrictInt, model_validator
 
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Fridge
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.frigo import Places, Product
-from popote_api.schemas.valeurs import au_dixieme, sans_controle
+from popote_api.schemas.valeurs import AU_DIXIEME, AU_MILLIEME, sans_controle
 
 ITEMS_MAX: Final = 50
 PARTS_MAX: Final = 50
@@ -38,16 +38,10 @@ BEST_BEFORE: Final = (
 )
 
 
-def au_millieme(valeur: float) -> float:
-    if round(valeur, 3) != valeur:
-        raise ValeurRefusee("Une quantité se donne au millième au plus.")
-    return valeur
-
-
 Quantity = Annotated[
     float,
     Field(gt=0, le=QUANTITY_MAX, strict=True, allow_inf_nan=False),
-    AfterValidator(au_millieme),
+    AU_MILLIEME,
 ]
 Unit = Annotated[str, BeforeValidator(sans_controle), Field(min_length=1, max_length=20)]
 Place = Literal["fridge", "freezer", "pantry"]
@@ -60,12 +54,9 @@ class ReadyDish(Entree):
     parts: StrictInt = Field(ge=1, le=PARTS_MAX)
     place: Literal["fridge", "freezer"]
     kcal_per_part: StrictInt = Field(ge=0, le=5000)
-    protein_per_part: Annotated[
-        float, Field(ge=0, le=500, strict=True, allow_inf_nan=False), AfterValidator(au_dixieme)
-    ]
+    protein_per_part: Annotated[float, Field(ge=0, le=500, strict=True, allow_inf_nan=False), AU_DIXIEME]
     grams_per_part: (
-        Annotated[float, Field(ge=0.1, le=5000, strict=True, allow_inf_nan=False), AfterValidator(au_dixieme)]
-        | None
+        Annotated[float, Field(ge=0.1, le=5000, strict=True, allow_inf_nan=False), AU_DIXIEME] | None
     ) = Field(None, description="Absent : un plat sans poids, compté à la part.")
     values_estimated: bool = Field(description="Les valeurs sont estimées, pas lues sur l'emballage.")
     best_before: date | None = Field(

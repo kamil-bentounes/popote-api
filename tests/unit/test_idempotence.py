@@ -1,33 +1,34 @@
 """La lecture de `Idempotency-Key` (RFC 9651, sf-string) et l'empreinte d'une requête."""
 
 import json
+import re
 
 import pytest
 
 from popote_api.errors import Probleme
 from popote_api.security.idempotence import (
+    EN_TETE_DU_CONTRAT,
     RouteIdempotente,
     empreinte_de_la_requete,
     lit_la_cle,
     sans_les_champs_secrets,
 )
 
+CLES_LUES = [
+    ('"a"', "a"),
+    ('"8e03978e-40d5-43e8-bc93-6894a57f9324"', "8e03978e-40d5-43e8-bc93-6894a57f9324"),
+    ('"avec des espaces"', "avec des espaces"),
+    ('" "', " "),
+    ('"a,b;c=d"', "a,b;c=d"),
+    ('"un \\"guillemet\\""', 'un "guillemet"'),
+    ('"une barre \\\\ inverse"', "une barre \\ inverse"),
+    ('"!#[]~"', "!#[]~"),
+    ('"' + "x" * 255 + '"', "x" * 255),
+    ('"' + '\\"' * 255 + '"', '"' * 255),  # 510 signes écrits, 255 une fois les échappements retirés
+]
 
-@pytest.mark.parametrize(
-    ("valeur", "cle"),
-    [
-        ('"a"', "a"),
-        ('"8e03978e-40d5-43e8-bc93-6894a57f9324"', "8e03978e-40d5-43e8-bc93-6894a57f9324"),
-        ('"avec des espaces"', "avec des espaces"),
-        ('" "', " "),
-        ('"a,b;c=d"', "a,b;c=d"),
-        ('"un \\"guillemet\\""', 'un "guillemet"'),
-        ('"une barre \\\\ inverse"', "une barre \\ inverse"),
-        ('"!#[]~"', "!#[]~"),
-        ('"' + "x" * 255 + '"', "x" * 255),
-        ('"' + '\\"' * 255 + '"', '"' * 255),  # 510 signes écrits, 255 une fois les échappements retirés
-    ],
-)
+
+@pytest.mark.parametrize(("valeur", "cle"), CLES_LUES)
 def test_lit_la_cle_rend_le_contenu_de_la_chaine(valeur: str, cle: str) -> None:
     assert lit_la_cle([valeur]) == cle
 
@@ -38,36 +39,62 @@ def test_lit_la_cle_sans_en_tete_leve_cle_idempotence_manquante() -> None:
     assert (erreur.value.status, erreur.value.code) == (400, "cle_idempotence_manquante")
 
 
-@pytest.mark.parametrize(
-    "valeurs",
-    [
-        ["abc"],  # pas de guillemets : c'est un jeton, pas une chaîne
-        ["'abc'"],
-        ['""'],  # vide
-        ['"x' + "x" * 255 + '"'],  # 256 signes
-        ['"' + '\\"' * 256 + '"'],  # 256 une fois les échappements retirés
-        ['"abc'],  # guillemet fermant manquant
-        ['abc"'],
-        ['"a"b"'],  # guillemet nu au milieu
-        ['"a\\b"'],  # échappement hors de `"` et `\`
-        ['"a\\"'],  # le guillemet fermant est échappé : la chaîne n'est pas fermée
-        ['"é"'],  # hors ASCII
-        ['"a\tb"'],  # tabulation
-        ['"a\x7fb"'],  # DEL
-        ['"a"; b=1'],  # paramètre : l'en-tête est une chaîne seule
-        ['"a", "b"'],  # liste
-        ['"a"', '"b"'],  # deux lignes d'en-tête
-        ['"a"', '"a"'],
-        [""],
-        [" "],
-        ['"' + "x" * 5000 + '"'],
-    ],
-    ids=lambda valeurs: repr(valeurs)[:40],
-)
+EN_TETES_REFUSES = [
+    ["abc"],  # pas de guillemets : c'est un jeton, pas une chaîne
+    ["'abc'"],
+    ['""'],  # vide
+    ['"x' + "x" * 255 + '"'],  # 256 signes
+    ['"' + '\\"' * 256 + '"'],  # 256 une fois les échappements retirés
+    ['"abc'],  # guillemet fermant manquant
+    ['abc"'],
+    ['"a"b"'],  # guillemet nu au milieu
+    ['"a\\b"'],  # échappement hors de `"` et `\`
+    ['"a\\"'],  # le guillemet fermant est échappé : la chaîne n'est pas fermée
+    ['"é"'],  # hors ASCII
+    ['"a\tb"'],  # tabulation
+    ['"a\x7fb"'],  # DEL
+    ['"a"; b=1'],  # paramètre : l'en-tête est une chaîne seule
+    ['"a", "b"'],  # liste
+    ['"a"', '"b"'],  # deux lignes d'en-tête
+    ['"a"', '"a"'],
+    [""],
+    [" "],
+    ['"' + "x" * 5000 + '"'],
+]
+
+
+@pytest.mark.parametrize("valeurs", EN_TETES_REFUSES, ids=lambda valeurs: repr(valeurs)[:40])
 def test_lit_la_cle_mal_formee_leve_cle_idempotence_invalide(valeurs: list[str]) -> None:
     with pytest.raises(Probleme) as erreur:
         lit_la_cle(valeurs)
     assert (erreur.value.status, erreur.value.code) == (400, "cle_idempotence_invalide")
+
+
+def _le_contrat_accepte(valeur: str) -> bool:
+    """Ce que le schéma publié de l'en-tête accepte, lu comme un validateur JSON Schema le lit.
+
+    `pattern` y cherche sans ancrage implicite (ECMA-262) ; le motif n'emploie que des classes ASCII et des
+    échappements `\\xNN`, qui se lisent pareil en Python.
+    """
+    schema = EN_TETE_DU_CONTRAT["schema"]
+    return (
+        schema["minLength"] <= len(valeur) <= schema["maxLength"]
+        and re.search(schema["pattern"], valeur) is not None
+    )
+
+
+@pytest.mark.parametrize("valeur", [valeur for valeur, _ in CLES_LUES])
+def test_le_contrat_accepte_toute_cle_que_le_serveur_lit(valeur: str) -> None:
+    assert _le_contrat_accepte(valeur)
+
+
+@pytest.mark.parametrize(
+    "valeur",
+    [valeurs[0] for valeurs in EN_TETES_REFUSES if len(valeurs) == 1],
+    ids=lambda valeur: repr(valeur)[:40],
+)
+def test_le_contrat_refuse_toute_cle_que_le_serveur_refuse(valeur: str) -> None:
+    assert not _le_contrat_accepte(valeur)
 
 
 def test_l_empreinte_est_un_sha256_hexadecimal_stable() -> None:

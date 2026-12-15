@@ -14,7 +14,6 @@ from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import (
-    AfterValidator,
     BeforeValidator,
     Field,
     ValidationError,
@@ -26,7 +25,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.valeurs import au_dixieme, sans_controle
+from popote_api.schemas.valeurs import AU_DIXIEME, sans_controle
 
 KCAL_MAX: Final = 900
 GRAMMES_MAX: Final = 100
@@ -38,13 +37,11 @@ UNITE_MAX: Final = 20
 
 Base = Literal["per_100g", "per_portion"]
 NOMBRE: Final = Field(ge=0, strict=True, allow_inf_nan=False)
-Valeur = Annotated[float, NOMBRE, AfterValidator(au_dixieme)]
+Valeur = Annotated[float, NOMBRE, AU_DIXIEME]
 # La borne avant le validateur : après lui, elle sortirait du contrat (`le` au lieu de `maximum`).
-Kcal = Annotated[float, NOMBRE, Field(le=KCAL_MAX), AfterValidator(au_dixieme)]
-Grammes = Annotated[float, NOMBRE, Field(le=GRAMMES_MAX), AfterValidator(au_dixieme)]
-Poids = Annotated[
-    float, Field(ge=PORTION_MIN, le=PORTION_MAX, strict=True, allow_inf_nan=False), AfterValidator(au_dixieme)
-]
+Kcal = Annotated[float, NOMBRE, Field(le=KCAL_MAX), AU_DIXIEME]
+Grammes = Annotated[float, NOMBRE, Field(le=GRAMMES_MAX), AU_DIXIEME]
+Poids = Annotated[float, Field(ge=PORTION_MIN, le=PORTION_MAX, strict=True, allow_inf_nan=False), AU_DIXIEME]
 Texte = Annotated[str, BeforeValidator(sans_controle)]
 SOURCE_DE_LA_BASE: Final = {"main": "manual", "etiquette": "label", "code_barres": "barcode"}
 COLONNE_DU_CHAMP: Final = {
