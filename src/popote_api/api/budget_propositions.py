@@ -28,7 +28,7 @@ router = APIRouter(prefix="/budget/proposals", tags=["budget"], route_class=Rout
 LIT_LA_COURANTE: Final[LiteralString] = "select public.budget_proposition_courante() as resultat"
 REPOND: Final[LiteralString] = "select public.budget_repond_a_une_proposition(%s::uuid, %s::text) as resultat"
 RETIRE: Final[LiteralString] = "select public.budget_retire_une_proposition(%s::uuid) as resultat"
-LIT_LE_REFUS: Final[LiteralString] = "select public.budget_lit_le_refus(%s::uuid) as resultat"
+PREND_ACTE_DU_REFUS: Final[LiteralString] = "select public.budget_prend_acte_du_refus(%s::uuid) as resultat"
 
 
 def _proposition(ligne: dict[str, Any]) -> Proposition:
@@ -151,7 +151,7 @@ async def retire_une_proposition(
 async def lit_le_refus(
     proposition_id: UUID, response: Response, personne: PersonneDuBudget
 ) -> PropositionRepondue:
-    resultat = await _appelle(personne, LIT_LE_REFUS, (proposition_id,))
+    resultat = await _appelle(personne, PREND_ACTE_DU_REFUS, (proposition_id,))
     if resultat["status"] != "ok":
         raise _refuse(resultat)
     if resultat.get("replayed"):

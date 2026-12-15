@@ -5,7 +5,7 @@
 -- La bulle (0169) n'avait pas de situation pour ce refus : l'auteur lisait « Tout est rangé. ».
 --  - `budget_proposal.answer_seen_at` : quand l'auteur a lu le refus. Le garde de la proposition (0166) laisse l'écrire
 --    une fois, sur une proposition refusée, sans rien changer d'autre.
---  - `public.budget_lit_le_refus(id)` (route `POST /budget/proposals/{id}/acknowledgements`) : l'auteur seul, une
+--  - `public.budget_prend_acte_du_refus(id)` (route `POST /budget/proposals/{id}/acknowledgements`) : l'auteur seul, une
 --    proposition refusée seulement ; rejouée, elle le redit.
 --  - La situation `proposal_refused`, avec `proposal_id`, se lit tant que la dernière proposition de budget répondue
 --    ou retirée du foyer (genres `plan` et `review`) est un refus de la proposition de l'appelant qu'il n'a pas
@@ -26,7 +26,7 @@
 -- (nulle hors du refus) et une situation que l'ancienne appli ne reçoit que pour l'auteur d'un refus.
 -- RETOUR ARRIÈRE : remettre `private.budget_la_bulle` et `private.budget_garde_la_proposition` de 0169 et 0166, ôter
 --   `'refus_a_lire', private.budget_refus_a_lire(p_foyer, p_personne), ` du corps de `private.budget_etat_calcule`,
---   puis `drop function public.budget_lit_le_refus(uuid), private.budget_refus_a_lire(uuid, uuid);
+--   puis `drop function public.budget_prend_acte_du_refus(uuid), private.budget_refus_a_lire(uuid, uuid);
 --   alter table public.budget_proposal drop column answer_seen_at;`
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
@@ -74,7 +74,7 @@ language sql stable set search_path = '' as $$
      and not exists (select 1 from public.budget_proposal o
                       where o.household_id = p_foyer and o.kind in ('plan', 'review') and o.state = 'open') $$;
 
-create function public.budget_lit_le_refus(p_id uuid) returns jsonb
+create function public.budget_prend_acte_du_refus(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_personne constant uuid := auth.uid();
@@ -174,6 +174,6 @@ begin
 end $migration$;
 
 revoke all on function private.budget_la_bulle(jsonb), private.budget_etat_calcule(uuid, uuid, timestamptz),
-  private.budget_garde_la_proposition(), private.budget_refus_a_lire(uuid, uuid), public.budget_lit_le_refus(uuid)
+  private.budget_garde_la_proposition(), private.budget_refus_a_lire(uuid, uuid), public.budget_prend_acte_du_refus(uuid)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-grant execute on function public.budget_lit_le_refus(uuid) to authenticated;
+grant execute on function public.budget_prend_acte_du_refus(uuid) to authenticated;
