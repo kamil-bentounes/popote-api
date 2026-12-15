@@ -80349,7 +80349,7 @@
     },
     "/api/v1/me/budget": {
       "get": {
-        "description": "Tout ce que l'écran Budget lit : le bloc « Pour finir le mois », les deux virements (la personne d'abord), les postes, les charges fixes, la banque, la chose à faire (`bubble`) et la tuile de l'accueil. Aucun texte rédigé. Tout le foyer lit tout ; rien d'un autre foyer. La première lecture d'un mois l'ouvre. `403 aucun_foyer` sans foyer.",
+        "description": "Tout ce que l'écran Budget lit : le bloc « Pour finir le mois », les deux virements (la personne d'abord), les postes, les charges fixes, la banque, la chose à faire (`bubble`) et la tuile de l'accueil. Aucun texte rédigé. Tout le foyer lit tout ; rien d'un autre foyer. La première lecture d'un mois l'ouvre. Un membre arrivé sans place y est lié : au retour d'un membre, un budget en pause se lit `drafting`, à reposer. `403 aucun_foyer` sans foyer.",
         "operationId": "get_my_budget",
         "parameters": [
           {

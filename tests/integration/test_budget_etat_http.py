@@ -5,7 +5,8 @@ import re
 from typing import Any
 
 import pytest
-from _budget_http import CHARGES, Monde, charge, revenu, si_match
+from _budget_http import CHARGES, Acteur, Monde, charge, revenu, si_match
+from _client import cookie
 from test_budget_propositions_http import ACCORD, PARTAGE, SEATS, VALIDATIONS
 
 pytestmark = pytest.mark.integration
@@ -109,3 +110,24 @@ async def test_les_ecritures_d_un_budget_pose_disent_si_une_proposition_attend(m
     )
     assert pose.status_code == 201
     assert (pose.json()["auto_accepted"], pose.json()["proposal_id"]) == (False, None)
+
+
+async def test_au_retour_d_un_membre_le_budget_en_pause_se_lit_a_reposer_des_deux_cotes(monde: Monde) -> None:
+    """§ 11.5 : le membre revenu lit « à reposer » dès sa première lecture, sans attendre que l'autre ouvre
+    la mise en place, seule à lier les places jusqu'ici."""
+    await budget_pose_et_accepte(monde)
+    admin = monde.fabrique.admin
+    ligne = admin.execute(
+        "select household_id from public.user_profile where id = %s", (monde.sam.id,)
+    ).fetchone()
+    assert ligne is not None
+    admin.execute("select private.budget_apres_un_depart(%s)", (monde.lea.id,))
+    admin.execute("delete from public.user_profile where id = %s", (monde.lea.id,))
+    assert (await monde.sam.lit(ETAT)).json()["setup"]["state"] == "paused"
+    revenue = monde.fabrique.personne(ligne[0]).id
+    lea = Acteur(revenue, monde.sam.client, cookie(monde.fabrique.session(revenue)))
+
+    elle, lui = (await lea.lit(ETAT)).json(), (await monde.sam.lit(ETAT)).json()
+
+    assert elle["setup"]["state"] == lui["setup"]["state"] == "drafting"
+    assert elle["tile"] == lui["tile"] == {"state": "not_set"}
