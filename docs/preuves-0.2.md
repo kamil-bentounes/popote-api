@@ -519,6 +519,49 @@ a donné p95 6,2 s (médiane 90 ms, sans aucun refus). Le passage suivant, écha
 montré aucune requête de l'API de plus de 300 ms, et chaque lecture faite seule prend de 47 à 88 ms. Ce passage
 isolé dit la charge de la machine plus que le Budget. Il reste à mesurer sur l'essai.
 
+## La Semaine, le Frigo, la liste, le rangement et les recettes sous charge (W21, C10, R12)
+
+Les mêmes preuves par les routes, sur le cadre de `ops/_charge.py` (garde-fous, marque, balayage, jetons hors de
+la commande, codes de sortie : comme ci-dessus).
+- **`ops/preuve_semaine_frigo.py` (W21).** 25 foyers chargés comme pour `ops/mesure_semaine.py`, 25 comme pour
+  `ops/mesure_frigo.py` (un an d'historique) ; 50 lecteurs sur `GET /api/v1/me/week`, puis 50 sur
+  `GET /api/v1/me/fridge`. Puis 25 « Jeter » ensemble sur les 10 parts d'un plat, chacun avec la version lue :
+  10 `201`, 15 `409 parts_changees` ou `part_non_eligible`, et la base qui garde 10 parts jetées, chacune par
+  un seul geste.
+- **`ops/preuve_courses_sous_charge.py` (C10).** 25 foyers chargés comme pour `ops/preuve_courses.py`, les plats
+  à ranger pesés ; 50 lecteurs sur `GET /api/v1/shopping-list`. L'écran du magasin relit toutes les 3 s, mais
+  50 personnes à ce rythme feraient 1 000 lectures par minute d'une seule adresse, au-delà de ses 600 : la
+  cadence est celle des autres preuves. Puis 25 « Pris » de la même ligne avec la version lue : un `200
+  checked`, 24 `200 already_done`, un seul article au placard. Puis 25 « Tout ranger » de la même session,
+  chacun avec sa clé : tous `200`, un seul rangement en base (mêmes barquettes rendues, chaque retrait du
+  placard écrit une fois).
+- **`ops/preuve_recettes.py` (R12).** 25 foyers d'une personne, 40 recettes chacun, sur le catalogue de
+  l'essai (sa taille est dite : en poser un laisserait des recettes publiques au balayage) ; 25 lecteurs sur
+  `GET /api/v1/recipes`. Les lectures par le modèle ne se font pas sur l'essai (aucune dépense d'IA) : les 50
+  lectures simultanées avec le modèle simulé, puis le retour de chaque connexion au pool, sont dans
+  `tests/e2e_api/test_recettes_cuisiner.py`.
+- **La relecture.** Chaque lecteur renvoie l'`ETag` de sa dernière lecture dans `If-None-Match`, comme le
+  front qui relit un écran ouvert : `200` et `304` seuls, et plus de la moitié en `304`.
+- **Les courses d'écritures** (`ops/charge/ensemble.js`) : une écriture par utilisateur virtuel, toutes
+  ensemble ; chaque réponse compte pour la réponse attendue qu'elle est (statut, et au besoin un champ du
+  corps), et une réponse inattendue fait échouer la course. Un 502, 503 ou 504 est repris deux fois avec la
+  même clé, comme le front (`ops/charge/front.js`). Chaque course reste sous les 30 écritures par minute d'une
+  personne et les 120 d'une adresse.
+- **Le balayage** emporte aussi les recettes des foyers marqués : `recipe` n'a pas de clé vers le foyer, et
+  les chargeurs des mesures en posent.
+- **Les tests.** `tests/unit/test_preuves_de_charge.py` (garde-fous de chaque preuve, entrées de k6, verdicts) ;
+  `tests/e2e_api/test_charge_contre_l_api.py` envoie chaque course à l'API locale comme k6 l'enverrait, relit
+  chaque écran en `304`, et vérifie le balayage des recettes.
+- **Trouvé par la course au rangement (#1229).** En local, dès 7 « Tout ranger » ensemble sur le pool de 5 des
+  tests, aucune requête n'avance pendant 10 s, puis la plupart finissent en `503 base_indisponible`, reprises
+  comprises. Chaque requête tient la transaction de sa personne et attend une seconde connexion du même pool
+  (`base.connexion()`, pour `cuisiner_cibles_du_dressage` puis `cuisiner_range_la_session`) : quand les
+  personnes tiennent tout le pool, aucune n'en obtient une seconde. En production (8 connexions, 2 s
+  d'attente), le seuil est d'environ 8 requêtes simultanées sur une instance. Le correctif proposé, un pool à
+  part pour `connexion()`, touche le budget de connexions (I16) : décision du propriétaire. Le test de la
+  course est marqué `xfail(strict=True)` jusque-là.
+- **Essai : pas encore fait.** `--a-blanc`, puis la preuve, après sauvegarde.
+
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
 Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en
@@ -695,7 +738,8 @@ sur l'essai, ce qui ne se mesure pas sur un banc.
   - le p95 côté base de S1, S5, S6 et S7 : `ops/mesure_semaine.py`, `ops/mesure_jour.py`, `ops/mesure_bilan.py`,
     `ops/mesure_frigo.py` ;
   - k6 : 50 utilisateurs sur `GET /me/week` et `GET /me/fridge` (p95 sous 300 ms) ; 25 « Jeté » concurrents sur les
-    parts d'un plat (autant de succès que de parts, un seul gagnant par part).
+    parts d'un plat (autant de succès que de parts, un seul gagnant par part) : `ops/preuve_semaine_frigo.py`
+    (section « La Semaine, le Frigo, la liste, le rangement et les recettes sous charge »).
 
 ## Le Budget de bout en bout (Budget cœur C14)
 
@@ -824,7 +868,7 @@ chaque fois, sous le rôle propriétaire (la fonction n'est ouverte qu'à `popot
 - Base locale (13/12/2026, PostgreSQL 17.6, machine chargée, charge moyenne 11 à 23) : liste p50 33 à 42 ms,
   p95 44 à 59 ms ; rangement p50 6 à 18 ms, p95 15 à 25 ms. `tests/integration/test_courses_perf.py`
   (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
-- Charge k6 sur l'essai (les routes, pas seulement la base) : pas encore faite.
+- Charge k6 sur l'essai (les routes, pas seulement la base) : pas encore faite ; `ops/preuve_courses_sous_charge.py`.
 
 À surveiller :
 - La liste passe environ 14 ms dans `private.cuisiner_repartit` (le partage du menu et du placard). Les noms
@@ -864,7 +908,8 @@ recherche qu'aucun titre ne contient (chaque ligne de chaque recette est lue) ; 
 
   `tests/integration/test_recettes_perf.py` (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI
   et échoue au-delà de 100 ms.
-- Charge k6 sur l'essai : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) : pas encore faite.
+- Charge k6 sur l'essai : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) : pas encore faite ;
+  `ops/preuve_recettes.py`.
 
 À surveiller :
 - « Avec mon frigo » est la lecture la plus lourde : elle compte les lignes de toutes les recettes lisibles, y
@@ -947,5 +992,6 @@ HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce q
   - Les migrations de la voie (0267, 0500 à 0503) avant le code, et `tests/db` de l'appli d'avant après elles.
   - Le p95 de la liste et de la fiche : `ops/mesure_recettes.py`, livré par #1029 (section « La liste des recettes et la fiche en
     100 ms »).
-  - k6 : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) ; 10 lectures simultanées avec le modèle simulé,
-    sans fuite de connexion du pool.
+  - k6 : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms), `ops/preuve_recettes.py`. Les lectures
+    simultanées avec le modèle simulé, sans fuite de connexion du pool, se prouvent sur le banc (50 à la fois,
+    `test_fifty_readings_at_once_spend_forty_and_refuse_ten`) : sur l'essai, elles appelleraient le modèle.

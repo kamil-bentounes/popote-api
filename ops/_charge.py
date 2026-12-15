@@ -1,12 +1,14 @@
-"""Ce qu'ont en commun les preuves de charge de l'essai (plans « Aujourd'hui » A11b et Budget cœur C14).
+"""Ce qu'ont en commun les preuves de charge de l'essai (A11b, C14, W21, S14, C10 et R12).
 
 Une preuve pose des foyers fictifs en base, leur ouvre des sessions, lance k6 (`ops/charge/*.js`) contre
 l'API, puis efface tout. Les foyers portent la marque `preuve-charge-` dans leur nom, leurs personnes dans
 leur adresse : le balayage, au début (les restes d'une preuve interrompue) et à la fin, même après un échec,
-ne touche qu'eux.
+ne touche qu'eux, et les recettes de ces foyers (`recipe` n'a pas de clé vers le foyer).
 
-Le débit par adresse (600 lectures par minute, `security/debit.py`) vaut pour la machine qui lance k6 : chaque
-utilisateur virtuel attend `READ_PAUSE_S` entre deux lectures, soit 500 lectures par minute pour 50.
+Le débit par adresse (600 lectures et 120 écritures par minute, `security/debit.py`) vaut pour la machine qui
+lance k6 : chaque utilisateur virtuel attend `READ_PAUSE_S` entre deux lectures, soit 500 lectures par minute
+pour 50 ; une course d'écritures en envoie 25, et les courses d'une preuve sont séparées par une charge de
+lecture de deux minutes.
 
 Jamais affichés : la chaîne de connexion et les jetons de session. k6 reçoit ces derniers dans un fichier
 `0600` d'un dossier temporaire, effacé dès qu'il a fini ; sa commande n'en porte aucun.
@@ -22,7 +24,7 @@ import secrets
 import subprocess
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Final, LiteralString
 from uuid import UUID, uuid4
@@ -151,9 +153,18 @@ class Bench:
         return {"foyers": households, "comptes": accounts, "sessions": sessions}
 
     def sweep(self) -> None:
-        """Le foyer d'abord : il emporte profils, repas, parts et budget ; puis les comptes et sessions."""
+        """Le foyer d'abord : il emporte profils, repas, parts, sessions de cuisine et budget ; puis ses
+        recettes, que leurs sessions ne retiennent plus ; puis les comptes et sessions."""
         with self.connection.transaction():
-            self.connection.execute("delete from public.household where name like %s", (f"{self.mark}-%",))
+            households = [
+                row[0]
+                for row in self.connection.execute(
+                    "delete from public.household where name like %s returning id", (f"{self.mark}-%",)
+                )
+            ]
+            self.connection.execute(
+                "delete from public.recipe where owner_household_id = any(%s)", (households,)
+            )
             self.connection.execute(
                 "delete from auth.users where email like %s", (f"{self.mark}-%@example.com",)
             )
@@ -208,9 +219,19 @@ def run_k6(script: str, inputs: Mapping[str, object], *, run: Runner = subproces
 
 
 def read_load(
-    target: Target, people: Sequence[Person], path: str, say: Say, *, run: Runner = subprocess.run
+    target: Target,
+    people: Sequence[Person],
+    path: str,
+    say: Say,
+    *,
+    revalidate: bool = False,
+    run: Runner = subprocess.run,
 ) -> bool:
-    """Chaque personne lit `path` en boucle pendant `READ_DURATION` ; vrai si p95 et statuts tiennent."""
+    """Chaque personne lit `path` en boucle pendant `READ_DURATION` ; vrai si p95 et statuts tiennent.
+
+    `revalidate` : chacune renvoie l'`ETag` de sa dernière lecture dans `If-None-Match`, comme le front qui
+    relit un écran ouvert ; les `304` doivent alors être majoritaires.
+    """
     result = run_k6(
         "lectures.js",
         {
@@ -220,15 +241,67 @@ def read_load(
             "pause_s": READ_PAUSE_S,
             "duration": READ_DURATION,
             "p95_ms": READ_P95_TARGET_MS,
+            "revalidate": revalidate,
         },
         run=run,
     )
+    unchanged = f", {result.value('revalidees', 'value'):.0%} en 304" if revalidate else ""
     say(
-        f"   {path} : {result.value('http_reqs', 'count'):.0f} lectures,"
+        f"   {path} : {result.value('http_reqs', 'count'):.0f} lectures{unchanged},"
         f" p95 {result.value('http_req_duration', 'p(95)'):.0f} ms (cible {READ_P95_TARGET_MS} ms),"
         f" {result.value('checks', 'fails'):.0f} refus : {'tenu' if result.passed else 'DÉPASSÉ'}."
     )
     return result.passed
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """Une réponse attendue dans une course : son statut et, s'il le faut, la valeur d'un champ du corps."""
+
+    name: str
+    status: int
+    field: str | None = None
+    values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Write:
+    """Une écriture de la course, comme le front l'envoie ; `key` : sa clé d'idempotence, s'il en faut une."""
+
+    method: str
+    path: str
+    token: str = field(repr=False)
+    body: Mapping[str, object]
+    key: str | None = None
+    if_match: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Race:
+    counts: Mapping[str, int]
+    retries: int
+    unexpected: bool  # une réponse ne correspond à aucune réponse attendue
+
+
+def race(
+    target: Target, writes: Sequence[Write], outcomes: Sequence[Outcome], *, run: Runner = subprocess.run
+) -> Race:
+    """Les écritures partent ensemble, une par utilisateur virtuel ; rend le compte de chaque réponse."""
+    result = run_k6(
+        "ensemble.js",
+        {
+            "api": target.api,
+            "origin": target.origin,
+            "writes": [asdict(write) for write in writes],
+            "outcomes": [asdict(outcome) for outcome in outcomes],
+        },
+        run=run,
+    )
+    return Race(
+        counts={outcome.name: round(result.value(outcome.name, "count")) for outcome in outcomes},
+        retries=round(result.value("reprises", "count")),
+        unexpected=not result.passed,
+    )
 
 
 def prove(
