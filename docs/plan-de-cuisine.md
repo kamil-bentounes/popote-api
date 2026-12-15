@@ -91,8 +91,8 @@ cuisinier, une cuisson que personne ne sort coupe tout d'emblée, et l'écart du
 se juge dès le dernier plat posé (plus tôt, un plat à venir pourrait encore s'intercaler). Sans cela, un
 recalcul avec deux températures de four usait tout son budget à juger des plans refusés : plus de 100 s pour
 un départ de 23 étapes. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
-jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : le budget prend environ
-5 s sur 10 étapes et 50 s sur 144. `MAX_EXACT_STEPS` garde la recherche exacte sous le pire cas mesuré ; les
+jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : 250 000 unités prenaient
+environ 5 s sur 10 étapes et 50 s sur 144. `MAX_EXACT_STEPS` garde la recherche exacte sous le pire cas mesuré ; les
 cas de référence qu'elle améliore ont au plus 10 étapes.
 
 Sans plan, la réponse dit pourquoi :
@@ -106,7 +106,7 @@ Sans plan, la réponse dit pourquoi :
 | `MAX_BLOCKS` | 6 |
 | `MAX_EXACT_STEPS` | 24 |
 | `HORIZON` | 120 minutes |
-| `UNITS` | 250 000 |
+| `UNITS` | 150 000 |
 
 ## Les cas de référence
 
@@ -147,7 +147,7 @@ jusqu'à ce que la mesure suive.
 | `MAX_PLAN_STEPS` (gestes ajoutés compris) | 150 |
 | `UNITS_PER_STEP` | 2 000 |
 | `MAX_EXACT_STEPS` | 24 |
-| `UNITS` (recherche exacte) | 250 000 |
+| `UNITS` (recherche exacte) | 150 000 |
 
 Mesure locale (Intel Core Ultra 7 165H, Python 3.13) :
 
@@ -159,11 +159,26 @@ Mesure locale (Intel Core Ultra 7 165H, Python 3.13) :
 | 200 étapes de recette | 236 | 111 | non | 6,7 s | 270 |
 | 320 étapes de recette | 374 | 180 | non | 9,4 s | 137 |
 | le plus grand accepté | 150 | 70 | oui | 2,9 s | 159 |
-| recherche exacte | 24 | 6 | oui | 8,1 s | 353 |
+| recherche exacte (`UNITS` à 250 000) | 24 | 6 | oui | 8,1 s | 353 |
 
-Le pire cas accepté est celui de la recherche exacte : 8,1 s, soit une marge de 3,7 pour un processeur plus
-lent. `MAX_PLAN_STEPS` est le repli « 5 recettes » de la décision D1. Le menu maximal de la spec tient en
-9,4 s ici : si la mesure sur le conteneur d'essai le confirme, la limite peut monter jusqu'à lui.
+Le pire cas accepté est celui de la recherche exacte : 8,1 s ici avec 250 000 unités. `MAX_PLAN_STEPS` est le
+repli « 5 recettes » de la décision D1.
+
+Sur le conteneur d'essai (15/12/2026, 280 mCPU), par les routes (la session posée en base, le plan demandé, le
+travail relu toutes les 2 s ; `ops/preuve_cuisine.py` pour le plus grand accepté, le même menu que la recherche
+exacte pour celle-ci), trois fois chacun :
+
+| Menu | Ici | Conteneur d'essai |
+|---|---|---|
+| le plus grand accepté | 2,9 s | 10,5 à 14,9 s |
+| recherche exacte, `UNITS` à 250 000 | 8,1 s | 38,6 à 38,8 s |
+
+Le conteneur est environ 4,8 fois plus lent qu'ici : la recherche exacte passait les 30 s. `UNITS` descend à
+150 000, au-dessus des 133 000 qu'exige le cas de référence que seule elle améliore (« Les cas de référence »).
+Une partie du calcul ne dépend pas de `UNITS` : sur ce poste chargé, mesurés côte à côte, 250 000 unités
+prennent 10,7 et 11,9 s, 150 000 en prennent 7,6 et 7,7 s, soit environ 26 s attendues sur le conteneur. À
+remesurer sur l'essai une fois déployé. Le menu maximal de la spec (9,4 s ici) y passerait les 30 s :
+`MAX_PLAN_STEPS` reste à 150.
 
 ## Les bornes basses
 
