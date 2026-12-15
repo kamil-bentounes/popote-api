@@ -7,8 +7,8 @@ from popote_api.domain.plan import exact as exact_module
 from popote_api.domain.plan import search as search_module
 from popote_api.domain.plan.exact import ExactResult, NoPlanReason, exact_plan
 from popote_api.domain.plan.generator import generate
-from popote_api.domain.plan.model import Instance, Link, LinkKind, Pin, Step
-from popote_api.domain.plan.scaling import Recipe, retain
+from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Pin, Step
+from popote_api.domain.plan.scaling import PREHEAT, Recipe, retain
 from popote_api.domain.plan.search import score, search
 from popote_api.domain.plan.validation import validate
 from popote_api.domain.recipes.durations import StepNature
@@ -189,6 +189,35 @@ def test_two_dishes_far_apart_in_temperature_are_spread_before_the_rest_is_tried
         cool_exit,
     )
     instance = Instance(steps, (hot_link, cool_link), (), cooks=(1,), appliances={"four": 2}, chain_gap=2)
+    monkeypatch.setattr(exact_module, "UNITS", 20_000)
+
+    result = exact_plan(instance, leave_limit=exact_module.HORIZON)
+
+    assert result.plan is not None and validate(result.plan) == []
+    assert score(result.plan).leave == 10 + 5 + 10 + 1
+
+
+def test_a_dish_slipped_after_a_preheat_is_cut_before_the_rest_is_tried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Le four préchauffé à 200 °C ne cuit pas d'abord le plat à 150 °C. Les repos, qui suivent le
+    préchauffage, se posent après les plats : juger cela à chaque feuille les essaierait tous sous chaque
+    plat glissé avant de déplacer le préchauffage."""
+    hot_exit, hot_link = exit_of("hot")
+    cool_exit, cool_link = exit_of("cool")
+    resting = rests(2)
+    steps = (
+        Step("heat", ("r",), PREHEAT, ALONE, 5, "four", 200, 0),
+        recipe_step("hot", ALONE, 10, appliance="four", temperature=200, places=1),
+        recipe_step("cool", ALONE, 10, appliance="four", temperature=150, places=1),
+        *resting,
+        hot_exit,
+        cool_exit,
+    )
+    dependencies = tuple(Dependency("heat", after.id) for after in (steps[1], *resting))
+    instance = Instance(
+        steps, (hot_link, cool_link), dependencies, cooks=(1,), appliances={"four": 2}, chain_gap=2
+    )
     monkeypatch.setattr(exact_module, "UNITS", 20_000)
 
     result = exact_plan(instance, leave_limit=exact_module.HORIZON)

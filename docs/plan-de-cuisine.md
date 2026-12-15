@@ -11,7 +11,10 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    que sa recette a donnée au four plus tôt (« Enfournez » après « Préchauffez à 200 °C » cuit à 200 °C).
    L'étape « Préchauffez » elle-même ne cuit rien et personne ne la sort : le plan pose son propre
    préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait.
-2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt.
+2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt. Un préchauffage
+   règle le four pour le premier plat qui commence après lui, à 10 °C près (`validate` le juge) : le
+   générateur le pose avec le premier plat qui l'attend, au plus tard avant lui, pour qu'un plat d'une
+   autre température ne passe pas entre eux et que le four ne chauffe pas pour rien.
 3. `search.search` essaie des ordres et des fusions, et garde le meilleur plan ; `validation.validate` juge le
    plan retenu et le plan d'un seul cuisinier. Un plan refusé lève `InvalidPlan` : une erreur, jamais un
    « aucun plan ».
@@ -90,10 +93,10 @@ coupe ce qui ne peut plus passer sous sa limite : le meilleur `leave` moins une 
 la recherche n'a rien trouvé. La grille tient elle-même chaque règle que `validate` jugerait sur la feuille,
 pour que chaque plan complet jugé soit valide et abaisse la limite : une étape épinglée commence à 0 avec son
 cuisinier, une cuisson que personne ne sort coupe tout d'emblée, et l'écart du four entre deux plats voisins
-se juge dès le dernier plat posé (plus tôt, un plat à venir pourrait encore s'intercaler). Sans cela, un
-recalcul avec deux températures de four usait tout son budget à juger des plans refusés : plus de 100 s pour
-un départ de 23 étapes. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
-jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : 250 000 unités prenaient
+se juge dès le dernier plat posé (plus tôt, un plat à venir pourrait encore s'intercaler), comme le plat
+que règle chaque préchauffage. Sans cela, un recalcul avec deux températures de four usait tout son budget à
+juger des plans refusés : plus de 100 s pour un départ de 23 étapes. Un budget de `UNITS` unités (un début
+et un cuisinier essayés, ou un plan jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : 250 000 unités prenaient
 environ 5 s sur 10 étapes et 50 s sur 144. `MAX_EXACT_STEPS` garde la recherche exacte sous le pire cas mesuré ; les
 cas de référence qu'elle améliore ont au plus 10 étapes.
 
