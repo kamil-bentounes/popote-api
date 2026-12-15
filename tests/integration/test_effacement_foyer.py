@@ -2,6 +2,7 @@
 
 Auth en panne, `auth.users` reste : la cascade de ses clés étrangères ne joue pas. Seul le crochet
 `private.efface_les_donnees_reglages` vide alors les tables inscrites ; celles de Léa et le foyer restent.
+Les faits « moi » et les habitudes, hors du registre, suivent le profil que l'effacement supprime.
 Données inventées.
 """
 
@@ -105,3 +106,61 @@ async def test_auth_en_panne_les_reglages_de_la_personne_partent_et_ceux_de_l_au
     assert lignes_de(moi, moi.id) == dict.fromkeys(TABLES_DE_LA_PERSONNE, 0)
     assert lignes_de(moi, lea) == dict.fromkeys(TABLES_DE_LA_PERSONNE, 1)
     assert foyer_existe(moi, foyer)
+
+
+def pose_un_fait_et_une_habitude(moi: Personne, personne: UUID) -> None:
+    admin = moi.banc.fabrique.admin
+    admin.execute(
+        "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
+        " modifie_le) values (%s, %s, 'moi', 'rythme', 'cuisine_chaque_soir', now() + interval '90 days',"
+        " now(), now())",
+        (foyer_de(moi, personne), personne),
+    )
+    habitude = uuid4()
+    admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (%s, %s, %s, 'Petit déjeuner')",
+        (habitude, foyer_de(moi, personne), personne),
+    )
+    admin.execute(
+        "insert into public.habit_item (habit_id, position, name, mode, unit_label, unit_g, usual_quantity)"
+        " values (%s, 0, 'Flocons d''avoine', 'gram', 'g', 1, 40)",
+        (habitude,),
+    )
+
+
+def faits_et_habitudes_de(moi: Personne, personne: UUID) -> tuple[int, int, int]:
+    ligne = moi.banc.fabrique.admin.execute(
+        "select (select count(*) from public.ia_fait where person_id = %(p)s),"
+        " (select count(*) from public.habit where person_id = %(p)s),"
+        " (select count(*) from public.habit_item i join public.habit h on h.id = i.habit_id"
+        "   where h.person_id = %(p)s)",
+        {"p": personne},
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0]), int(ligne[1]), int(ligne[2])  # type: ignore[call-overload]
+
+
+async def test_auth_en_panne_les_faits_et_habitudes_de_la_personne_partent_ceux_du_foyer_restent(
+    moi: Personne, evenements_avant: Any
+) -> None:
+    foyer = foyer_de(moi)
+    lea = moi.banc.fabrique.personne(foyer).id
+    pose_un_fait_et_une_habitude(moi, moi.id)
+    pose_un_fait_et_une_habitude(moi, lea)
+    moi.banc.fabrique.admin.execute(
+        "insert into public.ia_fait (household_id, portee, categorie, valeur, revoir_le, cree_le, modifie_le)"
+        " values (%s, 'foyer', 'materiel', 'four', now() + interval '90 days', now(), now())",
+        (foyer,),
+    )
+    assert faits_et_habitudes_de(moi, moi.id) == (1, 1, 1)
+    moi.banc.app.state.auth_admin = AuthEnPanne()
+
+    reponse = await supprime(moi)
+
+    assert reponse.status_code == 503
+    assert compte_auth(moi)
+    assert faits_et_habitudes_de(moi, moi.id) == (0, 0, 0)
+    assert faits_et_habitudes_de(moi, lea) == (1, 1, 1)
+    assert moi.banc.lignes(
+        "select count(*) from public.ia_fait where household_id = %s and person_id is null", foyer
+    ) == [(1,)]
