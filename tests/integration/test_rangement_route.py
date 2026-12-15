@@ -131,9 +131,10 @@ class TestThePreview:
         assert response.json() | {"pantry": None} == {
             "version": 1,
             "cooked_on": today().isoformat(),
+            # La barquette se périme le quatrième jour à 0 h : le dernier jour pour la manger est la veille.
             "to_eat_before": {
-                "fridge": fridge_until(today()).isoformat(),
-                "freezer": freezer_until(today()).isoformat(),
+                "fridge": (today() + timedelta(days=3)).isoformat(),
+                "freezer": (today() + timedelta(days=89)).isoformat(),
             },
             "placements": [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)],
             "warnings": [],
@@ -152,7 +153,7 @@ class TestThePreview:
         response = await preview(application, sam, session, cooked_on)
 
         assert response.json()["placements"] == [placement(recipe, sam, 1, 3)]
-        assert response.json()["to_eat_before"]["fridge"] == (today() + timedelta(days=1)).isoformat()
+        assert response.json()["to_eat_before"]["fridge"] == today().isoformat()
 
     async def test_a_recipe_that_may_not_freeze_stays_in_the_fridge_with_a_warning(
         self, application: httpx.AsyncClient, table: Table
@@ -171,7 +172,7 @@ class TestThePreview:
                 "kind": "not_freezable",
                 "recipe_id": str(recipe),
                 "count": 4,
-                "until": fridge_until(today()).isoformat(),
+                "until": (today() + timedelta(days=3)).isoformat(),
             }
         ]
 
@@ -205,6 +206,29 @@ class TestThePreview:
                 {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 5, "after": 2},
             ],
             "uncountable": 2,
+        }
+
+    async def test_a_liquid_the_list_stored_in_centilitres_is_counted_in_grams(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "40", "cl")
+        shelf(table, table.rice, "0.6", "l")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert pantry == {
+            "items": [
+                {
+                    "food_id": str(table.rice),
+                    "label": "Au placard",
+                    "measure": "mass",
+                    "before": 1000,
+                    "after": 600,
+                }
+            ],
+            "uncountable": 0,
         }
 
     @pytest.mark.parametrize("days", [-4, 1])

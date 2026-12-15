@@ -8935,6 +8935,11 @@
       },
       "DressedRecipe": {
         "properties": {
+          "by_goals": {
+            "description": "Les poids suivent les objectifs d'au moins une personne du foyer (« selon vos objectifs ») ; faux : à parts égales, personne n'a d'objectifs ou les valeurs de la recette sont inconnues.",
+            "title": "By Goals",
+            "type": "boolean"
+          },
           "complement": {
             "anyOf": [
               {
@@ -9038,6 +9043,7 @@
           "estimated_g",
           "weighed_g",
           "values_unknown",
+          "by_goals",
           "shares",
           "diagnosis",
           "complement"

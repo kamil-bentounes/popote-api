@@ -277,6 +277,34 @@ def test_sans_objectifs_ni_diagnostic_ni_complement() -> None:
 
 
 @pytest.mark.parametrize(
+    ("recipe", "members", "by_goals"),
+    [
+        pytest.param(LASAGNES, [SAM, LEA], True, id="objectifs-chez-tous"),
+        pytest.param(LASAGNES, [SAM, Member(_id("noe"), 1, None)], True, id="objectifs-chez-un-seul"),
+        pytest.param(
+            LASAGNES, [Member(_id("noe"), 0, None), Member(_id("tom"), 1, None)], False, id="chez-personne"
+        ),
+        pytest.param(
+            CookedRecipe(_id("soupe"), containers=2, estimated_g=Decimal(800)),
+            [SAM, LEA],
+            False,
+            id="sans-valeurs",
+        ),
+    ],
+)
+def test_les_poids_ne_suivent_des_objectifs_que_si_quelqu_un_en_a(
+    recipe: CookedRecipe, members: list[Member], by_goals: bool
+) -> None:
+    """§ 12.1 : sans objectifs chez personne, ou sans les valeurs du plat, les poids sont égaux et l'écran ne
+    dit pas « selon vos objectifs »."""
+    dressing = dress([recipe], members)
+
+    assert {view.by_goals for member in members for view in dressing.for_member(member.person_id)} == {
+        by_goals
+    }
+
+
+@pytest.mark.parametrize(
     ("recipes", "members"),
     [
         pytest.param([LASAGNES], [], id="aucun-membre"),

@@ -20,6 +20,8 @@ from popote_api.domain.rangement import (
     debits,
     freezer_until,
     fridge_until,
+    last_freezer_day,
+    last_fridge_day,
     meal_days,
     pantry_card,
     propose,
@@ -52,6 +54,11 @@ class TestTheDates:
     def test_cooked_on_sunday_is_eaten_before_thursday_or_frozen_three_months(self) -> None:
         assert fridge_until(SUNDAY) == date(2026, 12, 17)
         assert freezer_until(SUNDAY) == date(2027, 3, 13)
+
+    def test_the_last_day_to_eat_a_container_is_the_eve_of_its_limit(self) -> None:
+        """Cuit le dimanche, la barquette se périme jeudi à 0 h : à manger mercredi au plus tard."""
+        assert last_fridge_day(SUNDAY) == date(2026, 12, 16)
+        assert last_freezer_day(SUNDAY) == date(2027, 3, 12)
 
     def test_the_fridge_covers_the_meals_from_today_to_the_eve_of_the_limit(self) -> None:
         assert meal_days(SUNDAY, today=SUNDAY) == (SUNDAY, date(2026, 12, 16))
@@ -170,6 +177,31 @@ class TestThePantryCard:
         card = pantry_card([Need(RICE, Decimal(200), None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
 
         assert card.lines == (PantryLine(RICE, "Lait", "mass", Decimal(1000), Decimal(800)),)
+
+    @pytest.mark.parametrize(
+        ("quantity", "unit", "grams"),
+        [
+            ("250000", "mg", "250"),
+            ("0.5", "kg", "500"),
+            ("40", "cl", "400"),
+            ("2", "dl", "200"),
+            ("1.5", "l", "1500"),
+        ],
+    )
+    def test_every_measure_the_list_knows_counts_in_grams(self, quantity: str, unit: str, grams: str) -> None:
+        """La liste range un liquide en centilitres : le placard le pèse comme elle."""
+        card = pantry_card(
+            [Need(RICE, Decimal(100), None)], [Stock(RICE, "Lait de coco", Decimal(quantity), unit)]
+        )
+
+        assert card.lines == (PantryLine(RICE, "Lait de coco", "mass", Decimal(grams), Decimal(grams) - 100),)
+
+    def test_lines_of_one_food_in_litres_and_centilitres_add_up(self) -> None:
+        stock = [Stock(RICE, "Lait", Decimal(1), "l"), Stock(RICE, "Lait", Decimal(20), "cl")]
+
+        assert pantry_card([Need(RICE, Decimal(400), None)], stock).lines == (
+            PantryLine(RICE, "Lait", "mass", Decimal(1200), Decimal(800)),
+        )
 
     @pytest.mark.parametrize(
         ("needs", "stock"),

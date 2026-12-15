@@ -8,7 +8,8 @@ que de repas pour les manger à temps.
 
 `pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
 la mesure du placard (grammes arrondis au gramme, ou pièces arrondies vers le bas, sur la somme de la
-session) ; le reste est laissé et compté. `debits` en tire les retraits que la base borne sous verrou (T5).
+session ; un litre, un kilo ou un centilitre se compte en grammes, comme la liste) ; le reste est laissé et
+compté. `debits` en tire les retraits que la base borne sous verrou (T5).
 """
 
 import math
@@ -26,7 +27,18 @@ FREEZER_DAYS: Final = 90
 DAYS_BACK: Final = 3
 FRIDGE_WITHOUT_PLAN: Final = 2
 
-MASS_UNITS: Final = frozenset({"g", "ml"})
+# Les mesures de la liste (`private.cuisiner_en_unite_de_liste`, 0371) en grammes, un millilitre pour un
+# gramme : la liste range un liquide en centilitres. Le retrait en base (`private.cuisiner_par_mesure`, 0870)
+# compte de même.
+GRAMS_PER_UNIT: Final[Mapping[str, Decimal]] = {
+    "mg": Decimal("0.001"),
+    "g": Decimal(1),
+    "kg": Decimal(1000),
+    "ml": Decimal(1),
+    "cl": Decimal(10),
+    "dl": Decimal(100),
+    "l": Decimal(1000),
+}
 PIECE_UNITS: Final = frozenset({None, "u"})
 _GRAM: Final = Decimal(1)
 
@@ -130,6 +142,7 @@ def cooked_on_allowed(cooked_on: date, today: date) -> bool:
 
 
 def fridge_until(cooked_on: date) -> date:
+    """La limite d'une barquette au frigo : elle se périme ce jour-là à 0 h."""
     return cooked_on + timedelta(days=FRIDGE_DAYS)
 
 
@@ -137,9 +150,17 @@ def freezer_until(cooked_on: date) -> date:
     return cooked_on + timedelta(days=FREEZER_DAYS)
 
 
+def last_fridge_day(cooked_on: date) -> date:
+    return fridge_until(cooked_on) - timedelta(days=1)
+
+
+def last_freezer_day(cooked_on: date) -> date:
+    return freezer_until(cooked_on) - timedelta(days=1)
+
+
 def meal_days(cooked_on: date, today: date) -> tuple[date, date]:
-    """Les jours dont les repas se mangent au frigo : d'aujourd'hui à la veille de la limite."""
-    return max(cooked_on, today), fridge_until(cooked_on) - timedelta(days=1)
+    """Les jours dont les repas se mangent au frigo : d'aujourd'hui au dernier jour du frigo."""
+    return max(cooked_on, today), last_fridge_day(cooked_on)
 
 
 def propose(batches: Sequence[Batch], planned: Mapping[UUID, int]) -> Proposal:
@@ -206,16 +227,23 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
         )
     else:
         return None
-    before = sum((item.quantity for item in counted if item.quantity is not None), Decimal(0))
+    before = sum(
+        (item.quantity * _per_unit(item.unit) for item in counted if item.quantity is not None), Decimal(0)
+    )
     return PantryLine(counted[0].food_id, counted[0].label, measure, before, max(Decimal(0), before - taken))
 
 
 def _measure(unit: str | None) -> Measure | None:
-    if unit in MASS_UNITS:
+    if unit is not None and unit in GRAMS_PER_UNIT:
         return "mass"
     if unit in PIECE_UNITS:
         return "count"
     return None
+
+
+def _per_unit(unit: str | None) -> Decimal:
+    """Ce que vaut une unité d'une ligne comptée dans sa mesure : des grammes, ou une pièce."""
+    return GRAMS_PER_UNIT[unit] if unit is not None and unit in GRAMS_PER_UNIT else Decimal(1)
 
 
 def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:

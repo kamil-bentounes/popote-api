@@ -360,3 +360,28 @@ class TestThePantry:
         assert stock_of(table, table.rice) == [(Decimal(1), "u"), (Decimal(4), None)]
         assert stock_of(table, table.chicken) == [(Decimal(200), "g")]
         assert journal_of(table, session) == [(table.rice, "count", Decimal(2))]
+
+    def test_a_mass_is_taken_from_lines_in_any_measure_of_the_list_in_their_own_unit(
+        self, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        shelf(table, table.rice, "40", "cl", age_days=3)
+        shelf(table, table.rice, "1", "l", age_days=2)
+        shelf(table, table.rice, "1", "pot", age_days=1)
+        shelf(table, table.chicken, "1.5", "kg", age_days=1)
+
+        store(
+            table,
+            sam,
+            session,
+            [lot(recipe, sam)],
+            debits=[Consume(table.rice, "mass", Decimal(600)), SetTo(table.chicken, "mass", Decimal(500))],
+        )
+
+        assert stock_of(table, table.rice) == [(Decimal("0.8"), "l"), (Decimal(1), "pot")]
+        assert stock_of(table, table.chicken) == [(Decimal("0.5"), "kg")]
+        assert sorted(journal_of(table, session)) == sorted(
+            [(table.rice, "mass", Decimal(600)), (table.chicken, "mass", Decimal(1000))]
+        )

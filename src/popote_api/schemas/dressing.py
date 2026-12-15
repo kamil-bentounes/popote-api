@@ -51,6 +51,11 @@ class DressedRecipe(Sortie):
         description="Les valeurs de la recette sont inconnues : le plat se partage à parts égales, "
         "sans conseil."
     )
+    by_goals: bool = Field(
+        description="Les poids suivent les objectifs d'au moins une personne du foyer (« selon vos "
+        "objectifs ») ; faux : à parts égales, personne n'a d'objectifs ou les valeurs de la recette sont "
+        "inconnues."
+    )
     shares: list[DressingShare] = Field(
         description="Les barquettes de chacun, dans l'ordre du foyer ; vide tant que le plat attend "
         "la balance."

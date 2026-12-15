@@ -108,6 +108,7 @@ class TestTheDressing:
             "estimated_g": RICE_AND_CHICKEN_G,
             "weighed_g": None,
             "values_unknown": False,
+            "by_goals": True,
             "shares": shares((sam, [414, 414]), (lea, [311, 311])),
             "diagnosis": {"kind": "light", "proposed_count": 3},
         }
@@ -150,7 +151,7 @@ class TestTheDressing:
         body = (await dressing(application, sam, session)).json()
 
         dressed = body["recipes"][0]
-        assert (dressed["estimated_g"], dressed["values_unknown"]) == (1000, True)
+        assert (dressed["estimated_g"], dressed["values_unknown"], dressed["by_goals"]) == (1000, True, False)
         assert (dressed["diagnosis"], dressed["complement"]) == (None, None)
         assert dressed["shares"] == shares((sam, [250, 250]), (lea, [250, 250]))
 
@@ -163,7 +164,7 @@ class TestTheDressing:
         recipe = (await dressing(application, sam, session)).json()["recipes"][0]
 
         assert recipe["shares"] == shares((sam, [363, 363]), (lea, [362, 362]))
-        assert (recipe["diagnosis"], recipe["complement"]) == (None, None)
+        assert (recipe["diagnosis"], recipe["complement"], recipe["by_goals"]) == (None, None, False)
 
     async def test_three_eaters_one_without_targets_counts_as_their_mean(
         self, application: httpx.AsyncClient, table: Table
@@ -177,6 +178,7 @@ class TestTheDressing:
         body = (await dressing(application, tom, session)).json()
 
         assert body["recipes"][0]["shares"] == shares((sam, [553]), (lea, [414]), (tom, [483]))
+        assert body["recipes"][0]["by_goals"] is True
         assert (body["recipes"][0]["diagnosis"], body["recipes"][0]["complement"]) == (None, None)
 
     async def test_a_household_of_one_takes_every_container(

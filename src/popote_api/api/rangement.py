@@ -135,7 +135,7 @@ async def get_cooking_storage_preview(
         version=read.version,
         cooked_on=cooked_on,
         to_eat_before=ToEatBefore(
-            fridge=rangement.fridge_until(cooked_on), freezer=rangement.freezer_until(cooked_on)
+            fridge=rangement.last_fridge_day(cooked_on), freezer=rangement.last_freezer_day(cooked_on)
         ),
         placements=[
             StoragePlacement(
@@ -151,7 +151,7 @@ async def get_cooking_storage_preview(
                 kind="not_freezable",
                 recipe_id=warning.recipe_id,
                 count=warning.count,
-                until=rangement.fridge_until(cooked_on),
+                until=rangement.last_fridge_day(cooked_on),
             )
             for warning in proposal.warnings
         ],
