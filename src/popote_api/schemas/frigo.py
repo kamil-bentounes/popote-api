@@ -80,6 +80,9 @@ class FridgeDish(Sortie):
     take_out: TakeOutCount | None = Field(
         description="Au congélateur : les parts à sortir pour leur premier repas prévu ; nul sinon."
     )
+    cooked_on: date | None = Field(
+        description="Le jour de cuisson de sa plus ancienne part dans ce lieu ; nul s'il n'est pas connu."
+    )
 
 
 class Product(Sortie):
@@ -160,6 +163,9 @@ class DishPortion(Sortie):
     urgency: Urgency
     planned_on: PlannedOn | None = Field(
         description="Son premier repas prévu, ou le repas passé pas noté auquel elle est liée ; nul sinon."
+    )
+    cooked_on: date | None = Field(
+        description="Son jour de cuisson ; nul s'il n'est pas connu. Aucun repas d'avant ne la prend."
     )
     allowed: Allowed
 

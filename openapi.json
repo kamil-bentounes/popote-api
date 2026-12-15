@@ -8115,6 +8115,19 @@
           "allowed": {
             "$ref": "#/components/schemas/Allowed"
           },
+          "cooked_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Son jour de cuisson ; nul s'il n'est pas connu. Aucun repas d'avant ne la prend.",
+            "title": "Cooked On"
+          },
           "due_on": {
             "format": "date",
             "title": "Due On",
@@ -8239,6 +8252,7 @@
           "due_on",
           "urgency",
           "planned_on",
+          "cooked_on",
           "allowed"
         ],
         "title": "DishPortion",
@@ -11769,6 +11783,19 @@
       },
       "FridgeDish": {
         "properties": {
+          "cooked_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le jour de cuisson de sa plus ancienne part dans ce lieu ; nul s'il n'est pas connu.",
+            "title": "Cooked On"
+          },
           "dish_id": {
             "format": "uuid",
             "title": "Dish Id",
@@ -11852,7 +11879,8 @@
           "portions",
           "to_discard",
           "urgency",
-          "take_out"
+          "take_out",
+          "cooked_on"
         ],
         "title": "FridgeDish",
         "type": "object"
