@@ -35,7 +35,7 @@ class Avance(Sortie):
 
 
 class AvanceDuMois(Sortie):
-    """Une ligne de « Les dernières opérations » : une avance ou une dépense à la main, pas encore annulée."""
+    """Une avance ou une dépense à la main, pas encore annulée : du mois, ou la dernière de sa série."""
 
     id: UUID
     version: int
@@ -53,6 +53,9 @@ class AvanceDuMois(Sortie):
     state: Literal["pending_confirmation", "confirmed"] = Field(
         description="`pending_confirmation` : dite pour l'autre, rien ne change avant son « C'est ça »."
     )
+    recurring: bool = Field(
+        description="Vrai : elle se recopie chaque mois, jusqu'à ce que son payeur l'arrête."
+    )
     can_cancel: bool = Field(
         description="Vrai pour qui l'a payée ou l'a dite, tant que le point de son mois n'est pas validé."
     )
@@ -60,7 +63,8 @@ class AvanceDuMois(Sortie):
 
 class AvancesDuMois(Sortie):
     advances: list[AvanceDuMois] = Field(
-        description="Celles qui comptent dans le mois courant, la plus récente d'abord ; 50 au plus."
+        description="Celles qui comptent dans le mois courant, ou la dernière de chaque série répétée ; "
+        "la plus récente d'abord, 50 au plus."
     )
 
 

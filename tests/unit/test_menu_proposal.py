@@ -28,6 +28,7 @@ def _recipe(recipe_id: str, title: str, foods: list[str | None], **overrides: An
         "appliances": [],
         "freezable": None,
         "minutes": 20,
+        "ready": 45,
         "protein_g": None,
         "kcal": None,
         "liked": False,
@@ -122,6 +123,14 @@ def test_the_daily_targets_of_the_household_become_those_of_a_meal() -> None:
     context = read_inputs(_inputs(targets={"kcal": 2000, "protein_g": 100})).context
 
     assert (context.energy_target, context.protein_target) == (700, 35)
+
+
+def test_a_candidate_carries_its_time_for_you_and_its_time_in_all() -> None:
+    (candidate,) = read_inputs(
+        _inputs(recipes=[_recipe(SOUP, "Terrine", [], minutes=4, ready=196)])
+    ).candidates
+
+    assert (candidate.minutes, candidate.ready_minutes) == (4, 196)
 
 
 def test_a_candidate_carries_its_dish_type_its_stock_and_its_freshness() -> None:

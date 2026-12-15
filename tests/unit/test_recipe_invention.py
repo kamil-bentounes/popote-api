@@ -60,14 +60,16 @@ def _values(kcal: str = "460", grams: str = "350") -> ServingValues:
     )
 
 
-def _line(food: Food | None, state: LineState = LineState.RECOGNIZED) -> InventedLine:
-    return InventedLine(food, state)
+def _line(
+    food: Food | None, state: LineState = LineState.RECOGNIZED, text: str = "200 g d'un aliment"
+) -> InventedLine:
+    return InventedLine(food, state, text)
 
 
-STEP = InventedStep(StepNature.HANDS, 10)
+STEP = InventedStep(StepNature.HANDS, 10, "Mélanger 10 min.")
 GRATIN = Invention(
     lines=(_line(SPINACH), _line(HAM), _line(CREAM), _line(GRUYERE), _line(SALT, LineState.SEASONING)),
-    steps=(STEP, InventedStep(StepNature.ALONE, 25)),
+    steps=(STEP, InventedStep(StepNature.ALONE, 25, "Enfourner 25 min.")),
     values=_values(),
 )
 
@@ -256,22 +258,36 @@ def test_l_allergene_passe_avant_le_regime_et_le_regime_avant_le_frigo() -> None
     "state", [LineState.TO_CONFIRM, LineState.HOW_MUCH, LineState.NO_QUANTITY, LineState.NOT_RECOGNIZED]
 )
 def test_une_ligne_que_le_serveur_ne_peut_pas_peser_ou_reconnaitre_est_incomplete(state: LineState) -> None:
-    invention = replace(GRATIN, lines=(_line(SPINACH), _line(PEANUT, state)))
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(PEANUT, state, "4 cacahuètes")))
     household = _household(allergies=frozenset({Allergen.PEANUT}))
-    assert judge(invention, Scope.FREE, household) == NotHeld(Why.INCOMPLETE)
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.INCOMPLETE, unread="4 cacahuètes")
 
 
 def test_une_ligne_sans_aliment_est_incomplete() -> None:
-    invention = replace(GRATIN, lines=(_line(SPINACH), _line(None, LineState.SEASONING)))
-    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE)
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(None, LineState.SEASONING, "1 brin de zorglub")))
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE, unread="1 brin de zorglub")
 
 
 @pytest.mark.parametrize(
-    "step", [InventedStep(None, 10), InventedStep(StepNature.WATCH, None)], ids=["sans nature", "sans durée"]
+    "step",
+    [InventedStep(None, 10, "Zorgluber 10 min."), InventedStep(StepNature.WATCH, None, "Zorgluber.")],
+    ids=["sans nature", "sans durée"],
 )
 def test_une_etape_sans_nature_ou_sans_duree_est_incomplete(step: InventedStep) -> None:
     invention = replace(GRATIN, steps=(STEP, step))
-    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE)
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE, unread=step.text)
+
+
+def test_l_incomplet_cite_la_premiere_ligne_non_lue_avant_les_etapes() -> None:
+    invention = replace(
+        GRATIN,
+        lines=(
+            _line(SPINACH, LineState.HOW_MUCH, "4 pommes"),
+            _line(None, LineState.NOT_RECOGNIZED, "du zorglub"),
+        ),
+        steps=(InventedStep(StepNature.HANDS, None, "Disperser."),),
+    )
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE, unread="4 pommes")
 
 
 @pytest.mark.parametrize(

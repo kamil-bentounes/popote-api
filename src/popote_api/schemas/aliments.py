@@ -13,7 +13,16 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
@@ -167,7 +176,7 @@ class EditableFood(HouseholdFood):
 
 
 def aliment_de_la_ligne(ligne: dict[str, object]) -> HouseholdFood:
-    """Une ligne de `aliment` (0124), lue par la liste ou rendue par `apprend_un_aliment` (0240)."""
+    """Une ligne de `aliment` (0124), lue par la liste ou rendue par `apprend_un_aliment` (0240, 0750)."""
     return HouseholdFood.model_validate(
         {
             "id": ligne["id"],
@@ -181,11 +190,19 @@ def aliment_de_la_ligne(ligne: dict[str, object]) -> HouseholdFood:
 
 
 def produit_de_la_ligne(ligne: dict[str, Any]) -> EditableFood:
-    """Une ligne de `aliment` lue avec sa version, par la liste ou après une correction."""
+    """Une ligne de `aliment` avec sa version : lue par la liste, après une correction, ou apprise (0750)."""
     return EditableFood(
         **aliment_de_la_ligne(ligne).model_dump(),
         version=ligne["version"],
         eligible_as_supplement=ligne["protein_100g"] > 0,
+    )
+
+
+def _refus_du_champ(champ: str, message: str, valeur: object = None) -> ValidationError:
+    """Un refus qui porte sur deux champs, pointé sur celui à corriger plutôt que sur tout le corps."""
+    refus = PydanticCustomError("value_error", "{error}", {"error": ValeurRefusee(message)})
+    return ValidationError.from_exception_data(
+        "FoodChange", [InitErrorDetails(type=refus, loc=(champ,), input=valeur)]
     )
 
 
@@ -230,10 +247,13 @@ class FoodChange(Entree):
 
     @model_validator(mode="after")
     def _l_unite_et_son_poids(self) -> Self:
-        if ("unit" in self.model_fields_set) != ("unit_g" in self.model_fields_set):
-            raise ValeurRefusee("Une unité se corrige avec son poids (`unit` et `unit_g`).")
+        envoyes = {"unit", "unit_g"} & self.model_fields_set
+        if envoyes == {"unit"}:
+            raise _refus_du_champ("unit_g", "Une unité se corrige avec son poids (`unit` et `unit_g`).")
+        if envoyes == {"unit_g"}:
+            raise _refus_du_champ("unit", "Un poids se corrige avec son unité (`unit` et `unit_g`).")
         if self.unit == "g" and self.unit_g != 1:
-            raise ValeurRefusee("Le gramme pèse 1 g.")
+            raise _refus_du_champ("unit_g", "Le gramme pèse 1 g.", self.unit_g)
         return self
 
     def pour_la_base(self) -> dict[str, object]:

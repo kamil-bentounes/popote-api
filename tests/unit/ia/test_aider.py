@@ -195,8 +195,8 @@ async def test_une_fonction_que_le_manuel_ne_connait_pas_est_dite_inexistante() 
         ("/compte/supprimer", OWNER, go("/compte", "Mon compte")),
         ("/budget/banque/perso", OWNER, go("/budget", "Budget")),
         ("/foyer/retirer/$id", OWNER, go("/foyer", "Notre foyer")),
-        # Un écran qui n'existe pas encore : son parent.
-        ("/cuisiner/nouvelle", MEMBER, go("/cuisiner", "Cuisiner")),
+        # Un écran ouvert : le bouton y mène.
+        ("/cuisiner/nouvelle", MEMBER, go("/cuisiner/nouvelle", "Nouvelle session")),
     ],
 )
 async def test_le_bouton_mene_au_plus_proche_ecran_ouvert_et_sans_geste_lourd(

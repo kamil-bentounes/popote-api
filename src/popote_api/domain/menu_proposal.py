@@ -76,6 +76,7 @@ def _candidate(recipe: Mapping[str, Any], foods: Mapping[str, Mapping[str, Any]]
         main_food=_uuid(recipe["main_food"]),
         stock=tuple(StockFood(UUID(item["food_id"]), _date(item["expires_on"])) for item in recipe["stock"]),
         minutes=recipe["minutes"],
+        ready_minutes=recipe["ready"],
         protein_grams=recipe["protein_g"],
         energy_kcal=recipe["kcal"],
         liked=recipe["liked"],

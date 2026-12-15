@@ -266,8 +266,11 @@ async def test_if_match_absent_428_mal_forme_400_perime_412(monde: Monde, banque
     chemin = f"{CONNEXIONS}/{connexion_id}/accounts"
     corps = {"account_ids": [compte], "confirmation": "confirm_joint"}
     assert refus(await monde.sam.ecrit("PUT", chemin, corps), 428, "precondition_requise")
-    mal_forme = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": '"abc"'})
+    mal_forme = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": "v1"})
     assert refus(mal_forme, 400, "requete_mal_formee")
+    autre_etiquette = await monde.sam.ecrit("PUT", chemin, corps, **{"If-Match": '"abc"'})
+    assert refus(autre_etiquette, 412, "precondition_echouee")
+    assert autre_etiquette.headers["ETag"] == '"v1"'
     perime = await choisit(monde.sam, connexion_id, [compte], "confirm_joint", version=7)
     assert refus(perime, 412, "precondition_echouee")
     assert perime.headers["ETag"] == '"v1"'

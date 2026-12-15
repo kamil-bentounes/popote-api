@@ -43,7 +43,6 @@ from popote_api.schemas.aliments import (
     FoodChange,
     FoodOutdated,
     FoodTaken,
-    HouseholdFood,
     NewFood,
     aliment_de_la_ligne,
     produit_de_la_ligne,
@@ -135,7 +134,7 @@ async def liste_les_aliments(
         "ou dans un autre foyer, rend le même `409`. Pas de `Location` : un aliment se relit dans la liste."
     ),
     status_code=201,
-    response_model=HouseholdFood,
+    response_model=EditableFood,
     responses={
         200: {"description": "Le même `id` rejoué, ou un aliment du foyer au même nom et au même contenu."},
         201: {"description": "L'aliment est appris."},
@@ -149,7 +148,7 @@ async def liste_les_aliments(
         **reponses_erreur(403, 422),
     },
 )
-async def apprend_un_aliment(corps: NewFood, response: Response, membre: PersonneDuFoyer) -> HouseholdFood:
+async def apprend_un_aliment(corps: NewFood, response: Response, membre: PersonneDuFoyer) -> EditableFood:
     valeurs = (corps.kcal, corps.protein_g, corps.carb_g, corps.fat_g, corps.fiber_g, corps.portion_g)
     curseur = membre.personne.curseur
     await curseur.execute(
@@ -171,7 +170,7 @@ async def apprend_un_aliment(corps: NewFood, response: Response, membre: Personn
         case "ok":
             if not resultat["created"]:
                 response.status_code = 200
-            return aliment_de_la_ligne(resultat["food"])
+            return produit_de_la_ligne(resultat["food"])
         case "aliment_existe":
             existant = aliment_de_la_ligne(resultat["food"]).model_dump(mode="json")
             raise Probleme(409, "aliment_existe", ALIMENT_EXISTE, extensions={"food": existant})

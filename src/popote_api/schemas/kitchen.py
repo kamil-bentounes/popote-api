@@ -68,7 +68,7 @@ class Awaited(Sortie):
 
 
 class Progress(Sortie):
-    done: int = Field(description="Les étapes faites ou passées.")
+    done: int = Field(description="Les étapes faites ; une étape passée reste à finir.")
     total: int = Field(description="Les étapes du plan, sans celles d'une recette retirée.")
 
 

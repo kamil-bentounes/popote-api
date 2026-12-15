@@ -51,11 +51,15 @@ def _probleme(statut: int, en_tetes: dict[str, Any] | None = None) -> dict[str, 
     return reponse
 
 
-def _erreurs_communes(chemin: str, methode: str) -> dict[str, dict[str, Any]]:
-    """Les refus que les middlewares et la garde d'origine rendent à toute route, quoi qu'elle déclare."""
+def _erreurs_communes(chemin: str, methode: str, operation: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Les refus que les middlewares, la garde d'origine et `conditionnel` rendent à toute route, quoi
+    qu'elle déclare."""
     communes = {
         "503": _probleme(503, {"Retry-After": EN_TETE_RETRY_AFTER})
     }  # le délai, ou un limiteur saturé
+    if "If-Match" in {parametre["name"] for parametre in operation.get("parameters", [])}:
+        communes["400"] = _probleme(400)  # un en-tête conditionnel mal formé
+        communes["412"] = _probleme(412)
     if chemin.startswith(PREFIXE_V1):
         communes["404"] = _probleme(404)
     if chemin not in NON_LIMITEES:
@@ -78,7 +82,7 @@ def _declare_les_erreurs_communes(contrat: dict[str, Any]) -> None:
     for chemin, operations in contrat.get("paths", {}).items():
         for methode, operation in operations.items():
             reponses = operation["responses"]
-            for statut, commune in _erreurs_communes(chemin, methode).items():
+            for statut, commune in _erreurs_communes(chemin, methode, operation).items():
                 reponses.setdefault(statut, commune)
                 if "headers" in commune:
                     reponses[statut]["headers"] = {

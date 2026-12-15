@@ -51,6 +51,8 @@ Urgency = Annotated[DaysLeft | ToDiscardSince | FreezerUntil | UrgencyWord, Fiel
 
 
 class EatToday(ChoreBase):
+    """« Je la mange ce soir » : jamais quand le repas du moment de l'appelant est déjà noté."""
+
     kind: Literal["eat_today"]
 
 

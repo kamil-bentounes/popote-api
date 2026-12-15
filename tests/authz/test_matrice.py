@@ -3134,6 +3134,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_proposition_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/acknowledgements"): Cas(
+        lambda _: f"/api/v1/budget/proposals/{UNE_PROPOSITION}/acknowledgements",
+        _budget_proposition_introuvable,
+        _budget_proposition_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/transfers/{virement_id}/declarations"): Cas(
         lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/declarations",
         _budget_virement_introuvable,

@@ -43,6 +43,17 @@ def test_lit_un_compte_sans_unite() -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "name"),
+    [("3 pièces de poireau", "poireau"), ("1 pièce d'oignon", "oignon"), ("4 pieces de pomme", "pomme")],
+)
+def test_des_pieces_se_comptent_comme_l_aliment_seul(raw: str, name: str) -> None:
+    # Ce qu'écrit l'inventeur à qui l'on demande des pièces : le mot n'est pas une unité de la pesée.
+    line = read_line(raw)
+
+    assert (line.unit, line.name, line.shape) == (None, name, LineShape.COUNT)
+
+
+@pytest.mark.parametrize(
     ("raw", "quantity"),
     [
         ("1/2 oignon", Decimal("0.5")),

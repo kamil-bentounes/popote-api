@@ -398,9 +398,62 @@ Chacune casse au moins un test :
 | F8 | rappeler à J-8 au lieu de J-7 (`departs_a_traiter`) | `test_departs_sql.py::TestCeQuiEstATraiter::test_a_j_moins_huit_rien` |
 | F9 | ignorer la grâce de sept jours d'un lien échu (`demande_un_renouvellement`) | `test_renouvellement_de_lien.py::test_tout_autre_jeton_rend_la_meme_reponse_sans_mail_ni_evenement[echu depuis plus de sept jours]` |
 
-**Reste à faire sur l'essai** (geste de Kamil, `gestes-kamil.md`) : le parcours avec de vrais mails HTML, la tâche
-quotidienne appelée par sa planification, les p95 et le nettoyage garanti, par `ops/parcours_foyer.py` (livré avec
-les outils de preuve). La revue adverse des deux dépôts sur tout 0.4ter reste à mener.
+**La course de l'essai** (`ops/parcours_foyer.py`, 15/12/2026) : la même vie en HTTPS à travers le relais. Sam est
+un hôte fictif posé en base (compte, foyer, session) ; Léa et lui reçoivent dans la boîte de Kamil (adresses
+`+preuve-f11-…`). Sam invite (Kamil colle le lien du mail), Léa accepte (cookie lu sur l'en-tête brut) et lit le
+foyer 30 fois ; elle part avec la preuve de son acceptation, l'avis est remis à Sam, `/me` et sa copie disent son
+départ ; son départ est avancé de 24 jours, puis la tâche quotidienne est appelée **par sa planification**
+(`public.appelle_les_departs()`, la commande du job : `pg_net`, le coffre, la signature) et rend un rappel, remis ;
+la course s'arrête avant si la passe toucherait le départ d'une autre personne. Sam la réinvite (second lien),
+elle revient et son effacement est annulé ; il la retire (preuve posée en base, comme sa session : la preuve par
+code est celle de S16), ses sessions tombent, le mail du retrait est remis ; avec une session neuve elle ne lit
+plus rien du foyer ; Sam supprime son compte, le foyer part, celui de Léa reste. Aucun événement de sécurité de la
+course ne porte d'adresse, d'IP en clair ni de prénom. Chaque mail de la file doit être `sent`, paramètres effacés,
+dans la minute. Les p95 contre les cibles du plan : lecture du foyer 150 ms, invitation 250 ms, départ et retrait
+1 s (la durée de la passe est affichée, sans verdict : la cible de 20 s vaut pour 20 comptes). Un balayage passe
+avant et après, même après un échec (`--echec-provoque`), et relève comptes, foyers, liens, départs, copies, mails
+en file et sessions ; la création de foyer est remise dans son état. Trois tests d'intégration jouent la course
+contre l'API et la base locales (la passe y est appelée signée) : réussie, provoquée en échec, arrêtée par un
+autre départ dû ; rien ne reste.
+
+**À blanc sur l'essai** (15/12/2026) : API prête, aucun reste, aucun autre départ dû, le job `departs-quotidiens`
+actif, mais **le secret `popote_api_url` manque au coffre** (seul `popote_internal_base_url`, celui du réveil push,
+est posé) : chaque passe planifiée écrit `sans_secret` (deux depuis le 13/12), et le workflow `departs.yml` échoue
+chaque jour faute de la variable `POPOTE_API_URL` de l'environnement `essai`. Aucun effacement à J+30 ne tourne donc
+sur l'essai. Le geste (Kamil), sans rien afficher, puis la course :
+
+```sql
+select vault.create_secret(
+  (select decrypted_secret from vault.decrypted_secrets where name = 'popote_internal_base_url'), 'popote_api_url');
+```
+
+```bash
+uv run python ops/parcours_foyer.py --a-blanc                 # code 0 : la planification est prête
+uv run python ops/parcours_foyer.py --boite <ta boîte, sans +> # coller les deux liens d'invitation
+```
+
+puis lire les cinq mails (deux invitations, l'avis de départ, le rappel, le retrait), leur état dans la console TEM
+et les journaux du conteneur sur la plage de la course.
+
+**La revue adverse de 0.4ter** (15/12/2026, côté API : les gardes sont toutes dans l'API et la base, le front n'en
+porte aucune). Chaque attaque de la consigne, et ce qui l'arrête :
+
+| Attaque | Ce qui l'arrête | La preuve |
+|---|---|---|
+| lire ou écrire un foyer sans profil | `403 aucun_foyer` sur toute route de foyer ; liste fermée des routes de compte | `test_matrice.py::…::test_sans_foyer` |
+| devenir responsable | `user_profile_garde_le_role` ; le rôle ne passe qu'au départ de l'autre, sous le verrou du foyer | F2 ci-dessus |
+| retirer le responsable, se retirer soi-même | `retire_un_membre` relit le rôle et la session sous le verrou du foyer : `reserve_au_responsable`, `retrait_de_soi` | `test_retrait_http.py` |
+| garder une session après un retrait | `ferme_toutes_les_sessions_de` : sessions, codes en attente et sessions Auth, sous le verrou de la personne | F5 ci-dessus |
+| écrire sans limite à un tiers | dix invitations par 24 h et par foyer ; un mail de demande de lien par lien et par 24 h ; un mail par départ et par retrait (clé de dédoublonnage) ; objets de mail constants | `test_invitations_hote*.py`, `test_renouvellement_de_lien.py` |
+| ne pas effacer à J+30 | la passe quotidienne et son doublon `departs.yml`, qui échoue sur `due` ou `remaining` | **ouvert sur l'essai** : voir « À blanc » ci-dessus |
+| effacer un compte revenu | `efface_un_compte_expire` et le retour (`tg_profil_avant_insertion`) prennent tous deux le verrou de la personne ; le retour refuse un compte de `compte_a_supprimer` | F3 et F7 ci-dessus |
+| lire les données de l'autre dans une copie | `export_de_la_personne` ne lit que les lignes de la personne ; `mon_export_sortie` filtre par `qui_exporte()` | `test_export_de_la_personne.py` |
+| un prénom ou un code dans l'objet d'un mail | l'objet vient de `mails_textes`, constant ; l'envoi n'a ni le prénom ni le lien sous les yeux | `tests/unit/test_mails*.py` |
+
+Aucun point bloquant dans le code. Un piège d'exploitation : la même adresse vit sous deux noms dans le coffre
+(`popote_api_url` pour les départs et la reprise des travaux de cuisine, 0186 et 0339 ; `popote_internal_base_url`
+pour le réveil push et la banque, 0192 et 0204) ; poser l'un ne suffit pas. À décider : un seul nom, par une
+migration qui lit l'un puis l'autre.
 
 ## Preuve 0.4bis S16 : entrer par une invitation, puis vivre sans mot de passe
 

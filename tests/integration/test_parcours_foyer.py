@@ -9,10 +9,12 @@ et Léa).
 # ruff: noqa: F811, F401
 
 import re
+import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -25,6 +27,10 @@ from test_suppression_route import TOUS_LES_JETONS_VIDES
 
 from popote_api.infra.mails import MessageCode, MessageInvitation
 from popote_api.security import signature
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+import parcours_foyer as course_d_essai
+from parcours_sans_mot_de_passe import Cible
 
 pytestmark = [
     pytest.mark.integration,
@@ -338,3 +344,87 @@ async def test_le_lien_expire_l_invitee_en_redemande_un_sam_renvoie_et_elle_acce
     session_de_lea = await parcours.accepte(nouveau)
     foyer = (await parcours.lit("/api/v1/household", session_de_lea)).json()
     assert {m["id"] for m in foyer["members"]} == {str(sam.id), str(parcours.personne(adresse_de_lea).id)}
+
+
+async def course_locale(parcours: Parcours, **options: bool) -> tuple[int, list[str]]:
+    """La course de `ops/parcours_foyer.py`, contre l'API et la base locales ; la passe quotidienne y est
+    appelée signée, comme `pg_net` l'appelle (la planification ne joint pas l'API du banc)."""
+    boite, lignes = parcours.boite, list[str]()
+
+    async def passe_signee() -> course_d_essai.DeparturesPass:
+        debut = time.perf_counter()
+        nombres = await parcours.passe_quotidienne()
+        return course_d_essai.DeparturesPass(nombres, time.perf_counter() - debut)
+
+    sortie = await course_d_essai.full_run(
+        parcours.banc.client(),
+        course_d_essai.Database(parcours.banc.fabrique.admin),
+        Cible("http://localhost:5173", "localhost"),
+        "kamil@example.com",
+        lambda _question: boite.invitations[-1].lien,
+        lignes.append,
+        passe_signee,
+        measures=3,
+        **options,
+    )
+    for adresse in {m.destinataire for m in boite.invitations}:
+        parcours.suit(adresse)
+    return sortie, lignes
+
+
+async def test_la_course_de_l_essai_prouve_chaque_etape_et_ne_laisse_rien(parcours: Parcours) -> None:
+    base = course_d_essai.Database(parcours.banc.fabrique.admin)
+    avant = base.household_creation()
+    # Ouverte, la création de foyer se referme au foyer que la course pose en administrateur : elle la rouvre.
+    base.restore_household_creation({"enabled": True})
+    try:
+        sortie, lignes = await course_locale(parcours)
+
+        assert sortie == 0, lignes
+        assert [ligne.split(".")[0] for ligne in lignes if ligne[:1].isdigit()] == [
+            str(n) for n in range(1, 11)
+        ]
+        boite = parcours.boite
+        recus = (boite.invitations, boite.departs, boite.rappels, boite.retraits)
+        assert [len(mails) for mails in recus] == [2, 1, 1, 1]
+        assert not any(base.leftovers([]).values())
+        assert base.household_creation() == {"enabled": True}
+    finally:
+        base.restore_household_creation(avant)
+
+
+async def test_la_course_de_l_essai_qui_echoue_balaie_ce_qu_elle_a_pose(parcours: Parcours) -> None:
+    base = course_d_essai.Database(parcours.banc.fabrique.admin)
+    creation = base.household_creation()
+
+    sortie, lignes = await course_locale(parcours, provoked_failure=True)
+
+    assert sortie == 1
+    assert "ÉCART : Échec provoqué après l'acceptation (--echec-provoque)." in lignes
+    assert not any(base.leftovers([]).values())
+    assert base.household_creation() == creation
+
+
+async def test_la_course_s_arrete_avant_une_passe_qui_toucherait_un_autre_depart(parcours: Parcours) -> None:
+    admin, autre = parcours.banc.fabrique.admin, uuid4()
+    admin.execute(
+        "insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values"
+        " ('00000000-0000-0000-0000-000000000000', %s, 'authenticated', 'authenticated', %s, now(), now())",
+        (autre, f"partie-{autre.hex}@example.com"),
+    )
+    try:
+        admin.execute(
+            "insert into public.account_departure (person_id, left_reason, left_at, scheduled_deletion_at)"
+            " values (%s, 'left', now() - interval '600 hours', now() + interval '120 hours')",
+            (autre,),
+        )
+        base = course_d_essai.Database(admin)
+
+        sortie, lignes = await course_locale(parcours)
+
+        assert sortie == 1
+        assert "ÉCART : La passe traiterait aussi 1 autre(s) départ(s) de l'essai : course arrêtée." in lignes
+        assert not parcours.boite.rappels
+        assert not any(base.leftovers([]).values())
+    finally:
+        admin.execute("delete from auth.users where id = %s", (autre,))

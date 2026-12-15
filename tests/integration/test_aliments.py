@@ -200,6 +200,8 @@ async def test_un_aliment_pour_100_g_sans_portion_se_compte_au_gramme(
         "unit": "g",
         "unit_g": 1,
         "source": "label",
+        "version": 1,
+        "eligible_as_supplement": True,
     }
     assert foyer.ligne(corps["id"]) == (foyer.foyer, "Granola", 400, 10, 0, 0, 0, "g", 1, "etiquette")
 
@@ -312,6 +314,17 @@ async def test_le_meme_id_sous_une_autre_cle_rend_200_et_le_meme_aliment(foyer: 
     assert (premiere.status_code, seconde.status_code) == (201, 200)
     assert seconde.json() == premiere.json()
     assert foyer.nombre() == 1
+
+
+async def test_l_aliment_rendu_porte_la_version_a_renvoyer_pour_le_corriger(foyer: Foyer) -> None:
+    appris = (await foyer.apprend(foyer.sam, granola())).json()
+    assert (await foyer.corrige(foyer.lea, appris["id"], {"name": "Muesli"}, version=1)).status_code == 200
+
+    retrouve = await foyer.apprend(foyer.sam, granola(name="Muesli"))
+
+    assert (retrouve.status_code, retrouve.json()["id"], retrouve.json()["version"]) == (200, appris["id"], 2)
+    corrige = await foyer.corrige(foyer.sam, appris["id"], {"kcal": 410}, version=retrouve.json()["version"])
+    assert corrige.status_code == 200, corrige.text
 
 
 async def test_la_meme_cle_rejoue_la_meme_reponse(foyer: Foyer) -> None:
@@ -729,12 +742,12 @@ async def test_des_macros_de_plus_de_105_g_avec_celles_d_avant_rendent_422_sans_
         ({"kcal": 80.05}, "/kcal"),
         ({"protein_g": -1}, "/protein_g"),
         ({"protein_g": 100.1}, "/protein_g"),
-        ({"unit": "pot"}, ""),
-        ({"unit_g": 150}, ""),
+        ({"unit": "pot"}, "/unit_g"),
+        ({"unit_g": 150}, "/unit"),
         ({"unit": None, "unit_g": 1}, "/unit"),
         ({"unit": "pot", "unit_g": None}, "/unit_g"),
         ({"unit": "x" * 21, "unit_g": 1}, "/unit"),
-        ({"unit": "g", "unit_g": 30}, ""),
+        ({"unit": "g", "unit_g": 30}, "/unit_g"),
         ({"unit": "pot", "unit_g": 0.5}, "/unit_g"),
         ({"unit": "pot", "unit_g": 5000.1}, "/unit_g"),
         ({"carb_g": 10}, "/carb_g"),
