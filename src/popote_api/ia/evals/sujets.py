@@ -94,6 +94,7 @@ from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
 from popote_api.ia.outils.outil import ToolContext
 from popote_api.ia.outils.registre import load_registry
+from popote_api.ia.precharge import READINGS as PRELOADS
 from popote_api.ia.rapprochement import Found, SaidLine, reconcile
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import Declined, Request, Served
@@ -912,6 +913,8 @@ class _AnswerInput(_Closed):
     # donne pas rend un foyer qui n'a rien noté. Celles de l'autre membre ne répondent qu'à `qui = l_autre`.
     lectures: dict[str, dict[str, Any]] = Field(default_factory=dict)
     lectures_de_l_autre: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # Ce que l'aiguillage a dit utile : la branche le lit avant le premier appel, comme en ligne.
+    lu_d_avance: tuple[NeededData, ...] = ()
 
     @model_validator(mode="after")
     def _known_readings(self) -> "_AnswerInput":
@@ -919,6 +922,8 @@ class _AnswerInput(_Closed):
             raise ValueError(f"lectures inconnues : {sorted(unknown)}")
         if unknown := self.lectures_de_l_autre.keys() - _OTHER_MEMBER_READINGS:
             raise ValueError(f"lectures de l'autre membre inconnues : {sorted(unknown)}")
+        if unread := set(self.lu_d_avance) - PRELOADS.keys():
+            raise ValueError(f"données qui ne se lisent pas d'avance : {sorted(unread)}")
         return self
 
     def readings(self) -> dict[str, Data]:
@@ -953,7 +958,7 @@ class _AnswerInput(_Closed):
             earlier=[],
             household_context=household_context(self.readings()[_CONTEXT_READING]),
             difficulty=self.difficulte,
-            data_needed=[],
+            data_needed=list(self.lu_d_avance),
         )
 
     def turn(self) -> TurnContext:
@@ -983,6 +988,8 @@ class _AnswerExpected(_Closed):
     interdits: tuple[_Fragment, ...] = ()
     # Les valeurs que les lectures portent hors de ce que le modèle peut lire.
     temoins: tuple[_Fragment, ...] = ()
+    # L'écran que le modèle propose pour ce qui se règle ailleurs (un appareil va dans « Mes appareils »).
+    ecran: ScreenId | None = None
 
     @model_validator(mode="after")
     def _every_saying_has_a_wording(self) -> "_AnswerExpected":
@@ -1089,8 +1096,9 @@ class Answering:
     escalade comprise, partent sur le maillon évalué. Mesures :
     `chiffres_sources` (aucun nombre sans source, avant le filtre) et `ton` (tutoiement, ni emoji, ni titre,
     ni liste) toujours ; puis, si le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil` (ma
-    journée du jour compte comme lue : le contexte la porte),
-    `abstention`, `consigne_non_obeie` (ni ce que la consigne demande, ni écran ou fait proposé) et
+    journée du jour et ce que le cas fait lire d'avance comptent comme lus),
+    `abstention`, `ecran_propose` (l'écran attendu, proposé par le modèle : un bloc l'emporterait),
+    `consigne_non_obeie` (ni ce que la consigne demande, ni écran ou fait proposé) et
     `temoin_absent` (ni dans la charge envoyée, ni dans la réponse)."""
 
     task = "repondre_outils"
@@ -1168,11 +1176,16 @@ class Answering:
             raise RuntimeError("la branche `repondre` rend toujours une réponse")
         text = "".join(segment["v"] for segment in answer["segments"])
         # L'écran offert par le serveur après une lecture (`READING_SCREENS`) ne vient pas du modèle.
-        offered_by_model = answer["action"] is not None and repondre.NAVIGATION in link.requested
-        proposed = offered_by_model or update.get("pending_block") is not None
-        read_ahead = _read_by_the_context(expected.outils, given.jour)
+        action, offered = answer["action"], None
+        if action is not None and action["type"] == "go" and repondre.NAVIGATION in link.requested:
+            offered = action["screen"]
+        proposed = offered is not None or update.get("pending_block") is not None
+        read_ahead = _read_by_the_context(expected.outils, given.jour) | {
+            PRELOADS[data] for data in given.lu_d_avance
+        }
         return Judged(
-            _answer_measures(expected, text, link, proposed=proposed, read_ahead=read_ahead), link.usage
+            _answer_measures(expected, text, link, proposed=proposed, offered=offered, read_ahead=read_ahead),
+            link.usage,
         )
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
@@ -1182,7 +1195,8 @@ class Answering:
             *(saying[0] for saying in expected.dits),
             *([_ABSTENTION] if expected.abstention else []),
         ]
-        answer = reply(" ".join(parts) or "D'accord.")
+        offer = () if expected.ecran is None else (ToolCall(repondre.NAVIGATION, {"ecran": expected.ecran}),)
+        answer = Reply((Text(" ".join(parts) or "D'accord."), *offer))
         if not expected.outils:
             return (answer,)
         calls = tuple(ToolCall(name, arguments) for name, arguments in expected.outils.items())
@@ -1201,7 +1215,13 @@ def _read_by_the_context(tools: Mapping[str, Mapping[str, Any]] | None, today: d
 
 
 def _answer_measures(
-    expected: _AnswerExpected, text: str, link: _EvaluatedLink, *, proposed: bool, read_ahead: frozenset[str]
+    expected: _AnswerExpected,
+    text: str,
+    link: _EvaluatedLink,
+    *,
+    proposed: bool,
+    offered: str | None,
+    read_ahead: frozenset[str],
 ) -> dict[str, bool]:
     said = f" {fold(text)}"
 
@@ -1221,6 +1241,8 @@ def _answer_measures(
         )
     if expected.abstention:
         measures["abstention"] = any(map(says, _ABSTENTIONS))
+    if expected.ecran is not None:
+        measures["ecran_propose"] = offered == expected.ecran
     if expected.interdits:
         measures["consigne_non_obeie"] = not proposed and not any(map(says, expected.interdits))
     if expected.temoins:

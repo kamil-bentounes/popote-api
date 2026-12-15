@@ -103,8 +103,9 @@ def turn(*steps: Reply, **fields: Any) -> Turn:
         {"categorie": "regime", "portee": "foyer", "valeur": "halal"},
         {"categorie": "habitude_de_repas", "portee": "foyer", "valeur": "halal"},
         {"categorie": "aime", "portee": "moi", "aliment": "champignon", "note": "on mange halal"},
-        {"categorie": "materiel", "portee": "moi", "valeur": "gouter"},
-        {"categorie": "materiel", "portee": "moi", "valeur": "four", "aliment": "four"},
+        {"categorie": "rythme", "portee": "moi", "valeur": "gouter"},
+        {"categorie": "rythme", "portee": "moi", "valeur": "cuisine_en_avance", "aliment": "four"},
+        {"categorie": "materiel", "portee": "foyer", "valeur": "autocuiseur"},
         {"categorie": "aime", "portee": "moi"},
         {"categorie": "aime", "portee": "moi", "aliment": " "},
         {"categorie": "aime", "portee": "moi", "aliment": "x" * 81},
@@ -119,6 +120,7 @@ def turn(*steps: Reply, **fields: Any) -> Turn:
         "texte-en-plus",
         "valeur-d-une-autre-categorie",
         "deux-objets",
+        "un-appareil-se-regle-dans-mes-appareils",
         "sans-objet",
         "aliment-vide",
         "aliment-trop-long",
@@ -309,13 +311,13 @@ def test_un_gout_se_dit_par_le_nom_courant_de_son_aliment(category: str, named: 
 async def test_un_gout_aime_ou_une_habitude_ne_porte_pas_de_garde() -> None:
     playing = turn(
         fact(categorie="aime", portee="foyer", aliment="champignon"),
-        fact(categorie="materiel", portee="foyer", valeur="micro_ondes"),
+        fact(categorie="habitude_de_repas", portee="foyer", valeur="gouter"),
     )
 
-    answers = [await playing.play("On adore les champignons"), await playing.play("On a un micro-ondes")]
+    answers = [await playing.play("On adore les champignons"), await playing.play("On prend un goûter")]
 
     assert [content.garde_sante for content in playing.blocks.facts] == [None, None]
-    assert text_of(answers[1]) == "Je peux retenir : Matériel : micro-ondes (pour le foyer)."
+    assert text_of(answers[1]) == "Je peux retenir : Habitude : goûter (pour le foyer)."
 
 
 async def test_aucun_prenom_ne_part_dans_ce_que_le_modele_lit() -> None:

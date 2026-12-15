@@ -83,9 +83,9 @@ tools:
     tokens: 100
   proposer_fait:
     description: >-
-      Propose de retenir un goût, une habitude de repas, un matériel ou un rythme de cuisine que la personne
-      vient de dire ; elle le valide ou non. Jamais une allergie, une intolérance, un soin, un régime ou une
-      croyance : ils ne se retiennent pas.
+      Propose de retenir un goût, une habitude de repas ou un rythme de cuisine que la personne vient de
+      dire ; elle le valide ou non. Jamais une allergie, une intolérance, un soin, un régime ou une croyance :
+      ils ne se retiennent pas. Un appareil non plus : il se règle dans « Mes appareils ».
     level: N
     graphs: [repondre]
     rows: 1
