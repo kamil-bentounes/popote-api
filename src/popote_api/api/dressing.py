@@ -396,6 +396,7 @@ def _dressed(
         estimated_g=None if estimated_g is None else int(estimated_g.quantize(WHOLE, ROUND_HALF_UP)),
         weighed_g=row["weighed_g"],
         values_unknown=view is None or view.values_unknown,
+        by_goals=view is not None and view.by_goals,
         shares=[]
         if view is None
         else [DressingShare(person_id=share.person_id, grams=list(share.grams)) for share in view.shares],

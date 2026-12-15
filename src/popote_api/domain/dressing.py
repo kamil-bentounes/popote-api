@@ -106,6 +106,7 @@ class RecipeView:
     recipe_id: UUID
     weighed: bool
     values_unknown: bool
+    by_goals: bool
     shares: tuple[Share, ...]
     diagnosis: Diagnosis | None
     complement: Complement | None
@@ -118,6 +119,8 @@ class RecipeDressing:
     containers: tuple[Container, ...]
     weighed: bool
     values_unknown: bool
+    # Les poids suivent le repas visé d'au moins une personne ; faux : ils sont égaux.
+    by_goals: bool
     diagnoses: Mapping[UUID, Diagnosis] = field(default_factory=dict)
     complements: Mapping[UUID, Complement] = field(default_factory=dict)
 
@@ -129,6 +132,7 @@ class RecipeDressing:
             self.recipe_id,
             self.weighed,
             self.values_unknown,
+            self.by_goals,
             tuple(Share(person, tuple(grams)) for person, grams in shares.items()),
             self.diagnoses.get(person_id),
             self.complements.get(person_id),
@@ -247,7 +251,9 @@ def _dress_recipe(
         for owner, container_grams, value in zip(owners, grams, values, strict=True)
     )
     if recipe.totals is None:
-        return RecipeDressing(recipe.recipe_id, containers, recipe.weighed_g is not None, values_unknown=True)
+        return RecipeDressing(
+            recipe.recipe_id, containers, recipe.weighed_g is not None, values_unknown=True, by_goals=False
+        )
 
     # Le diagnostic et le complément se jugent sur la part exacte, avant l'arrondi au gramme.
     weight_sum = sum(owner_weights, Fraction(0))
@@ -269,6 +275,7 @@ def _dress_recipe(
         containers,
         recipe.weighed_g is not None,
         values_unknown=False,
+        by_goals=any(target is not None for target in targets),
         diagnoses=diagnoses,
         complements=complements,
     )
