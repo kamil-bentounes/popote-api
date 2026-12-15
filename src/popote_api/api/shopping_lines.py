@@ -42,7 +42,7 @@ from popote_api.api.shopping_list import read_shopping_list, shopping_list_in
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.recipes.food_recognition import FoodIndex, recognize
 from popote_api.domain.tastes import Tastes
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, ProblemDetails, Probleme, reponses_erreur
 from popote_api.ia.graphes.remplacer_un_aliment import Question, Suggestion
 from popote_api.ia.routeur import Unavailable
 from popote_api.infra.db import Base, Curseur
@@ -119,6 +119,7 @@ REFUSALS: Final = {
     "remplacant_refuse": "Ce remplaçant ne convient plus : voici la liste à jour.",
     "pas_une_recette": "Aucune recette ne demande cet article : voici la liste à jour.",
 }
+ID_ALREADY_USED: Final = "Cet identifiant a déjà ajouté un autre article."
 CANNOT_REPLACE: Final = "Popote ne peut pas chercher de remplaçant pour le moment : réessaie plus tard."
 UNAVAILABLE: Final = Probleme(503, "assistant_indisponible", CANNOT_REPLACE)
 VERSION_HEADER: Final = {"ETag": {"description": "La version de la ligne.", "schema": {"type": "string"}}}
@@ -205,8 +206,9 @@ async def uncheck_shopping_line(
         "nom, sinon « Autre ». Le nom est gardé tel qu'il est dit, espaces resserrés. `201` `added` ; un "
         "article déjà à acheter rend `200` `already_on_list`, comme un article qu'un menu demande encore "
         "sous ce nom, au singulier comme au pluriel (« courgettes » : la ligne « Courgette ») ; un article "
-        "pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé, même sous "
-        "une autre clé d'idempotence, il n'ajoute rien de plus."
+        "pris ou retiré revient à acheter, avec cette quantité. `id` identifie le geste : renvoyé avec le "
+        "même nom et la même quantité, même sous une autre clé d'idempotence, il n'ajoute rien de plus ; "
+        "avec un autre contenu, `409 identifiant_deja_utilise`."
     ),
     status_code=201,
     response_model=AddedLine,
@@ -217,6 +219,11 @@ async def uncheck_shopping_line(
             "headers": VERSION_HEADER,
         },
         201: {"description": "L'article est sur la liste.", "headers": VERSION_HEADER},
+        409: {
+            "model": ProblemDetails,
+            "description": "Cet `id` a ajouté un autre article (`identifiant_deja_utilise`), ou un envoi en "
+            "cours (`requete_en_cours`).",
+        },
         **reponses_erreur(403, 422),
     },
 )
@@ -592,6 +599,8 @@ async def _played(curseur: Curseur, query: LiteralString, params: tuple[object, 
                 REFUSALS[refusal],
                 extensions={"shopping_list": shopping_list.model_dump(mode="json", by_alias=True)},
             )
+        case "identifiant_deja_utilise":
+            raise Probleme(409, "identifiant_deja_utilise", ID_ALREADY_USED)
         case "aucun_foyer":
             raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
         case status:

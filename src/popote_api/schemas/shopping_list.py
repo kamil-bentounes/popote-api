@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, Field, model_validator
 
+from popote_api.domain.shown_text import HIDDEN_CHARACTER
 from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
 
@@ -175,19 +176,21 @@ def _list_name(name: str) -> str:
     if not 1 <= len(squeezed) <= ITEM_NAME_MAX_LENGTH:
         msg = f"De 1 à {ITEM_NAME_MAX_LENGTH} caractères, espaces resserrés."
         raise ValueError(msg)
-    # Un NUL ou un substitut isolé ferait lever le pilote de la base : un 500 au lieu d'un refus.
-    if any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in squeezed):
-        msg = "Nom illisible."
+    # L'autre membre lit ce nom : une marque bidi le retournerait, un invisible y couperait un mot.
+    if HIDDEN_CHARACTER.search(squeezed):
+        msg = "Sans caractère invisible ni de contrôle."
         raise ValueError(msg)
     return squeezed
 
 
 class NewItem(Entree):
     id: UUID = Field(
-        description="L'identifiant du geste, choisi par l'écran : renvoyé, il n'ajoute rien de plus."
+        description="L'identifiant du geste, choisi par l'écran : renvoyé avec le même nom et la même "
+        "quantité, il n'ajoute rien de plus ; avec un autre contenu, `409 identifiant_deja_utilise`."
     )
     name: Annotated[str, AfterValidator(_list_name)] = Field(
-        description="Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères."
+        description="Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères, sans "
+        "caractère de contrôle, marque de sens d'écriture ni caractère invisible."
     )
     quantity: TakenQuantity | None = Field(
         default=None, description="Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."

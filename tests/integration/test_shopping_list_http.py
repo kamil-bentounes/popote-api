@@ -757,6 +757,23 @@ async def test_adding_sent_twice_adds_once(application: httpx.AsyncClient, fabri
     assert (await application.get(URL, headers=sam.headers)).json()["counts"] == {"done": 0, "total": 1}
 
 
+async def test_the_same_id_with_another_content_is_409(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    gesture = str(uuid4())
+    three = {"id": gesture, "name": "Singe navets", "quantity": {"amount": 3, "unit": "piece"}}
+    await application.post(ADD_URL, json=three, headers=sam.headers | _once())
+
+    four = await application.post(
+        ADD_URL, json=three | {"quantity": {"amount": 4, "unit": "piece"}}, headers=sam.headers | _once()
+    )
+
+    assert (four.status_code, four.json()["code"]) == (409, "identifiant_deja_utilise")
+    _, line = _lines((await application.get(URL, headers=sam.headers)).json())["label:singe-navets"]
+    assert line["to_buy"] == [{"amount": 3.0, "unit": "piece"}]
+
+
 async def test_an_item_already_on_the_list_is_not_added_again(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:
@@ -886,6 +903,12 @@ async def test_adding_needs_an_idempotency_key(application: httpx.AsyncClient, f
         {"id": "ID", "name": "x" * 81},
         {"id": "ID", "name": "Lait\x00"},
         {"id": "ID", "name": "Lait\ud800"},
+        {"id": "ID", "name": "Singe\u202eSRUOP"},
+        {"id": "ID", "name": "Singe\u200bzéro"},
+        {"id": "ID", "name": "Lait\u00ad"},
+        {"id": "ID", "name": "Lait\u2066"},
+        {"id": "ID", "name": "Lait\ufeff"},
+        {"id": "ID", "name": "Lait\x7f"},
         {"id": "ID", "name": 3},
         {"id": "ID", "name": "Lait", "quantity": {"amount": 0, "unit": "g"}},
         {"id": "ID", "name": "Lait", "quantity": {"amount": 1, "unit": "kg"}},

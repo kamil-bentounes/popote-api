@@ -9,19 +9,16 @@ import re
 import unicodedata
 from typing import Final
 
+from popote_api.domain.shown_text import HIDDEN_CHARACTER
+
 MAX_LENGTH: Final = 40
 
-# Les contrôles C0 et C1, le trait d'union conditionnel, les marques bidi et les invisibles : ceux du domaine.
-# Plus le NUL et les substituts isolés, qu'un `text` ne peut pas porter : sans eux, la base lèverait (500).
-_FORBIDDEN: Final = re.compile(
-    "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u2060\u200b-\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff\ufeff]"
-)
 _LINK: Final = re.compile(r"https?:|www\.|://", re.IGNORECASE)
 
 
 def household_name(written: str) -> str | None:
     """Le nom tel qu'il sera gardé (NFC, sans blancs autour), ou `None` s'il est refusé."""
     name = unicodedata.normalize("NFC", written).strip()
-    if not 1 <= len(name) <= MAX_LENGTH or _FORBIDDEN.search(name) or _LINK.search(name):
+    if not 1 <= len(name) <= MAX_LENGTH or HIDDEN_CHARACTER.search(name) or _LINK.search(name):
         return None
     return name
