@@ -1,7 +1,8 @@
 """`GET /api/v1/me/budget` : l'état du Budget en une lecture, projeté sur la personne (B1).
 
-Une requête SQL : `public.budget_etat()` ouvre le mois courant s'il ne l'est pas (la première lecture du mois
-écrit, les suivantes non) puis calcule tout. La route ne décide de rien.
+Une requête SQL : `public.budget_etat()` lie d'abord un membre arrivé sans place (au retour d'un membre, le
+budget en pause se repose dès que l'un des deux le lit, § 11.5), ouvre le mois courant s'il ne l'est pas (la
+première lecture du mois écrit, les suivantes non) puis calcule tout. La route ne décide de rien.
 """
 
 from typing import Final, LiteralString
@@ -28,7 +29,8 @@ LIT_L_ETAT: Final[LiteralString] = "select public.budget_etat() as resultat"
         "Tout ce que l'écran Budget lit : le bloc « Pour finir le mois », les deux virements (la personne "
         "d'abord), les postes, les charges fixes, la banque, la chose à faire (`bubble`) et la tuile de "
         "l'accueil. Aucun texte rédigé. Tout le foyer lit tout ; rien d'un autre foyer. La première "
-        "lecture d'un mois l'ouvre. `403 aucun_foyer` sans foyer."
+        "lecture d'un mois l'ouvre. Un membre arrivé sans place y est lié : au retour d'un membre, un "
+        "budget en pause se lit `drafting`, à reposer. `403 aucun_foyer` sans foyer."
     ),
     response_model=EtatDuBudget,
     dependencies=[EN_TETES_CONDITIONNELS],
