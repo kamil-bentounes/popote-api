@@ -9,6 +9,8 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    le four) : c'est l'instance. Une étape de nature inconnue (« je ne sais pas » d'une recette du foyer) y
    entre comme un geste des mains, qui retient un cuisinier. Une étape du four sans température prend celle
    que sa recette a donnée au four plus tôt (« Enfournez » après « Préchauffez à 200 °C » cuit à 200 °C).
+   L'étape « Préchauffez » elle-même ne cuit rien et personne ne la sort : le plan pose son propre
+   préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait.
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt.
 3. `search.search` essaie des ordres et des fusions, et garde le meilleur plan ; `validation.validate` juge le
    plan retenu et le plan d'un seul cuisinier. Un plan refusé lève `InvalidPlan` : une erreur, jamais un
