@@ -456,6 +456,23 @@ async def _recognized(cursor: Curseur, read: DraftContent, content: DraftContent
     return content.model_copy(update={"ingredients": lines})
 
 
+async def _learn_chosen_foods(cursor: Curseur, read: DraftContent, edit: DraftEdit) -> None:
+    """« Changer l'aliment » est un choix, comme la réponse à « lequel de ces aliments ? » : le foyer apprend
+    le mot de la ligne, pour ne plus le lui demander (spec § 4.4). Un aliment que le référentiel n'a pas ne
+    s'apprend pas : la ligne le perd en étant gardée."""
+    before = {line.id: line.food_id for line in read.ingredients}
+    for line in edit.ingredients:
+        if line.food_id is None or before.get(line.id) == line.food_id:
+            continue
+        if not (name := read_line(line.text).name):
+            continue
+        result = await _result(cursor, CHOOSE_FOOD, (name, line.food_id))
+        # `parametre_invalide` : un mot que `nom_comparable` vide, ou trop long pour être rangé.
+        if result["status"] not in {"ok", "aliment_introuvable", "parametre_invalide"}:
+            msg = f"Statut inattendu de la base : {result['status']}."
+            raise RuntimeError(msg)
+
+
 def _by_hand(line: StoredIngredient, read: ReadLine | None) -> StoredIngredient:
     if read is None:
         return line
@@ -778,8 +795,9 @@ async def get_recipe_draft(request: Request, member: PersonneDuFoyer, draft_id: 
         'modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: "v<version>"`, corrige le '
         "brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou "
         "échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une "
-        "ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Rend la nouvelle "
-        "version ; le brouillon se relit par `GET`."
+        "ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Un `food_id` "
+        "changé est un choix : le foyer apprend l'aliment du mot de la ligne, comme par une réponse. Rend la "
+        "nouvelle version ; le brouillon se relit par `GET`."
     ),
     response_model=DraftVersion,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -809,6 +827,7 @@ async def put_recipe_draft(
         response.status_code = 201
         response.headers["Location"] = request.url.path
     written = await _write(cursor, draft_id, version, await _recognized(cursor, read, content))
+    await _learn_chosen_foods(cursor, read, edit)
     response.headers["ETag"] = etag_de_version(written)
     return DraftVersion(id=draft_id, version=written)
 
