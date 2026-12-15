@@ -501,9 +501,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/memoire.py` et `ia/fil.py` (I7a) font tourner un graphe sur cet état.
 
 - **Le pool** : les points de contrôle ont leur pool, `Base.graphe()` (rôle `popote_api`, 3 connexions, sans
-  identité ni rôle emprunté), que seule la mémoire prend (`test_architecture.py`). Le pool des routes passe à
-  8 connexions pour les outils d'un tour : 8 + 3 + 2 = 13 par instance, à mesurer en I16. Une `Memory` sert un
-  tour : le saver sérialise ses accès derrière un verrou à lui.
+  identité ni rôle emprunté), que seule la mémoire prend (`test_architecture.py`). Les routes ont 8 connexions
+  pour les outils d'un tour, dont 2 à part pour `Base.connexion()` (#1229) : 6 + 2 + 3 + 2 = 13 par instance,
+  à mesurer en I16. Une `Memory` sert un tour : le saver sérialise ses accès derrière un verrou à lui.
 - **La propriété** : `private.ia_ouvre_tour` la prouve dans la transaction du compare-and-swap
   (`ia_fil_du_membre` : la personne et le foyer de la session, un fil non échu). Une lecture préalable sous
   `base.personne()` n'ajouterait rien qu'une transaction. Un fil d'un autre est `404 fil_introuvable`, un fil
