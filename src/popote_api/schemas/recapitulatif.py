@@ -24,7 +24,7 @@ from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, Validati
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.produits import PARTS_MAX, Label, Place, StockAmount, Unit
-from popote_api.schemas.valeurs import au_dixieme
+from popote_api.schemas.valeurs import AU_DIXIEME
 
 RECAP_TEXT_MAX: Final = 500
 RECAP_ITEMS_MAX: Final = 30
@@ -160,7 +160,7 @@ class RecapDish(Sortie):
     parts: Parts
     place: DishPlace
     kcal_per_part: Kcal
-    protein_per_part: Annotated[Protein, AfterValidator(au_dixieme)]
+    protein_per_part: Annotated[Protein, AU_DIXIEME]
     values: Literal["known", "estimated"] = Field(
         description="`known` : les valeurs de Nos produits ; `estimated` : celles du modèle."
     )

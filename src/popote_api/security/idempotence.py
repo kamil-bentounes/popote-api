@@ -55,8 +55,11 @@ LONGUEUR_MAX_DU_CHEMIN: Final = 2048
 # sf-string de la RFC 9651 § 3.3.3 : des guillemets, autour d'ASCII imprimable (%x20-7E) où seuls `"` et
 # `\` ont besoin d'un échappement. Pas de paramètre (`;a=1`), pas de liste : l'en-tête est UNE chaîne.
 # Classe écrite en points de code (%x20-21, %x23-5B, %x5D-7E) : disjointe de l'échappement `\\` qui suit, donc
-# aucun retour arrière exponentiel ; l'en-tête est de plus borné en longueur avant la correspondance.
-CHAINE_DE_CHAMP: Final = re.compile(r'"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"')
+# aucun retour arrière exponentiel ; l'en-tête est de plus borné en longueur avant la correspondance. Un
+# échappement compte pour un caractère de la clé : la borne de la répétition est celle de la clé lue. Le
+# contrat publie le même motif, ancré : il se lit pareil en ECMA-262 (JSON Schema).
+MOTIF_DE_LA_CLE: Final = rf'"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\]){{1,{LONGUEUR_MAX_DE_LA_CLE}}})"'
+CHAINE_DE_CHAMP: Final = re.compile(MOTIF_DE_LA_CLE)
 ECHAPPEMENT: Final = re.compile(r'\\(["\\])')
 
 DETAIL_MANQUANT: Final = (
@@ -77,7 +80,12 @@ EN_TETE_DU_CONTRAT: Final[dict[str, Any]] = {
         "caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire "
         "l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`."
     ),
-    "schema": {"type": "string", "minLength": 3, "maxLength": 2 * LONGUEUR_MAX_DE_LA_CLE + 2},
+    "schema": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 2 * LONGUEUR_MAX_DE_LA_CLE + 2,
+        "pattern": f"^{MOTIF_DE_LA_CLE}$",
+    },
     "example": '"depense-2026-11-12-0001"',
 }
 
@@ -92,10 +100,7 @@ def lit_la_cle(valeurs: list[str]) -> str:
     correspondance = CHAINE_DE_CHAMP.fullmatch(valeurs[0])
     if correspondance is None:
         raise Probleme(400, "cle_idempotence_invalide", DETAIL_INVALIDE)
-    cle = ECHAPPEMENT.sub(r"\1", correspondance.group(1))
-    if not 1 <= len(cle) <= LONGUEUR_MAX_DE_LA_CLE:
-        raise Probleme(400, "cle_idempotence_invalide", DETAIL_INVALIDE)
-    return cle
+    return ECHAPPEMENT.sub(r"\1", correspondance.group(1))
 
 
 def empreinte_de_la_requete(methode: str, chemin: bytes, requete: bytes, corps: bytes) -> str:

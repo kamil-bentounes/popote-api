@@ -306,10 +306,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   les publie en `application/problem+json`, schéma `ProblemDetails` (la forme que `reponse()` produit).
   `readyz` déclare aussi `503`.
 - **Les erreurs communes se déclarent une fois**, pour toute l'application (`contrat._declare_les_erreurs_communes`),
-  pas route par route : `503` avec `Retry-After` (le délai `delai_depasse`, un limiteur saturé), `429` avec
-  `Retry-After`, `RateLimit` et `RateLimit-Policy` (sauf `healthz` et `readyz`, non limitées), `404` sous
-  `/api/v1/`, `403` sur toute écriture (la garde d'origine), `413` et `415` sur `POST`, `PUT` et `PATCH`. Une
-  route qui déclare déjà un de ces statuts garde sa description. `X-Request-Id` est déclaré sur toute réponse.
+  pas route par route : `500` partout (le gestionnaire des exceptions inattendues), `503` avec `Retry-After` (le
+  délai `delai_depasse`, un limiteur saturé), `429` avec `Retry-After`, `RateLimit` et `RateLimit-Policy` (sauf
+  `healthz` et `readyz`, non limitées), `404` sous `/api/v1/`, `403` sur toute écriture (la garde d'origine),
+  `400` (un corps qui n'est pas de l'UTF-8, un `Content-Length` illisible), `413` et `415` sur `POST`, `PUT` et
+  `PATCH`. Une route qui déclare déjà un de ces statuts garde sa description. `X-Request-Id` est déclaré sur
+  toute réponse.
+- **Une précision se dit au contrat** : un nombre refusé au-delà du dixième ou du millième porte `AU_DIXIEME` ou
+  `AU_MILLIEME` (`schemas/valeurs.py`), qui refuse et publie `multipleOf` d'un même geste, après les bornes du
+  `Field`.
 - **Les en-têtes conditionnels sont des paramètres** : une route qui appelle `repond_ou_304` ou `exige_if_match`
   pose `dependencies=[EN_TETES_CONDITIONNELS]` (`If-None-Match`, `If-Match`, optionnels dans le contrat : leur
   absence est jugée par la route, `428` pour `If-Match`) et déclare son `304` avec `REPONSE_304` (`ETag` et

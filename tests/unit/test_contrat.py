@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from popote_api.contrat import MODELE_DE_REFERENCE, contrat_publie, serialise
 from popote_api.errors import MEDIA, ProblemDetails, reponses_erreur
+from popote_api.limites import METHODES_AVEC_CORPS
 from popote_api.main import create_app
 from popote_api.security.debit import NON_LIMITEES
 
@@ -158,6 +159,59 @@ def test_une_ecriture_declare_origine_refusee_corps_trop_gros_et_type_refuse() -
     lecture = contrat["paths"]["/api/_test/oubli"]["get"]["responses"]
     assert {"403", "413", "415"} <= set(ecriture)
     assert not {"403", "413", "415"} & set(lecture)
+
+
+def test_toute_operation_declare_le_500_du_gestionnaire_des_erreurs_inattendues() -> None:
+    sans_500 = [
+        (methode, chemin)
+        for methode, chemin, operation in _operations(create_app(reglages("local")).openapi())
+        if "500" not in operation["responses"]
+    ]
+    assert sans_500 == []
+
+
+async def test_un_corps_qui_n_est_pas_de_l_utf8_rend_un_400_que_toute_ecriture_declare() -> None:
+    app = _application_avec_une_route()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        reponse = await c.post(
+            "/api/_test/ressource",
+            content='{"nom": "café"}'.encode("latin-1"),
+            headers=ECRITURE_LOCALE | {"content-type": "application/json"},
+        )
+    assert (reponse.status_code, reponse.json()["code"]) == (400, "requete_mal_formee")
+    sans_400 = [
+        (methode, chemin)
+        for methode, chemin, operation in _operations(app.openapi())
+        if methode.upper() in METHODES_AVEC_CORPS and "400" not in operation["responses"]
+    ]
+    assert sans_400 == []
+    assert "400" not in app.openapi()["paths"]["/api/_test/oubli"]["get"]["responses"]
+
+
+def _multiple_de(propriete: dict[str, Any]) -> float | None:
+    """Le `multipleOf` d'une propriété, nullable ou non (`anyOf` avec `null`)."""
+    for variante in [propriete, *propriete.get("anyOf", [])]:
+        if "multipleOf" in variante:
+            pas: float = variante["multipleOf"]
+            return pas
+    return None
+
+
+@pytest.mark.parametrize(
+    ("modele", "champ", "pas"),
+    [
+        ("NewProduct", "quantity", 0.001),
+        ("StockChange", "quantity", 0.001),
+        ("ProductChange", "quantity", 0.001),
+        ("ReadyDish", "protein_per_part", 0.1),
+        ("ReadyDish", "grams_per_part", 0.1),
+    ],
+)
+def test_une_valeur_refusee_au_dela_d_une_decimale_dit_sa_precision_au_contrat(
+    modele: str, champ: str, pas: float
+) -> None:
+    schemas = create_app(reglages("local")).openapi()["components"]["schemas"]
+    assert _multiple_de(schemas[modele]["properties"][champ]) == pas
 
 
 def test_les_adresses_de_v1_declarent_leur_404() -> None:

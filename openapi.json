@@ -11032,6 +11032,7 @@
               {
                 "maximum": 900.0,
                 "minimum": 0.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -11060,6 +11061,7 @@
               {
                 "maximum": 100.0,
                 "minimum": 0.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -11088,6 +11090,7 @@
               {
                 "maximum": 5000.0,
                 "minimum": 1.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -11502,6 +11505,7 @@
               {
                 "maximum": 5000.0,
                 "minimum": 0.1,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -11528,6 +11532,7 @@
             "description": "En grammes, au dixième.",
             "maximum": 500.0,
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Protein G",
             "type": "number"
           },
@@ -15043,6 +15048,7 @@
             "description": "En grammes, au dixième.",
             "maximum": 500.0,
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Protein G",
             "type": "number"
           }
@@ -18000,6 +18006,7 @@
             "anyOf": [
               {
                 "minimum": 0.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -18013,6 +18020,7 @@
             "anyOf": [
               {
                 "minimum": 0.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -18026,6 +18034,7 @@
             "anyOf": [
               {
                 "minimum": 0.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -18044,6 +18053,7 @@
           "kcal": {
             "description": "Au dixième ; au plus 900 une fois ramenées à 100 g.",
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Kcal",
             "type": "number"
           },
@@ -18059,6 +18069,7 @@
               {
                 "maximum": 5000.0,
                 "minimum": 1.0,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -18071,6 +18082,7 @@
           "protein_g": {
             "description": "Au dixième ; au plus 100 g une fois ramenés à 100 g.",
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Protein G",
             "type": "number"
           },
@@ -18442,6 +18454,7 @@
               {
                 "exclusiveMinimum": 0.0,
                 "maximum": 100000.0,
+                "multipleOf": 0.001,
                 "type": "number"
               },
               {
@@ -24838,6 +24851,7 @@
               {
                 "exclusiveMinimum": 0.0,
                 "maximum": 100000.0,
+                "multipleOf": 0.001,
                 "type": "number"
               },
               {
@@ -25926,6 +25940,7 @@
               {
                 "maximum": 5000.0,
                 "minimum": 0.1,
+                "multipleOf": 0.1,
                 "type": "number"
               },
               {
@@ -25971,6 +25986,7 @@
           "protein_per_part": {
             "maximum": 500.0,
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Protein Per Part",
             "type": "number"
           },
@@ -26393,6 +26409,7 @@
           "protein_per_part": {
             "maximum": 500.0,
             "minimum": 0.0,
+            "multipleOf": 0.1,
             "title": "Protein Per Part",
             "type": "number"
           },
@@ -32429,6 +32446,7 @@
               {
                 "exclusiveMinimum": 0.0,
                 "maximum": 100000.0,
+                "multipleOf": 0.001,
                 "type": "number"
               },
               {
@@ -37665,6 +37683,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -38453,6 +38472,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -38750,6 +38770,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -39037,6 +39058,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -39645,6 +39667,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -39955,6 +39978,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -40173,6 +40214,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -40727,6 +40769,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -41066,6 +41109,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -41371,6 +41415,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -41676,6 +41721,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -41971,6 +42017,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -42277,6 +42324,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "403": {
             "content": {
               "application/problem+json": {
@@ -42395,6 +42460,24 @@
                   "type": "string"
                 }
               },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
                 "schema": {
@@ -44661,6 +44744,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -45326,6 +45410,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -46657,6 +46742,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -47004,6 +47090,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -47677,6 +47764,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -48024,6 +48112,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -48321,6 +48410,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -48618,6 +48708,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -48915,6 +49006,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -49424,6 +49516,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -49739,6 +49832,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -50026,6 +50120,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -50349,6 +50444,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -50678,6 +50774,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -51166,6 +51263,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -51471,6 +51569,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -51786,6 +51885,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -52459,6 +52559,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -52839,6 +52940,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -53182,6 +53284,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -54144,6 +54247,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -55341,6 +55445,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -55656,6 +55761,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -55943,6 +56049,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -56248,6 +56355,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -56553,6 +56661,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -57129,6 +57238,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -57468,6 +57578,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -57765,6 +57876,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -58068,6 +58180,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -58365,6 +58478,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -59058,6 +59172,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -59355,6 +59470,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -59888,6 +60004,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -60529,6 +60646,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -60868,6 +60986,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -61171,6 +61290,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -61468,6 +61588,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -61765,6 +61886,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -62062,6 +62184,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -62604,6 +62727,24 @@
               }
             },
             "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -63212,6 +63353,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -63563,6 +63705,24 @@
               }
             },
             "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -64031,6 +64191,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -64561,6 +64722,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -64881,6 +65043,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -65555,6 +65718,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -65894,6 +66058,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -66181,6 +66346,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -66478,6 +66644,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -66792,6 +66959,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -67333,6 +67501,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -67871,6 +68040,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -68168,6 +68338,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -68465,6 +68636,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -69685,6 +69857,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -69982,6 +70155,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -70297,6 +70471,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -70618,6 +70793,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -70933,6 +71109,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -71566,6 +71743,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -72516,6 +72694,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -73162,6 +73341,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -73501,6 +73681,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -74106,6 +74287,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -74449,6 +74631,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -75042,6 +75225,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -75671,6 +75855,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -76036,6 +76221,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -76593,6 +76779,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -77198,6 +77385,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -79407,6 +79595,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -79859,6 +80048,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -80443,6 +80633,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -80866,6 +81074,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -81614,6 +81823,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -81862,6 +82089,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -82480,6 +82708,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -82777,6 +83006,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -83817,6 +84047,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -84106,6 +84337,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -85065,6 +85297,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -85346,6 +85579,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -85639,6 +85873,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -86459,6 +86694,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -87520,6 +87756,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -88148,6 +88385,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -88707,6 +88945,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -89148,6 +89404,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -89665,6 +89922,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -89952,6 +90210,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -90229,6 +90488,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -90550,6 +90810,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -91132,6 +91393,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -91521,6 +91800,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -92022,6 +92302,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -92309,6 +92590,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -93201,6 +93483,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -93488,6 +93771,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -94530,6 +94814,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -94998,6 +95283,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -95439,6 +95742,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -96224,6 +96528,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -96528,6 +96833,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -96746,6 +97069,24 @@
               }
             },
             "description": "Le code est demandé.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -98816,6 +99157,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -99691,6 +100033,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -100382,6 +100725,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -100721,6 +101065,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -101008,6 +101353,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -101323,6 +101669,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -101644,6 +101991,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -102157,6 +102505,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -102782,6 +103131,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -103121,6 +103471,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -103834,6 +104185,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -104475,6 +104827,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -105173,6 +105526,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -105897,6 +106251,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -106238,6 +106593,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -106633,6 +106989,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -108627,6 +108984,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -109025,6 +109383,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -109289,6 +109665,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -109883,6 +110260,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -110561,6 +110939,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -110938,6 +111317,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -111305,6 +111685,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -111672,6 +112053,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -112043,6 +112425,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -112769,6 +113152,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -113457,6 +113841,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -114080,6 +114465,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -114700,6 +115086,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -115260,6 +115664,7 @@
             "schema": {
               "maxLength": 512,
               "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
               "type": "string"
             }
           }
@@ -116006,6 +116411,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -116301,6 +116724,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -116582,6 +117023,24 @@
               }
             },
             "description": "Le flux du tour, ou la réponse gardée d'un tour déjà fini.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

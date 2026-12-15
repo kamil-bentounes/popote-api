@@ -55,8 +55,9 @@ def _erreurs_communes(chemin: str, methode: str, operation: dict[str, Any]) -> d
     """Les refus que les middlewares, la garde d'origine et `conditionnel` rendent à toute route, quoi
     qu'elle déclare."""
     communes = {
-        "503": _probleme(503, {"Retry-After": EN_TETE_RETRY_AFTER})
-    }  # le délai, ou un limiteur saturé
+        "500": _probleme(500),  # le gestionnaire des exceptions inattendues, au-dessus de tout
+        "503": _probleme(503, {"Retry-After": EN_TETE_RETRY_AFTER}),  # le délai, ou un limiteur saturé
+    }
     if "If-Match" in {parametre["name"] for parametre in operation.get("parameters", [])}:
         communes["400"] = _probleme(400)  # un en-tête conditionnel mal formé
         communes["412"] = _probleme(412)
@@ -67,6 +68,9 @@ def _erreurs_communes(chemin: str, methode: str, operation: dict[str, Any]) -> d
     if methode.upper() not in METHODES_SURES:
         communes["403"] = _probleme(403)  # la garde d'origine, sur toute écriture
     if methode.upper() in METHODES_AVEC_CORPS:
+        # Un corps que FastAPI ne sait pas décoder autrement qu'en JSON invalide (pas de l'UTF-8), ou un
+        # `Content-Length` qui n'est pas un nombre (`TailleMax`).
+        communes["400"] = _probleme(400)
         communes["413"] = _probleme(413)
         communes["415"] = _probleme(415)
     return communes
