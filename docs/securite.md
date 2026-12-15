@@ -2066,7 +2066,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Les nombres** : `remaining` (à rappeler, à vider dans Auth, échus si le drapeau est armé), `due` (échus, drapeau armé ou non : un drapeau
   resté faux alors que des comptes sont échus est l'alerte voulue), `abandoned` et `dropped` (`public.etat_de_la_file()`, 0187, `execute` à
   `service_role` seul).
-- **Le workflow `departs.yml`** (05 h 07 UTC, environnement `essai`) lance `ops/traite_les_departs.py`, qui fait échouer le run si le statut
+- **Le workflow `departs.yml`** (05 h 07 UTC, environnements `essai` et `prod`, celui-ci éteint tant que `PROD_ACTIVE` ne vaut pas `oui`) lance `ops/traite_les_departs.py`, qui fait échouer le run si le statut
   n'est pas `200`, si la réponse n'a pas exactement sa forme, ou si `due`, `remaining` ou `abandoned` n'est pas nul. Permissions vides au
   niveau du workflow, `contents: read` au job ; actions épinglées par SHA ; aucun cache ; les dépendances s'installent avant que le secret
   n'entre dans l'environnement ; le secret se lit dans l'environnement, jamais en argument. Le script n'accepte qu'une adresse `https`

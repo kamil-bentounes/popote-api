@@ -1,6 +1,7 @@
 name: Départs quotidiens
 # Le doublon de `pg_cron` (job `departs-quotidiens`, 04:11 UTC, migration 0186) : la même passe, idempotente,
-# appelée une heure plus tard. Le run échoue si la passe n'a pas répondu, si des comptes échus existent encore,
+# appelée une heure plus tard, sur l'essai et sur la prod (celle-ci seulement si la variable `PROD_ACTIVE` de son
+# environnement vaut `oui`). Le run échoue si la passe n'a pas répondu, si des comptes échus existent encore,
 # si des comptes restent à traiter ou si des mails sont abandonnés (`ops/traite_les_departs.py`) ; GitHub
 # prévient par mail. Voir docs/exploitation.md, « Les départs quotidiens ».
 on:
@@ -12,17 +13,37 @@ concurrency:
   group: departs
   cancel-in-progress: false
 jobs:
-  essai:
+  departs:
+    strategy:
+      fail-fast: false
+      matrix:
+        environnement: [essai, prod]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: essai # porte la variable POPOTE_API_URL et le secret POPOTE_INTERNAL_SECRET
+    environment: ${{ matrix.environnement }} # porte la variable POPOTE_API_URL et le secret POPOTE_INTERNAL_SECRET
     permissions:
       contents: read
     steps:
+      # Un `if` de job ne voit pas les variables d'un environnement : la porte est la première étape du job.
+      - name: Ouvrir la porte de la prod
+        id: porte
+        env:
+          ENVIRONNEMENT: ${{ matrix.environnement }}
+          PROD_ACTIVE: ${{ vars.PROD_ACTIVE }}
+        run: |
+          set -euo pipefail
+          if [ "$ENVIRONNEMENT" != prod ] || [ "$PROD_ACTIVE" = oui ]; then
+            echo "ouverte=oui" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::la prod n'est pas en service (PROD_ACTIVE de l'environnement prod ne vaut pas oui) : rien n'est lancé."
+            echo "ouverte=non" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.porte.outputs.ouverte == 'oui'
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.porte.outputs.ouverte == 'oui'
         with:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
@@ -30,7 +51,9 @@ jobs:
           enable-cache: false
       # Les dépendances s'installent avant que le secret n'entre dans l'environnement.
       - run: uv sync --frozen
+        if: steps.porte.outputs.ouverte == 'oui'
       - name: Lancer la passe des départs
+        if: steps.porte.outputs.ouverte == 'oui'
         env:
           POPOTE_API_URL: ${{ vars.POPOTE_API_URL }}
           POPOTE_INTERNAL_SECRET: ${{ secrets.POPOTE_INTERNAL_SECRET }}
