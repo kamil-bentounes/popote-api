@@ -2775,8 +2775,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Liste blanche, aucun texte de la route dans le SQL** : `private.export_tables` (aucun rôle) porte chaque table, sa
   condition, ses colonnes masquées et ses champs ajoutés ; une table n'y entre que par `private.inscrit_a_export`
   (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated` faite d'uuid,
-  de texte ou d'entiers (le texte d'un instant suit le fuseau de la session et déplacerait le curseur), et compile la
-  condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
+  de texte, d'entiers ou d'instants (0872 : un instant entre dans l'empreinte par son `epoch`, jamais par son texte, qui
+  suit le fuseau de la session et déplacerait le curseur), et compile la condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
   liste seuls : le nom de section se compare à la liste (`22023` sinon), le curseur passe en paramètre. Un test compare
   la liste au registre de l'API dans les deux sens. Les deux fonctions qui écrivent la requête passent par
   `qui_exporte()` : l'API seule, comme § 4.36.
@@ -2787,9 +2787,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Les tables des plans fusionnés avant 0295** : 0308 inscrit celles que le registre range au foyer (le point du mois et
   les virements réclamés, les totaux du mois, le réglage et le partage du reste du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
   en attente). Les saisies, les habitudes, les signalements et l'historique des objectifs sont à la personne, servis par
-  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0308 (0330 à
-  0349, la liste de courses de 0370) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
-  `export_my_data` les sert encore, et leur inscription revient à une migration du plan Cuisiner.
+  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0308 (les
+  sessions `cook_*` et leurs enfants, `household_step_duration`, les ingrédients d'une étape, la liste de courses)
+  s'inscrivent en 0872, chacune cadrée sur le foyer, directement ou par sa session (`cook_session`) ou sa recette ;
+  `cook_quota` (un plafond du service) et `cook_session_transition` (une table de référence) ne sortent pas.
 - **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
   sections de § 4.36. Les sentinelles du plan sur ses faits « moi » et le fil attendent le plan IA (leurs tables
   n'existent pas encore) ; `aide_signalement` sort comme la RLS le lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
