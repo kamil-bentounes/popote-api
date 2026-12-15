@@ -83,6 +83,12 @@ def fold(text: str) -> str:
     return " ".join(spaced.encode("ascii", "ignore").decode("ascii").split())
 
 
+def gives_an_order(demand: str) -> bool:
+    """La demande commence par un ordre d'ouvrir ou de montrer : « Montre-moi le budget ? »."""
+    words = tuple(fold(demand).split())
+    return any(words[: len(command)] == command for command in _COMMANDS)
+
+
 def _core(text: str) -> str:
     """Le nom que vise une demande, sans la commande, la préposition, l'article ni la formule de politesse."""
     words = fold(text).split()

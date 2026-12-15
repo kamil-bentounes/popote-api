@@ -14,6 +14,7 @@ from _reseau_simule import ClosingTransport, Transport
 from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
+    OUTPUT_CUT,
     AccessDeniedError,
     Call,
     DailyQuotaError,
@@ -402,6 +403,15 @@ async def test_un_filtre_de_contenu_est_un_refus() -> None:
 
     with pytest.raises(RefusalError):
         await tout(client(transport), appel())
+
+
+async def test_un_texte_coupe_par_le_plafond_de_sortie_est_une_sortie_invalide() -> None:
+    transport = Transport(flux(morceau({"content": "Je regarde le budget."}), morceau({}, "length")))
+
+    with pytest.raises(InvalidOutputError) as coupure:
+        await tout(client(transport), appel())
+
+    assert coupure.value.feedback == OUTPUT_CUT
 
 
 @pytest.mark.parametrize(
