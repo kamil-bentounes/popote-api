@@ -225,7 +225,9 @@ async def test_with_three_purchases_the_invention_shows_what_to_buy_and_the_serv
     assert response.status_code == 201, response.text
     assert response.json() == {
         "draft_id": str(draft),
-        "to_buy": [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}],
+        "to_buy": [
+            {"id": str(kitchen.gruyere), "name": "Gruyère du test", "spoken_name": "le gruyère du test"}
+        ],
         "allergy_notice": "unknown",
     }
     [brief] = invention.inventor.briefs
@@ -315,7 +317,9 @@ async def test_a_wish_that_names_a_food_three_purchases_allow_holds_with_it_to_b
     response = await _post(invention, kitchen.member, _body(uuid4(), "plus3", "Un gratin au gruyère"))
 
     assert response.status_code == 201, response.text
-    assert response.json()["to_buy"] == [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}]
+    assert response.json()["to_buy"] == [
+        {"id": str(kitchen.gruyere), "name": "Gruyère du test", "spoken_name": "le gruyère du test"}
+    ]
 
 
 def _holds(fabrique: Fabrique, kitchen: Kitchen, food: UUID, *amounts: tuple[str, str]) -> None:
@@ -364,7 +368,9 @@ async def test_with_three_purchases_a_food_held_in_too_small_a_quantity_is_to_bu
     response = await _post(invention, kitchen.member, _body(uuid4(), "plus3"))
 
     assert response.status_code == 201, response.text
-    assert response.json()["to_buy"] == [{"id": str(kitchen.courgette), "name": "Courgette du marché"}]
+    assert response.json()["to_buy"] == [
+        {"id": str(kitchen.courgette), "name": "Courgette du marché", "spoken_name": "la courgette du marché"}
+    ]
 
 
 async def test_the_lines_of_the_stock_add_up_whatever_their_unit(
@@ -915,7 +921,9 @@ async def test_a_twin_adjustment_written_meanwhile_is_replayed_and_gives_the_inv
     assert response.json() == {
         "draft_id": str(draft),
         "version": version + 1,
-        "to_buy": [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}],
+        "to_buy": [
+            {"id": str(kitchen.gruyere), "name": "Gruyère du test", "spoken_name": "le gruyère du test"}
+        ],
         "allergy_notice": "unknown",
         "changes": [],
     }

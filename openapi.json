@@ -631,7 +631,7 @@
           "to_buy": {
             "description": "Ce qu'il faut acheter, dans l'ordre de la recette : ce que la cuisine n'a pas, ou pas autant que la recette en demande (une quantité que le stock ne dit pas suffit) ; vide avec `fridge`.",
             "items": {
-              "$ref": "#/components/schemas/IngredientFood"
+              "$ref": "#/components/schemas/FoodToBuy"
             },
             "title": "To Buy",
             "type": "array"
@@ -11291,6 +11291,31 @@
         "title": "FoodTaken",
         "type": "object"
       },
+      "FoodToBuy": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "spoken_name": {
+            "description": "Le nom court avec son article, pour une phrase : « la courgette », « l'huile », « des pâtes » ; sans article quand le premier mot n'est pas connu (une marque, un nom d'Open Food Facts).",
+            "title": "Spoken Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "spoken_name"
+        ],
+        "title": "FoodToBuy",
+        "type": "object"
+      },
       "ForcedFinish": {
         "additionalProperties": false,
         "properties": {
@@ -13508,7 +13533,7 @@
           "to_buy": {
             "description": "Ce qu'il faut acheter, dans l'ordre de la recette : ce que la cuisine n'a pas, ou pas autant que la recette en demande (une quantité que le stock ne dit pas suffit) ; vide avec `fridge`.",
             "items": {
-              "$ref": "#/components/schemas/IngredientFood"
+              "$ref": "#/components/schemas/FoodToBuy"
             },
             "title": "To Buy",
             "type": "array"

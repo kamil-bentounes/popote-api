@@ -52,6 +52,7 @@ from popote_api.domain.recipes.invention import (
     stocked_grams,
 )
 from popote_api.domain.recipes.reading import Failure, named_foods, read_recipe
+from popote_api.domain.recipes.spoken_food import spoken_name
 from popote_api.domain.tastes import Tastes
 from popote_api.errors import NOT_YET_POSSIBLE, Probleme, reponses_erreur
 from popote_api.ia import quota_cuisiner
@@ -60,7 +61,7 @@ from popote_api.ia.quota_cuisiner import CookKind
 from popote_api.ia.routeur import Declined, Unavailable
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.recipe_drafts import DraftContent, ReadingFailure
-from popote_api.schemas.recipe_inventions import InventionResult, RecipeInvention
+from popote_api.schemas.recipe_inventions import FoodToBuy, InventionResult, RecipeInvention
 from popote_api.schemas.recipes import IngredientFood
 from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
 
@@ -121,7 +122,7 @@ class Kitchen:
 @dataclass(frozen=True, slots=True)
 class Accepted:
     content: DraftContent
-    to_buy: list[IngredientFood]
+    to_buy: list[FoodToBuy]
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,19 +211,20 @@ def invention(content: DraftContent, references: References) -> Invention:
     )
 
 
-def _named(references: References, food: UUID) -> IngredientFood:
-    return IngredientFood(id=food, name=references.names[food])
+def _to_buy(references: References, food: UUID) -> FoodToBuy:
+    name = references.names[food]
+    return FoodToBuy(id=food, name=name, spoken_name=spoken_name(name))
 
 
 def allergy_notice(kitchen: Kitchen) -> Literal["unknown"] | None:
     return None if kitchen.allergies_known else "unknown"
 
 
-async def shopping_list(cursor: Curseur, kitchen: Kitchen, content: DraftContent) -> list[IngredientFood]:
+async def shopping_list(cursor: Curseur, kitchen: Kitchen, content: DraftContent) -> list[FoodToBuy]:
     """Ce qu'il faut acheter pour un contenu déjà écrit, relu avec la cuisine d'aujourd'hui."""
     references = await load_references(cursor, kitchen.household, content)
     lines = invention(content, references).lines
-    return [_named(references, food) for food in missing_from_pantry(lines, kitchen.pantry)]
+    return [_to_buy(references, food) for food in missing_from_pantry(lines, kitchen.pantry)]
 
 
 class Inventing:
@@ -289,7 +291,7 @@ class Inventing:
         names = {food.food_id: food.name for food in named} | references.names
         match judge(read, self._brief.scope, limits):
             case Held(to_buy=to_buy):
-                return Accepted(content, [_named(references, food) for food in to_buy])
+                return Accepted(content, [_to_buy(references, food) for food in to_buy])
             case NotHeld(why=why, food=food, unread=unread, wished=wished):
                 return _Rejected(
                     why, None if food is None else IngredientFood(id=food, name=names[food]), unread, wished
