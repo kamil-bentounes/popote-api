@@ -1,5 +1,6 @@
 """L'application complète contre la base locale, et le cookie d'une session de test."""
 
+import json
 import random
 
 import httpx
@@ -47,3 +48,11 @@ def client_de(app: FastAPI) -> httpx.AsyncClient:
 
 def cookie(session: SessionDeTest) -> dict[str, str]:
     return {"Cookie": f"{NOM_DU_COOKIE}={session.jeton}"}
+
+
+def corps_sans_instance(reponse: httpx.Response) -> str:
+    """Le corps d'un problème sans `instance`, où chercher une fuite.
+
+    `instance` est un identifiant hexadécimal tiré au hasard : il contient parfois le nombre cherché.
+    """
+    return json.dumps({cle: valeur for cle, valeur in reponse.json().items() if cle != "instance"})
