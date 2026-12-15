@@ -201,7 +201,8 @@ def test_on_ne_rappelle_que_le_virement_attendu_de_l_autre(novembre: Foyers, cas
     cible = de_sam if cas == "soi" else de_lea
     assert appelle_a(novembre.sam, VENDREDI_13, RAPPELLE, cible) == {"status": attendu}
     assert novembre.admin.execute(
-        "select count(*) from public.budget_transfer where nudged_on is not null"
+        "select count(*) from public.budget_transfer where household_id = %s and nudged_on is not null",
+        (novembre.a,),
     ).fetchone() == (0,)
 
 
