@@ -4,8 +4,10 @@ Repas par repas, dans l'ordre du temps : d'abord les parts que la date force (ap
 pourra les prendre : une seule suffit à servir un convive) ; puis le même plat pour les convives qui restent
 quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé se finit avant d'en entamer un
 autre. Les parts sorties d'abord, puis le frigo, puis le congélateur ; à chacun de ces lieux, chaque convive
-reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de l'autre. Ce qui ne rentre
-pas reste libre ; ce qui ne tiendra pas avant sa date est dit.
+reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de l'autre : celle-ci
+seulement à défaut, même au prix du plat commun (la règle 3 passe avant la règle 4). Le convive qui a le
+moins de parts à lui pour ses repas restants se sert le premier. Ce qui ne rentre pas reste libre ; ce qui ne
+tiendra pas avant sa date est dit.
 
 Les faits arrivent déjà filtrés : aucune part à jeter, aucun repas passé, seulement les repas vides à remplir.
 Une préférence (le même plat pour tous, le plat entamé) peut laisser un repas de plus vide qu'un appariement
@@ -84,7 +86,7 @@ def place(
     horizon_end: date,
 ) -> Placement:
     """`person_rank` : l'ancienneté de chaque convive dans le foyer ; un convive absent lève `KeyError`."""
-    placer = _Placer(portions, today, person_rank)
+    placer = _Placer(portions, meals, today, person_rank)
     tables: dict[tuple[date, Repas], list[MealToFill]] = {}
     for meal in meals:
         tables.setdefault((meal.day, meal.meal), []).append(meal)
@@ -103,27 +105,44 @@ def _of_dish(dish_id: UUID) -> Callable[[Portion], bool]:
     return lambda portion: portion.dish_id == dish_id
 
 
+def _ordered(portions: list[Portion]) -> list[Portion]:
+    """Recalculé à chaque appel : le nombre de parts d'un plat change à chaque affectation."""
+    dish_sizes = Counter(p.dish_id for p in portions)
+
+    def key(p: Portion) -> tuple[int, date, int, str, UUID]:
+        if p.state == "freezer":
+            return _STATE_RANK[p.state], p.age_on, 0, p.dish_name, p.portion_id
+        return _STATE_RANK[p.state], p.due_on, -dish_sizes[p.dish_id], p.dish_name, p.portion_id
+
+    return sorted(portions, key=key)
+
+
 class _Placer:
-    def __init__(self, portions: list[Portion], today: date, person_rank: dict[UUID, int]) -> None:
+    def __init__(
+        self, portions: list[Portion], meals: list[MealToFill], today: date, person_rank: dict[UUID, int]
+    ) -> None:
         self._free = list(portions)
         self._today = today
         self._person_rank = person_rank
+        self._meals_left = Counter(meal.person_id for meal in meals)
         self._assignments: list[Assignment] = []
         self._started_dish: UUID | None = None
 
     def serve_table(self, table: list[MealToFill]) -> None:
         day = table[0].day
-        waiting = sorted(table, key=self._seat_order)
-        # Les parts que la date force : après ce repas, aucun autre ne pourra les prendre.
-        self._serve(list(waiting), lambda p: p.last_day <= day, waiting)
+        waiting = sorted(table, key=self._serving_order)
+        self._meals_left.subtract(meal.person_id for meal in table)
+        # Les parts que la date force : après ce repas, aucun autre ne pourra les prendre ; elles vont à qui
+        # est là, même la part de l'autre, plutôt que de se perdre.
+        self._serve(list(waiting), lambda p: p.last_day <= day, waiting, fallback_only=False)
         if not waiting:
             return
-        shared_dish = self._choose_dish(day, guests=len(waiting))
+        shared_dish = self._choose_dish(day, waiting)
         if shared_dish is not None:
             self._serve(list(waiting), _of_dish(shared_dish), waiting)
             return
         for guest in list(waiting):
-            own_dish = self._choose_dish(day, guests=1)
+            own_dish = self._choose_dish(day, [guest])
             if own_dish is not None:
                 self._serve([guest], _of_dish(own_dish), waiting)
 
@@ -153,16 +172,11 @@ class _Placer:
     def _seat_order(self, meal: MealToFill) -> tuple[int, UUID]:
         return self._person_rank[meal.person_id], meal.person_id
 
-    def _ordered(self) -> list[Portion]:
-        """Recalculé à chaque appel : le nombre de parts d'un plat change à chaque affectation."""
-        dish_sizes = Counter(p.dish_id for p in self._free)
-
-        def key(p: Portion) -> tuple[int, date, int, str, UUID]:
-            if p.state == "freezer":
-                return _STATE_RANK[p.state], p.age_on, 0, p.dish_name, p.portion_id
-            return _STATE_RANK[p.state], p.due_on, -dish_sizes[p.dish_id], p.dish_name, p.portion_id
-
-        return sorted(self._free, key=key)
+    def _serving_order(self, meal: MealToFill) -> tuple[int, int, UUID]:
+        """Celui qui a le moins de parts à lui pour ses repas restants se sert le premier : une part pour
+        personne lui revient, et l'autre garde les siennes pour plus tard."""
+        own = sum(1 for p in self._free if p.for_person_id == meal.person_id and p.last_day >= meal.day)
+        return own - self._meals_left[meal.person_id], *self._seat_order(meal)
 
     def _placeable(self, portion: Portion, day: date) -> bool:
         if day > portion.last_day:
@@ -170,38 +184,68 @@ class _Placer:
         # Une part congelée se sort la veille : jamais sur un repas d'aujourd'hui.
         return not (portion.state == "freezer" and day == self._today)
 
-    def _choose_dish(self, day: date, *, guests: int) -> UUID | None:
-        """Un plat qui a assez de parts pour `guests` : le plat entamé s'il en est, sinon le plus pressé."""
-        counts = Counter(p.dish_id for p in self._ordered() if self._placeable(p, day))
-        # Un `Counter` garde l'ordre d'apparition : le plat le plus pressé vient en premier.
-        candidates = [dish for dish, count in counts.items() if count >= guests]
+    def _choose_dish(self, day: date, guests: list[MealToFill]) -> UUID | None:
+        """Un plat qui sert tous les `guests` : le plat entamé s'il en est, sinon le plus pressé."""
+        dishes = dict.fromkeys(p.dish_id for p in _ordered(self._free) if self._placeable(p, day))
+        candidates = [dish for dish in dishes if len(self._pick(guests, _of_dish(dish))) == len(guests)]
         if not candidates:
             return None
         return self._started_dish if self._started_dish in candidates else candidates[0]
 
-    def _serve(
-        self, guests: list[MealToFill], wanted: Callable[[Portion], bool], waiting: list[MealToFill]
-    ) -> None:
-        # Un lieu après l'autre : la part congelée ne passe pas avant celle du frigo, même dressée pour le
-        # convive. Dans chaque lieu, une passe par sorte, tous convives confondus : la part de l'autre ne part
-        # pas chez l'un tant qu'il en reste une pour lui.
+    def _pick(
+        self, guests: list[MealToFill], wanted: Callable[[Portion], bool], *, fallback_only: bool = True
+    ) -> list[tuple[MealToFill, Portion]]:
+        """Les parts que chaque convive recevrait, sans rien donner.
+
+        Un lieu après l'autre : la part congelée ne passe pas avant celle du frigo, même dressée pour le
+        convive. Dans chaque lieu, une passe par sorte, tous convives confondus : la part de l'autre ne part
+        pas chez l'un tant qu'il en reste une pour lui. Avec `fallback_only`, la part de l'autre n'est prise
+        qu'à défaut : aucune part à lui ni pour personne, de n'importe quel plat, dans ce lieu ou avant.
+        """
+        pool = list(self._free)
+        picks: list[tuple[MealToFill, Portion]] = []
+        hungry = list(guests)
         for state in _STATE_RANK:
             for kind in _KIND_RANK:
-                for guest in list(guests):
+                last_resort = kind == "other" and fallback_only
+                for guest in list(hungry):
                     portion = next(
                         (
                             p
-                            for p in self._ordered()
+                            for p in _ordered(pool)
                             if p.state == state
                             and wanted(p)
                             and self._placeable(p, guest.day)
                             and _kind(p, guest.person_id) == kind
+                            and not (last_resort and self._has_better(guest, state, pool))
                         ),
                         None,
                     )
                     if portion is not None:
-                        self._give(guest, portion, waiting)
-                        guests.remove(guest)
+                        picks.append((guest, portion))
+                        pool.remove(portion)
+                        hungry.remove(guest)
+        return picks
+
+    def _has_better(self, guest: MealToFill, state: PortionState, pool: list[Portion]) -> bool:
+        """Une part à lui ou pour personne attend le convive, dans ce lieu ou un lieu qui passe avant."""
+        return any(
+            _STATE_RANK[p.state] <= _STATE_RANK[state]
+            and _kind(p, guest.person_id) != "other"
+            and self._placeable(p, guest.day)
+            for p in pool
+        )
+
+    def _serve(
+        self,
+        guests: list[MealToFill],
+        wanted: Callable[[Portion], bool],
+        waiting: list[MealToFill],
+        *,
+        fallback_only: bool = True,
+    ) -> None:
+        for guest, portion in self._pick(guests, wanted, fallback_only=fallback_only):
+            self._give(guest, portion, waiting)
 
     def _give(self, guest: MealToFill, portion: Portion, waiting: list[MealToFill]) -> None:
         self._assignments.append(Assignment(guest, portion, _kind(portion, guest.person_id)))
