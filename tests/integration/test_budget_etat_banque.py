@@ -199,7 +199,7 @@ def test_la_premiere_lecture_en_cours_n_a_pas_encore_de_chiffres(duo: Foyers) ->
     )  # fmt: skip
 
 
-def test_un_joint_coupe_par_le_depart_de_son_donneur_est_arrete(duo: Foyers) -> None:
+def test_un_joint_coupe_par_le_depart_de_son_donneur_laisse_la_banque_absente(duo: Foyers) -> None:
     connexion, compte = branche(duo, duo.sam)
     duo.admin.execute("delete from public.budget_bank_account where id = %s", (compte,))
     duo.admin.execute(
@@ -208,9 +208,12 @@ def test_un_joint_coupe_par_le_depart_de_son_donneur_est_arrete(duo: Foyers) -> 
         (MAINTENANT, connexion),
     )
     vue = banque_vue(duo, duo.lea)
-    assert (vue["bank"]["state"], vue["bank"]["granted_by"]) == ("stopped", None)
-    assert vue["bank"]["can_take_over"] is False
-    assert vue["bank"]["consents"] == []
+    banque = vue["bank"]
+    assert (banque["state"], banque["bank_name"], banque["granted_by"], banque["valid_until"]) == (
+        "none", None, None, None,
+    )  # fmt: skip
+    assert banque["can_take_over"] is False
+    assert banque["consents"] == []
     assert (vue["reading"]["connected"], vue["reading"]["balance_cents"]) == (False, None)
 
 
