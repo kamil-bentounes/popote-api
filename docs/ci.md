@@ -10,12 +10,15 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 |---|---|---|
 | `python` : ruff, mypy, tests unitaires (`-n auto`, puis ceux marqués `serie`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
-| `base` : réussi quand ses parts ont réussi, chacune sur sa pile Supabase : Vitest (arrêtée dès son début sur une demande qui ne change que du Python, `scripts/joue_vitest.py`), et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
+| `base` : réussi quand ses parts ont réussi, chacune sur sa pile Supabase : Vitest, et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
 | `analyse` (CodeQL : actions, JavaScript et TypeScript, Python) | non | `main` et chaque lundi seulement |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
 
 Le passage en prêt (`ready_for_review`) lance la CI complète et annule celle du brouillon (`concurrency`).
+Chaque nuit (`schedule`, 01:23 UTC), `ci.yml` joue aussi sur `main`, comme un envoi, sans `migre-essai` ni
+`deploie-essai`. Sur une demande ordinaire, les tests unitaires et `base` ne jouent que les tests liés aux fichiers
+changés (ci-dessous, « Ne jouer que les tests liés »).
 CodeQL tourne dans `codeql.yml`, un seul job pour les trois langages, et plus dans la configuration par défaut
 du dépôt : elle lançait trois jobs à chaque poussée, brouillons compris (2,9 minutes-jobs). Il ne tourne plus sur
 une demande de fusion, prête ou non : `semgrep` couvre le code de la demande, CodeQL relit `main`. Les deux ne
@@ -174,13 +177,46 @@ de 10,7) : sur un seul run, les gains techniques ne se distinguent pas de ce bru
 minutes-jobs n'est pas à portée sans jouer moins de tests sur une demande : `base` et `python` (52 minutes) sont des
 tests, l'installation n'y pèse que 5 minutes.
 
+### Ne jouer que les tests liés (17/12)
+
+`scripts/choisit_les_tests.py` choisit, dans une étape « Choisir » de `python` et de chaque part de `base`, les
+fichiers de la suite à jouer (`unit` : `tests/unit` et `tests/contract` ; `integration` : les autres `test_*.py`
+de `tests/`, en deux moitiés ; `vitest` : les dossiers de `vitest.config.ts`). `scripts/joue_pytest.sh` les passe
+à pytest ; une sélection sans test du marqueur demandé (`serie`) y réussit, pas toute la suite.
+
+**Toute la suite joue** sur un envoi sur `main`, la nuit, une demande dont le titre commence par `chore(train)`, et
+une demande qui change ce que lisent tous les tests (`FULL_SUITE_CHANGES`) : `.github/`, le choix lui-même, les
+réglages (`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `deno.lock`, `vitest.config.ts`, les
+`conftest.py`, `supabase/config.toml`, `src/popote_api/config.py`, `llm-config.yaml`, `ops/env-local.sh`), les
+migrations, les référentiels (`seed/`, `scripts/seed.mjs`) et le contrat (`openapi.json`). Rien n'entre donc dans
+`main` sans que le train qui l'y porte ait tout joué.
+
+**Sinon, la première part joue** :
+- les fichiers de tests que la demande change ;
+- ceux qui importent un fichier changé, directement ou par une aide (`import _client`, `from './helpers/db'`,
+  `import('../src/ingere.ts')`), même au-delà du plafond : une aide commune à toute la suite la fait presque
+  toute jouer ;
+- puis, jusqu'à un quart de la suite, les plus liés aux autres changements : les mots communs de leurs chemins
+  (six lettres, ceux d'un quart des tests ou plus ignorés) et les commits des 300 derniers de `main` qui les ont
+  changés ensemble, chacun pesant l'inverse de sa taille.
+
+La seconde part d'intégration, et une part sans test lié, s'arrêtent après « Choisir », réussies : les noms des
+contrôles ne changent pas. Une sélection vide ne joue pas : Vitest ne lit ni `src/` ni le Python ni le
+`Dockerfile`.
+
+Rejoué sur les 300 derniers commits de `main` : 207 auraient joué toute la suite (les migrations et `openapi.json`
+en font l'essentiel). Pour les 93 autres, la part des tests changés par la demande que le choix retrouve à partir
+de ses seuls autres fichiers : 0,94 en unitaire (60 demandes), 0,86 en intégration (31), 1,00 en Vitest (4). Le
+choix joue en moyenne 43 fichiers unitaires sur 290, 54 d'intégration sur 337 et 18 de Vitest sur 185 ; 38 de ces
+demandes ne jouent aucun test Vitest. Un test oublié par le choix tombe au plus tard dans le train.
+
 ## Ce qui n'a pas été fait, et pourquoi
 
 - **Filtres de chemins** sur le workflow (docs seules → pas de tests) : des tests lisent `docs/` (`aide.test.ts`,
   `allergenes-regles.test.ts`, `test_moi`, ruptures admises), et un workflow filtré ne rapporte pas ses contrôles
   requis : la demande ne se fusionne plus. La sélection se fait par part, dans `base` (ci-dessus).
-- **Sauter les parts pytest** : sur les 150 dernières demandes fusionnées, aucune ne laissait intactes toutes
-  leurs entrées (code, migrations, `docs/`, référentiels).
+- **Sauter les parts pytest entières** : sur les 150 dernières demandes fusionnées, aucune ne laissait intactes
+  toutes leurs entrées (code, migrations, `docs/`, référentiels). Elles jouent donc les tests liés (ci-dessus).
 - **Regrouper les petits jobs** (`contrat`, `image`, `semgrep`, `secrets`, `workflows`, `dependances`) en
   un seul : six places de moins par run complet, mais les noms des contrôles requis changent ; c'est un
   réglage de la protection, à décider par Kamil.
