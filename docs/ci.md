@@ -12,12 +12,13 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
 | `base` : réussi quand ses trois parts ont réussi, chacune sur sa pile Supabase : Vitest, et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
-| `analyse` (CodeQL : actions, JavaScript et TypeScript, Python ; aussi chaque lundi) | non | oui |
+| `analyse` (CodeQL : actions, JavaScript et TypeScript, Python) | non | `main` et chaque lundi seulement |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
 
 Le passage en prêt (`ready_for_review`) lance la CI complète et annule celle du brouillon (`concurrency`).
 CodeQL tourne dans `codeql.yml`, un seul job pour les trois langages, et plus dans la configuration par défaut
-du dépôt : elle lançait trois jobs à chaque poussée, brouillons compris (2,9 minutes-jobs). Les deux ne
+du dépôt : elle lançait trois jobs à chaque poussée, brouillons compris (2,9 minutes-jobs). Il ne tourne plus sur
+une demande de fusion, prête ou non : `semgrep` couvre le code de la demande, CodeQL relit `main`. Les deux ne
 coexistent pas : GitHub refuse les analyses d'un workflow tant que la configuration par défaut est active.
 Les workflows de sauvegarde, de restauration et de réveil de l'essai ne changent pas.
 
@@ -45,7 +46,7 @@ Avant : les 50 derniers runs de chaque workflow au matin du 12/12. Après : les 
 | Par poussée | Avant | Après, brouillon | Après, prête ou `main` |
 |---|---|---|---|
 | `ci.yml` + `workflows.yml` | 20,1 min-jobs, 8 jobs | 2,5 min-jobs, 2 jobs | ≈ 20 min-jobs, 8 jobs (inchangé) |
-| CodeQL | 2,9 min-jobs, 3 jobs | rien | 1 job (durée à relever au premier run) |
+| CodeQL | 2,9 min-jobs, 3 jobs | rien | rien (1 job sur `main` et le lundi) |
 
 | Job ou étape (médiane, minutes) | Avant | Après |
 |---|---|---|

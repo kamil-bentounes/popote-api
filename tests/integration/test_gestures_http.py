@@ -107,6 +107,28 @@ class TestDone:
         assert response.status_code == 200, response.text
         assert step_state(fabrique, session, "guest") == ("done", member)
 
+    async def test_the_screen_shared_with_another_member_does_his_card(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        """« Chacune avec son Fait » (§ 11.1) : l'étape est faite par qui a appuyé, et lui seul l'annule."""
+        session, member, headers, _ = crew(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        fabrique.admin.execute(
+            "update public.cook_session_cook set person_id = %s, display_name = null where session_id = %s"
+            " and rank = 2",
+            (other, session),
+        )
+        cook = cook_ids(fabrique, session)[2]
+        key = uuid4()
+
+        response = await press(application, headers, session, "guest", key=key, cook_id=cook)
+        refused = await cancel(application, cookie(fabrique.session(other)), session, {"key": str(key)})
+
+        assert response.status_code == 200, response.text
+        assert step_state(fabrique, session, "guest") == ("done", member)
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["code"] == "geste_d_un_autre_compte"
+
     async def test_the_same_key_sent_again_answers_the_same_acknowledgement(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:

@@ -19,9 +19,10 @@ from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
 from _plan import one, wait_until_blocked
-from test_kitchen_cards import NOW, cook_ids, launched, timer
+from test_kitchen_cards import NOW, cook_ids, launched, step, timer
 from test_offline_gestures import offline
 from test_plan_current_http import household_of
+from test_plan_jobs_http import menu_recipe
 from test_plan_worker import kitchen
 from test_skip_and_pause import LATER, epoch, pause, pauses, post, resume, skip, written
 from test_step_done import call, crew, done
@@ -32,6 +33,8 @@ pytestmark = pytest.mark.integration
 
 PRESENCE = "select public.cuisiner_change_de_presence(%s, %s, %s)"
 OUTAGE = "select public.cuisiner_signale_une_panne(%s, %s)"
+RETURN = "select public.cuisiner_rend_un_appareil(%s, %s)"
+TAKEN = "select public.cuisiner_appareils_pris(%s)"
 INPUTS = "select public.cuisiner_entrees_de_la_session(%s)"
 KITCHEN = "select public.cuisiner_cuisine(%s, null)"
 
@@ -51,6 +54,45 @@ def presence(
 def outage(fabrique: Fabrique, person: UUID, session: UUID, appliance: str) -> dict[str, Any]:
     result: dict[str, Any] = call(fabrique.admin, person, OUTAGE, session, appliance)
     return result
+
+
+def given_back(fabrique: Fabrique, person: UUID, session: UUID, appliance: str) -> dict[str, Any]:
+    result: dict[str, Any] = call(fabrique.admin, person, RETURN, session, appliance, now=LATER)
+    return result
+
+
+def taken(fabrique: Fabrique, person: UUID, session: UUID) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = call(fabrique.admin, person, TAKEN, session)
+    return result
+
+
+def appliance_row(fabrique: Fabrique, session: UUID, appliance: str) -> tuple[Any, ...]:
+    row = fabrique.admin.execute(
+        "select available, out_since from public.cook_session_appliance"
+        " where session_id = %s and appliance_code = %s",
+        (session, appliance),
+    ).fetchone()
+    assert row is not None
+    return tuple(row)
+
+
+def replan_reasons(fabrique: Fabrique, session: UUID) -> list[str]:
+    rows = fabrique.admin.execute(
+        "select replan_reason from public.cook_job where session_id = %s and kind = 'replan'",
+        (session,),
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def roast_waits(fabrique: Fabrique, session: UUID) -> UUID:
+    """Une étape de la recette du menu attend le four ; les étapes de `crew` sont d'une autre recette."""
+    recipe = menu_recipe(fabrique, session)
+    step(fabrique, session, "roast", 8, 1, appliance="four")
+    fabrique.admin.execute(
+        "update public.cook_step_state set recipe_ids = %s where session_id = %s and step_id = 'roast'",
+        ([recipe], session),
+    )
+    return recipe
 
 
 def cook_row(fabrique: Fabrique, cook: UUID | str) -> tuple[Any, ...]:
@@ -302,12 +344,129 @@ class TestOutage:
 
         assert outage(fabrique, member, session, "friteuse") == {"status": "appareil_introuvable"}
 
+    def test_the_outage_is_dated_to_tell_it_from_an_appliance_left_off(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+
+        outage(fabrique, member, session, "four")
+
+        assert appliance_row(fabrique, session, "four") == (False, NOW)
+
+
+class TestTheAppliancesTaken:
+    def test_the_kitchen_names_the_recipes_waiting_for_the_appliance(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        recipe = roast_waits(fabrique, session)
+        outage(fabrique, member, session, "four")
+
+        assert taken(fabrique, member, session) == [
+            {
+                "appliance": "four",
+                "out_since": NOW.isoformat(),
+                "waiting_recipes": [{"recipe_id": str(recipe), "removable": True}],
+            }
+        ]
+
+    def test_a_recipe_already_started_can_no_longer_be_removed(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        recipe = roast_waits(fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_step_state set recipe_ids = %s, state = 'done', done_at = %s"
+            " where session_id = %s and step_id = 'chop'",
+            ([recipe], NOW, session),
+        )
+        outage(fabrique, member, session, "four")
+
+        assert taken(fabrique, member, session)[0]["waiting_recipes"] == [
+            {"recipe_id": str(recipe), "removable": False}
+        ]
+
+    def test_a_dish_already_in_the_oven_does_not_wait_for_it(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        recipe = menu_recipe(fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_step_state set recipe_ids = %s where session_id = %s and step_id = 'bake'",
+            ([recipe], session),
+        )
+        outage(fabrique, member, session, "four")
+
+        assert taken(fabrique, member, session)[0]["waiting_recipes"] == []
+
+    def test_a_dropped_recipe_no_longer_waits(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        recipe = roast_waits(fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_session_recipe set dropped_at = %s where session_id = %s and recipe_id = %s",
+            (NOW, session, recipe),
+        )
+        outage(fabrique, member, session, "four")
+
+        assert taken(fabrique, member, session)[0]["waiting_recipes"] == []
+
+    def test_an_appliance_left_off_at_the_plan_is_not_taken(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        fabrique.admin.execute(
+            "update public.cook_session_appliance set available = false"
+            " where session_id = %s and appliance_code = 'plaques'",
+            (session,),
+        )
+
+        assert taken(fabrique, member, session) == []
+
+    def test_another_household_reads_nothing(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        outage(fabrique, member, session, "four")
+        stranger = fabrique.personne(fabrique.foyer()).id
+
+        assert taken(fabrique, stranger, session) == []
+
+
+class TestTheReturn:
+    def test_the_oven_is_free_again_and_the_plan_is_redone(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        outage(fabrique, member, session, "four")
+        fabrique.admin.execute("delete from public.cook_job where session_id = %s", (session,))  # parti
+        before = steps_and_timers(fabrique, session)
+
+        result = given_back(fabrique, member, session, "four")
+
+        assert result == {"status": "ok", "outcome": "applied", "appliance": "four"}
+        assert appliance_row(fabrique, session, "four") == (True, None)
+        assert inputs(fabrique, session)["appliances"] == {"four": 1, "plaques": 2}
+        assert epoch(fabrique, session) == (2, LATER)
+        assert replan_reasons(fabrique, session) == ["retour"]
+        assert steps_and_timers(fabrique, session) == before
+        assert taken(fabrique, member, session) == []
+
+    def test_an_appliance_already_there_changes_nothing(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        before = written(fabrique, session)
+
+        assert given_back(fabrique, member, session, "four")["outcome"] == "already_done"
+        assert written(fabrique, session) == before
+
+    def test_an_appliance_left_off_at_the_plan_is_not_given_back(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+        fabrique.admin.execute(
+            "update public.cook_session_appliance set available = false"
+            " where session_id = %s and appliance_code = 'plaques'",
+            (session,),
+        )
+
+        assert given_back(fabrique, member, session, "plaques") == {"status": "appareil_introuvable"}
+        assert appliance_row(fabrique, session, "plaques") == (False, None)
+
+    def test_an_appliance_of_another_kitchen_is_unknown(self, fabrique: Fabrique) -> None:
+        session, member, _ = started(fabrique)
+
+        assert given_back(fabrique, member, session, "friteuse") == {"status": "appareil_introuvable"}
+
 
 def every_gesture(fabrique: Fabrique, person: UUID, session: UUID, cook: str) -> list[dict[str, Any]]:
     return [
         presence(fabrique, person, session, cook, False),
         presence(fabrique, person, session, cook, True),
         outage(fabrique, person, session, "four"),
+        given_back(fabrique, person, session, "four"),
     ]
 
 
@@ -346,6 +505,7 @@ class TestRefusals:
 
         assert presence(fabrique, stranger, session, cooks[2], False) == {"status": "session_introuvable"}
         assert outage(fabrique, stranger, session, "four") == {"status": "session_introuvable"}
+        assert given_back(fabrique, stranger, session, "four") == {"status": "session_introuvable"}
         assert written(fabrique, session) == before
 
 
@@ -440,11 +600,45 @@ class TestTheRoutes:
 
         assert (response.status_code, response.json()) == (200, {"appliance": "four", "outcome": "applied"})
 
+    async def test_a_return_answers_the_appliance(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, _ = started(fabrique)
+        outage(fabrique, member, session, "four")
+
+        response = await post(
+            application, cookie(fabrique.session(member)), session, "appliance-returns", {"appliance": "four"}
+        )
+
+        assert (response.status_code, response.json()) == (200, {"appliance": "four", "outcome": "applied"})
+
+    async def test_the_kitchen_tells_both_phones_which_appliance_is_taken(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, _ = started(fabrique)
+        recipe = roast_waits(fabrique, session)
+        outage(fabrique, member, session, "four")
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        response = await application.get(
+            f"/api/v1/cooking-sessions/{session}/kitchen", headers=cookie(fabrique.session(other))
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["appliances_out"] == [
+            {
+                "appliance": "four",
+                "out_since": NOW.isoformat().replace("+00:00", "Z"),
+                "waiting_recipes": [{"recipe_id": str(recipe), "removable": True}],
+            }
+        ]
+
     @pytest.mark.parametrize(
         ("path", "body", "code"),
         [
             ("cooks/{unknown}/departures", None, "cuisinier_introuvable"),
             ("appliance-outages", {"appliance": "friteuse"}, "appareil_introuvable"),
+            ("appliance-returns", {"appliance": "friteuse"}, "appareil_introuvable"),
         ],
     )
     async def test_an_unknown_cook_or_appliance_is_404(

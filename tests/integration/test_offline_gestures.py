@@ -19,7 +19,7 @@ from _connexions import DSN_API, connecte
 from _fabrique import Fabrique
 from _plan import one
 from test_cooking_end import session_row
-from test_kitchen_cards import NOW, STARTED_AT
+from test_kitchen_cards import NOW, STARTED_AT, cook_ids
 from test_plan_current_http import household_of
 from test_skip_and_pause import gestures, paused, pauses, post
 from test_step_done import call, crew, done, steps
@@ -290,6 +290,17 @@ class TestTheRefusals:
         session, _, _ = crew(fabrique)
 
         assert offline(fabrique, uuid4(), session, "pause", None, at=NOW) == {"status": "aucun_foyer"}
+
+    def test_a_member_s_cook_is_done_offline_from_the_screen_of_another(self, fabrique: Fabrique) -> None:
+        session, _, _ = crew(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        member_cook = UUID(cook_ids(fabrique, session)[1])
+        at = NOW - timedelta(minutes=1)
+
+        result = offline(fabrique, other, session, "done", "chop", at=at, cook=member_cook)
+
+        assert result["status"] == "ok", result
+        assert steps(fabrique, session)["chop"] == ("done", at, other)
 
     def test_a_cook_that_is_not_his_is_refused(self, fabrique: Fabrique) -> None:
         session, member, guest = crew(fabrique)

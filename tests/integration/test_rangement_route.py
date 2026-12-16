@@ -195,6 +195,7 @@ class TestThePreview:
                 "recipe_id": str(recipe),
                 "count": 4,
                 "until": (today() + timedelta(days=3)).isoformat(),
+                "known": False,
             }
         ]
 
@@ -261,6 +262,44 @@ class TestThePreview:
             ],
             "uncountable": 0,
         }
+
+    async def test_pieces_and_cloves_written_in_the_fridge_are_counted(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Vérification monde Cuisiner : « Oignons 3 pièce » et « Ail 3 gousses », tapés au Frigo, se comptent
+        contre « 1 oignon » et « 3 gousses d'ail » de la recette (cuite pour 4, écrite pour 4)."""
+        sam = table.eater()
+        onion, garlic = (table.kitchen.food(name) for name in ("oignon", "ail"))
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(recipe, 3, "1 oignon", food=onion, quantity=1)
+        table.kitchen.ingredient(
+            recipe, 4, "3 gousses d'ail", food=garlic, quantity=3, unit="gousse", grams=15
+        )
+        session = table.to_store(recipe)
+        shelf(table, onion, "3", "pièce")
+        shelf(table, garlic, "3", "gousses")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert sorted(pantry["items"], key=lambda item: item["food_id"] == str(garlic)) == [
+            {
+                "food_id": str(onion),
+                "label": "Au placard",
+                "measure": "count",
+                "before": 3,
+                "after": 2,
+                "volume": False,
+            },
+            {
+                "food_id": str(garlic),
+                "label": "Au placard",
+                "measure": "count",
+                "before": 3,
+                "after": 0,
+                "volume": False,
+            },
+        ]
+        assert pantry["uncountable"] == 0
 
     @pytest.mark.parametrize("grams", [412, 768])
     async def test_a_volume_the_recipe_writes_is_what_the_pantry_loses(
@@ -724,6 +763,20 @@ class TestRefusals:
         response = await store(application, sam, session, body)
 
         assert (response.status_code, response.json()["code"]) == (422, "correction_hors_carte")
+
+    async def test_more_left_than_there_was_is_refused(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+        corrections = [{"food_id": str(table.rice), "remaining": 1200}]
+
+        body = await as_proposed(application, sam, session, pantry_corrections=corrections)
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (422, "correction_au_dela_du_placard")
+        assert (portions_of(table, session), held(table, table.rice)) == ([], 1000)
 
     async def test_a_dish_too_heavy_for_its_containers_is_refused(
         self, application: httpx.AsyncClient, table: Table

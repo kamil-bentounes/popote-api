@@ -114,6 +114,12 @@ class TestClaim:
         assert kitchen.claim("slice", cook=2)["status"] == "ok"
         assert kitchen.owners()["slice"] == 2
 
+    def test_the_shared_screen_takes_it_for_the_other_member(self, fabrique: Fabrique) -> None:
+        kitchen = Kitchen(fabrique)
+
+        assert kitchen.claim("slice", cook=1, person=kitchen.other) == {"status": "ok", "step_id": "slice"}
+        assert kitchen.owners()["slice"] == 1
+
     @pytest.mark.parametrize(
         ("last_activity", "expected"),
         [(STARTED_AT, NOW), (NOW - timedelta(minutes=1), NOW - timedelta(minutes=1))],
@@ -211,10 +217,12 @@ class TestStale:
 
 
 class TestRefusals:
-    def test_a_cook_of_another_person_does_not_act(self, fabrique: Fabrique) -> None:
+    def test_a_guest_another_person_added_does_not_act(self, fabrique: Fabrique) -> None:
         kitchen = Kitchen(fabrique)
 
-        assert kitchen.claim("chop", cook=3, helped=1) == {"status": "geste_d_un_autre_compte"}
+        refused = kitchen.claim("chop", cook=2, helped=1, person=kitchen.other)
+
+        assert refused == {"status": "geste_d_un_autre_compte"}
         assert kitchen.owners()["chop"] == 1
 
     def test_a_person_out_of_the_crew_does_not_act(self, fabrique: Fabrique) -> None:

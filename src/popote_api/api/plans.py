@@ -98,7 +98,7 @@ select c.session_id
  limit 1
 """
 APPLIANCES: Final[LiteralString] = """
-select a.code, coalesce(c.places, a.default_capacity) as places, c.available
+select a.code, coalesce(c.places, a.default_capacity) as places, c.available, c.out_since is not null as taken
   from public.appliance_catalog a
   left join public.cook_session_appliance c on c.session_id = %s and c.appliance_code = a.code
  order by a.code collate "C"
@@ -201,7 +201,10 @@ async def _crew(member: MembreDuFoyer, session_id: UUID) -> Crew:
         CrewAppliance(
             code=row["code"],
             places=row["places"],
-            available=row["code"] in DEFAULT_APPLIANCES if chosen_in is None else bool(row["available"]),
+            available=row["code"] in DEFAULT_APPLIANCES
+            if chosen_in is None
+            # Pris en cuisine la dernière fois : une panne passe, le choix du plan était de l'allumer.
+            else bool(row["available"]) or (source == "last_session" and row["taken"]),
         )
         for row in await curseur.fetchall()
     ]

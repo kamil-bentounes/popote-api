@@ -74,7 +74,7 @@ gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route
 
 KITCHEN: Final[LiteralString] = (
     "select public.cuisiner_cuisine(%s, %s) as result, public.cuisiner_qui_ecoute(%s, %s) as listener,"
-    " public.cuisiner_faits_annulables(%s) as undoable_dones,"
+    " public.cuisiner_faits_annulables(%s) as undoable_dones, public.cuisiner_appareils_pris(%s) as out,"
     " exists(select from public.cook_job j"
     " where j.session_id = %s and j.kind = 'replan' and j.state in ('queued', 'running')) as replanning"
 )
@@ -123,7 +123,8 @@ FOREIGN_COOK: Final = Probleme(
         "ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce "
         "qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans "
         "compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session "
-        "sans carte. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois "
+        "sans carte. `appliances_out` dit à chaque téléphone les appareils pris et ce qui les attend. "
+        "Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois "
         "la dernière étape finie, `finished` porte le bilan. La lecture lance le "
         "recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 "
         "geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer."
@@ -643,7 +644,8 @@ async def _kitchen(
     `server_now`."""
     cursor = member.personne.curseur
     await cursor.execute(
-        KITCHEN, (session_id, cook_id, session_id, member.personne.session, session_id, session_id)
+        KITCHEN,
+        (session_id, cook_id, session_id, member.personne.session, session_id, session_id, session_id),
     )
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
@@ -665,6 +667,7 @@ async def _kitchen(
         _at_the_servings(result["kitchen"])
         | {
             "hands_free": row["listener"],
+            "appliances_out": row["out"],
             "undoable_dones": row["undoable_dones"],
             "replanning": row["replanning"],
             "server_now": result["server_now"],

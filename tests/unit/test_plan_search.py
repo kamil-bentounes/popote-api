@@ -43,6 +43,26 @@ def sliced_twice() -> Instance:
     return retain([(soup, 2), (tart, 2)], cooks=(0,), appliances=KITCHEN)
 
 
+def handed_over(plan: Plan) -> list[Plan]:
+    """Chaque plan qui ne diffère du plan que par le cuisinier d'une étape, donnée à un autre, libre alors."""
+    plans = []
+    for index, placement in enumerate(plan.placements):
+        for cook in plan.instance.cooks:
+            if placement.cook in (None, cook) or any(
+                other.cook == cook and other.start < placement.end and placement.start < other.end
+                for other in plan.placements
+            ):
+                continue
+            placements = list(plan.placements)
+            placements[index] = replace(placement, cook=cook)
+            plans.append(replace(plan, placements=tuple(placements)))
+    return plans
+
+
+def instants(plan: Plan) -> set[tuple[str, int, int]]:
+    return {(placement.step, placement.start, placement.end) for placement in plan.placements}
+
+
 @dataclass(frozen=True, slots=True)
 class Call:
     priority: list[str]
@@ -107,7 +127,8 @@ def test_one_cook_alone_wins_when_sharing_the_work_ends_later(monkeypatch: pytes
     result = search(instance, seed=1, units=0)
 
     assert result.evaluations == 2
-    assert result.plan == result.sequential
+    assert result.plan is not None and result.sequential is not None
+    assert instants(result.plan) == instants(result.sequential)
     assert score(result.plan).leave < score(shared).leave
 
 
@@ -256,6 +277,18 @@ def test_a_shorter_plan_wins_over_keeping_the_cards() -> None:
     assert score(plan, previous).changed > 0
 
 
+def test_no_step_handed_over_to_the_other_cook_gives_a_better_plan() -> None:
+    """La recherche faisait sortir le gratin par un cuisinier resté vingt-cinq minutes sans rien faire, quand
+    l'autre était libre au même instant (spec § 10.3, critères 3 et 4)."""
+    instance = retain([(gratin(), 6), (curry(), 6)], cooks=(0, 1), appliances={"four": 2, "plaques": 2})
+
+    result = search(instance, seed=1)
+
+    assert result.plan is not None and validate(result.plan) == []
+    best = score(result.plan)
+    assert [plan for plan in handed_over(result.plan) if score(plan) < best] == []
+
+
 def test_the_score_of_a_plan() -> None:
     menu = [
         (Recipe(f"g{index}", 2, (step(1, HANDS, minutes),)), 2) for index, minutes in enumerate((2, 3, 4, 1))
@@ -355,6 +388,7 @@ def test_the_plan_is_valid_and_never_longer_than_one_cook_alone(
     result = search(instance, seed=seed, units=100)
     if result.plan is not None:
         assert validate(result.plan) == []
+        assert all(score(plan) >= score(result.plan) for plan in handed_over(result.plan))
     if result.sequential is not None:
         assert result.plan is not None
         assert score(result.plan).leave <= score(result.sequential).leave

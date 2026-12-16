@@ -97,6 +97,11 @@ INVALID_STORAGE: Final = Probleme(
 OFF_THE_CARD: Final = Probleme(
     422, "correction_hors_carte", "Cet aliment n'est pas sur la carte du placard de la session."
 )
+MORE_THAN_THERE: Final = Probleme(
+    422,
+    "correction_au_dela_du_placard",
+    "Il ne peut pas en rester plus que le placard n'en avait : relis la carte du placard.",
+)
 REFUSALS: Final[dict[str, Probleme]] = {
     "session_introuvable": NOT_FOUND,
     "cuit_le_invalide": COOKED_ON_INVALID,
@@ -168,6 +173,7 @@ async def get_cooking_storage_preview(
                 recipe_id=warning.recipe_id,
                 count=warning.count,
                 until=rangement.last_fridge_day(cooked_on),
+                known=warning.known,
             )
             for warning in rangement.warnings_for(batches, placements, planned)
         ],
@@ -234,6 +240,7 @@ async def set_cooking_storage_placements(
         "dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si "
         "c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
         "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
+        "`422 correction_au_dela_du_placard` (il en resterait plus que le placard n'en avait) ; "
         "`422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec "
         "`recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
     ),
@@ -419,14 +426,15 @@ async def pantry_card(
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
             if line["food_id"] is None:
                 continue
+            unit = rangement.comparable_unit(line["unit"])
             quantity = None if line["qty"] is None else line["qty"] * factor.numerator / factor.denominator
-            pieces = quantity if line["unit"] in rangement.PIECE_UNITS else None
+            count = quantity if unit not in rangement.GRAMS_PER_UNIT else None
             millilitres = (
-                quantity * rangement.GRAMS_PER_UNIT[line["unit"]]
-                if quantity is not None and line["unit"] in rangement.VOLUME_UNITS
+                quantity * rangement.GRAMS_PER_UNIT[unit]
+                if quantity is not None and unit in rangement.VOLUME_UNITS
                 else None
             )
-            needs.append(rangement.Need(line["food_id"], weight.grams, pieces, millilitres))
+            needs.append(rangement.Need(line["food_id"], weight.grams, count, unit, millilitres))
     await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
     stock = [
         rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
@@ -456,5 +464,7 @@ def pantry_debits(card: rangement.PantryCard, answer: PantryAnswer) -> list[dict
     corrections = {correction.food_id: correction.remaining for correction in answer.pantry_corrections}
     try:
         return [debit.as_json() for debit in rangement.debits(card, corrections)]
-    except ValueError as error:
+    except rangement.OffTheCard as error:
         raise OFF_THE_CARD from error
+    except rangement.MoreThanThere as error:
+        raise MORE_THAN_THERE from error

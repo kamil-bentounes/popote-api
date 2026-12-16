@@ -6,14 +6,17 @@ l'ordre du plan précédent avec ses fusions. Le plan rendu n'est donc jamais pl
 cuisinier. Puis viennent des essais, bornés par un budget d'unités de travail et jamais par l'horloge : des
 fusions et des ordres tirés au hasard, puis l'échange de deux étapes voisines du meilleur plan. Un essai
 abandonne dès qu'il retient un cuisinier plus longtemps que le meilleur plan. L'appelant sème le hasard : les
-mêmes entrées et la même graine rendent le même plan. Un petit menu passe enfin par la recherche exacte, qui
-cherche un plan plus court que le meilleur ou, faute de plan, dit si elle a prouvé qu'il n'y en a pas.
+mêmes entrées et la même graine rendent le même plan. Un petit menu passe par la recherche exacte, qui
+cherche un plan plus court que le meilleur ou, faute de plan, dit si elle a prouvé qu'il n'y en a pas. Le
+meilleur plan donne enfin à un autre cuisinier chaque étape qu'il ferait au même instant pour un meilleur
+score : aucun essai ne change le cuisinier d'une étape sans en changer l'ordre.
 """
 
 import bisect
 import graphlib
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from random import Random
 from typing import Final
 
@@ -106,16 +109,17 @@ def search(
             budget.left -= len(plan.placements)  # le coût de `changed`, qui parcourt les étapes du plan
         best.offer(plan)
         trials += 1
-    for plan in (best.plan, sequential):
-        if plan is not None and (violations := validate(plan)):
-            raise InvalidPlan(violations)
     proved_impossible = False
     if len(instance.steps) <= MAX_EXACT_STEPS and len(instance.steps) - len(instance.links) <= MAX_BLOCKS:
         exact = exact_plan(instance, leave_limit=HORIZON if best.plan is None else score(best.plan).leave - 1)
         best.offer(exact.plan)
         proved_impossible = exact.exhausted
-    if best.plan is not None:
-        return SearchResult(best.plan, sequential, evaluations + trials)
+    retained = None if best.plan is None else _handed_over(best.plan, previous)
+    for plan in (retained, sequential):
+        if plan is not None and (violations := validate(plan)):
+            raise InvalidPlan(violations)
+    if retained is not None:
+        return SearchResult(retained, sequential, evaluations + trials)
     reason = NoPlanReason.PROVED_IMPOSSIBLE if proved_impossible else NoPlanReason.NOT_FOUND
     return SearchResult(None, sequential, evaluations + trials, reason)
 
@@ -156,6 +160,37 @@ class _Best:
         candidate = score(plan, self._previous)
         if self._score is None or candidate < self._score:
             self.plan, self._score = plan, candidate
+
+
+def _handed_over(plan: Plan, previous: Plan | None) -> Plan:
+    """Le plan où une étape après l'autre passe à un autre cuisinier, tant que l'échange améliore le score :
+    les instants ne bougent pas, un trou se ferme ou le travail se partage mieux."""
+    current = score(plan, previous)
+    improved = True
+    while improved:
+        improved = False
+        for candidate in _handovers(plan):
+            if (candidate_score := score(candidate, previous)) < current:
+                plan, current, improved = candidate, candidate_score, True
+                break
+    return plan
+
+
+def _handovers(plan: Plan) -> Iterator[Plan]:
+    """Chaque plan où une étape va à un autre cuisinier, libre pendant toute l'étape ; une étape épinglée
+    garde le sien."""
+    pinned = {pin.step for pin in plan.instance.pins}
+    for index, placement in enumerate(plan.placements):
+        if placement.cook is None or placement.step in pinned:
+            continue
+        for cook in plan.instance.cooks:
+            if cook != placement.cook and not any(
+                other.cook == cook and other.start < placement.end and placement.start < other.end
+                for other in plan.placements
+            ):
+                placements = list(plan.placements)
+                placements[index] = replace(placement, cook=cook)
+                yield replace(plan, placements=tuple(placements))
 
 
 def _changes(plan: Plan, previous: Plan) -> int:
