@@ -176,6 +176,25 @@ def test_un_joint_deja_debranche_perd_seulement_son_donneur(scene: Scene) -> Non
     assert evenements(scene, scene.f.sam) == []
 
 
+@pytest.mark.parametrize("chemin", ["efface_mes_donnees", "delete_my_account"])
+@pytest.mark.parametrize("debranche_avant", [False, True])
+def test_apres_le_depart_du_donneur_le_foyer_n_a_plus_de_banque(
+    scene: Scene, chemin: str, debranche_avant: bool
+) -> None:
+    # Ni « s'est arrêté » sans bouton, ni la bulle qui cache la part à confirmer une fois le budget reposé.
+    connexion, _ = scene.branche(scene.f.sam)
+    if debranche_avant:
+        scene.moi(scene.f.sam)
+        scene.appel("select public.budget_debranche(%s, %s)", connexion, int(scene.etat(connexion)[1]))
+    part(scene, scene.f.sam, chemin)
+    vue = scene.un("select private.budget_etat_banque(%s, %s, %s)", scene.f.a, scene.f.lea, MAINTENANT)
+    assert vue is not None
+    banque = vue[0]["bank"]
+    assert (banque["state"], banque["bank_name"], banque["valid_until"], banque["can_take_over"]) == (
+        "none", None, None, False,
+    )  # fmt: skip
+
+
 # ── Les consentements perso ───────────────────────────────────────────────────────────────────────────
 
 
