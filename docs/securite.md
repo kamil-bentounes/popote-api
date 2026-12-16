@@ -1664,7 +1664,9 @@ La liste des banques est gardée 24 heures en mémoire (`infra/banque_liste.py`)
 demande annulée d'une personne ne coupe pas la lecture qu'une autre attend. Seuls le nom, le pays, le groupe et le nombre de caisses sortent
 (liste blanche) ; une banque au nom plus long que la colonne `aspsp_name` n'est jamais proposée. Le départ n'accepte qu'une banque de cette
 liste (`422 banque_inconnue`) ; un renouvellement ou une reprise part vers la banque du consentement, lu sous la RLS (un consentement d'un
-autre foyer est introuvable avant tout appel). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
+autre foyer est introuvable avant tout appel). Un changement de banque (`change_bank`, migration 0913) nomme l'autre banque, mais lit
+aussi le consentement qu'il remplace avant tout appel ; comme un renouvellement, il est au seul donneur, et les comptes de l'ancienne
+banque, qui ne suivent pas, perdent ce qu'un débranchement efface (0176). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
 le SHA-256, aucun journal ne l'écrit. La banque est appelée avant l'écriture, sous 12 s : la transaction de la personne l'attend, et la base
 coupe une transaction inactive après 15 s. La liste se lit aussi sous 12 s (sa lecture continue pour la suivante). Une panne, un
 délai dépassé ou une adresse de départ qui n'est pas en `https` rend `503` et n'écrit rien. Un refus de la base après l'appel laisse chez le prestataire

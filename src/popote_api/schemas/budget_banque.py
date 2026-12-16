@@ -17,6 +17,7 @@ from popote_api.schemas.budget_etat import PersonneNommee
 from popote_api.schemas.budget_lecture import IssueDeLecture
 
 Usage = Literal["joint", "personal"]
+But = Literal["new", "renew", "take_over", "change_bank"]
 EtatDuConsentement = Literal["choosing_account", "reading", "connected", "unreachable", "expired"]
 # Le `state` fait 80 caractères (`<uuid>.<secret en base64url>`) ; les bornes laissent de la marge sans
 # laisser passer un corps démesuré.
@@ -50,25 +51,34 @@ class BanqueChoisie(Entree):
 
 class AccordDemande(Entree):
     id: UUID = Field(description="L'identifiant de la demande, tiré par le client.")
-    purpose: Literal["new", "renew", "take_over"] = Field(
+    purpose: But = Field(
         description=(
             "`new` : un accord neuf ; `renew` : renouveler le sien ; "
-            "`take_over` : reprendre le joint de l'autre."
+            "`take_over` : reprendre le joint de l'autre ; `change_bank` : remplacer le sien par un accord "
+            "chez une autre banque."
         )
     )
     account_use: Usage
     aspsp: BanqueChoisie | None = Field(
-        None, description="La banque d'un accord neuf ; absente sinon (c'est celle du consentement remplacé)."
+        None,
+        description=(
+            "La banque d'un accord neuf ou d'un changement de banque ; absente sinon (c'est celle du "
+            "consentement remplacé)."
+        ),
     )
     supersedes: UUID | None = Field(
-        None, description="Le consentement renouvelé ou repris ; absent d'un accord neuf."
+        None, description="Le consentement renouvelé, repris ou quitté ; absent d'un accord neuf."
     )
 
     @model_validator(mode="after")
     def _coherent(self) -> Self:
-        neuf = self.purpose == "new"
-        if neuf != (self.aspsp is not None) or neuf == (self.supersedes is not None):
-            raise ValueError("Un accord neuf porte `aspsp` et pas `supersedes` ; les autres, l'inverse.")
+        nomme_sa_banque = self.purpose in ("new", "change_bank")
+        remplace = self.purpose != "new"
+        if (self.aspsp is not None) != nomme_sa_banque or (self.supersedes is not None) != remplace:
+            raise ValueError(
+                "Un accord neuf porte `aspsp` ; un changement de banque, `aspsp` et `supersedes` ; "
+                "les autres, `supersedes`."
+            )
         return self
 
 
@@ -125,11 +135,11 @@ class RetourRendu(Sortie):
         )
     )
     account_use: Usage = Field(description="Le compte de la demande : celui du foyer ou un perso.")
-    purpose: Literal["new", "renew", "take_over"] = Field(
+    purpose: But = Field(
         description="Le geste de la demande, tel que `POST /budget/bank-authorizations` l'a reçu."
     )
     supersedes: UUID | None = Field(
-        description="Le consentement renouvelé ou repris ; nul pour un accord neuf."
+        description="Le consentement renouvelé, repris ou quitté ; nul pour un accord neuf."
     )
     aspsp: BanqueDeLaDemande = Field(
         description=(

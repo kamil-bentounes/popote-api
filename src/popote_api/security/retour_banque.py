@@ -46,7 +46,7 @@ class IssueDuRetour:
 
     issue: Issue
     account_use: Literal["joint", "personal"]
-    purpose: Literal["new", "renew", "take_over"]
+    purpose: Literal["new", "renew", "take_over", "change_bank"]
     supersedes: UUID | None
     aspsp_name: str
     aspsp_country: str

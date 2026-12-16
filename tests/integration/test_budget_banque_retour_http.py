@@ -228,6 +228,15 @@ async def test_le_retour_d_un_renouvellement_perso_dit_lequel_meme_rejoue(
     assert (await revient(monde, corps)).json() == attendu
 
 
+async def test_le_retour_d_un_changement_de_banque_le_dit(
+    monde: Monde, banque: Banque, espion: Espion
+) -> None:
+    ancienne = connexion(monde, monde.sam)
+    depart = await part(monde, monde.sam, purpose="change_bank", supersedes=str(ancienne))
+    corps = await accorde(banque, depart)
+    assert (await revient(monde, corps)).json() == rendu("received", "joint", "change_bank", ancienne)
+
+
 async def test_retour_rejoue_hors_fenetre_404(monde: Monde, banque: Banque, espion: Espion) -> None:
     depart = await part(monde, monde.sam)
     corps = await accorde(banque, depart)

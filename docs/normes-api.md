@@ -389,9 +389,10 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (page, `ETag` fort, `304`) : les banques du prestataire, un groupe en une entrée (`entities_count` caisses, `?group=` les liste ; des
   caisses sans groupe qui nomment une banque courante forment son groupe), `query` sans accent ni casse ; la liste est gardée 24 heures
   côté API. `POST /api/v1/budget/bank-authorizations` `{id, purpose: new | renew |
-  take_over, account_use: joint | personal, aspsp?: {name, country: "FR"}, supersedes?}` : `201 {id, url, expires_at, disclosure}` (adresse
+  take_over | change_bank, account_use: joint | personal, aspsp?: {name, country: "FR"}, supersedes?}` (`change_bank` : un accord
+  chez une autre banque, `aspsp`, qui remplace le sien, `supersedes`) : `201 {id, url, expires_at, disclosure}` (adresse
   `https` de la banque, demande de 15 minutes ; `disclosure` : lectures par jour, lectures sans la personne sur 24 h, solde lu ou non, durée
-  de l'accord, en codes) ; `403 aucun_foyer`, `403 acces_d_un_autre` (`renew` d'un accès donné par l'autre) ; `404 connexion_introuvable` ;
+  de l'accord, en codes) ; `403 aucun_foyer`, `403 acces_d_un_autre` (`renew` ou `change_bank` d'un accès donné par l'autre) ; `404 connexion_introuvable` ;
   `409 budget_non_commence`, `plan_en_pause`, `connexion_existante`, `demande_en_cours`, `identifiant_pris` ; `422 banque_inconnue`,
   `reprise_de_soi`, `reprise_impossible` (`take_over` : le joint seul) ; `503 banque_indisponible` (la banque n'a pas répondu en 12 s :
   rien n'est écrit). Sur toutes les routes de la banque, `503 banque_non_configuree` (sans `Retry-After`) dit qu'un réglage manque sur
