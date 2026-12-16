@@ -88,6 +88,9 @@ def _lit_un_jour(valeur: object) -> date:
         raise ValeurRefusee("Ce jour n'existe pas dans le calendrier.") from erreur
 
 
+Mois = Annotated[str, Field(pattern=r"^\d{4}-\d{2}$", description="Un mois civil, `YYYY-MM`.")]
+
+
 Jour = Annotated[
     date,
     PlainValidator(_lit_un_jour),

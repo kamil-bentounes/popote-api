@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.formats import Montant
+from popote_api.formats import Mois, Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_etat import ManqueDEcheance, Mois
+from popote_api.schemas.budget_etat import ManqueDEcheance
 
 GenreDeProposition = Literal["plan", "review", "leftover", "leftover_rule"]
 EtatDeProposition = Literal["open", "accepted", "refused", "withdrawn"]

@@ -13,10 +13,10 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict
 
-from popote_api.formats import NOMS_DES_MOIS, Montant
+from popote_api.formats import NOMS_DES_MOIS, Mois, Montant
 from popote_api.ia.segments import Segment, merge, thousands
 from popote_api.infra.db import Base
-from popote_api.schemas.budget_etat import Mois, PersonneNommee
+from popote_api.schemas.budget_etat import PersonneNommee
 
 MoneyKind = Literal["depense", "avance"]
 
