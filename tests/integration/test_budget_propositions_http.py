@@ -48,6 +48,7 @@ async def test_lea_declare_zero_euro_sam_voit_la_proposition_et_les_nouveaux_vir
     assert proposition["author_name"] is not None
     assert [t["amount"]["amount_cents"] for t in proposition["current_transfers"]] == [69100, 37200]
     assert [t["amount"]["amount_cents"] for t in proposition["new_transfers"]] == [106300, 0]
+    assert proposition["new_shortfalls"] == []
     assert proposition["changes"][0]["type"] == "income"
     assert (await monde.lea.lit(COURANTE)).json()["proposal"]["i_am_author"] is True
 

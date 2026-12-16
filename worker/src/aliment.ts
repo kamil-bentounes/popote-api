@@ -92,6 +92,13 @@ const TRANSFORMATIONS = [
 ]
 
 /**
+ * « Sans » et « non » nient le mot qui les suit, et lui seul : « Thé vert, infusé, non sucré » n'est pas
+ * sucré, mais « non affinée à tartiner (…) aromatisée » reste aromatisée. Mesuré sur le référentiel : 67
+ * noms perdaient ainsi une pénalité qui ne les visait pas.
+ */
+const NIE = /(?<![^\s,(])(?:sans|non)\s+[^\s,()]+/gi
+
+/**
  * Ce que CIQUAL ajoute pour dire « c'est l'état de base ».
  *
  * « Tomate, crue » et « tomate » désignent la même chose : compter « crue »
@@ -337,6 +344,8 @@ export interface AlimentIndexe {
   /** Les mots de la TÊTE du nom : ce qui précède la première virgule. */
   _tete?: Set<string>
   _plie?: string
+  /** Le nom sans ce qu'il nie : « Salade verte, crue, sans assaisonnement » n'est pas assaisonnée. */
+  _affirme?: string
 }
 
 /**
@@ -357,6 +366,7 @@ export function indexer(aliments: AlimentIndexe[]): AlimentIndexe[] {
     a._mots = new Set(mots(a.name))
     a._tete = new Set(mots(a.name.split(/[,(]/)[0]))
     a._plie = pliure(a.name)
+    a._affirme = a.name.replace(NIE, '')
   }
   return aliments
 }
@@ -417,7 +427,7 @@ function score(
    *    Et `\b` ne s'apparie pas autour d'un accent, donc « à la » et « fourré »
    *    n'étaient jamais reconnus non plus.
    */
-  const pasDemande = (p: RegExp) => p.test(cible.name) && !p.test(demandePliee)
+  const pasDemande = (p: RegExp) => p.test(cible._affirme!) && !p.test(demandePliee)
   for (const p of PENALITES) if (pasDemande(p)) { s *= 0.6; break }
   for (const p of TRANSFORMATIONS) if (pasDemande(p)) { s *= 0.45; break }
   /*

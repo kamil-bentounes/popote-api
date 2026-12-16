@@ -15,7 +15,7 @@ from _fabrique import Fabrique
 from _plan import add_to_menu, as_worker, one, ready_session, running_job
 from psycopg.types.json import Jsonb
 from test_plan_jobs_http import member_of
-from test_plan_worker import kitchen, two_pots
+from test_plan_worker import kitchen, recipe, two_pots
 
 from popote_api.domain.plan.bounds import Bounds
 from popote_api.domain.plan.computation import compute
@@ -115,6 +115,7 @@ class TestComputedPlan:
                 "nature": step["nature"],
                 "appliance": step["appliance"],
                 "temperature": step["temperature"],
+                "text": f"étape {step['id'].split(':')[1]}",
             }
             for step in plan["steps"]
         ]
@@ -224,6 +225,60 @@ class TestComputedPlan:
         assert plan["cooks"] == [
             {"ref": 1, "person_id": str(stayer), "name": None},
             {"ref": 2, "person_id": None, "name": None},
+        ]
+
+    async def test_a_step_says_the_text_its_kitchen_card_will_show(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # Trois briques « Riz aux lentilles corail » sur les plaques ne se distinguaient que par leur geste.
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        household = household_of(fabrique, session)
+        rice, soup = recipe(fabrique, household, 2), recipe(fabrique, household, 1)
+        fabrique.admin.execute(
+            "update public.recipe_step set text = 'Émincer l''oignon.' where recipe_id = %s and ordinal = 2",
+            (rice,),
+        )
+
+        def step(step_id: str, origins: list[str], label_code: str | None = None) -> dict[str, Any]:
+            return {
+                "id": step_id,
+                "recipe_ids": [origin.split(":")[0] for origin in origins],
+                "label_code": label_code,
+                "nature": "hands",
+                "appliance": None,
+                "temperature": None,
+                "food": None,
+                "gesture": None,
+                "cut": None,
+                "cook": 1,
+                "start": 0,
+                "duration": 5,
+                "origin_step_ids": origins,
+            }
+
+        merged, vanished = [f"{rice}:2", f"{soup}:1"], [f"{uuid4()}:1"]
+        pose(
+            fabrique,
+            session,
+            NO_PLAN
+            | {
+                "version": "e" * 32,
+                "leave_min": 5,
+                "finish_min": 5,
+                "no_plan_reason": None,
+                "steps": [step("preheat", [], "preheat"), step("merged", merged), step("vanished", vanished)],
+                "bounds": {"critical_path": 5, "held_path": 5, "hands_per_cook": 5, "appliance_load": {}},
+            },
+        )
+
+        response = await read_plan(application, member_of(fabrique, session), session)
+
+        assert response.status_code == 200, response.text
+        # Une étape fusionnée se lit par sa première étape d'origine, comme sa carte en cuisine.
+        assert [(step["step_id"], step["text"]) for step in response.json()["plan"]["steps"]] == [
+            ("preheat", None),
+            ("merged", "Émincer l'oignon."),
+            ("vanished", None),
         ]
 
     async def test_recipes_corrected_since_do_not_change_the_plan_read(

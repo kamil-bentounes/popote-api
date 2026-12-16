@@ -61,6 +61,10 @@ _TRANSFORMATIONS: Final = tuple(
         r"pr[ée]par[ée]", r"assaisonn", r"en croûte", r"sauc[ée]", r"aromatis", r"sucr[ée]", r"confiture",
     )
 )  # fmt: skip
+# « Sans » et « non » nient le mot qui les suit, et lui seul : « Thé vert, infusé, non sucré » n'est pas
+# sucré, mais « non affinée à tartiner (…) aromatisée » reste aromatisée. 67 noms du référentiel perdaient
+# ainsi une pénalité qui ne les visait pas, dont « Salade verte, crue, sans assaisonnement ».
+_NEGATED: Final = re.compile(r"(?<![^\s,(])(?:sans|non)\s+[^\s,()]+", re.IGNORECASE)
 _PENALTY_FACTOR: Final = 0.6
 _TRANSFORMATION_FACTOR: Final = 0.45
 # « Tomate, crue » ne parle que de tomate : ces mots ne comptent pas comme des mots en trop.
@@ -519,6 +523,7 @@ def _entry(food: IndexedFood) -> _Entry:
     words = _words(food.name)
     folded = _fold(food.name)
     head = tuple(dict.fromkeys(_words(re.split("[,(]", food.name, maxsplit=1)[0]) or words))
+    affirmed = _NEGATED.sub("", food.name)
     return _Entry(
         food=food,
         head=head,
@@ -527,9 +532,9 @@ def _entry(food: IndexedFood) -> _Entry:
         countable_head=tuple(
             word for word in head if word not in _BASE_STATE and not _SPECIFICATION.fullmatch(word)
         ),
-        penalties=frozenset(i for i, pattern in enumerate(_PENALTIES) if pattern.search(food.name)),
+        penalties=frozenset(i for i, pattern in enumerate(_PENALTIES) if pattern.search(affirmed)),
         transformations=frozenset(
-            i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(food.name)
+            i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(affirmed)
         ),
         composite=_COMPOSITE.search(_fold(_HEAD_END.split(food.name, maxsplit=1)[0])) is not None,
         generic=_GENERIC.search(food.name) is not None,
