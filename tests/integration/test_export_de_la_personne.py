@@ -646,6 +646,11 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert set(sections) == set(EXPORTEES.values())
     assert len(sections["user_profile"]) == 1
     assert sections["user_profile"][0]["entre_le"] == "2026-01-01"
+    ligne = fabrique.admin.execute(
+        "select color_slot from public.user_profile where id = %s", (a.id,)
+    ).fetchone()
+    assert ligne is not None and ligne[0] is not None
+    assert sections["user_profile"][0]["color_slot"] == ligne[0]
     assert {r["net_mensuel_cents"] for r in sections["revenu"]} == {400_000, MARQUES_A.revenu_cents}
     assert [r["nom"] for r in sections["compte"]] == [MARQUES_A.compte]
     assert [r["title"] for r in sections["recipe"]] == [MARQUES_A.recette]

@@ -90045,7 +90045,7 @@
         ]
       },
       "post": {
-        "description": "L'hôte saisit le prénom et l'adresse de l'invité : le lien part par mail APRÈS la réponse (`mail.state` vaut `queued`, le front relit la liste). Le jeton n'est dans aucune réponse. Un rejeu (même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 quota_invitations` avec `Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). Aucune vérification qu'un compte existe pour cette adresse.",
+        "description": "L'hôte saisit le prénom et l'adresse de l'invité : le lien part par mail APRÈS la réponse (`mail.state` vaut `queued`, le front relit la liste). Le jeton n'est dans aucune réponse. Un rejeu (même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 quota_invitations` avec `Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). L'adresse de l'hôte est refusée (`422 invitation_a_soi_meme`) : il ne peut pas rejoindre son propre foyer. Aucune vérification qu'un compte existe pour une autre adresse.",
         "operationId": "create_my_invitation",
         "parameters": [
           {

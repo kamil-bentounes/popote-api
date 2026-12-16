@@ -10,6 +10,7 @@ texte sombre sur un fond sombre.
 """
 
 import html
+import re
 import textwrap
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -58,7 +59,9 @@ COTE_DE_LA_MARMITE: Final = 120
 LARGEUR_DU_TEXTE: Final = 72
 CHEMINS_DES_BOUTONS: Final = frozenset({"/compte", "/foyer", "/sans-foyer"})
 # Un client de messagerie peut casser le bouton (lien réécrit, tableau aplati) : le lien reste à copier.
-PHRASE_DU_LIEN_EN_CLAIR: Final = "Le bouton ne marche pas ? Copie ce lien :"
+PHRASE_DU_LIEN_EN_CLAIR: Final = "Le bouton ne marche pas\u202f? Copie ce lien\u00a0:"
+
+_ESPACE_A_RENDRE_FINE: Final = re.compile(r" ([?!;»])")
 
 # Entre apostrophes : la liste s'écrit dans un attribut `style="…"`.
 _POLICES: Final = "'Nunito', 'Trebuchet MS', 'Segoe UI', Arial, sans-serif"
@@ -103,12 +106,25 @@ def lien_d_action_admis(lien: str) -> bool:
     )
 
 
+def typographie(texte: str) -> str:
+    """Les espaces insécables du français : fine dans les guillemets et devant ? ! ; », pleine devant :.
+
+    Une espace ordinaire laisse le pliage du texte (ou le client de messagerie) mettre la ponctuation seule en
+    tête de ligne."""
+    texte = _ESPACE_A_RENDRE_FINE.sub("\u202f\\1", texte)
+    return texte.replace(" :", "\u00a0:").replace("« ", "«\u202f")
+
+
 def _echappe(valeur: str) -> str:
     return html.escape(valeur, quote=True)
 
 
+def _texte(valeur: str) -> str:
+    return _echappe(typographie(valeur))
+
+
 def _paragraphe(texte: str) -> str:
-    return _echappe(texte).replace("\n", "<br>")
+    return _texte(texte).replace("\n", "<br>")
 
 
 def rend_le_html(contenu: Contenu, origine: str | None) -> str:
@@ -125,7 +141,7 @@ def rend_le_html(contenu: Contenu, origine: str | None) -> str:
         )
     corps = [
         f'<h1 style="margin:0 0 12px 0;font:800 26px/1.2 {_POLICES};color:{ENCRE};" class="encre">'
-        f"{_echappe(contenu.titre)}</h1>"
+        f"{_texte(contenu.titre)}</h1>"
     ]
     corps += [
         f'<p style="margin:0 0 14px 0;font:600 16px/1.5 {_POLICES};color:{ENCRE};" class="encre">'
@@ -146,7 +162,7 @@ def rend_le_html(contenu: Contenu, origine: str | None) -> str:
             f'style="background-color:{JAUNE};color:{ENCRE};border:3px solid {ENCRE};border-radius:22px;'
             f'box-shadow:0 5px 0 {ENCRE};"><a href="{lien}" style="display:block;padding:14px 28px;'
             f'font:800 19px/1.2 {_POLICES};color:{ENCRE};text-decoration:none;">'
-            f"{_echappe(contenu.bouton.libelle)}</a></td></tr></table>"
+            f"{_texte(contenu.bouton.libelle)}</a></td></tr></table>"
             f'<p style="margin:0 0 14px 0;font:600 12px/1.4 {_POLICES};color:{GRIS};text-align:center;'
             f'word-break:break-all;" class="gris">{_echappe(PHRASE_DU_LIEN_EN_CLAIR)}<br>{lien}</p>'
         )
@@ -161,7 +177,7 @@ def rend_le_html(contenu: Contenu, origine: str | None) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<meta name="color-scheme" content="light dark">\n'
         '<meta name="supported-color-schemes" content="light dark">\n'
-        f"<title>{_echappe(contenu.titre)}</title>\n"
+        f"<title>{_texte(contenu.titre)}</title>\n"
         "<style>\n"
         "@media (prefers-color-scheme: dark) {\n"
         f"  .page {{ background-color: {FOND_SOMBRE} !important; }}\n"
@@ -192,20 +208,21 @@ def rend_le_html(contenu: Contenu, origine: str | None) -> str:
 def rend_le_texte(contenu: Contenu) -> str:
     """Le même mail en texte, sans perte : le code, le lien en clair, la note. Lignes de 72 caractères au
     plus, sauf un lien (jamais coupé)."""
-    blocs = ["Popote", contenu.titre]
+    blocs = ["Popote", typographie(contenu.titre)]
     blocs += [enroule(paragraphe) for paragraphe in contenu.paragraphes]
     if contenu.mis_en_avant is not None:
         blocs.append(contenu.mis_en_avant)
     if contenu.bouton is not None:
-        blocs.append(f"{contenu.bouton.libelle} :\n{contenu.bouton.lien}")
+        blocs.append(f"{typographie(contenu.bouton.libelle + ' :')}\n{contenu.bouton.lien}")
     if contenu.note is not None:
         blocs.append(enroule(contenu.note))
     return "\n\n".join(blocs) + "\n"
 
 
 def enroule(paragraphe: str) -> str:
-    """Coupe chaque ligne à 72 caractères, sans jamais couper un mot ni un lien."""
+    """Coupe chaque ligne à 72 caractères, sans jamais couper un mot ni un lien, ni séparer un mot de sa
+    ponctuation (`typographie`)."""
     return "\n".join(
-        textwrap.fill(ligne, LARGEUR_DU_TEXTE, break_long_words=False, break_on_hyphens=False)
+        textwrap.fill(typographie(ligne), LARGEUR_DU_TEXTE, break_long_words=False, break_on_hyphens=False)
         for ligne in paragraphe.split("\n")
     )
