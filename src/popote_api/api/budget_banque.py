@@ -163,14 +163,20 @@ async def liste_les_banques(
 
 
 async def _banque_visee(personne: PersonneConnectee, corps: AccordDemande) -> tuple[str, str]:
-    """La banque d'un accord neuf, ou celle du consentement renouvelé ou repris, lue sous la RLS."""
-    if corps.aspsp is not None:
-        return corps.aspsp.name, corps.aspsp.country
-    await personne.curseur.execute(LIT_LA_BANQUE_DU_CONSENTEMENT, (corps.supersedes, corps.account_use))
-    ligne = await personne.curseur.fetchone()
-    if ligne is None:
-        raise _refuse({"status": "introuvable"})
-    return ligne["aspsp_name"], ligne["aspsp_country"]
+    """La banque demandée, sinon celle du consentement remplacé.
+
+    Le consentement remplacé est lu sous la RLS avant tout appel à la banque, même quand l'accord en
+    nomme une autre : celui d'un autre foyer ne fait partir personne.
+    """
+    if corps.supersedes is not None:
+        await personne.curseur.execute(LIT_LA_BANQUE_DU_CONSENTEMENT, (corps.supersedes, corps.account_use))
+        remplace = await personne.curseur.fetchone()
+        if remplace is None:
+            raise _refuse({"status": "introuvable"})
+        if corps.aspsp is None:
+            return remplace["aspsp_name"], remplace["aspsp_country"]
+    assert corps.aspsp is not None  # noqa: S101  # `AccordDemande` : sans consentement remplacé, une banque
+    return corps.aspsp.name, corps.aspsp.country
 
 
 def _annonce(usage: Usage, maintenant: datetime, fin: datetime) -> Annonce:
@@ -191,8 +197,9 @@ def _annonce(usage: Usage, maintenant: datetime, fin: datetime) -> Annonce:
     summary="Partir vers la banque pour donner l'accès",
     description=(
         "Ouvre une demande d'accord de 15 minutes et rend l'adresse de la banque (`https`) et ce que "
-        "l'accès permettra (`disclosure`). `renew` : celui qui a donné l'accès ; `take_over` : le joint "
-        "seulement, par l'autre membre. `422 banque_inconnue` si la banque n'est pas dans la liste."
+        "l'accès permettra (`disclosure`). `renew` et `change_bank` : celui qui a donné l'accès ; "
+        "`take_over` : le joint seulement, par l'autre membre. `422 banque_inconnue` si la banque n'est "
+        "pas dans la liste."
     ),
     status_code=201,
     response_model=AccordDemarre,
