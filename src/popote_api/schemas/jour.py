@@ -13,7 +13,8 @@ from pydantic import Field, StrictInt, model_validator
 
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.repas import MealPatch, Proteines, Quantity
+from popote_api.schemas.plats import ReleasedMeal
+from popote_api.schemas.repas import LOST_AGAIN_MEALS, MealPatch, Proteines, Quantity
 from popote_api.schemas.semaine import MealSlot
 
 
@@ -170,4 +171,5 @@ class LineRemoved(Sortie):
             "(Oui : `POST /dishes/{dish_id}/discards`)."
         )
     )
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_AGAIN_MEALS)
     patch: MealPatch = Field(description="Le morceau d'« Aujourd'hui » à jour, au moment de la réponse.")

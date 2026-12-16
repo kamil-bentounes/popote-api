@@ -237,10 +237,11 @@ def _parts_refusees(resultat: Mapping[str, Any]) -> dict[str, Any] | None:
     description=(
         "Défait exactement ce que la saisie a écrit : ses lignes, et pour un repas, la part mangée et le "
         "plat prévu d'avant s'il est encore disponible (`restored_planned`), et ce que ses aliments ont pris "
-        "au stock. Seule la dernière saisie du repas s'annule. La même annulation renvoyée, d'ici ou d'un "
-        "autre appareil, rend la même réponse, sans effet. Une saisie d'un membre du foyer s'annule aussi ; "
-        "une saisie inconnue ou d'un autre foyer rend le même `404`. Un `409` porte l'état à jour dans "
-        "`today`."
+        "au stock ; une part mangée en plus reprend ses repas prévus encore libres, les autres sont dans "
+        "`lost_meals`. Seule la dernière saisie du repas s'annule. La même annulation renvoyée, d'ici ou "
+        "d'un autre appareil, rend la même réponse, sans effet. Une saisie d'un membre du foyer s'annule "
+        "aussi ; une saisie inconnue ou d'un autre foyer rend le même `404`. Un `409` porte l'état à jour "
+        "dans `today`."
     ),
     response_model=MealEntryCancelled,
     responses={
@@ -276,6 +277,7 @@ async def annule_une_saisie(
         {
             "entry": resultat["entry"],
             "restored_planned": resultat["restored_planned"],
+            "lost_meals": resultat["lost_meals"],
             "patch": resultat["today"] | {"server_now": server_now},
         }
     )

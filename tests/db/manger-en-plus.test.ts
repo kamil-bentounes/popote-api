@@ -5,7 +5,7 @@
  * La part est consommée directement, sa nutrition passe par un `meal_extra` `planifie = false`, son état d'avant est
  * gardé (`meal_entry_portion`) ; le repas prévu n'est jamais modifié, un repas vide ou « pas là » devient « autre
  * chose ». Le repas qui perd sa part le dit (`lost_meals`), avec un remplacement (`replacement_offers`) ; annuler rend
- * chaque part, celle du congélateur SORTIE.
+ * chaque part, celle du congélateur SORTIE, avec ses repas d'avant encore libres, les autres dans `lost_meals` (0953).
  *
  * Les cas tournent dans une transaction annulée, en rôle `authenticated`, l'heure de la base posée (`popote.maintenant`) :
  * le vendredi 20 novembre 2026 à 10 h (Paris) sauf mention. Les verrous se prouvent entre deux connexions, sur des
@@ -337,6 +337,73 @@ describe('manger en plus : annuler', () => {
     expect(await laCase(sam.userId, '2026-11-20', 'diner')).toEqual({ state: 'prevu', portion_id: prevuCeSoir.id })
     expect(await extrasDe(sam.userId, '2026-11-20', 'diner')).toEqual([])
     expect(await laCase(sam.userId, '2026-11-18', 'diner')).toBeUndefined()
+  }))
+
+  it('chaque part reprend ses repas d\'avant encore libres, l\'avis de Léa s\'efface, une case partie renaît ; '
+    + 'rejouée, la même réponse (spec § 10)', () => dans(async () => {
+    const [un, deux, trois] = [await unePart({ due_on: '2026-11-25' }), await unePart({ due_on: '2026-11-25' }),
+      await unePart({ due_on: '2026-11-25' })]
+    await uneCase(sam.userId, '2026-11-22', 'diner', 'prevu', un)
+    await uneCase(lea, '2026-11-23', 'dejeuner', 'prevu', deux)
+    await uneCase(sam.userId, '2026-11-21', 'diner', 'prevu', trois)
+    const entry = randomUUID()
+    expect(await note('2026-11-20', 'dejeuner', [choisie(un), choisie(deux), choisie(trois)], { entry }))
+      .toMatchObject({ status: 'ok' })
+    expect(await avis()).toHaveLength(1)
+    await c.query(`delete from public.meal_slot where user_profile_id = $1 and day = '2026-11-21'`, [sam.userId])
+
+    const r = await annule(entry)
+
+    expect(r).toMatchObject({ status: 'ok', lost_meals: [] })
+    expect(await laCase(sam.userId, '2026-11-22', 'diner')).toEqual({ state: 'prevu', portion_id: un.id })
+    expect(await laCase(lea, '2026-11-23', 'dejeuner')).toEqual({ state: 'prevu', portion_id: deux.id })
+    expect(await laCase(sam.userId, '2026-11-21', 'diner')).toEqual({ state: 'prevu', portion_id: trois.id })
+    expect(await avis()).toEqual([])
+    expect(await annule(entry)).toEqual({ ...r, replay: true })
+  }))
+
+  it('un repas pris depuis, ou que la part sortie du congélateur n\'atteint plus, est dans lost_meals ; la part reste '
+    + 'libre, et l\'avis de Léa reste', () => dans(async () => {
+    const un = await unePart({ due_on: '2026-11-25' })
+    const deux = await unePart({ due_on: '2026-11-25' })
+    const curry = await unePart({ label: 'Curry', location: 'congelateur', due_on: '2027-01-30' })
+    const autre = await unePart({ label: 'Chili', due_on: '2026-11-25' })
+    await uneCase(sam.userId, '2026-11-22', 'diner', 'prevu', un)
+    await uneCase(lea, '2026-11-23', 'dejeuner', 'prevu', deux)
+    await uneCase(sam.userId, '2026-11-24', 'diner', 'prevu', curry)
+    const entry = randomUUID()
+    expect(await note('2026-11-20', 'dejeuner', [choisie(un), choisie(deux), choisie(curry)], { entry }))
+      .toMatchObject({ status: 'ok' })
+    await c.query(`update public.meal_slot set portion_id = $2 where user_profile_id = $1 and day = '2026-11-22'`,
+      [sam.userId, autre.id])
+    await c.query(`update public.meal_slot set away = true where user_profile_id = $1 and day = '2026-11-23'`, [lea])
+
+    const r = await annule(entry)
+
+    expect(r).toMatchObject({ status: 'ok', lost_meals: [
+      { day: '2026-11-22', meal: 'dinner', person_id: sam.userId },
+      { day: '2026-11-23', meal: 'lunch', person_id: lea },
+      { day: '2026-11-24', meal: 'dinner', person_id: sam.userId },
+    ] })
+    expect(await laCase(sam.userId, '2026-11-22', 'diner')).toEqual({ state: 'prevu', portion_id: autre.id })
+    expect(await laCase(lea, '2026-11-23', 'dejeuner')).toEqual({ state: 'prevu', portion_id: null })
+    expect(await laCase(sam.userId, '2026-11-24', 'diner')).toEqual({ state: 'prevu', portion_id: null })
+    expect((await laPart(curry.id))!.due_on <= '2026-11-24').toBe(true)
+    expect(await avis()).toHaveLength(1)
+    expect(await annule(entry)).toEqual({ ...r, replay: true })
+  }))
+
+  it('le repas d\'un membre parti du foyer depuis ne se rend pas, et l\'annulation passe', () => dans(async () => {
+    const part = await unePart({ due_on: '2026-11-25' })
+    await uneCase(lea, '2026-11-23', 'dejeuner', 'prevu', part)
+    const entry = randomUUID()
+    expect(await note('2026-11-20', 'dejeuner', [choisie(part)], { entry })).toMatchObject({ status: 'ok' })
+    await c.query('delete from public.meal_slot where user_profile_id = $1', [lea])
+    await c.query('update public.user_profile set household_id = $2 where id = $1', [lea, voisin.householdId])
+
+    expect(await annule(entry)).toMatchObject({ status: 'ok', lost_meals: [] })
+    expect(await laCase(lea, '2026-11-23', 'dejeuner')).toBeUndefined()
+    expect((await laPart(part.id))!.state).toBe('au_frais')
   }))
 
   it('une part changée depuis : part_plus_disponible, rien n\'est défait ; une part retirée depuis : les autres '
