@@ -94,6 +94,7 @@
                 "type": "null"
               }
             ],
+            "description": "Du 1er au 5 avec une banque, les virements reçus ; en mode `finish`, le virement du mois qui manque encore. Nulle sinon.",
             "title": "Note"
           },
           "partial": {
@@ -25526,6 +25527,14 @@
             "title": "Kind",
             "type": "string"
           },
+          "new_shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux `new_transfers` de ce mois-là ; vide avec eux.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "New Shortfalls",
+            "type": "array"
+          },
           "new_transfers": {
             "description": "Ceux que la proposition donnerait ; vide une fois répondue, et pour une hausse du point (`shortfall` : ses `shares` s'ajoutent au virement visé).",
             "items": {
@@ -25557,7 +25566,8 @@
           "changes",
           "effective_month",
           "current_transfers",
-          "new_transfers"
+          "new_transfers",
+          "new_shortfalls"
         ],
         "title": "Proposition",
         "type": "object"
@@ -35643,6 +35653,11 @@
             ],
             "title": "Received On"
           },
+          "reminded_today": {
+            "description": "Vrai si « Lui rappeler » est déjà parti aujourd'hui (jour de Paris) pour ce virement : un seul rappel par jour, le suivant est refusé (`429 rappel_deja_envoye`). Faux pour une prévision.",
+            "title": "Reminded Today",
+            "type": "boolean"
+          },
           "seat_id": {
             "description": "La place du virement : « le mien » l'envoie à `transfer-attributions`.",
             "format": "uuid",
@@ -35706,7 +35721,8 @@
           "announced_at",
           "announced_source",
           "received",
-          "received_on"
+          "received_on",
+          "reminded_today"
         ],
         "title": "Virement",
         "type": "object"
