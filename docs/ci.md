@@ -142,6 +142,37 @@ Le run de `main` du 13/12 qui a tenu plus d'une heure (124 minutes) n'a travaill
 `base` ne dépend pas de `python` : un job qui en attend un autre n'entre dans la file qu'à sa fin, et la file
 dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes après le reste du run).
 
+### Moins de minutes-jobs (16/12)
+
+Mesure (`mesure-ci.py`, durée de chaque job, de son début à sa fin) : avant, les 20 derniers runs de `main` (15 et 16/12),
+médianes ; après, le run complet de #1464. `migre-essai` et `deploie-essai` (6,8 minutes) ne jouent que sur `main` : ils
+sont retirés de l'avant pour comparer les mêmes jobs.
+
+| Minutes-jobs | Avant (médiane de 20) | Après (1 run) |
+|---|---|---|
+| `base, part pytest 2` | 21,5 (intégration en parallèle 16,8) | 17,9 (14,3) |
+| `base, part pytest 1` | 11,1 (7,2) | 13,3 (9,2) |
+| `base, part vitest` | 9,8 (vitest 8,2) | 9,2 (7,8) ; environ 0,2 (estimé) si la demande ne change que du Python |
+| `python` | 7,4 | 10,9 |
+| les autres | 3,1 | 2,8 |
+| run complet, mêmes jobs | 53,0 | 54,1 |
+
+Ce qui a changé :
+- **Base sans durabilité** : la pile d'un runner est jetée à la fin du job ; `fsync`, `synchronous_commit` et
+  `full_page_writes` y sont coupés (réglages `sighup`, relus sans redémarrer). La fabrique des tests écrit en
+  autocommit : un commit, donc une écriture sur le disque, par ligne.
+- **Les parts pytest sans edge-runtime ni historique** : elles n'appellent aucune fonction Edge et ne lisent pas
+  `git log`.
+- **Vitest choisi dans sa part** : sur une demande qui ne change que du code Python ou ce qui n'est lu que par lui (`src/`,
+  `*.py`, `pyproject.toml`, `uv.lock`, `openapi.json`, `Dockerfile`), la part s'arrête après sa première étape, réussie ; sur
+  `main` et sur une demande `chore(train)`, tout joue. Une étape plutôt qu'un job : les parts qui dépendraient d'un job de
+  sélection n'entreraient dans la file qu'à sa fin. Sur les 100 dernières demandes fusionnées, 20 l'auraient sautée.
+
+Les durées d'un même job varient beaucoup d'un runner à l'autre (`python` : médiane 7,4 minutes, une sur dix au-delà
+de 10,7) : sur un seul run, les gains techniques ne se distinguent pas de ce bruit. La division par deux des
+minutes-jobs n'est pas à portée sans jouer moins de tests sur une demande : `base` et `python` (52 minutes) sont des
+tests, l'installation n'y pèse que 5 minutes.
+
 ## Ce qui n'a pas été fait, et pourquoi
 
 - **Filtres de chemins** sur le workflow (docs seules → pas de tests) : des tests lisent `docs/` (`aide.test.ts`,
