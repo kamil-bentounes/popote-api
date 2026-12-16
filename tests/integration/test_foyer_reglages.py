@@ -219,9 +219,10 @@ async def test_null_efface_le_nom_et_change_la_version(
 
     assert reponse.status_code == 200
     assert (reponse.json()["custom_name"], reponse.json()["name_version"]) == (None, 3)
-    assert (await lit(application, fabrique, foyer.sam)).json()["custom_name"] is None
-    # `name` garde le dernier nom choisi : l'ancienne appli le lit encore.
-    assert nom_en_base(fabrique, foyer.sam) == (None, 3, "La cabane")
+    lu = (await lit(application, fabrique, foyer.sam)).json()
+    assert (lu["custom_name"], lu["name"]) == (None, "Mon foyer")
+    # Le nom effacé est oublié (0932) : l'ancienne appli lit son nom par défaut.
+    assert nom_en_base(fabrique, foyer.sam) == (None, 3, "Mon foyer")
 
 
 async def test_une_version_perimee_est_412_avec_le_nom_courant_et_rien_n_est_ecrit(

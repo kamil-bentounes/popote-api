@@ -33,7 +33,7 @@ class Foyer(HouseholdName):
     """Le foyer de la personne connectée : son nom, ses places et ses membres (le responsable d'abord)."""
 
     id: UUID
-    name: str = Field(description="Le nom choisi, ou le dernier choisi s'il a été effacé (ancienne appli).")
+    name: str = Field(description="Le nom choisi, ou « Mon foyer » quand il est effacé (ancienne appli).")
     seats: int = Field(description="Le nombre de membres d'un foyer.")
     members: list[MembreDuFoyerLu]
 

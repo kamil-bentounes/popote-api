@@ -7326,7 +7326,7 @@
             "type": "boolean"
           },
           "kept": {
-            "description": "Ce qu'il garde des données, ou en fait.",
+            "description": "Ce qu'il garde des données, et combien de temps.",
             "title": "Kept",
             "type": "string"
           },
@@ -11670,7 +11670,7 @@
             "type": "array"
           },
           "name": {
-            "description": "Le nom choisi, ou le dernier choisi s'il a été effacé (ancienne appli).",
+            "description": "Le nom choisi, ou « Mon foyer » quand il est effacé (ancienne appli).",
             "title": "Name",
             "type": "string"
           },
@@ -17525,13 +17525,18 @@
             "description": "Gratuit jusqu'à ce nombre d'appels par jour ; absent sinon.",
             "title": "Free Per Day"
           },
+          "human_review": {
+            "description": "Vrai quand une personne peut les relire.",
+            "title": "Human Review",
+            "type": "boolean"
+          },
           "id": {
             "description": "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`).",
             "title": "Id",
             "type": "string"
           },
           "kept": {
-            "description": "Ce que le fournisseur garde des données, ou en fait.",
+            "description": "Ce que le fournisseur garde des données, et combien de temps.",
             "title": "Kept",
             "type": "string"
           },
@@ -17549,6 +17554,11 @@
             "title": "Level",
             "type": "string"
           },
+          "may_train": {
+            "description": "Vrai quand il peut s'en servir pour entraîner ses modèles.",
+            "title": "May Train",
+            "type": "boolean"
+          },
           "where": {
             "description": "Où il tourne (« États-Unis », « n’importe quel pays »).",
             "title": "Where",
@@ -17560,6 +17570,8 @@
           "label",
           "where",
           "kept",
+          "may_train",
+          "human_review",
           "cost_hint_month",
           "free_per_day",
           "level"
