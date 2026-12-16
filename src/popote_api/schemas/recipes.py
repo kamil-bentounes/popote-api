@@ -45,6 +45,18 @@ class RecipeItem(Sortie):
     provenance: Provenance = Field(description=PROVENANCE)
 
 
+class RecentRecipes(Sortie):
+    """« Mes recettes », à l'entrée de Cuisiner (§ 5)."""
+
+    items: list[RecipeItem] = Field(
+        description=(
+            "Les quatre dernières recettes que le foyer a ajoutées ou cuisinées (session rangée), la "
+            "dernière d'abord ; ni une recette « Plus jamais », ni une du catalogue que le foyer a "
+            "remplacée par sa copie."
+        )
+    )
+
+
 class IngredientFood(Sortie):
     id: UUID
     name: str

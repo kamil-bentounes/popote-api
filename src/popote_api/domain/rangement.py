@@ -54,6 +54,7 @@ _MEASURE_WORDS: Final[Mapping[str, str]] = {
     "decilitre": "dl",
     "litre": "l",
 }
+VOLUME_UNITS: Final = frozenset({"ml", "cl", "dl", "l"})
 _GRAM: Final = Decimal(1)
 
 Measure = Literal["mass", "count"]
@@ -86,12 +87,21 @@ class NotFreezable:
 @dataclass(frozen=True, slots=True)
 class Need:
     """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, et ce qu'elle compte dans une unité
-    qui n'est pas une masse (`unit`, `None` pour des pièces : « 2 oignons », « 3 gousses »)."""
+    qui n'est pas une masse (`unit`, `None` pour des pièces : « 2 oignons », « 3 gousses »).
+
+    `millilitres` est le volume qu'écrit la recette : le placard le compte tel quel, un millilitre pour un
+    gramme comme la liste, plutôt que son poids pesé par la densité de l'aliment.
+    """
 
     food_id: UUID
     grams: Decimal | None
     count: Decimal | None
     unit: str | None
+    millilitres: Decimal | None = None
+
+    @property
+    def listed_grams(self) -> Decimal | None:
+        return self.millilitres if self.millilitres is not None else self.grams
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +120,8 @@ class PantryLine:
     before: Decimal
     after: Decimal
     unit: str | None = None  # l'unité d'un compte, `None` pour des pièces ou une masse
+    volume: bool = False
+    """Tout ce qui est compté au placard l'est en volume : `before` et `after` sont des millilitres."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,8 +258,9 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
     if len(measures) != 1:
         return None
     ((measure, unit),) = measures
-    if measure == "mass" and all(need.grams is not None for need in needs):
-        taken = sum((need.grams for need in needs if need.grams is not None), Decimal(0)).quantize(
+    listed = [need.listed_grams for need in needs]
+    if measure == "mass" and all(grams is not None for grams in listed):
+        taken = sum((grams for grams in listed if grams is not None), Decimal(0)).quantize(
             _GRAM, ROUND_HALF_UP
         )
     elif measure == "count" and all(need.count is not None and need.unit == unit for need in needs):
@@ -257,8 +270,15 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
     before = sum(
         (item.quantity * _per_unit(item.unit) for item in counted if item.quantity is not None), Decimal(0)
     )
-    after = max(Decimal(0), before - taken)
-    return PantryLine(counted[0].food_id, counted[0].label, measure, before, after, unit)
+    return PantryLine(
+        counted[0].food_id,
+        counted[0].label,
+        measure,
+        before,
+        max(Decimal(0), before - taken),
+        unit,
+        volume=all(comparable_unit(item.unit) in VOLUME_UNITS for item in counted),
+    )
 
 
 def comparable_unit(written: str | None) -> str | None:
