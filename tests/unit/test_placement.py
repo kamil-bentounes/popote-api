@@ -196,6 +196,52 @@ def test_la_part_de_l_autre_faute_de_mieux_est_dite() -> None:
     assert [(a.meal.person_id, a.kind) for a in placement.assignments] == [(SAM, "other")]
 
 
+def test_la_part_de_l_autre_ne_passe_pas_devant_le_meme_plat_quand_une_des_siennes_attend() -> None:
+    parts = [
+        *portions("curry", 2, "fridge", day(4), for_person_id=LEA),
+        *portions("poelee", 1, "fridge", day(4), for_person_id=SAM),
+    ]
+    placement = run(parts, dinners(0, 0, SAM, LEA))
+    kinds = {a.meal.person_id: (a.portion.dish_name, a.kind) for a in placement.assignments}
+    assert kinds == {SAM: ("poelee", "own"), LEA: ("curry", "own")}
+
+
+def test_la_part_pour_personne_va_a_qui_n_a_pas_assez_des_siennes() -> None:
+    # Le banc du 16/12 : Léa, la plus ancienne, a 3 soirs et 3 parts à elle ; Sam a 7 repas et 4 parts à lui.
+    # Les lasagnes pour personne vont à Sam ; personne ne mange la part de l'autre, les soirs restent communs.
+    parts = [
+        *portions("lasagnes", 3, "fridge", day(2)),
+        *portions("curry", 2, "fridge", day(4), for_person_id=SAM),
+        *portions("curry", 2, "fridge", day(4), for_person_id=LEA),
+        *portions("poelee", 2, "fridge", day(4), for_person_id=SAM),
+        *portions("poelee", 1, "fridge", day(4), for_person_id=LEA),
+    ]
+    sam_lunches = [MealToFill(day=day(n), meal="lunch", person_id=SAM, slot_version=0) for n in (1, 2, 3)]
+    placement = place(
+        parts,
+        [*dinners(0, 0, SAM), *sam_lunches, *dinners(1, 3, SAM, LEA)],
+        today=SUNDAY,
+        person_rank={LEA: 0, SAM: 1},
+        horizon_end=day(6),
+    )
+    served = {
+        (a.meal.day, a.meal.meal, a.meal.person_id): (a.portion.dish_name, a.kind)
+        for a in placement.assignments
+    }
+    assert served == {
+        (day(0), "dinner", SAM): ("lasagnes", "none"),
+        (day(1), "lunch", SAM): ("lasagnes", "none"),
+        (day(1), "dinner", SAM): ("lasagnes", "none"),
+        (day(1), "dinner", LEA): ("curry", "own"),
+        (day(2), "lunch", SAM): ("curry", "own"),
+        (day(2), "dinner", SAM): ("curry", "own"),
+        (day(2), "dinner", LEA): ("curry", "own"),
+        (day(3), "lunch", SAM): ("poelee", "own"),
+        (day(3), "dinner", SAM): ("poelee", "own"),
+        (day(3), "dinner", LEA): ("poelee", "own"),
+    }
+
+
 def test_un_plat_entame_se_finit_sauf_si_une_date_l_interdit() -> None:
     parts = [*portions("curry", 3, "taken_out", day(3)), *portions("gratin", 1, "fridge", day(2))]
     placement = run(parts, dinners(0, 1, SAM, LEA))
