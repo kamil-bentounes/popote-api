@@ -4,5 +4,5 @@ Une demande de nouveau lien
 
 Léa demande un nouveau lien. Son lien d’invitation ne marche plus.
 
-Renvoyer l’invitation :
+Renvoyer l’invitation :
 https://essai.notre-popote.fr/foyer

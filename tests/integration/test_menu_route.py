@@ -485,8 +485,9 @@ async def test_each_reason_is_a_computed_fact(application: httpx.AsyncClient, ki
         for item in menu["menu"]
     }
 
+    # « Avec ce qui reste : Épinards » : le nom de tous les jours, pas « Épinards, crus ».
     assert reasons == {
-        str(with_stock): {"code": "with_stock", "food_id": str(spinach), "food_name": "Épinards, crus"},
+        str(with_stock): {"code": "with_stock", "food_id": str(spinach), "food_name": "Épinards"},
         str(liked): {"code": "liked"},
         str(new): {"code": "never_tried", "minutes": 25},
     }

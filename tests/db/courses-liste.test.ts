@@ -350,6 +350,39 @@ describe('les lignes cochées (T19)', () => {
     })())
 })
 
+// Vérification finale du 16/12/2026 : la liste disait « Oeuf », « Levure chimique ou Poudre à lever », « Beurre à
+// 82% MG ». Un nom d'un mot et son synonyme d'un mot (« Citron ou Lime ») ne gardent que le premier ; une
+// alternative qui ne change qu'un mot (« Riz thaï ou basmati ») ne dit pas le même aliment, elle reste.
+describe('le nom de tous les jours d’un aliment', () => {
+  it.each([
+    ['Courgette, pulpe et peau, crue', 'Courgette'],
+    ['Oeuf, cru', 'Œuf'],
+    ['Coeur, boeuf, cru', 'Cœur'],
+    ['Moelle osseuse, boeuf, crue', 'Moelle osseuse'],
+    ['Levure chimique ou Poudre à lever', 'Levure chimique'],
+    ['Lait de coco ou Crème de coco', 'Lait de coco'],
+    ['Citron ou Lime, pulpe, cru', 'Citron'],
+    ['Beurre à 82% MG, doux', 'Beurre'],
+    ['Lait à 1,2% de matière grasse, UHT', 'Lait'],
+    ['Matière grasse mélangée (végétale et laitière) à 50-63% MG', 'Matière grasse mélangée'],
+    ['Farine de blé tendre ou froment T55 (pour pains)', 'Farine de blé tendre ou froment'],
+    ['Crêpe ou Galette complète (oeuf, jambon, fromage), préemballée', 'Crêpe ou Galette complète'],
+    ['Riz thaï ou basmati, cru', 'Riz thaï ou basmati'],
+    ['Huile ou graisse de coco (coprah), raffinée', 'Huile ou graisse de coco'],
+    ['Chocolat noir à moins de 70% de cacao, en tablette', 'Chocolat noir à moins de 70% de cacao'],
+    ['(sans nom)', '(sans nom)'],
+  ])('%s → %s', (name, everyday) => rolledBack(async () => {
+    const { rows } = await owner.query('select private.cuisiner_nom_d_un_aliment($1) as name', [name])
+    expect(rows[0].name).toBe(everyday)
+  })())
+
+  it('la liste dit le nom de tous les jours', rolledBack(async () => {
+    const egg = await addFood(owner, 'Oeuf, cru')
+    await sessionNeeding(egg, 4, null)
+    expect(await lineOf(egg)).toMatchObject({ label: 'Œuf' })
+  }))
+})
+
 describe('les rayons', () => {
   it.each<[string | null, string | null, string]>([
     ['fruits, légumes, légumineuses et oléagineux', 'légumes', 'produce'],
@@ -372,6 +405,18 @@ describe('les rayons', () => {
     ['Petits pois, surgelés, crus', 'fruits, légumes, légumineuses et oléagineux', 'légumes', 'frozen'],
     ['Thym, séché', 'aides culinaires et ingrédients divers', 'herbes', 'dry_savory'],
     ['Thym, frais', 'aides culinaires et ingrédients divers', 'herbes', 'produce'],
+    // Vérification finale du 16/12/2026 : le maïs en boîte était rangé aux fruits et légumes, puis au frigo.
+    ['Maïs doux, appertisé, égoutté', 'fruits, légumes, légumineuses et oléagineux', 'légumes', 'dry_savory'],
+    ['Thon, au naturel, appertisé, égoutté', 'viandes, œufs, poissons et assimilés',
+      'produits à base de poissons et produits de la mer', 'dry_savory'],
+    ['Pêche au sirop léger, appertisée, égouttée', 'fruits, légumes, légumineuses et oléagineux', 'fruits',
+      'dry_sweet'],
+    ['Crème dessert à la vanille, appertisée', 'produits laitiers et assimilés',
+      'produits laitiers frais et assimilés', 'dry_sweet'],
+    ['Anchois, filets à l\'huile, semi-conserve, égoutté', 'viandes, œufs, poissons et assimilés',
+      'produits à base de poissons et produits de la mer', 'chilled'],
+    ['Crème dessert, rayon frais ou appertisée (aliment moyen)', 'produits laitiers et assimilés',
+      'produits laitiers frais et assimilés', 'chilled'],
   ])('%s : %s, %s → %s', (name, group, subgroup, aisle) => rolledBack(async () => {
     const food = await addFood(owner, name, subgroup, group)
     const recipe = await addRecipe(owner, sam.householdId, [{ food, qty: 1, unit: 'bouquet', grams: 30 }])
