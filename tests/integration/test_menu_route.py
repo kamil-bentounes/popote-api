@@ -807,7 +807,35 @@ async def test_at_zero_servings_the_card_leaves_the_menu(
 
     left = {recipe: _lines(menu)[recipe] for recipe in rest}
     assert _lines(resized) == left
-    assert resized["summary"]["servings"] == resized["reduced_to"] == sum(left.values())
+    assert resized["summary"]["servings"] == sum(left.values())
+
+
+async def test_fewer_servings_asked_for_a_card_are_not_a_target_popote_could_not_reach(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    for index in range(6):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=12)
+    menu = await _menu(application, member, session)
+    card = next(card for card, servings in _lines(menu).items() if servings > 1)
+
+    fewer = await _menu(
+        application,
+        member,
+        session,
+        mode="resize",
+        menu_hash=menu["menu_hash"],
+        card=card,
+        servings=_lines(menu)[card] - 1,
+    )
+    changed = await _menu(
+        application, member, session, mode="change", menu_hash=fewer["menu_hash"], card=card
+    )
+
+    assert (menu["summary"]["servings"], menu["reduced_to"]) == (12, None)
+    assert (fewer["summary"]["servings"], fewer["reduced_to"]) == (11, None)
+    assert (changed["summary"]["servings"], changed["reduced_to"]) == (11, None)
 
 
 async def test_the_last_card_cannot_leave_the_menu(application: httpx.AsyncClient, kitchen: Kitchen) -> None:
