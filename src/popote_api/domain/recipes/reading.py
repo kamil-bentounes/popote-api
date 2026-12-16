@@ -292,7 +292,7 @@ def read_recipe(
     }
     read_steps = {
         rank: step
-        for rank, step in enumerate(_step(text, steps) for text in written.steps)
+        for rank, step in enumerate(read_step(text, steps) for text in written.steps)
         if step is not None
     }
     if not lines and not read_steps:
@@ -437,7 +437,8 @@ def _recognition(
     return recognize(parsed.name, foods, parsed.forms)
 
 
-def _step(text: str, reader: StepReader) -> ReadRecipeStep | None:
+def read_step(text: str, reader: StepReader) -> ReadRecipeStep | None:
+    """L'étape que dit `text`, ou `None` pour un titre ou une phrase sans geste (« Bon appétit ! »)."""
     read = reader.read(text)
     if not read.is_action:
         if reader.says_no_gesture(text) or _HEADING.search(text):
