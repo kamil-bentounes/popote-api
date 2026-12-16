@@ -6243,6 +6243,11 @@
           "progress": {
             "$ref": "#/components/schemas/Progress"
           },
+          "replanning": {
+            "description": "Vrai tant qu'un recalcul du plan attend ou tourne : `finish_at` et les étapes sont alors celles du plan d'avant, la nouvelle fin arrive à une lecture suivante.",
+            "title": "Replanning",
+            "type": "boolean"
+          },
           "server_now": {
             "description": "L'heure du serveur, pour décompter les minuteurs.",
             "format": "date-time",
@@ -6312,6 +6317,7 @@
           "ahead",
           "progress",
           "finish_at",
+          "replanning",
           "others",
           "others_todo",
           "timers",
