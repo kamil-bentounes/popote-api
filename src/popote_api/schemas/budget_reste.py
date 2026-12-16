@@ -89,6 +89,11 @@ class RegleProposee(Sortie):
     proposer: PersonneNommee
 
 
+class RegleRefusee(Sortie):
+    id: UUID = Field(description="La proposition refusée, dont l'auteur prend acte (`acknowledgements`).")
+    rule: RegleDuReste = Field(description="La règle que l'autre a refusée.")
+
+
 class PartVerseeAuCoussin(Sortie):
     seat_id: UUID
     slot: int
@@ -108,6 +113,12 @@ class ResteCourant(Sortie):
     )
     rule_proposal: RegleProposee | None = Field(
         description="Le changement de règle qui attend la réponse de l'autre ; nul sinon."
+    )
+    rule_refusal: RegleRefusee | None = Field(
+        description=(
+            "Le « non » de l'autre à ma dernière proposition de règle, tant que je n'en ai pas pris acte et "
+            "qu'aucune proposition sur le reste ne l'a suivie ; nul sinon."
+        )
     )
     untaken_to_cushion: PartsNonReprises | None = Field(
         description=(

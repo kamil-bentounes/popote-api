@@ -154,7 +154,9 @@ class Bulle(Sortie):
     )
     proposal_id: UUID | None = Field(
         description="Pour `proposal_refused` : la proposition refusée, détaillée dans `last_answered` de "
-        "`GET /budget/proposals/current` ; `POST /budget/proposals/{id}/acknowledgements` la dit lue."
+        "`GET /budget/proposals/current` (budget) ou dans `rule_refusal` de "
+        "`GET /budget/leftovers/current` (règle du reste) ; `POST /budget/proposals/{id}/acknowledgements` "
+        "la dit lue."
     )
 
 
