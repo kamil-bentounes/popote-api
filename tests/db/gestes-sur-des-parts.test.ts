@@ -741,6 +741,27 @@ describe('corriger des parts choisies', () => {
       expect((await corrige(samedi.dish_id, await choisies([dimanche.id]), { cooked_on: '2026-11-15' })).status).toBe('ok')
     }))
 
+  it('§ 9 : une date rapprochée lâche les repas prévus le jour où la part est à jeter et après, et les rend', () =>
+    dans(async () => {
+      const a = await aLaRegle()
+      const b = await aLaRegle({ dish: a.dish_id })
+      const emballee = await unePart({ cooked_on: '2026-11-15', due_on: '2026-11-25', dish: a.dish_id })
+      await prevue(a.id, '2026-11-16', 'dejeuner')
+      await prevue(a.id, '2026-11-17', 'diner', lea)
+      await prevue(a.id, '2026-11-18', 'dejeuner', lea)
+      await prevue(b.id, '2026-11-18', 'diner')
+      await prevue(emballee.id, '2026-11-20')
+
+      const r = await corrige(a.dish_id, await choisies([a.id, emballee.id]), { cooked_on: '2026-11-13' })
+
+      expect(r).toMatchObject({ status: 'ok', released_meals: [
+        { day: '2026-11-17', meal: 'dinner', person_id: lea }, { day: '2026-11-18', meal: 'lunch', person_id: lea }] })
+      expect((await cases()).map(k => [k.day, k.meal, k.portion_id])).toEqual([
+        ['2026-11-16', 'dejeuner', a.id], ['2026-11-17', 'diner', null], ['2026-11-18', 'dejeuner', null],
+        ['2026-11-18', 'diner', b.id], ['2026-11-20', 'diner', emballee.id]])
+      expect((await corrige(a.dish_id, await choisies([a.id]), { for_person_id: lea })).released_meals).toEqual([])
+    }))
+
   it('une part congelée, sortie ou à la date de l’emballage : le jour de cuisson change l’étiquette, pas sa date', () =>
     dans(async () => {
       const congelee = await unePart({ location: 'congelateur', due_on: '2027-01-30' })

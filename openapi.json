@@ -6618,6 +6618,14 @@
             ],
             "description": "La fiche relue ; nulle si le plat n'a plus aucune part vivante."
           },
+          "released_meals": {
+            "description": "Les repas prévus le jour où une part corrigée devient à jeter, ou après : vidés.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Released Meals",
+            "type": "array"
+          },
           "week_patch": {
             "$ref": "#/components/schemas/WeekPatch",
             "description": "La semaine relue après la correction."
@@ -6625,6 +6633,7 @@
         },
         "required": [
           "dish",
+          "released_meals",
           "week_patch"
         ],
         "title": "CorrectionDone",
@@ -11887,7 +11896,7 @@
             "type": "integer"
           },
           "urgency": {
-            "description": "Celle de la part la plus pressée.",
+            "description": "Celle de la plus pressée des parts bonnes ; « à jeter » seulement quand toutes le sont.",
             "discriminator": {
               "mapping": {
                 "days_left": "#/components/schemas/DaysLeft",
@@ -70557,7 +70566,7 @@
     },
     "/api/v1/dishes/{dish_id}/corrections": {
       "post": {
-        "description": "Des parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, chacune une fois), tout ou rien ; ni les parts mangées, ni les jetées, ni celles à jeter (`part_non_eligible`). La réponse porte la fiche relue (`dish`, nulle si le plat n'a plus de part) et la semaine relue (`week_patch`). Un plat d'un autre foyer : `404`. `cooked_on` dans le futur : `422 cible_impossible` ; plus tard que celui d'une part choisie : `422 correction_non_prudente`, une correction ne repousse jamais la date à manger. `for_person_id` hors du foyer : `422 donnees_invalides`.",
+        "description": "Des parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, chacune une fois), tout ou rien ; ni les parts mangées, ni les jetées, ni celles à jeter (`part_non_eligible`). La réponse porte la fiche relue (`dish`, nulle si le plat n'a plus de part) et la semaine relue (`week_patch`). Un plat d'un autre foyer : `404`. `cooked_on` dans le futur : `422 cible_impossible` ; plus tard que celui d'une part choisie : `422 correction_non_prudente`, une correction ne repousse jamais la date à manger ; une date rapprochée vide les repas prévus de la part à partir de ce jour-là (`released_meals`). `for_person_id` hors du foyer : `422 donnees_invalides`.",
         "operationId": "correct_portions",
         "parameters": [
           {

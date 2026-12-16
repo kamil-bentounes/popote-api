@@ -69,16 +69,16 @@ const PLAT_3 = '00000000-0000-4000-8000-000000000003'
 
 type Part = { plat?: string, label?: string, location?: 'frigo' | 'congelateur', state?: string, due_on: string,
   cooked_on?: string, taken_out_on?: string | null, recette?: string | null, foyer?: string, pour?: string | null,
-  source?: 'session' | 'manuel' | 'achete' }
+  source?: 'session' | 'manuel' | 'achete', id?: string }
 async function unePart({ plat = PLAT_1, label = 'Lasagnes', location = 'frigo', state = 'au_frais', due_on,
   cooked_on = '2026-11-14', taken_out_on = null, recette = null, foyer = sam.householdId, pour = null,
-  source = 'session' }: Part) {
+  source = 'session', id }: Part) {
   const { rows: [p] } = await c.query(`insert into public.portion
-      (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, location, state, frozen_at, due_on, cooked_on,
-       taken_out_on, recipe_id, dish_id, for_user_id, source)
-    values ($1, $2, 400, 480, 31, 4, 40, 20, $3, $4, case when $3 = 'congelateur' then timestamptz '2026-11-01T12:00Z' end,
-            $5, $6, $7, $8, $9, $10, $11)
-    returning id`, [foyer, label, location, state, due_on, cooked_on, taken_out_on, recette, plat, pour, source])
+      (id, household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, location, state, frozen_at, due_on,
+       cooked_on, taken_out_on, recipe_id, dish_id, for_user_id, source)
+    values (coalesce($12::uuid, gen_random_uuid()), $1, $2, 400, 480, 31, 4, 40, 20, $3, $4,
+            case when $3 = 'congelateur' then timestamptz '2026-11-01T12:00Z' end, $5, $6, $7, $8, $9, $10, $11)
+    returning id`, [foyer, label, location, state, due_on, cooked_on, taken_out_on, recette, plat, pour, source, id ?? null])
   return p.id as string
 }
 
@@ -461,11 +461,23 @@ describe('le frigo en une lecture : public.frigo_etat (§ 8)', () => {
       await desParts(3, { due_on: '2027-02-01', location: 'congelateur' })
       const { fridge, freezer, pantry } = (await frigo())!.places
       expect(fridge.dishes).toEqual([{ dish_id: PLAT_1, short_name: 'Lasagnes', image_id: recetteEnPhoto, portions: 3,
-        to_discard: 1, urgency: { code: 'to_discard', since: AUJOURDHUI }, take_out: null, cooked_on: '2026-11-14' }])
+        to_discard: 1, urgency: { code: 'taken_out_today' }, take_out: null, cooked_on: '2026-11-14' }])
       expect(freezer.dishes).toEqual([{ dish_id: PLAT_1, short_name: 'Lasagnes', image_id: null, portions: 3,
         to_discard: 0, urgency: { code: 'freezer_until', until: '2027-02-01' }, take_out: null,
         cooked_on: '2026-11-14' }])
       expect(pantry).toEqual({ products: [] })
+    }))
+
+  it('le mot d’urgence est celui des parts bonnes que la carte compte : « 1 à jeter » le dit déjà ; « à jeter » quand toutes le sont',
+    () => annule(async () => {
+      await desParts(2, { due_on: '2026-11-19' })
+      await unePart({ due_on: AUJOURDHUI })
+      await unePart({ due_on: '2026-11-14', plat: PLAT_2, label: 'Chili' })
+      expect((await frigo())!.places.fridge.dishes.map((d: Etat) => [d.dish_id, d.portions, d.to_discard, d.urgency]))
+        .toEqual([
+          [PLAT_2, 0, 1, { code: 'to_discard', since: '2026-11-14' }],
+          [PLAT_1, 2, 1, { code: 'days_left', days: 4 }],
+        ])
     }))
 
   it('les plats les plus pressés d’abord, chacun avec le mot de sa part la plus pressée', () => annule(async () => {
@@ -651,6 +663,30 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       await uneCase(mercrediMidi, { day: '2026-11-18', meal: 'dejeuner', personne: lea })
       await unePart({ due_on: AUJOURDHUI, pour: sam.userId })
       expect(ids(await selection(PLAT_1, 'eat', 50))).toEqual([aMoi, aPersonne, deLea, mercrediMidi, mardi])
+    }))
+
+  it('« Jeter », « Congeler », « Il y en a moins » : à date égale, la part libre avant celle qui viderait un repas',
+    () => annule(async () => {
+      // la libre a le plus grand identifiant : sans la règle, le départage par identifiant la prendrait en dernier
+      const recette = await uneRecette(true)
+      const vendredi = await unePart({ due_on: '2026-11-18', recette, id: '00000000-0000-4000-8000-00000000000a' })
+      await uneCase(vendredi, { day: '2026-11-17' })
+      const samedi = await unePart({ due_on: '2026-11-18', recette, id: '00000000-0000-4000-8000-00000000000b' })
+      await uneCase(samedi, { day: '2026-11-17', meal: 'dejeuner', personne: lea })
+      const libre = await unePart({ due_on: '2026-11-18', recette, id: '00000000-0000-4000-8000-00000000000c' })
+      for (const geste of ['discard', 'freeze', 'remove']) {
+        expect(ids(await selection(PLAT_1, geste, 1)), geste).toEqual([libre])
+      }
+    }))
+
+  it('« En manger » : deux parts prévues sur des repas qui finissent ensemble, celle de mon repas d’abord', () =>
+    annule(async () => {
+      // la part de Léa est la plus pressée : sans la règle, la date la prendrait d'abord
+      const deLea = await unePart({ due_on: '2026-11-20' })
+      await uneCase(deLea, { day: '2026-11-19', meal: 'dejeuner', personne: lea })
+      const deSam = await unePart({ due_on: '2026-11-21' })
+      await uneCase(deSam, { day: '2026-11-19', meal: 'dejeuner' })
+      expect(ids(await selection(PLAT_1, 'eat', 2))).toEqual([deSam, deLea])
     }))
 
   it('les autres gestes : les parts qui le permettent, les miennes d’abord, puis les plus pressées', () =>
