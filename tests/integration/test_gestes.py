@@ -111,6 +111,18 @@ class Foyer:
     async def annule(self, geste: object, *, par: UUID | None = None) -> httpx.Response:
         return await self._ecrit(f"/api/v1/gestures/{geste}/cancellations", {}, par or self.sam, None)
 
+    async def apercu(
+        self, plat: UUID, parts: list[UUID], cuite_le: object, *, par: UUID | None = None
+    ) -> httpx.Response:
+        """L'aperçu de la correction du jour de cuisson, comme la fiche le demande avant d'écrire ; sans
+        `cuite_le`, sans jour."""
+        params: dict[str, str | list[str]] = {"portion_id": [str(part) for part in parts]}
+        if cuite_le is not None:
+            params["cooked_on"] = str(cuite_le)
+        session = cookie(self.fabrique.session(par or self.sam))
+        route = f"/api/v1/dishes/{plat}/correction-preview"
+        return await self.client.get(route, params=params, headers=session)
+
     async def annule_la_saisie(self, saisie: dict[str, Any]) -> httpx.Response:
         route = f"/api/v1/me/meal-entries/{saisie['id']}/cancellations"
         return await self._ecrit(route, {"entry_version": saisie["version"]}, self.sam, None)
@@ -610,8 +622,106 @@ async def test_une_correction_hors_contrat_est_refusee(foyer: Foyer, changement:
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
 
 
-async def test_il_y_en_a_moins_supprime_les_parts_et_lache_leurs_repas(foyer: Foyer) -> None:
-    retiree, gardee = foyer.part(), foyer.part()
+# ── L'aperçu de la correction (0958, § 9) : les repas qu'elle lâcherait, dits avant, sans rien écrire. ──
+
+
+@pytest.mark.parametrize(("suit_la_regle", "lache_le_repas_de_lea"), [(True, True), (False, False)])
+async def test_l_apercu_dit_les_repas_que_la_correction_lacherait_sans_rien_ecrire(
+    foyer: Foyer, suit_la_regle: bool, lache_le_repas_de_lea: bool
+) -> None:
+    part = foyer.part()  # sans la règle, sa date est celle de l'emballage : la correction ne la touche pas
+    if suit_la_regle:
+        a_la_regle(foyer, part)
+    # À la règle, la correction la rend à jeter dans deux jours ; sans, elle reste bonne jusqu'au troisième.
+    demain, dans_deux_jours = (foyer.aujourdhui() + timedelta(days=jours) for jours in (1, 2))
+    foyer.prevoit(foyer.sam, demain, part)
+    foyer.prevoit(foyer.lea, dans_deux_jours, part)
+    avant_hier = foyer.aujourdhui() - timedelta(days=2)
+    lues = foyer.choisies(part)
+
+    apercu = await foyer.apercu(foyer.plat(part), [part], avant_hier)
+    gardee = foyer.part_du_soir(foyer.lea, dans_deux_jours)
+    corrigee = await foyer.geste(
+        "corrections", foyer.plat(part), {"parts": lues, "cooked_on": avant_hier.isoformat()}
+    )
+
+    lache = [{"day": dans_deux_jours.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}]
+    assert apercu.status_code == 200, apercu.text
+    assert apercu.json() == {"released_meals": lache if lache_le_repas_de_lea else []}
+    assert gardee == part
+    # La version lue avant l'aperçu vaut encore : il n'a rien écrit.
+    assert corrigee.status_code == 200, corrigee.text
+    assert corrigee.json()["released_meals"] == apercu.json()["released_meals"]
+
+
+@pytest.mark.parametrize(
+    ("decalage", "code"),
+    [(1, "cible_impossible"), (0, "correction_non_prudente")],
+    ids=["demain", "plus_tard"],
+)
+async def test_l_apercu_refuse_comme_la_correction_un_jour_futur_ou_plus_tard(
+    foyer: Foyer, decalage: int, code: str
+) -> None:
+    part = foyer.part()
+    a_la_regle(foyer, part, cuite_il_y_a=1)
+
+    reponse = await foyer.apercu(foyer.plat(part), [part], foyer.aujourdhui() + timedelta(days=decalage))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, code)
+
+
+async def test_l_apercu_d_une_part_a_jeter_dit_pourquoi_avec_la_fiche_relue(foyer: Foyer) -> None:
+    part = foyer.part()
+    foyer.fabrique.admin.execute(
+        "update public.portion set due_on = %s where id = %s", (foyer.aujourdhui(), part)
+    )
+
+    reponse = await foyer.apercu(foyer.plat(part), [part], foyer.aujourdhui() - timedelta(days=1))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(part), "reason": "to_discard"}]
+    assert [lue["portion_id"] for lue in reponse.json()["dish"]["portions"]] == [str(part)]
+
+
+async def test_l_apercu_d_une_part_qui_n_est_pas_du_plat_rend_la_fiche_relue(foyer: Foyer) -> None:
+    part, ailleurs = foyer.part(), foyer.part(label="Curry de pois chiches")
+
+    reponse = await foyer.apercu(foyer.plat(part), [part, ailleurs], foyer.aujourdhui() - timedelta(days=1))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert [lue["portion_id"] for lue in reponse.json()["dish"]["portions"]] == [str(part)]
+
+
+async def test_l_apercu_chez_un_autre_foyer_se_lit_comme_un_plat_inconnu(foyer: Foyer) -> None:
+    chez_eve = foyer.part(foyer=foyer.autre, label="Gratin d'Eve")
+    hier = foyer.aujourdhui() - timedelta(days=1)
+
+    etranger = await foyer.apercu(foyer.plat(chez_eve), [chez_eve], hier)
+    inconnu = await foyer.apercu(uuid4(), [chez_eve], hier)
+    sans_foyer = await foyer.apercu(foyer.plat(chez_eve), [chez_eve], hier, par=foyer.fabrique.compte())
+
+    for reponse in (etranger, inconnu):
+        assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+        assert "Gratin" not in reponse.text
+    assert (sans_foyer.status_code, sans_foyer.json()["code"]) == (403, "aucun_foyer")
+
+
+@pytest.mark.parametrize(
+    ("nombre", "doublee", "cuite_le"),
+    [(0, False, -1), (51, False, -1), (1, True, -1), (1, False, "hier"), (1, False, None)],
+    ids=["aucune", "51", "doublon", "jour_illisible", "sans_jour"],
+)
+async def test_un_apercu_hors_contrat_est_refuse(
+    foyer: Foyer, nombre: int, doublee: bool, cuite_le: int | str | None
+) -> None:
+    gardee = foyer.part()
+    parts = [uuid4() for _ in range(nombre)] * (2 if doublee else 1)
+    jour = foyer.aujourdhui() + timedelta(days=cuite_le) if isinstance(cuite_le, int) else cuite_le
+
+    reponse = await foyer.apercu(foyer.plat(gardee), parts, jour)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    retiree = foyer.part()
     demain = foyer.aujourdhui() + timedelta(days=1)
     foyer.prevoit(foyer.lea, demain, retiree)
 

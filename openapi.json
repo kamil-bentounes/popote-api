@@ -6716,6 +6716,23 @@
         "title": "CorrectionOpening",
         "type": "object"
       },
+      "CorrectionPreview": {
+        "properties": {
+          "released_meals": {
+            "description": "Les repas prévus que la correction viderait : le jour où une part corrigée deviendrait à jeter, ou après.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Released Meals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "released_meals"
+        ],
+        "title": "CorrectionPreview",
+        "type": "object"
+      },
       "CostCandidate": {
         "properties": {
           "amount_cents": {
@@ -71762,6 +71779,256 @@
           }
         ],
         "summary": "La fiche d'un plat : ses parts vivantes, leur repas prévu et les gestes qu'elles permettent",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
+    "/api/v1/dishes/{dish_id}/correction-preview": {
+      "get": {
+        "description": "Joue la correction du jour de cuisson de parts choisies du plat (`POST …/corrections`), sans rien écrire, pour que la fiche dise avant les repas prévus qu'elle viderait (`released_meals`). Les parts se lisent telles qu'elles sont, sans version. Les mêmes refus que la correction : `422 cible_impossible`, `422 correction_non_prudente`, `422 donnees_invalides` (des parts hors bornes ou données deux fois) ; un plat d'un autre foyer : `404`.",
+        "operationId": "preview_portion_correction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dish Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Le vrai jour de cuisson que la fiche propose.",
+            "in": "query",
+            "name": "cooked_on",
+            "required": true,
+            "schema": {
+              "description": "Le vrai jour de cuisson que la fiche propose.",
+              "format": "date",
+              "title": "Cooked On",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Des parts du plat, chacune une fois.",
+            "in": "query",
+            "name": "portion_id",
+            "required": true,
+            "schema": {
+              "description": "Des parts du plat, chacune une fois.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "title": "Portion Id",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionPreview"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuGeste"
+                }
+              }
+            },
+            "description": "Une part n'est pas du plat (`parts_changees`) ou ne se corrige pas (`part_non_eligible`, avec `parts`), avec la fiche relue (`dish`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ce que corriger le jour de cuisson viderait de la semaine",
         "tags": [
           "frigo"
         ]
