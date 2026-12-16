@@ -134,6 +134,7 @@ RETIRE_UNE_CHARGE: Final[LiteralString] = (
     "select public.budget_retire_une_charge(%s::uuid, %s::int) as resultat"
 )
 
+DEPLACEMENT_SUR_ELLE_MEME: Final = "La charge neuve est celle qu'on retire : il n'y a rien à déplacer."
 ENTIER_MAX_DE_LA_BASE: Final = 2_147_483_647
 TRI_DES_CHARGES: Final = Tri(nom="budget-charges", cle="created_at", type_cle="instant")
 
@@ -731,6 +732,58 @@ async def retire_une_charge(id: UUID, request: Request, personne: PersonneDuBudg
     if resultat["status"] != "ok":
         raise _refus_de_charge(resultat)
     return Response(status_code=204)
+
+
+@router.post(
+    "/charges/{id}/moves",
+    operation_id="move_budget_charge",
+    summary="Changer une charge de mains, ou de pastille",
+    description=(
+        "Pose la charge du corps, comme `POST /budget/charges`, et retire la charge `{id}`, d'un bloc : "
+        "un refus de l'une ou de l'autre ne laisse rien de changé. "
+        '`If-Match: "v<version>"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. '
+        "La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule "
+        "(`200` `outcome: already_exists`). Le corps qui désigne la charge retirée elle-même : "
+        "`422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux "
+        "ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`."
+    ),
+    status_code=201,
+    response_model=ChargePosee,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {
+            "model": ChargePosee,
+            "description": "La même charge existait chez son propriétaire (`outcome: already_exists`).",
+        },
+        201: {
+            "description": "La charge neuve est posée, l'ancienne retirée.",
+            "headers": {
+                "Location": {"description": "La ressource de la charge neuve.", "schema": {"type": "string"}},
+                "ETag": {"description": "La version de la charge neuve.", "schema": {"type": "string"}},
+            },
+        },
+        409: {
+            "model": ProblemeChargeExistante,
+            "description": "Autre montant (`charge_existe`), plan en pause, ou une proposition attend.",
+        },
+        412: {"model": ProblemeChargePerimee, "description": "La charge retirée a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 422, 428),
+    },
+)
+async def deplace_une_charge(
+    id: UUID, corps: ChargeDite, request: Request, response: Response, personne: PersonneDuBudget
+) -> ChargePosee:
+    version = exige_une_version(request)
+    posee = await pose_une_charge(corps, response, personne)
+    if posee.id == id:
+        raise Probleme(422, "deplacement_sur_elle_meme", DEPLACEMENT_SUR_ELLE_MEME)
+    # Un refus du retrait lève : la transaction de la personne s'annule, la pose avec.
+    retrait = await _appelle(personne, RETIRE_UNE_CHARGE, (id, version))
+    if retrait["status"] != "ok":
+        raise _refus_de_charge(retrait)
+    if posee.proposal_id is None and not posee.auto_accepted:
+        return posee.model_copy(update=suite_du_changement(retrait))
+    return posee
 
 
 # ── Le brouillon et l'accord de l'autre ──────────────────────────────────────────────────────────
