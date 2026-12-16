@@ -58,9 +58,24 @@ def _inputs(**overrides: Any) -> dict[str, Any]:
             _recipe(SOUP, "Velouté de lentilles", [LENTILS, None]),
         ],
         "foods": {
-            MILK: {"name": "Lait entier", "contains": ["milk"], "unverifiable": []},
-            SAUCE: {"name": "Sauce curry", "contains": [], "unverifiable": ["milk"]},
-            LENTILS: {"name": "Lentilles corail", "contains": [], "unverifiable": []},
+            MILK: {
+                "name": "Lait entier, UHT",
+                "everyday_name": "Lait entier",
+                "contains": ["milk"],
+                "unverifiable": [],
+            },
+            SAUCE: {
+                "name": "Sauce curry",
+                "everyday_name": "Sauce curry",
+                "contains": [],
+                "unverifiable": ["milk"],
+            },
+            LENTILS: {
+                "name": "Lentille corail, crue",
+                "everyday_name": "Lentille corail",
+                "contains": [],
+                "unverifiable": [],
+            },
         },
     } | overrides
 
@@ -94,7 +109,9 @@ def test_a_known_allergy_leaves_out_what_contains_it_and_what_cannot_be_checked(
 
 
 def test_an_ingredient_without_food_or_whose_food_was_never_read_cannot_be_checked() -> None:
-    foods = _inputs()["foods"] | {SAUCE: {"name": "Sauce curry", "contains": None, "unverifiable": None}}
+    foods = _inputs()["foods"] | {
+        SAUCE: {"name": "Sauce curry", "everyday_name": "Sauce curry", "contains": None, "unverifiable": None}
+    }
 
     assert _offered(_inputs(allergies=["gluten"], foods=foods)) == {GRATIN}
 
@@ -161,4 +178,5 @@ def test_a_candidate_carries_its_dish_type_its_stock_and_its_freshness() -> None
         (UUID(MILK), None),
     ]
     assert menu_inputs.context.today == date(2026, 12, 12)
-    assert menu_inputs.food_names[UUID(LENTILS)] == "Lentilles corail"
+    assert menu_inputs.food_names[UUID(LENTILS)] == "Lentille corail, crue"
+    assert menu_inputs.everyday_names[UUID(LENTILS)] == "Lentille corail"

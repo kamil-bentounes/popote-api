@@ -5,6 +5,7 @@ place une recette du foyer, ou crée la copie du foyer d'une recette du catalogu
 seul. Données inventées.
 """
 
+import json
 import secrets
 import string
 from collections.abc import Iterator
@@ -54,6 +55,7 @@ class Recipes:
     def __init__(self, fabrique: Fabrique) -> None:
         self._admin = fabrique.admin
         self._recipes: list[UUID] = []
+        self._foods: list[UUID] = []
 
     def recipe(self, household: UUID | None, title: str = "Gratin") -> UUID:
         recipe = uuid4()
@@ -75,12 +77,27 @@ class Recipes:
         self._recipes.append(recipe)
         return recipe
 
+    def food(self, name: str) -> UUID:
+        """Un aliment sans densité ni poids de référence : aucune mesure ne le pèse."""
+        food = self._id(
+            "insert into public.food (source, source_code, name, nutrients) values ('ciqual', %s, %s, %s)"
+            " returning id",
+            (f"test-{secrets.token_hex(8)}", name, json.dumps({"energie_kcal": 300, "proteines_g": 2})),
+        )
+        self._foods.append(food)
+        return food
+
     def line(self, recipe: UUID, ordinal: int, text: str, **columns: Any) -> UUID:
-        values = {"quantity": None, "unit": None, "confidence": 1} | columns
+        values = {"quantity": None, "unit": None, "confidence": 1, "food": None, "grams": None} | columns
         return self._id(
-            "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, qty, unit, confidence)"
-            " values (%s, %s, %s, %s, %s, %s) returning id",
-            (recipe, ordinal, text, values["quantity"], values["unit"], values["confidence"]),
+            "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, qty, unit, confidence,"
+            " food_id, grams_reference) values (%s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            (
+                recipe,
+                ordinal,
+                text,
+                *(values[column] for column in ("quantity", "unit", "confidence", "food", "grams")),
+            ),
         )
 
     def step(
@@ -125,6 +142,7 @@ class Recipes:
             " from public.household_recipe_override where catalogue_recipe_id = any(%s))",
             (self._recipes, self._recipes),
         )
+        self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
 
 
 @pytest.fixture
@@ -306,6 +324,42 @@ async def test_a_catalogue_recipe_is_copied_for_the_household_alone(
     assert (again.status_code, again.json()["code"], again.json()["recipe_id"]) == (
         409, "recette_deja_remplacee", str(copy)
     )  # fmt: skip
+
+
+async def test_a_correction_shows_the_values_its_copy_will_show(
+    application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
+) -> None:
+    """Corrigée sans rien y changer, une recette garde ses valeurs, même d'une ligne qu'aucune mesure ne
+    pèse ; ses parts changées, le brouillon dit déjà les valeurs de la copie gardée."""
+    sam = _member(fabrique)
+    soda, cream = recipes.food("Bicarbonate"), recipes.food("Crème")
+    catalogue = recipes.recipe(None, title="Pancakes")
+    spoons = recipes.line(
+        catalogue, 1, "2 c. à café de bicarbonate", quantity=2, unit="c. à café", food=soda, grams=10
+    )
+    pot = recipes.line(catalogue, 2, "1 pot de crème", quantity=1, unit="pot", food=cream, grams=125)
+    mix = recipes.step(catalogue, 1, "Mélanger.", minutes=5, confidence=0.95)
+    original, draft = await _sheet(application, sam, catalogue), uuid4()
+
+    await _correct(application, sam, catalogue, draft, recipes.version(catalogue))
+    read = await _draft(application, sam, draft)
+    edited = await _edit(application, sam, draft, {
+        "title": "Pancakes", "servings": 6,
+        "ingredients": [
+            {"id": str(spoons), "text": "2 c. à café de bicarbonate", "quantity": 2, "unit": "c. à café",
+             "food_id": str(soda)},
+            {"id": str(pot), "text": "1 pot de crème", "quantity": 1, "unit": "pot", "food_id": str(cream)},
+        ],
+        "steps": [{"id": str(mix), "text": "Mélanger.", "nature": "hands", "minutes": 5}],
+    }, version=1)  # fmt: skip
+    changed = await _draft(application, sam, draft)
+    kept = await _keep(application, sam, draft, edited)
+    copy = await _sheet(application, sam, UUID(kept.json()["recipe_id"]))
+
+    assert original["values"] is not None
+    assert (read["questions"], read["values"]) == ([], original["values"])
+    assert changed["values"] != original["values"]
+    assert copy["values"] == changed["values"]
 
 
 async def test_two_members_correcting_at_once_keep_the_first_correction(

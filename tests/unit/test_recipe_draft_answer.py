@@ -58,6 +58,18 @@ def test_a_food_confirmed_ends_the_doubt_of_its_line_alone() -> None:
     assert answered.steps == READ.steps
 
 
+def test_the_grams_the_recipe_gave_last_while_the_answer_keeps_the_food() -> None:
+    weighed = LINE.model_copy(update={"grams_reference": 125.0})
+    read = READ.model_copy(update={"ingredients": [weighed, OTHER_LINE]})
+    question = Question(QuestionKind.CONFIRM_FOOD, LINE.id)
+
+    same = apply_answer(read, question, _answer(kind="food", food_id=CREAM))
+    other = apply_answer(read, question, _answer(kind="food", food_id=YOGHURT))
+
+    assert same.ingredients[0].grams_reference == 125
+    assert other.ingredients[0].grams_reference is None
+
+
 @pytest.mark.parametrize("kind", [QuestionKind.CONTAINER_WEIGHT, QuestionKind.PIECE_WEIGHT])
 def test_a_weight_learned_by_the_household_leaves_the_draft_as_it_is(kind: QuestionKind) -> None:
     assert apply_answer(READ, Question(kind, LINE.id), _answer(kind="grams", grams=125)) == READ

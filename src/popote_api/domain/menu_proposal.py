@@ -31,6 +31,7 @@ class MenuInputs:
     titles: Mapping[UUID, str | None]  # une recette du foyer peut n'avoir pas de titre
     pictured: frozenset[UUID]
     food_names: Mapping[UUID, str]
+    everyday_names: Mapping[UUID, str]  # « Oignon » pour « Oignon, cru » : ce que l'écran dit
 
 
 def read_inputs(inputs: Mapping[str, Any]) -> MenuInputs:
@@ -56,6 +57,7 @@ def read_inputs(inputs: Mapping[str, Any]) -> MenuInputs:
         titles={UUID(recipe["id"]): recipe["title"] for recipe in recipes},
         pictured=frozenset(UUID(recipe["id"]) for recipe in recipes if recipe["pictured"]),
         food_names={UUID(food_id): food["name"] for food_id, food in foods.items()},
+        everyday_names={UUID(food_id): food["everyday_name"] for food_id, food in foods.items()},
     )
 
 

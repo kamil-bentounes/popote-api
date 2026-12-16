@@ -127,14 +127,19 @@ def catalogue_weight(
     if unit == PINCH:
         weight = Weight(LineState.SEASONING)
     elif grams_reference is not None:
-        # Hors d'une masse ou d'un volume, l'ingestion a pesé avec une table de référence : une estimation.
-        measured = unit in _GRAMS_PER_MASS_UNIT or unit in _MILLILITRES_PER_VOLUME_UNIT
-        weight = _exact(grams_reference) if measured else _ranged(grams_reference)
+        weight = written_weight(grams_reference, unit)
     elif subgroup in SEASONING_SUBGROUPS:
         weight = Weight(LineState.SEASONING)
     else:
         weight = Weight(LineState.NO_QUANTITY if quantity is None else LineState.HOW_MUCH)
     return _unless_sure(weight, confidence)
+
+
+def written_weight(grams: Decimal, unit: str | None) -> Weight:
+    """Les grammes écrits sur une ligne de recette, tels que la fiche les relit. Elle ne sait plus comment ils
+    ont été pesés : hors d'une masse ou d'un volume, c'est une estimation."""
+    measured = unit in _GRAMS_PER_MASS_UNIT or unit in _MILLILITRES_PER_VOLUME_UNIT
+    return _exact(grams) if measured else _ranged(grams)
 
 
 def stored_or_derived(state: LineState | None, derived: Weight) -> Weight:

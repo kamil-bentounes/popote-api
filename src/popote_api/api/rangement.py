@@ -74,6 +74,12 @@ STOCK: Final[LiteralString] = (
 )
 STORE: Final[LiteralString] = "select public.cuisiner_range_la_session(%s, %s, %s, %s, %s, %s, %s) as result"
 PLACE: Final[LiteralString] = "select public.cuisiner_place_les_barquettes(%s, %s, %s) as result"
+# Personne n'est nommé quand c'est soi : « Léa vient de changer le dressage » parle de l'autre.
+CHANGED_BY: Final[LiteralString] = (
+    "select nullif(btrim(p.display_name), '') as first_name from public.cook_session s"
+    " join public.user_profile p on p.id = s.dressing_changed_by"
+    " where s.id = %s and p.id <> auth.uid()"
+)
 
 TENTH: Final = Decimal("0.1")
 NO_VALUES: Final = dressing.Nutrients(
@@ -225,7 +231,8 @@ async def set_cooking_storage_placements(
         "reste d'un aliment de la carte (« Il reste 2 oignons »), `touch_pantry: false` n'y touche pas. "
         "Les valeurs et les retraits se calculent ici, jamais d'après le client. Tout ou rien ; un renvoi "
         "de la même session rend les mêmes `portion_ids`. `409 dressage_change` (avec `dressing`, le "
-        "dressage à jour) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
+        "dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si "
+        "c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
         "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
         "`422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec "
         "`recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
@@ -292,11 +299,17 @@ def _require_weights(read: DressingRead) -> None:
 
 async def _dressing_changed(base: Base, member: MembreDuFoyer, session_id: UUID) -> Probleme:
     fresh = await current_dressing(base, member, session_id)
+    cursor = member.personne.curseur
+    await cursor.execute(CHANGED_BY, (session_id,))
+    changed_by = await cursor.fetchone()
     return Probleme(
         409,
         "dressage_change",
         "Le dressage vient de changer : regarde, et range.",
-        extensions={"dressing": fresh.model_dump(mode="json")},
+        extensions={
+            "dressing": fresh.model_dump(mode="json"),
+            "changed_by": None if changed_by is None else changed_by["first_name"],
+        },
     )
 
 

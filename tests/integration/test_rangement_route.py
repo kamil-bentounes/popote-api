@@ -112,6 +112,13 @@ def held(table: Table, food: UUID) -> Decimal:
     return total
 
 
+def name_of(table: Table, eater: Eater) -> str:
+    name: str = one(
+        table.fabrique, "select display_name from public.user_profile where id = %s", eater.person
+    )["display_name"]
+    return name
+
+
 def portions_of(table: Table, session: UUID) -> list[dict[str, Any]]:
     return cursor_rows(
         table,
@@ -445,6 +452,7 @@ class TestStoringEverything:
         response = await store(application, sam, session, body)
 
         assert (response.status_code, response.json()["code"]) == (409, "dressage_change")
+        assert response.json()["changed_by"] == name_of(table, lea)
         assert response.json()["dressing"]["version"] == 2
         assert response.json()["dressing"]["recipes"][0]["containers"] == 2
         assert (portions_of(table, session), held(table, table.rice)) == ([], 1000)
@@ -584,6 +592,7 @@ class TestThePlaces:
         refused = await store(application, lea, session, stale)
 
         assert (refused.status_code, refused.json()["code"]) == (409, "dressage_change")
+        assert refused.json()["changed_by"] == name_of(table, sam)
         assert portions_of(table, session) == []
         stored = await store(application, lea, session, await as_proposed(application, lea, session))
         assert stored.status_code == 200, stored.text
@@ -593,6 +602,24 @@ class TestThePlaces:
             "frigo",
             "frigo",
         ]
+
+    async def test_a_dressing_changed_on_my_other_phone_names_no_one(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        stale = await as_proposed(application, sam, session)
+        moved = [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)]
+        assert (await place(application, sam, session, moved)).status_code == 200
+
+        refused = await store(application, sam, session, stale)
+
+        assert (refused.status_code, refused.json()["code"], refused.json()["changed_by"]) == (
+            409,
+            "dressage_change",
+            None,
+        )
 
     async def test_the_same_places_again_keep_the_version(
         self, application: httpx.AsyncClient, table: Table
