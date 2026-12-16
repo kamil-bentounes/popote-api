@@ -34,12 +34,22 @@ ORIGINE = "http://localhost:5173"
 ECRITURE = {"Origin": ORIGINE, "X-Popote-Client": "web"}
 MERGE_PATCH = "application/merge-patch+json"
 CLES = "/api/v1/me/passkeys"
-CHAMPS = {"id", "name", "created_at", "last_used_at", "device_type", "backed_up", "transports"}
+CHAMPS = {
+    "id",
+    "name",
+    "created_at",
+    "last_used_at",
+    "device_type",
+    "backed_up",
+    "transports",
+    "opened_this_session",
+}
 Ligne = tuple[Any, ...]
 T0 = datetime.fromisoformat("2031-03-01T12:00:00+00:00")
 DIX_ANS = timedelta(days=3650)
 SUPPRIME = "select etat, sessions_fermees, courante_fermee from public.supprime_ma_cle(%s, %s, %s)"
 SUPPRIME_A = "select etat, sessions_fermees, courante_fermee from private.supprime_ma_cle(%s, %s, %s, %s, %s)"
+CLE_DE_MA_SESSION = "select public.cle_de_ma_session(%s)"
 
 
 @pytest.fixture
@@ -187,6 +197,21 @@ class TestListe:
         items = (await liste(client, fabrique.session(moi.id))).json()["items"]
         assert [i["id"] for i in items] == [str(seconde), str(premiere)]
         assert str(chez_l_autre) not in (await liste(client, fabrique.session(moi.id))).text
+
+    async def test_seule_la_cle_qui_a_ouvert_cette_session_le_dit(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        # Le web prévient avant de la retirer : la retirer ferme la session qui regarde la liste.
+        celle_ci, une_autre = fabrique.cle(moi.id, nom="A"), fabrique.cle(moi.id, nom="B")
+        par_la_cle = fabrique.session(moi.id, ouverte_par="cle", ouverte_avec_la_cle=celle_ci)
+        fabrique.session(moi.id, ouverte_par="cle", ouverte_avec_la_cle=une_autre)
+        par_code = fabrique.session(moi.id, ouverte_par="code")
+        vus = {i["id"]: i["opened_this_session"] for i in (await liste(client, par_la_cle)).json()["items"]}
+        assert vus == {str(celle_ci): True, str(une_autre): False}
+        vus = {i["id"]: i["opened_this_session"] for i in (await liste(client, par_code)).json()["items"]}
+        assert vus == {str(celle_ci): False, str(une_autre): False}
+        renommee = await renomme(client, par_la_cle, celle_ci, {"name": "Renommée"})
+        assert renommee.json()["opened_this_session"] is True
 
     async def test_la_liste_s_arrete_a_dix_cles(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
@@ -504,6 +529,20 @@ class TestBase:
                 assert curseur.fetchone() == ("session_perimee", 0, False)
         assert nom_de(fabrique, cle) is not None
 
+    def test_la_cle_de_ma_session_ne_se_lit_qu_avec_le_cookie_de_la_personne(
+        self, fabrique: Fabrique, moi: Personne, autre: Personne
+    ) -> None:
+        cle, cle_de_l_autre = fabrique.cle(moi.id), fabrique.cle(autre.id)
+        de_moi = fabrique.session(moi.id, ouverte_par="cle", ouverte_avec_la_cle=cle)
+        par_code = fabrique.session(moi.id, ouverte_par="code")
+        d_un_autre = fabrique.session(autre.id, ouverte_par="cle", ouverte_avec_la_cle=cle_de_l_autre)
+        with en_tant_que(moi.id) as curseur:
+            curseur.execute(CLE_DE_MA_SESSION, (de_moi.empreinte,))
+            assert un(curseur) == (cle,)
+            for jeton in (par_code.empreinte, d_un_autre.empreinte, b"\x00" * 32, de_moi.id.bytes):
+                curseur.execute(CLE_DE_MA_SESSION, (jeton,))
+                assert un(curseur) == (None,)
+
     def test_le_cookie_valide_supprime_et_rend_le_nombre_de_sessions_fermees(
         self, fabrique: Fabrique, moi: Personne
     ) -> None:
@@ -640,6 +679,7 @@ class TestBase:
     def test_les_roles_sans_personne_ne_peuvent_rien_appeler(self, fabrique: Fabrique) -> None:
         appels = [
             "select * from public.mes_cles()",
+            "select public.cle_de_ma_session('\\x00'::bytea)",
             "select public.renomme_ma_cle(gen_random_uuid(), 'x')",
             "select * from public.supprime_ma_cle('\\x00'::bytea, gen_random_uuid(), null)",
             "select * from public.mes_appareils(10, null, null)",
@@ -655,6 +695,7 @@ class TestBase:
     async def test_popote_api_sans_emprunt_est_refuse(self, base: Base) -> None:
         for appel in (
             "select * from public.mes_cles()",
+            "select public.cle_de_ma_session('\\x00'::bytea)",
             "select public.renomme_ma_cle(gen_random_uuid(), 'x')",
             "select * from public.supprime_ma_cle('\\x00'::bytea, gen_random_uuid(), null)",
         ):

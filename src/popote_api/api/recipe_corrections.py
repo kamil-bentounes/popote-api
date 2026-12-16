@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from popote_api.api.recipe_drafts import ECRITE, IDENTIFIANT_PRIS, already_replaced
-from popote_api.api.recipes import INTROUVABLE
+from popote_api.api.recipes import INTROUVABLE, weight_of
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.recipes.durations import (
     ScaleRule,
@@ -52,8 +52,10 @@ select title, yield_servings, servings_origin, version
  where id = %(recipe)s and (owner_household_id is null or owner_household_id = %(household)s)
 """
 LINES: Final[LiteralString] = """
-select id, raw_text, qty, unit, food_id, confidence, state
-  from public.recipe_ingredient where recipe_id = %s order by ordinal
+select i.id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.state, i.grams_reference, f.ciqual_subgroup
+  from public.recipe_ingredient i
+  left join public.food f on f.id = i.food_id
+ where i.recipe_id = %s order by i.ordinal
 """
 STEPS: Final[LiteralString] = """
 select id, text, load_type, duration_min, duration_source, time_origin, scale_rule, appliance_type,
@@ -98,11 +100,18 @@ def correction_draft(
                 food_id=line["food_id"],
                 confidence=1.0 if line["confidence"] is None else float(line["confidence"]),
                 counted=line["state"] != "seasoning",
+                grams_reference=_counted_grams(line),
             )
             for line in lines
         ],
         steps=[_step(step) for step in steps],
     )
+
+
+def _counted_grams(line: Mapping[str, Any]) -> float | None:
+    """Les grammes que la fiche compte pour la ligne : le brouillon pèse comme elle ce qui ne change pas."""
+    grams = weight_of(line).grams
+    return None if grams is None else float(grams)
 
 
 def _step(step: Mapping[str, Any]) -> StoredStep:

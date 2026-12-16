@@ -96,6 +96,9 @@ class CleDeLaPersonne(Sortie):
     )
     backed_up: bool = Field(description="Vrai si la clé est actuellement sauvegardée par son fournisseur.")
     transports: list[str]
+    opened_this_session: bool = Field(
+        description="Vrai si cette clé a ouvert la session qui fait la requête : la retirer la ferme aussi."
+    )
 
 
 class ChangementDeCle(Entree):

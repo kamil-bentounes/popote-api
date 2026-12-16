@@ -699,3 +699,26 @@ def test_la_forme_que_la_ligne_ecrit_garde_son_aliment(index: FoodIndex, raw: st
 
     assert found is not None
     assert found.candidates[0].name == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("100 g Salade verte", "Salade verte, crue, sans assaisonnement"),
+        ("1 tasse de thé vert", "Thé vert, infusé, non sucré"),
+    ],
+)
+def test_un_aliment_n_est_pas_penalise_pour_ce_que_son_nom_nie(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    """« Salade verte, crue, sans assaisonnement » était pénalisée comme assaisonnée : « Salade verte » ne la
+    proposait même pas (vérification finale du 16/12/2026)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+def test_la_negation_ne_porte_que_sur_le_mot_qui_la_suit(index: FoodIndex) -> None:
+    """« non affinée » ne dit rien de « aromatisée », plus loin : la spécialité reste pénalisée."""
+    assert "aromatisée" not in (_name("spécialité fromagère à tartiner", index) or "")

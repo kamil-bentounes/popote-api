@@ -98,6 +98,13 @@ class StoredIngredient(Entree):
     confidence: float = Field(default=1.0, ge=0, le=1, allow_inf_nan=False)
     candidates: list[UUID] = Field(default_factory=list, max_length=CANDIDATES_MAX)
     counted: Counted = True
+    grams_reference: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description="Le poids que la recette corrigée donnait à la ligne : il vaut tant qu'elle dit la même "
+        "quantité du même aliment.",
+    )
 
 
 class StoredStep(Entree):

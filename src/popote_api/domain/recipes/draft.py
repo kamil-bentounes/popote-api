@@ -1,13 +1,14 @@
 """Un brouillon de recette tel qu'il se montre (spec Cuisiner § 8.2, § 8.3) : pur.
 
-Le brouillon ne garde que ce que la source ou la personne a dit. L'état de chaque ligne, son poids, les
-contrôles des étapes, les valeurs et les questions se recalculent ici à chaque lecture, avec ce que le foyer a
-appris depuis : la réponse donnée sur un autre brouillon (« un pot de crème, c'est 125 g ») retire aussi la
-question de celui-ci.
+Le brouillon ne garde que ce que la source ou la personne a dit, et le poids que la recette corrigée donnait
+à chaque ligne. L'état de chaque ligne, son poids, les contrôles des étapes, les valeurs et les questions se
+recalculent ici à chaque lecture, avec ce que le foyer a appris depuis : la réponse donnée sur un autre
+brouillon (« un pot de crème, c'est 125 g ») retire aussi la question de celui-ci. Les valeurs sont celles que
+dira la fiche de la recette gardée.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -20,7 +21,9 @@ from popote_api.domain.recipes.quantity import (
     IngredientLine,
     LineState,
     Weight,
+    catalogue_weight,
     weigh,
+    written_weight,
 )
 from popote_api.domain.recipes.questions import (
     Draft,
@@ -40,6 +43,7 @@ class Line:
     food: Food | None  # `None` : pas reconnu, ou un aliment que le référentiel n'a plus
     confidence: Decimal
     counted: bool
+    grams_reference: Decimal | None  # ceux de la recette corrigée, tant que la ligne pèse la même chose
 
 
 @dataclass(frozen=True)
@@ -103,7 +107,20 @@ def _weight(
 ) -> Weight:
     if not line.counted:
         return Weight(LineState.SEASONING)
-    return weigh(IngredientLine(line.quantity, line.unit, line.food, line.confidence), measures, household)
+    if line.food is not None and line.grams_reference is not None:
+        return catalogue_weight(
+            food_id=line.food.id,
+            subgroup=line.food.subgroup,
+            quantity=line.quantity,
+            unit=line.unit,
+            grams_reference=line.grams_reference,
+            confidence=line.confidence,
+        )
+    weight = weigh(IngredientLine(line.quantity, line.unit, line.food, line.confidence), measures, household)
+    # La recette gardée n'écrit que les grammes : le brouillon montre déjà les valeurs que dira sa fiche.
+    if weight.grams is None:
+        return weight
+    return replace(written_weight(weight.grams, line.unit), state=weight.state)
 
 
 def _checks(step: Step) -> tuple[CheckCode, ...]:

@@ -510,7 +510,8 @@ def _proposal(
 def _reason(reason: Reason, inputs: MenuInputs) -> MenuReason:
     match reason:
         case WithStock(food_id):
-            return WithStockReason(code="with_stock", food_id=food_id, food_name=inputs.food_names[food_id])
+            name = inputs.everyday_names[food_id]
+            return WithStockReason(code="with_stock", food_id=food_id, food_name=name)
         case Protein(grams):
             return ProteinReason(code="protein", grams=grams)
         case NeverTried(minutes):

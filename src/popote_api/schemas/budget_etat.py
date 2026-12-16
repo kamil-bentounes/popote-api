@@ -181,7 +181,12 @@ class ManqueDEcheance(Sortie):
 class AFinir(Sortie):
     mode: ModeDuBloc
     state: EtatDuBloc
-    note: NoteDuBloc | None
+    note: NoteDuBloc | None = Field(
+        description=(
+            "Du 1er au 5 avec une banque, les virements reçus ; en mode `finish`, le virement du mois "
+            "qui manque encore. Nulle sinon."
+        )
+    )
     starts_on: date | None = Field(description="Pour `not_started` : le jour où le budget commence.")
     amount: Montant | None = Field(
         description="Pour finir le mois, ou la somme reçue au début du mois ; nul avant et sans solde."
@@ -247,6 +252,12 @@ class Virement(Sortie):
     announced_source: Literal["declared", "personal_auto", "personal_validation"] | None
     received: Montant
     received_on: date | None
+    reminded_today: bool = Field(
+        description=(
+            "Vrai si « Lui rappeler » est déjà parti aujourd'hui (jour de Paris) pour ce virement : un seul"
+            " rappel par jour, le suivant est refusé (`429 rappel_deja_envoye`). Faux pour une prévision."
+        )
+    )
 
 
 class Calendrier(Sortie):
