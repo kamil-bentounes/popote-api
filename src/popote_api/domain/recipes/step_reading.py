@@ -13,7 +13,10 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - deux verbes à appareil en tête de phrase : le premier écrit est le geste (« mixez le cabillaud cuit » est
   mixer, pas cuire) ;
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
-  préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue.
+  préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue ;
+- ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures ») ;
+- cuire à la poêle, au gaufrier ou des deux côtés se surveille ;
+- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »).
 """
 
 import re
@@ -76,7 +79,23 @@ _WAITING: Final = re.compile(
     r"|au froid|au refrigerateur|au frigo|a temperature ambiante)"
 )
 _WAITING_HEADER: Final = re.compile(r"^\s*(repos|attente|temps de (repos|pousse|levee|pause))\b")
+# Au froid, on attend, que la phrase dise « laisser » ou non : « mettre dans le frigo 2 heures ».
+_IN_THE_COLD: Final = re.compile(
+    r"\b(?:au|dans\s+(?:le|un))\s+(?:frigo|refrigerateur|congelateur)\b|\bau\s+(?:frais|froid)\b"
+)
 _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arros|retourn|verifi)")
+# Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
+# ce qui cuit dans l'eau de la casserole.
+_COOKING_VERB: Final = "cuire"
+_WATCHED_COOKING: Final = re.compile(
+    r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|appareil\s+a\s+gaufres)"
+    r"|\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
+)
+# « Lorsque le rôti est cuit » dit quand vient le geste, pas une cuisson : le participe qui suit un état ne se
+# lit pas comme un verbe.
+_STATE: Final = re.compile(
+    r"\b(?:est|sont|soit|soient|sera|seront|etre|une\s+fois)\s+(?:bien\s+|tres\s+|presque\s+)?\w+"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,8 +173,12 @@ class StepReader:
             minutes, origin = None, None
         if _is_waiting(folded):
             nature = StepNature.ALONE
+        elif row is None:
+            nature = StepNature.HANDS
+        elif _is_watched_cooking(row, folded):
+            nature = StepNature.WATCH
         else:
-            nature = StepNature.HANDS if row is None else row.nature
+            nature = row.nature
         return ReadStep(
             is_action=True,
             verb=verb,
@@ -176,8 +199,9 @@ class StepReader:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
         puis celui de tête de phrase. Deux verbes à appareil en tête : le premier écrit est l'impératif, celui
         qui le suit décrit un aliment (« mixez le cabillaud cuit »)."""
-        head = " ".join(re.split(r"\s+", folded)[:_HEAD_WORDS])
-        found = [verb for verb in self._verbs if verb.pattern.search(folded)]
+        gestures = _STATE.sub(" ", folded)
+        head = " ".join(re.split(r"\s+", gestures)[:_HEAD_WORDS])
+        found = [verb for verb in self._verbs if verb.pattern.search(gestures)]
         at_head = [verb for verb in found if verb.pattern.search(head)]
         chosen = next(
             (
@@ -309,6 +333,10 @@ def _catalogue_appliance(appliance_type: str | None) -> str | None:
 
 
 def _is_waiting(folded: str) -> bool:
-    if not (_WAITING.search(folded) or _WAITING_HEADER.search(folded)):
+    if not (_WAITING.search(folded) or _WAITING_HEADER.search(folded) or _IN_THE_COLD.search(folded)):
         return False
     return not _HANDS_STILL_BUSY.search(folded)
+
+
+def _is_watched_cooking(row: DurationRow, folded: str) -> bool:
+    return row.verb == _COOKING_VERB and _WATCHED_COOKING.search(folded) is not None
