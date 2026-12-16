@@ -94,6 +94,7 @@
                 "type": "null"
               }
             ],
+            "description": "Du 1er au 5 avec une banque, les virements reçus ; en mode `finish`, le virement du mois qui manque encore. Nulle sinon.",
             "title": "Note"
           },
           "partial": {
@@ -440,7 +441,7 @@
                 "type": "null"
               }
             ],
-            "description": "La banque d'un accord neuf ; absente sinon (c'est celle du consentement remplacé)."
+            "description": "La banque d'un accord neuf ou d'un changement de banque ; absente sinon (c'est celle du consentement remplacé)."
           },
           "id": {
             "description": "L'identifiant de la demande, tiré par le client.",
@@ -449,11 +450,12 @@
             "type": "string"
           },
           "purpose": {
-            "description": "`new` : un accord neuf ; `renew` : renouveler le sien ; `take_over` : reprendre le joint de l'autre.",
+            "description": "`new` : un accord neuf ; `renew` : renouveler le sien ; `take_over` : reprendre le joint de l'autre ; `change_bank` : remplacer le sien par un accord chez une autre banque.",
             "enum": [
               "new",
               "renew",
-              "take_over"
+              "take_over",
+              "change_bank"
             ],
             "title": "Purpose",
             "type": "string"
@@ -468,7 +470,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le consentement renouvelé ou repris ; absent d'un accord neuf.",
+            "description": "Le consentement renouvelé, repris ou quitté ; absent d'un accord neuf.",
             "title": "Supersedes"
           }
         },
@@ -2230,6 +2232,24 @@
           "country"
         ],
         "title": "BanqueChoisie",
+        "type": "object"
+      },
+      "BanqueDeLaDemande": {
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "country"
+        ],
+        "title": "BanqueDeLaDemande",
         "type": "object"
       },
       "BanqueDuJoint": {
@@ -5112,6 +5132,11 @@
             "title": "Name",
             "type": "string"
           },
+          "opened_this_session": {
+            "description": "Vrai si cette clé a ouvert la session qui fait la requête : la retirer la ferme aussi.",
+            "title": "Opened This Session",
+            "type": "boolean"
+          },
           "transports": {
             "items": {
               "type": "string"
@@ -5127,7 +5152,8 @@
           "last_used_at",
           "device_type",
           "backed_up",
-          "transports"
+          "transports",
+          "opened_this_session"
         ],
         "title": "CleDeLaPersonne",
         "type": "object"
@@ -6242,6 +6268,11 @@
           "progress": {
             "$ref": "#/components/schemas/Progress"
           },
+          "replanning": {
+            "description": "Vrai tant qu'un recalcul du plan attend ou tourne : `finish_at` et les étapes sont alors celles du plan d'avant, la nouvelle fin arrive à une lecture suivante.",
+            "title": "Replanning",
+            "type": "boolean"
+          },
           "server_now": {
             "description": "L'heure du serveur, pour décompter les minuteurs.",
             "format": "date-time",
@@ -6311,6 +6342,7 @@
           "ahead",
           "progress",
           "finish_at",
+          "replanning",
           "others",
           "others_todo",
           "timers",
@@ -8235,6 +8267,11 @@
             ],
             "title": "Urgency"
           },
+          "values_estimated": {
+            "description": "Les valeurs nutritionnelles de la part sont estimées, pas lues.",
+            "title": "Values Estimated",
+            "type": "boolean"
+          },
           "values_unknown": {
             "description": "La recette n'avait pas de valeurs au dressage de la part : ses zéros ne disent rien.",
             "title": "Values Unknown",
@@ -8255,6 +8292,7 @@
           "kcal",
           "protein_g",
           "values_unknown",
+          "values_estimated",
           "place",
           "state",
           "due_on",
@@ -25572,6 +25610,14 @@
             "title": "Kind",
             "type": "string"
           },
+          "new_shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux `new_transfers` de ce mois-là ; vide avec eux.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "New Shortfalls",
+            "type": "array"
+          },
           "new_transfers": {
             "description": "Ceux que la proposition donnerait ; vide une fois répondue, et pour une hausse du point (`shortfall` : ses `shares` s'ajoutent au virement visé).",
             "items": {
@@ -25603,7 +25649,8 @@
           "changes",
           "effective_month",
           "current_transfers",
-          "new_transfers"
+          "new_transfers",
+          "new_shortfalls"
         ],
         "title": "Proposition",
         "type": "object"
@@ -29324,6 +29371,10 @@
             "title": "Account Use",
             "type": "string"
           },
+          "aspsp": {
+            "$ref": "#/components/schemas/BanqueDeLaDemande",
+            "description": "La banque de la demande, celle où la personne est allée : après un refus, « Réessayer » y retourne sans redemander la caisse."
+          },
           "outcome": {
             "description": "`received` : les comptes attendent le choix (`choosing_account`) ; `refused` : l'accord a été refusé ou son code a expiré ; `no_accounts` : aucun compte à proposer (tous déjà branchés).",
             "enum": [
@@ -29339,7 +29390,8 @@
             "enum": [
               "new",
               "renew",
-              "take_over"
+              "take_over",
+              "change_bank"
             ],
             "title": "Purpose",
             "type": "string"
@@ -29354,7 +29406,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le consentement renouvelé ou repris ; nul pour un accord neuf.",
+            "description": "Le consentement renouvelé, repris ou quitté ; nul pour un accord neuf.",
             "title": "Supersedes"
           }
         },
@@ -29362,7 +29414,8 @@
           "outcome",
           "account_use",
           "purpose",
-          "supersedes"
+          "supersedes",
+          "aspsp"
         ],
         "title": "RetourRendu",
         "type": "object"
@@ -35689,6 +35742,11 @@
             ],
             "title": "Received On"
           },
+          "reminded_today": {
+            "description": "Vrai si « Lui rappeler » est déjà parti aujourd'hui (jour de Paris) pour ce virement : un seul rappel par jour, le suivant est refusé (`429 rappel_deja_envoye`). Faux pour une prévision.",
+            "title": "Reminded Today",
+            "type": "boolean"
+          },
           "seat_id": {
             "description": "La place du virement : « le mien » l'envoie à `transfer-attributions`.",
             "format": "uuid",
@@ -35752,7 +35810,8 @@
           "announced_at",
           "announced_source",
           "received",
-          "received_on"
+          "received_on",
+          "reminded_today"
         ],
         "title": "Virement",
         "type": "object"
@@ -42323,7 +42382,7 @@
     },
     "/api/v1/budget/bank-authorizations": {
       "post": {
-        "description": "Ouvre une demande d'accord de 15 minutes et rend l'adresse de la banque (`https`) et ce que l'accès permettra (`disclosure`). `renew` : celui qui a donné l'accès ; `take_over` : le joint seulement, par l'autre membre. `422 banque_inconnue` si la banque n'est pas dans la liste.",
+        "description": "Ouvre une demande d'accord de 15 minutes et rend l'adresse de la banque (`https`) et ce que l'accès permettra (`disclosure`). `renew` et `change_bank` : celui qui a donné l'accès ; `take_over` : le joint seulement, par l'autre membre. `422 banque_inconnue` si la banque n'est pas dans la liste.",
         "operationId": "start_bank_authorization",
         "parameters": [
           {
@@ -60264,7 +60323,7 @@
         ]
       },
       "put": {
-        "description": "Avant la cuisine (menu, courses ou prête) : un à quatre cuisiniers, un membre du foyer (`person_id`) ou un prénom (`name`), et les appareils du catalogue avec leurs places. L'équipage posé remplace le précédent et oublie le plan. `If-Match: \"v<version>\"` porte la version lue ; version périmée : `412`. Reposer l'équipage déjà posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; `422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue.",
+        "description": "Avant la cuisine (menu, courses ou prête) : un à quatre cuisiniers, un membre du foyer (`person_id`) ou un prénom (`name`), et les appareils du catalogue avec leurs places. L'équipage posé remplace le précédent et oublie le plan. `If-Match: \"v<version>\"` porte la version lue ; version périmée : `412`. Reposer l'équipage déjà posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; `422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue ; `422 prenom_deja_la` pour un invité qui porte le prénom d'un autre cuisinier de l'équipage, membre ou invité (sans casse ni accents).",
         "operationId": "set_cooking_crew",
         "parameters": [
           {
@@ -92329,7 +92388,7 @@
     },
     "/api/v1/me/passkeys": {
       "get": {
-        "description": "Les clés de la personne, de la plus ancienne à la plus récente (dix au plus : `next_cursor` est toujours vide). Chaque clé montre son nom, sa création, sa dernière utilisation et si elle se synchronise ; jamais la clé publique, l'identifiant de clé ni l'AAGUID. Fermer toutes les sessions ne retire pas les clés : `last_used_at` dit lesquelles servent encore.",
+        "description": "Les clés de la personne, de la plus ancienne à la plus récente (dix au plus : `next_cursor` est toujours vide). Chaque clé montre son nom, sa création, sa dernière utilisation et si elle se synchronise ; jamais la clé publique, l'identifiant de clé ni l'AAGUID. Fermer toutes les sessions ne retire pas les clés : `last_used_at` dit lesquelles servent encore. `opened_this_session` désigne la clé qui a ouvert cette session : la retirer déconnecte cet appareil.",
         "operationId": "list_my_passkeys",
         "responses": {
           "200": {

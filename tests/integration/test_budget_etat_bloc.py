@@ -185,7 +185,11 @@ def test_sans_banque_et_sans_virement_le_bloc_n_a_pas_encore_de_solde(duo: Foyer
         (LE_3_NOVEMBRE, [(1, "2026-11-02"), (2, "2026-11-02")], "finish", None, None),
         ("2026-11-01 09:00:00+01", [(1, "2026-10-30"), (2, "2026-10-31")], "whole_month", COUVERT, 106300),
         ("2026-11-02 09:00:00+01", [(1, "2026-10-30"), (2, "2026-10-31")], "finish", None, None),
-        (LE_6_NOVEMBRE, [], "finish", None, None),
+        # « Pour finir novembre » revenu, un virement qui manque se dit encore (§ 6).
+        (LE_6_NOVEMBRE, [], "finish", "awaiting_both_transfers", None),
+        (LE_6_NOVEMBRE, [(1, "2026-11-02")], "finish", "missing_other_transfer", None),
+        (LE_6_NOVEMBRE, [(2, "2026-11-02")], "finish", "other_paid_missing_mine", None),
+        (LE_6_NOVEMBRE, [(1, "2026-11-02"), (2, "2026-11-04")], "finish", None, None),
     ],
 )  # fmt: skip
 def test_la_variante_du_debut_du_mois_va_du_1er_au_5_avec_une_banque(
@@ -203,7 +207,17 @@ def test_la_variante_du_debut_du_mois_va_du_1er_au_5_avec_une_banque(
 
 def test_la_variante_du_debut_du_mois_n_existe_pas_sans_banque(duo: Foyers) -> None:
     commence_en_novembre(duo)
-    assert etat(duo, duo.sam, LE_3_NOVEMBRE)["to_finish"]["mode"] == "finish"
+    recoit(duo, 1, "2026-11-02")
+    bloc = etat(duo, duo.sam, LE_3_NOVEMBRE)["to_finish"]
+    assert (bloc["mode"], bloc["note"]) == ("finish", "missing_other_transfer")
+
+
+def test_un_virement_recu_en_partie_manque_encore(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    recoit(duo, 1, "2026-11-02")
+    recoit(duo, 2, "2026-11-03", cents=20000)
+    bloc = etat(duo, duo.sam, LE_6_NOVEMBRE, banque=banque(37930))["to_finish"]
+    assert (bloc["mode"], bloc["note"]) == ("finish", "missing_other_transfer")
 
 
 def test_budget_pose_mais_pas_commence_aucun_montant(duo: Foyers) -> None:

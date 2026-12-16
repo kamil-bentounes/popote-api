@@ -173,6 +173,9 @@ REFUSALS: Final[dict[str, Probleme]] = {
     "cuisinier_hors_du_foyer": Probleme(
         409, "cuisinier_hors_du_foyer", "Une personne cochée n'est plus du foyer : relis l'équipage."
     ),
+    "prenom_deja_la": Probleme(
+        422, "prenom_deja_la", "Ce prénom est déjà là : donne à l'invité un prénom à lui."
+    ),
 }
 
 
@@ -243,7 +246,9 @@ async def get_cooking_crew(
         "posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. "
         "`409 session_etat_incompatible` (avec `state`) une fois "
         "la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; "
-        "`422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue."
+        "`422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors "
+        "catalogue ; `422 prenom_deja_la` pour un invité qui porte le prénom d'un autre cuisinier de "
+        "l'équipage, membre ou invité (sans casse ni accents)."
     ),
     response_model=Crew,
     dependencies=[EN_TETES_CONDITIONNELS],
