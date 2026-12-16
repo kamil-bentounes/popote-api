@@ -688,6 +688,20 @@ def test_la_prevision_de_janvier_porte_le_manque_d_echeance(duo: Foyers) -> None
     ]
 
 
+def test_le_manque_d_echeance_s_arrondit_avec_la_part_du_mois(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    with admin_a(duo, NOVEMBRE_20) as curseur:
+        curseur.execute(REVENU_DE_LEA, ("100000", duo.a))
+    # 1 142,40 € (1 062,40 + 80 de copropriété) selon 2 600 et 1 000 € : 825,07 et 317,33 €, soit 826 et
+    # 318 €. Arrondis chacun, la part et le manque de Léa feraient 296 + 23 = 319 € : un euro de trop.
+    attendus = [(76800, 5800, 82600), (29600, 2200, 31800)]
+    prevu = appelle_a(duo.sam, "2026-12-10 10:00:00+01", PREVUS, JANVIER)
+    assert [(t["share_cents"], t["topup_cents"], t["amount_cents"]) for t in prevu["transfers"]] == attendus
+    prepare(duo, DECEMBRE, LE_29_A_ZERO_HEURE)
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    assert [(t[1], t[2], t[6]) for t in transferts(duo, JANVIER)] == attendus
+
+
 def test_rien_n_est_prevu_avant_le_debut_des_virements_ni_sans_budget(duo: Foyers) -> None:
     assert appelle(duo.sam, PREVUS, DECEMBRE) == {"status": "budget_non_pose"}
     pose_et_accepte(duo)
