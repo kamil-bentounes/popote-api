@@ -9,9 +9,9 @@ from uuid import UUID
 from pydantic import Field, StrictInt, ValidationInfo, field_validator, model_validator
 
 from popote_api.errors import ProblemDetails
-from popote_api.formats import Jour, Montant
+from popote_api.formats import Jour, Mois, Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_etat import Mois, PersonneNommee
+from popote_api.schemas.budget_etat import PersonneNommee
 from popote_api.schemas.budget_regles import Perimetre, RegleRetenue
 
 GenreDEtiquette = Literal[
