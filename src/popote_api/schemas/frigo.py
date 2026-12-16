@@ -155,8 +155,11 @@ class DishPortion(Sortie):
         description="Le membre pour qui la part a été dressée ; nul pour tous."
     )
     grams: float | None = Field(gt=0, description="Nul pour une part achetée sans poids.")
-    kcal: float = Field(ge=0)
-    protein_g: float = Field(ge=0)
+    kcal: float = Field(ge=0, description="0 quand `values_unknown`.")
+    protein_g: float = Field(ge=0, description="0 quand `values_unknown`.")
+    values_unknown: bool = Field(
+        description="La recette n'avait pas de valeurs au dressage de la part : ses zéros ne disent rien."
+    )
     place: Literal["fridge", "freezer"]
     state: Literal["fridge", "freezer", "taken_out", "to_discard"]
     due_on: date

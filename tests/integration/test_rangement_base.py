@@ -82,7 +82,7 @@ def store(
 def portions_of(table: Table, session: UUID) -> list[dict[str, Any]]:
     cursor = table.fabrique.admin.execute(
         "select p.id, p.label, p.location, p.prepared_at, p.frozen_at, p.expires_at, p.source, p.for_user_id,"
-        "       p.recipe_id, p.cycle_id, e.by_user_id as dressed_by"
+        "       p.recipe_id, p.cycle_id, p.values_unknown, e.by_user_id as dressed_by"
         "  from public.portion p join public.portion_event e on e.portion_id = p.id and e.kind = 'dressee'"
         " where p.cook_session_id = %s order by p.location desc, p.created_at",
         (session,),
@@ -161,6 +161,21 @@ class TestStoring:
         assert one(
             table.fabrique, "select stored_by from public.cook_storage where session_id = %s", session
         ) == {"stored_by": lea.person}
+
+    def test_a_container_says_when_its_values_are_unknown(self, table: Table) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        unknown = {**lot(recipe, sam), "kcal": 0, "protein_g": 0, "values_unknown": True}
+        # L'API d'avant la colonne n'envoie pas le champ : ses barquettes gardent des valeurs connues.
+        before = {key: value for key, value in lot(recipe, lea).items() if key != "values_unknown"}
+
+        assert store(table, sam, session, [unknown, before])["status"] == "ok"
+
+        assert {(p["for_user_id"], p["values_unknown"]) for p in portions_of(table, session)} == {
+            (sam.person, True),
+            (lea.person, False),
+        }
 
     def test_a_second_call_gives_back_the_first_containers_whatever_its_key(self, table: Table) -> None:
         sam = table.eater()

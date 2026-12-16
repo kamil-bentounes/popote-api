@@ -380,6 +380,7 @@ def _lots(read: DressingRead, placements: Mapping[tuple[UUID, UUID], Placement])
                     "fat_g": str(nutrients.fat_g),
                     "kcal_margin": _margin(None if values is None else values.kcal, share),
                     "protein_g_margin": _margin(None if values is None else values.protein_g, share),
+                    "values_unknown": container.values is None,
                 }
             )
     return lots
