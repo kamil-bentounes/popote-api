@@ -1195,6 +1195,29 @@
         "title": "Appliance",
         "type": "object"
       },
+      "ApplianceBack": {
+        "properties": {
+          "appliance": {
+            "title": "Appliance",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`already_done` : l'appareil était déjà là ; rien n'a changé.",
+            "enum": [
+              "applied",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "appliance",
+          "outcome"
+        ],
+        "title": "ApplianceBack",
+        "type": "object"
+      },
       "ApplianceChange": {
         "additionalProperties": false,
         "properties": {
@@ -1275,6 +1298,35 @@
           "outcome"
         ],
         "title": "ApplianceDown",
+        "type": "object"
+      },
+      "ApplianceOut": {
+        "properties": {
+          "appliance": {
+            "title": "Appliance",
+            "type": "string"
+          },
+          "out_since": {
+            "description": "L'heure de « Le four est pris ».",
+            "format": "date-time",
+            "title": "Out Since",
+            "type": "string"
+          },
+          "waiting_recipes": {
+            "description": "Les recettes dont une étape à faire l'attend, dans l'ordre du menu : « Sans le four, le poulet attend. » Un plat déjà dans l'appareil n'y est pas.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingRecipe"
+            },
+            "title": "Waiting Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "appliance",
+          "out_since",
+          "waiting_recipes"
+        ],
+        "title": "ApplianceOut",
         "type": "object"
       },
       "ApplianceOutage": {
@@ -6166,6 +6218,14 @@
             "title": "Ahead",
             "type": "array"
           },
+          "appliances_out": {
+            "description": "Les appareils pris en cuisine (« Le four est pris »), le premier pris d'abord, à rendre par `POST …/appliance-returns` ; vide hors de la cuisson et de la pause.",
+            "items": {
+              "$ref": "#/components/schemas/ApplianceOut"
+            },
+            "title": "Appliances Out",
+            "type": "array"
+          },
           "current": {
             "anyOf": [
               {
@@ -6337,6 +6397,7 @@
           "my_cook_id",
           "my_absent_cook_id",
           "hands_free",
+          "appliances_out",
           "current",
           "waiting_for",
           "ahead",
@@ -35892,6 +35953,26 @@
         "title": "VoiceRequest",
         "type": "object"
       },
+      "WaitingRecipe": {
+        "properties": {
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "removable": {
+            "description": "Vrai si aucune de ses étapes n'est commencée : « Je l'enlève » la retire (`DELETE …/recipes/{recipe_id}`) ; sinon, seul le retour de l'appareil la débloque.",
+            "title": "Removable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "removable"
+        ],
+        "title": "WaitingRecipe",
+        "type": "object"
+      },
       "Week": {
         "properties": {
           "bubble": {
@@ -57923,7 +58004,7 @@
     },
     "/api/v1/cooking-sessions/{id}/appliance-outages": {
       "post": {
-        "description": "Rend indisponible un appareil de la session : le plan ne l'utilise plus. Un appareil déjà indisponible rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
+        "description": "Rend indisponible un appareil de la session : le plan ne l'utilise plus, et la cuisine le dit pris (`appliances_out`) jusqu'à son retour (`POST …/appliance-returns`). La session suivante, qui s'ouvre sur les choix de celle-ci, le rallume. Un appareil déjà indisponible rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_appliance_outage",
         "parameters": [
           {
@@ -58214,6 +58295,304 @@
           }
         ],
         "summary": "« Le four est pris »",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/cooking-sessions/{id}/appliance-returns": {
+      "post": {
+        "description": "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau l'utiliser, et se refait. Un appareil déjà là rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
+        "operationId": "post_appliance_return",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "pattern": "^\"((?:[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]|\\\\[\"\\\\]){1,255})\"$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplianceOutage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplianceBack"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "« Le four est libre »",
         "tags": [
           "cuisiner"
         ]
@@ -63339,7 +63718,7 @@
     },
     "/api/v1/cooking-sessions/{id}/kitchen": {
       "get": {
-        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
+        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. `appliances_out` dit à chaque téléphone les appareils pris et ce qui les attend. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
         "operationId": "get_cooking_kitchen",
         "parameters": [
           {
