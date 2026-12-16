@@ -3,14 +3,16 @@
 Ce que la personne n'a pas changé garde ce que le serveur en savait ; ce qu'elle a changé devient sa parole.
 """
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 
-from popote_api.api.recipe_drafts import apply_edit
+from popote_api.api.recipe_drafts import apply_edit, with_written_steps_read
 from popote_api.domain.recipes.durations import ScaleRule, StepNature, TimeOrigin
 from popote_api.domain.recipes.plausibility import CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader
 from popote_api.schemas.recipe_drafts import (
     DraftContent,
     DraftEdit,
@@ -131,3 +133,73 @@ def test_a_new_step_has_its_duration_said_or_none() -> None:
         False,
     )
     assert untimed.time_origin is None
+
+
+READER = StepReader(
+    durations=[
+        DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+        DurationRow("laisser reposer", None, Decimal(30), StepNature.ALONE, scales_with_weight=False),
+    ],
+    aliases={},
+    non_actions=[],
+)
+
+
+def _written(step: StepEdit) -> StoredStep:
+    return with_written_steps_read(READ, apply_edit(READ, _edit(step=step)), READER).steps[0]
+
+
+def test_a_step_written_by_hand_says_its_duration_like_a_read_one() -> None:
+    """« Cuire 20 minutes au four » dit sa durée : elle n'est plus demandée (verif-monde-recettes, 16/12)."""
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+    rested = _written(_step(id=uuid4(), text="Laisser reposer 30 minutes.", **bare))
+    baked = _written(_step(id=uuid4(), text="Cuire 20 minutes au four à 180 °C.", **bare))
+
+    assert (rested.minutes, rested.time_origin, rested.nature) == (30, TimeOrigin.WRITTEN, StepNature.ALONE)
+    assert (baked.minutes, baked.time_origin, baked.appliance_type, baked.temperature_c) == (
+        20,
+        TimeOrigin.WRITTEN,
+        "four",
+        180,
+    )
+
+
+def test_what_the_person_says_of_a_rewritten_step_wins_over_its_text() -> None:
+    step = _written(_step(text="Laisser reposer 30 minutes.", minutes=25, nature="hands"))
+
+    assert (step.minutes, step.time_origin, step.nature) == (25, TimeOrigin.SAID, StepNature.HANDS)
+
+
+def test_a_rewritten_step_given_back_as_it_was_read_follows_its_new_text() -> None:
+    step = _written(_step(text="Laisser reposer 10 minutes."))
+
+    assert (step.minutes, step.time_origin, step.nature, step.scale_rule, step.cooks, step.verified) == (
+        10,
+        TimeOrigin.WRITTEN,
+        StepNature.ALONE,
+        None,
+        None,
+        False,
+    )
+
+
+def test_a_step_whose_text_is_unchanged_is_not_read_again() -> None:
+    step = _written(_step(minutes=None))
+
+    assert (step.minutes, step.time_origin) == (None, None)
+
+
+def test_a_said_duration_gives_way_to_a_written_one_but_not_to_an_estimate() -> None:
+    said = READ.model_copy(update={"steps": [READ_STEP.model_copy(update={"time_origin": TimeOrigin.SAID})]})
+
+    def rewritten(text: str) -> StoredStep:
+        return with_written_steps_read(said, apply_edit(said, _edit(step=_step(text=text))), READER).steps[0]
+
+    assert (rewritten("Cuire les pâtes.").minutes, rewritten("Cuire les pâtes.").time_origin) == (
+        30,
+        TimeOrigin.SAID,
+    )
+    assert (rewritten("Cuire 8 minutes.").minutes, rewritten("Cuire 8 minutes.").time_origin) == (
+        8,
+        TimeOrigin.WRITTEN,
+    )

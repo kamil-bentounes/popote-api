@@ -200,7 +200,11 @@ class MenuProposal(Sortie):
     menu: list[MenuItem] = Field(description="Rangées par `recipe_id`.")
     summary: MenuSummary
     reduced_to: int | None = Field(
-        description="Les parts du menu quand la cible ne se fait pas (« Je m'arrête à 30 ») ; nul sinon."
+        description=(
+            "Les parts du menu quand Popote ne fait pas la cible (« Je m'arrête à 30 ») ; nul sinon, et "
+            "toujours après « Changer », « moins » ou « plus » : les parts sont celles qu'a voulues la "
+            "personne."
+        )
     )
     all_freeze: bool = Field(description="« Tout se congèle » : chaque recette se congèle, sans doute aucun.")
     allergy_notice: Literal["unknown"] | None = Field(
