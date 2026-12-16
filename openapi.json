@@ -60234,7 +60234,7 @@
         ]
       },
       "put": {
-        "description": "Avant la cuisine (menu, courses ou prête) : un à quatre cuisiniers, un membre du foyer (`person_id`) ou un prénom (`name`), et les appareils du catalogue avec leurs places. L'équipage posé remplace le précédent et oublie le plan. `If-Match: \"v<version>\"` porte la version lue ; version périmée : `412`. Reposer l'équipage déjà posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; `422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue.",
+        "description": "Avant la cuisine (menu, courses ou prête) : un à quatre cuisiniers, un membre du foyer (`person_id`) ou un prénom (`name`), et les appareils du catalogue avec leurs places. L'équipage posé remplace le précédent et oublie le plan. `If-Match: \"v<version>\"` porte la version lue ; version périmée : `412`. Reposer l'équipage déjà posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; `422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue ; `422 prenom_deja_la` pour un invité qui porte le prénom d'un autre cuisinier de l'équipage, membre ou invité (sans casse ni accents).",
         "operationId": "set_cooking_crew",
         "parameters": [
           {
