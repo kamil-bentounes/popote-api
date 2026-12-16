@@ -217,13 +217,21 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 200,
+                    "volume": False,
                 },
-                {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 5, "after": 2},
+                {
+                    "food_id": str(onion),
+                    "label": "Au placard",
+                    "measure": "count",
+                    "before": 5,
+                    "after": 2,
+                    "volume": False,
+                },
             ],
             "uncountable": 2,
         }
 
-    async def test_a_liquid_the_list_stored_in_centilitres_is_counted_in_grams(
+    async def test_a_liquid_the_list_stored_in_centilitres_is_counted_in_millilitres(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:
         sam = table.eater()
@@ -241,6 +249,7 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 600,
+                    "volume": True,
                 }
             ],
             "uncountable": 0,
@@ -265,10 +274,55 @@ class TestThePreview:
         pantry = (await preview(application, sam, session)).json()["pantry"]
 
         assert sorted(pantry["items"], key=lambda item: item["food_id"] == str(garlic)) == [
-            {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 3, "after": 2},
-            {"food_id": str(garlic), "label": "Au placard", "measure": "count", "before": 3, "after": 0},
+            {
+                "food_id": str(onion),
+                "label": "Au placard",
+                "measure": "count",
+                "before": 3,
+                "after": 2,
+                "volume": False,
+            },
+            {
+                "food_id": str(garlic),
+                "label": "Au placard",
+                "measure": "count",
+                "before": 3,
+                "after": 0,
+                "volume": False,
+            },
         ]
         assert pantry["uncountable"] == 0
+
+    @pytest.mark.parametrize("grams", [412, 768])
+    async def test_a_volume_the_recipe_writes_is_what_the_pantry_loses(
+        self, application: httpx.AsyncClient, table: Table, grams: int
+    ) -> None:
+        """« 40 cl de lait de coco », pesés par la densité de l'aliment : 80 cl au placard en laissent 40,
+        sans fraction fantôme ni liquide plus dense effacé (défaut du banc, 395)."""
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Curry", household=table.household, servings=4)
+        coconut_milk = table.kitchen.food("lait de coco")
+        table.kitchen.ingredient(
+            recipe, 1, "40 cl de lait de coco", food=coconut_milk, quantity=40, unit="cl", grams=grams
+        )
+        session = table.to_store(recipe)
+        shelf(table, coconut_milk, "80", "cl")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry["items"] == [
+            {
+                "food_id": str(coconut_milk),
+                "label": "Au placard",
+                "measure": "mass",
+                "before": 800,
+                "after": 400,
+                "volume": True,
+            }
+        ]
+        assert response.status_code == 200, response.text
+        assert held(table, coconut_milk) == 40
 
     @pytest.mark.parametrize("days", [-4, 1])
     async def test_the_cooking_day_is_one_of_the_last_four(
