@@ -511,6 +511,15 @@ def test_les_parts_gardent_leur_origine() -> None:
     assert (unknown.servings, unknown.servings_origin) == (None, ServingsOrigin.ASSUMED)
 
 
+def test_une_duree_ecrite_par_crepe_compte_les_parts() -> None:
+    reading = read_recipe(
+        _written(servings=15, steps=("Cuire 2 minutes par crêpe.",)), FOODS, STEPS, NOTHING_LEARNED
+    )
+
+    assert not isinstance(reading, Failure)
+    assert (reading.steps[0].minutes, reading.steps[0].time_origin) == (30, TimeOrigin.WRITTEN)
+
+
 def test_une_etape_ecrite_garde_sa_duree_et_l_estimee_est_marquee() -> None:
     reading = read_recipe(
         _written(steps=("Enfourner 35 minutes à 180 °C.", "Mélanger la farine.")),

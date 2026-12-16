@@ -484,14 +484,16 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     before = {step.id: step for step in read.steps}
     written = _written_steps(read, content)
     steps = [
-        _read_by_hand(before.get(step.id), step, reader) if step.id in written else step
+        _read_by_hand(before.get(step.id), step, reader, content.servings) if step.id in written else step
         for step in content.steps
     ]
     return content.model_copy(update={"steps": steps})
 
 
-def _read_by_hand(before: StoredStep | None, step: StoredStep, reader: StepReader) -> StoredStep:
-    if (read := read_step(step.text, reader)) is None:
+def _read_by_hand(
+    before: StoredStep | None, step: StoredStep, reader: StepReader, servings: int | None
+) -> StoredStep:
+    if (read := read_step(step.text, reader, servings)) is None:
         return step
     text = stored_step(read, step.id)
     taken = {

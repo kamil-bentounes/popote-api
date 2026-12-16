@@ -164,6 +164,14 @@ def test_a_step_written_by_hand_says_its_duration_like_a_read_one() -> None:
     )
 
 
+def test_a_duration_written_per_crepe_counts_the_draft_servings() -> None:
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+
+    step = _written(_step(id=uuid4(), text="Cuire 2 minutes par crêpe.", **bare))
+
+    assert (step.minutes, step.time_origin) == (8, TimeOrigin.WRITTEN)
+
+
 def test_what_the_person_says_of_a_rewritten_step_wins_over_its_text() -> None:
     step = _written(_step(text="Laisser reposer 30 minutes.", minutes=25, nature="hands"))
 
