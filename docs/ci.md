@@ -10,7 +10,7 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 |---|---|---|
 | `python` : ruff, mypy, tests unitaires (`-n auto`, puis ceux marqués `serie`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
-| `base` : réussi quand ses trois parts ont réussi, chacune sur sa pile Supabase : Vitest, et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
+| `base` : réussi quand ses parts ont réussi, chacune sur sa pile Supabase : Vitest (arrêtée dès son début sur une demande qui ne change que du Python, `scripts/joue_vitest.py`), et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
 | `analyse` (CodeQL : actions, JavaScript et TypeScript, Python ; aussi chaque lundi) | non | oui |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
@@ -144,9 +144,11 @@ dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes apr�
 
 ## Ce qui n'a pas été fait, et pourquoi
 
-- **Filtres de chemins** (docs seules → pas de tests) : 2 demandes sur les 58 dernières fusionnées ; des
-  tests lisent `docs/` (`aide.test.ts`, `test_moi`, ruptures admises) ; un workflow filtré ne rapporte pas ses
-  contrôles requis, et la demande ne se fusionne plus.
+- **Filtres de chemins** sur le workflow (docs seules → pas de tests) : des tests lisent `docs/` (`aide.test.ts`,
+  `allergenes-regles.test.ts`, `test_moi`, ruptures admises), et un workflow filtré ne rapporte pas ses contrôles
+  requis : la demande ne se fusionne plus. La sélection se fait par part, dans `base` (ci-dessus).
+- **Sauter les parts pytest** : sur les 150 dernières demandes fusionnées, aucune ne laissait intactes toutes
+  leurs entrées (code, migrations, `docs/`, référentiels).
 - **Regrouper les petits jobs** (`contrat`, `image`, `semgrep`, `secrets`, `workflows`, `dependances`) en
   un seul : six places de moins par run complet, mais les noms des contrôles requis changent ; c'est un
   réglage de la protection, à décider par Kamil.

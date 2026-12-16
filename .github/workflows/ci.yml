@@ -133,50 +133,18 @@ jobs:
           fi
           git show "$MAIN_COMPARE:$fichier" > "$RUNNER_TEMP/llm-config-main.yaml"
           uv run python scripts/version_des_modeles.py --base "$RUNNER_TEMP/llm-config-main.yaml" --revision "$fichier"
-  selection:
-    # Les parts de `base` que cette poussée fait jouer : sur une demande de fusion, `vitest` est sautée quand elle
-    # ne change que du Python ; sur main et sur une demande de train, tout joue (scripts/parts_de_base.py).
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      parts: ${{ steps.parts.outputs.parts }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Sur une demande de fusion, le commit vérifié est sa fusion avec main : son premier parent est main.
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Choisir les parts
-        id: parts
-        env:
-          # Passé par l'environnement, jamais interpolé dans le script.
-          TITRE: ${{ github.event.pull_request.title }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # Sans détection des renommages : un fichier déplacé compte par son ancien chemin et par le nouveau.
-            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changes"
-          else
-            : > "$RUNNER_TEMP/changes"
-          fi
-          parts=$(python3 -I scripts/parts_de_base.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" < "$RUNNER_TEMP/changes")
-          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
   base-part:
     # Each part has its own Supabase stack: vitest sets the clock of its whole database
     # (tests/db/helpers/horloge.ts), so it cannot share one with pytest (docs/ci.md).
     name: base, part ${{ matrix.part }}
     # Pas de `needs: python` : un job qui attend un autre n'entre dans la file qu'à sa fin, et la file dure plus
-    # que `python`. Les contrôles rapides ont déjà joué sur le brouillon. `selection` dure quelques secondes.
-    needs: [selection]
+    # que `python`. Les contrôles rapides ont déjà joué sur le brouillon.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.selection.outputs.parts) }}
+        part: [vitest, pytest 1, pytest 2]
     timeout-minutes: 30
     env:
       # public.ecr.aws limite les tirages anonymes depuis les runners partagés (toomanyrequests).
@@ -189,13 +157,36 @@ jobs:
           # Toute l'histoire pour vitest : le manuel d'aide vérifie les commits qu'il cite (verifie_sur).
           fetch-depth: ${{ matrix.part != 'vitest' && 1 || 0 }}
           persist-credentials: false
+      # Sur une demande de fusion qui ne change que du Python, la part vitest s'arrête ici, réussie ; sur main et sur une
+      # demande de train, elle joue toujours (scripts/joue_vitest.py). Une étape plutôt qu'un job de sélection : les
+      # parts qui en dépendraient n'entreraient dans la file qu'à sa fin, et attendraient deux fois leur place.
+      - name: Choisir
+        id: choix
+        if: ${{ matrix.part == 'vitest' }}
+        env:
+          # Passé par l'environnement, jamais interpolé dans le script.
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # Le commit vérifié est la fusion de la demande avec main : son premier parent est main. Sans détection
+            # des renommages, un fichier déplacé compte par son ancien chemin et par le nouveau.
+            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changes"
+          else
+            : > "$RUNNER_TEMP/changes"
+          fi
+          python3 -I scripts/joue_vitest.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" < "$RUNNER_TEMP/changes" \
+            | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: ${{ steps.choix.outputs.joue != 'false' }}
       # Seul vitest appelle des fonctions Edge : les parts pytest n'ont pas d'edge-runtime.
       - name: Démarrer la pile Supabase (3 essais)
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         env:
           SANS: studio,imgproxy,logflare,vector,supavisor${{ matrix.part != 'vitest' && ',edge-runtime' || '' }}
         run: |
@@ -211,6 +202,7 @@ jobs:
       # Une base de test n'a pas à survivre à une panne de la machine : sans fsync ni attente du journal, chaque
       # écriture coûte moins. Ce que voit une requête n'en dépend pas (docs/ci.md).
       - name: Base sans durabilité
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         run: |
           set -euo pipefail
           base=$(docker ps --format '{{.Names}}' --filter name=^supabase_db_)
@@ -222,11 +214,12 @@ jobs:
       # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql : un
       # `db reset` ne ferait que redémarrer la pile.
       - name: Écrire le .env et semer les référentiels
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         run: |
           bash ops/env-local.sh
           npm run seed
       - name: Servir les fonctions Edge
-        if: ${{ matrix.part == 'vitest' }}
+        if: ${{ matrix.part == 'vitest' && steps.choix.outputs.joue == 'true' }}
         run: |
           nohup npx supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
           for _ in $(seq 1 60); do
@@ -242,7 +235,7 @@ jobs:
           echo "les fonctions ne répondent pas (dernier code : $code)"
           exit 1
       - name: Tests de la base (vitest)
-        if: ${{ matrix.part == 'vitest' }}
+        if: ${{ matrix.part == 'vitest' && steps.choix.outputs.joue == 'true' }}
         run: npx vitest run
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: ${{ matrix.part != 'vitest' }}
