@@ -246,15 +246,23 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     )
 
 
+def measured(quantity: Decimal | None, unit: str | None) -> tuple[float | None, str | None]:
+    """Une quantité lue et son unité dans les bornes du brouillon ; hors bornes, ni l'une ni l'autre : elle
+    sera demandée."""
+    if quantity is None or not 0 < quantity <= QUANTITY_MAX:
+        return None, None
+    return float(quantity), unit
+
+
 def stored_ingredient(line: ReadLine, line_id: UUID) -> StoredIngredient:
     """La ligne lue dans les bornes du brouillon : une quantité hors bornes sera demandée."""
-    measured = line.quantity is not None and 0 < line.quantity <= QUANTITY_MAX
+    quantity, unit = measured(line.quantity, line.unit)
     candidates = () if line.recognition is None else line.recognition.candidates
     return StoredIngredient(
         id=line_id,
         text=line.text,
-        quantity=float(line.quantity) if measured and line.quantity is not None else None,
-        unit=line.unit if measured else None,
+        quantity=quantity,
+        unit=unit,
         name=line.name if line.name is not None and len(line.name) <= NAME_MAX else None,
         food_id=candidates[0].food_id if candidates else None,
         confidence=float(candidates[0].confidence) if candidates else 1.0,
