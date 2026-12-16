@@ -1774,6 +1774,11 @@ def _budget_charge_retiree(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _budget_charge_deplacee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["id"] != str(monde.charge)
+
+
 def _budget_charge_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une charge désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
@@ -3257,6 +3262,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/charges/{monde.charge}",
         _budget_charge_retiree,
         _budget_charge_introuvable,
+        entetes=_version_de_la_charge,
+    ),
+    ("POST", "/api/v1/budget/charges/{id}/moves"): Cas(
+        lambda monde: f"/api/v1/budget/charges/{monde.charge}/moves",
+        _budget_charge_deplacee,
+        _budget_charge_introuvable,
+        _une_charge,
+        avec_cle_d_idempotence=True,
         entetes=_version_de_la_charge,
     ),
     ("GET", "/api/v1/me/data-retention"): Cas(

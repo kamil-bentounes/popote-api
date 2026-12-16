@@ -6,8 +6,10 @@ Les fonctions SQL sont éprouvées par `test_budget_mise_en_place_*.py` : ici, l
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from _budget_foyers import comme
@@ -71,6 +73,12 @@ async def test_la_premiere_lecture_pose_le_brouillon_et_les_deux_places(monde: M
     assert all(p["linked"] for p in corps["places"])
     assert corps["charges"] == []
     assert corps["totals"]["shared"] == {"amount_cents": 0, "currency": "EUR"}
+
+
+async def test_le_brouillon_dit_le_mois_courant_du_foyer(monde: Monde) -> None:
+    # La prochaine échéance d'une charge se choisit à partir de ce mois-ci, jamais de l'horloge de l'appareil.
+    corps = (await monde.sam.lit(SETUP)).json()
+    assert corps["month"] == datetime.now(ZoneInfo("Europe/Paris")).strftime("%Y-%m")
 
 
 async def test_lea_lit_ce_que_sam_a_pose_et_un_autre_foyer_n_en_voit_rien(monde: Monde) -> None:
@@ -608,6 +616,127 @@ async def test_retirer_une_charge_exige_sa_version(monde: Monde) -> None:
     assert perimee.headers["etag"] == '"v1"'
     assert (await monde.sam.ecrit("DELETE", chemin, **{"If-Match": '"v1"'})).status_code == 204
     assert (await monde.sam.ecrit("DELETE", chemin, **{"If-Match": '"v1"'})).status_code == 404
+
+
+# ── Une charge qui change de mains ───────────────────────────────────────────────────────────────
+
+
+def deplacement(id: str) -> str:
+    return f"{CHARGES}/{id}/moves"
+
+
+def essence(place: str, centimes: int = 6500) -> dict[str, Any]:
+    return charge(
+        scope="seat",
+        owner_seat_id=place,
+        label="Essence",
+        code="fuel",
+        theme=3,
+        nature="post",
+        amount={"amount_cents": centimes, "currency": "EUR"},
+    )
+
+
+async def ids_des_charges(acteur: Acteur) -> list[str]:
+    return [c["id"] for c in (await acteur.lit(CHARGES)).json()["items"]]
+
+
+async def test_changer_une_charge_de_mains_pose_la_neuve_et_retire_l_ancienne(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.sam.sa_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    neuve = essence(lea)
+    reponse = await monde.lea.ecrit("POST", deplacement(ancienne["id"]), neuve, **{"If-Match": '"v1"'})
+    assert reponse.status_code == 201
+    assert reponse.headers["location"] == f"/api/v1/budget/charges/{neuve['id']}"
+    assert reponse.headers["etag"] == '"v1"'
+    corps = reponse.json()
+    assert (corps["id"], corps["owner_seat_id"], corps["outcome"]) == (neuve["id"], lea, "created")
+    assert await ids_des_charges(monde.sam) == [neuve["id"]]
+
+
+async def test_une_ancienne_charge_perimee_refuse_le_deplacement_sans_rien_poser(monde: Monde) -> None:
+    # Le défaut : la neuve posée, l'ancienne restée ; la charge comptait deux fois au rechargement.
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.sam.sa_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    chemin = f"{CHARGES}/{ancienne['id']}"
+    plein = {"amount": {"amount_cents": 7000, "currency": "EUR"}}
+    assert (await monde.sam.ecrit("PATCH", chemin, plein, **{"If-Match": '"v1"'})).status_code == 200
+    neuve = essence(lea)
+    reponse = await monde.lea.ecrit("POST", deplacement(ancienne["id"]), neuve, **{"If-Match": '"v1"'})
+    assert reponse.status_code == 412
+    assert reponse.headers["etag"] == '"v2"'
+    assert reponse.json()["current"]["id"] == ancienne["id"]
+    assert await ids_des_charges(monde.sam) == [ancienne["id"]]
+
+
+async def test_une_charge_disparue_ne_se_deplace_pas_et_la_neuve_n_est_pas_posee(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.sam.sa_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    retiree = await monde.sam.ecrit("DELETE", f"{CHARGES}/{ancienne['id']}", **{"If-Match": '"v1"'})
+    assert retiree.status_code == 204
+    reponse = await monde.lea.ecrit("POST", deplacement(ancienne["id"]), essence(lea), **{"If-Match": '"v1"'})
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "charge_introuvable"
+    assert await ids_des_charges(monde.sam) == []
+
+
+async def test_deplacer_sur_une_charge_d_un_autre_montant_ne_retire_rien(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.lea.ma_place())
+    celle_de_lea = (await monde.lea.pose(essence(lea, 9000))).json()
+    celle_de_sam = (await monde.sam.pose(essence(sam))).json()
+    reponse = await monde.sam.ecrit(
+        "POST", deplacement(celle_de_sam["id"]), essence(lea), **{"If-Match": '"v1"'}
+    )
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "charge_existe"
+    assert await ids_des_charges(monde.sam) == [celle_de_lea["id"], celle_de_sam["id"]]
+
+
+async def test_deplacer_sur_la_meme_charge_de_l_autre_n_en_garde_qu_une(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.lea.ma_place())
+    celle_de_lea = (await monde.lea.pose(essence(lea))).json()
+    celle_de_sam = (await monde.sam.pose(essence(sam))).json()
+    reponse = await monde.sam.ecrit(
+        "POST", deplacement(celle_de_sam["id"]), essence(lea), **{"If-Match": '"v1"'}
+    )
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["outcome"]) == (celle_de_lea["id"], "already_exists")
+    assert await ids_des_charges(monde.sam) == [celle_de_lea["id"]]
+
+
+async def test_une_charge_ne_se_deplace_pas_sur_elle_meme(monde: Monde) -> None:
+    sam = str(await monde.sam.ma_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    meme_id = essence(sam) | {"id": ancienne["id"]}
+    meme_identite = essence(sam)
+    for corps in (meme_id, meme_identite):
+        reponse = await monde.sam.ecrit("POST", deplacement(ancienne["id"]), corps, **{"If-Match": '"v1"'})
+        assert reponse.status_code == 422
+        assert reponse.json()["code"] == "deplacement_sur_elle_meme"
+    assert await ids_des_charges(monde.sam) == [ancienne["id"]]
+
+
+async def test_rejouer_un_deplacement_avec_sa_cle_n_a_qu_un_effet(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.sam.sa_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    neuve = essence(lea)
+    envois = [
+        await monde.sam.ecrit(
+            "POST", deplacement(ancienne["id"]), neuve, cle="deux-appuis", **{"If-Match": '"v1"'}
+        )
+        for _ in range(2)
+    ]
+    assert [e.status_code for e in envois] == [201, 201]
+    assert envois[1].json() == envois[0].json()
+    assert await ids_des_charges(monde.sam) == [neuve["id"]]
+
+
+async def test_un_deplacement_exige_la_version_de_l_ancienne(monde: Monde) -> None:
+    sam, lea = str(await monde.sam.ma_place()), str(await monde.sam.sa_place())
+    ancienne = (await monde.sam.pose(essence(sam))).json()
+    reponse = await monde.sam.ecrit("POST", deplacement(ancienne["id"]), essence(lea))
+    assert reponse.status_code == 428
+    assert await ids_des_charges(monde.sam) == [ancienne["id"]]
 
 
 async def test_la_charge_d_un_autre_foyer_est_introuvable(monde: Monde) -> None:

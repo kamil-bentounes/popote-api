@@ -68,7 +68,8 @@ const MARQUE = String.raw`(?:cookeo|thermomix|companion|monsieur cuisine|air ?fr
 const FIN_RECETTE = new RegExp(`${SEPARATEUR}${CORPS}\\brecettes?\\b${CORPS}$`, 'i')
 const PARENTHESE_RECETTE = /\s*\([^()]*\brecettes?\b[^()]*\)\s*$/i
 const FIN_MARQUE = new RegExp(`${SEPARATEUR}${MARQUE}\\s*$`, 'i')
-const DEBUT_RECETTE = /^recettes?\s*(?::\s*|de\s+(?:la\s+|l['’]\s*)?|du\s+|des\s+|d['’]\s*)/i
+/** « Recette de… », et ce que la réclame met devant : « La meilleure recette de… », « Ma recette du… ». */
+const DEBUT_RECETTE = /^(?:(?:la|ma|notre|une|les|mes|nos)\s+(?:(?:meilleures?|vraies?|véritables?|bonnes?)\s+)?)?recettes?\s*(?::\s*|de\s+(?:la\s+|l['’]\s*)?|du\s+|des\s+|d['’]\s*)/i
 
 /** Garde-fou des boucles « jusqu'à ce que ça ne bouge plus » : chaque passe retire au
     moins un caractère, donc ça finit ; le plafond n'est là que pour ne jamais tourner
@@ -93,7 +94,7 @@ function nettoyeUnePasse(t: string): string {
  * Dans l'ordre : les entités ; une fin introduite par un séparateur et qui
  * contient « recette » (« : la meilleure recette », « - Recette Ptitchef ») ; une
  * parenthèse finale qui en contient ; une marque seule en fin (« - Cookeo ») ;
- * « Recette de… » en tête ; l'accent que le clavier a perdu (« a l' » → « à l' ») ;
+ * « Recette de… » en tête, ou « La meilleure recette de… » ; l'accent que le clavier a perdu (« a l' » → « à l' ») ;
  * la majuscule.
  *
  * Ces étapes se rejouent jusqu'à ce que le titre ne bouge plus : « Lasagnes |

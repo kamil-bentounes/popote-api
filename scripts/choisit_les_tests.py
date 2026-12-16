@@ -3,9 +3,9 @@
 Un envoi sur `main`, l'exécution de la nuit, une demande de train et une demande qui change un fichier
 que lisent tous les tests (`FULL_SUITE_CHANGES`) jouent toute la suite. Une autre demande joue, dans la
 première part de la suite seulement, les fichiers de tests qu'elle change, ceux qui importent un fichier
-changé (directement ou par une aide de test), puis les plus liés à ses autres changements jusqu'à un
-quart de la suite. Un test est lié à un fichier changé par les mots de leurs chemins et par les commits
-de `main` qui les ont changés ensemble, un petit commit comptant plus qu'un gros.
+changé ou le nomment dans une chaîne (directement ou par une aide de test), puis les plus liés à ses
+autres changements jusqu'à un quart de la suite. Un test est lié à un fichier changé par les mots de leurs
+chemins et par les commits de `main` qui les ont changés ensemble, un petit commit comptant plus qu'un gros.
 
 La CI le lance avec le Python du runner, sans dépendance, sur le commit vérifié (pour une demande, sa
 fusion avec main). Il écrit `joue=true|false` et `suite=complete|ciblee`, les lignes que l'étape ajoute
@@ -46,7 +46,6 @@ FULL_SUITE_CHANGES = (
     "seed/*",
     "scripts/seed.mjs",
     "ops/env-local.sh",
-    "openapi.json",
     "src/popote_api/config.py",
     "src/popote_api/ia/llm-config.yaml",
 )
@@ -159,6 +158,16 @@ def importers(changed: Iterable[str], sources: Mapping[str, str]) -> set[str]:
     return found
 
 
+def readers(changed: Iterable[str], sources: Mapping[str, str]) -> set[str]:
+    """The files of `sources` that name a changed file in a string, as `ROOT / "openapi.json"` does."""
+    names = {PurePosixPath(path).name for path in changed}
+    if not names:
+        return set()
+    alternatives = "|".join(map(re.escape, sorted(names)))
+    named = re.compile(r"""["'](?:[^"'\n]*/)?(?:""" + alternatives + r""")["']""")
+    return {path for path, text in sources.items() if named.search(text)}
+
+
 def _words(path: str) -> frozenset[str]:
     # A stem of six letters: `avances` and `avance`, `reglages` and `regles` meet.
     return frozenset(
@@ -196,7 +205,7 @@ def choose(
     changed: Sequence[str],
     history: Iterable[frozenset[str]],
     tracked: Iterable[str],
-    importing: frozenset[str],
+    dependents: frozenset[str],
 ) -> Choice:
     tests = sorted(path for path in tracked if suite.holds(path))
     if full_suite_reason(event, title, changed) is not None:
@@ -205,7 +214,7 @@ def choose(
     if part > 1:
         return Choice(plays=False, full=False, paths=())
     read = [path for path in changed if suite.reads(path)]
-    required = set(read) | importing
+    required = set(read) | dependents
     others = [test for test in tests if test not in required]
     required_tests = [test for test in tests if test in required]
     room = max(0, len(tests) // SELECTION_SHARE - len(required_tests))
@@ -250,7 +259,7 @@ def main() -> int:
         parser.error(f"la suite {arguments.suite} a {suite.parts} part(s)")
     changed: list[str] = []
     history: list[frozenset[str]] = []
-    importing: set[str] = set()
+    dependents: set[str] = set()
     tracked = _lines(_git("ls-files"))
     if _full_suite_whatever_changes(arguments.event, arguments.title) is None:
         # The commit checked for a pull request is its merge with main: its first parent is main. Without
@@ -259,9 +268,9 @@ def main() -> int:
         if full_suite_reason(arguments.event, arguments.title, changed) is None:
             history = _main_history()
             sources = [path for path in tracked if any(fnmatchcase(path, pattern) for pattern in SOURCES)]
-            importing = importers(
-                changed, {path: Path(path).read_text(encoding="utf-8", errors="replace") for path in sources}
-            )
+            texts = {path: Path(path).read_text(encoding="utf-8", errors="replace") for path in sources}
+            reading = readers(changed, texts)
+            dependents = reading | importers([*changed, *reading], texts)
     choice = choose(
         suite,
         part=arguments.part,
@@ -270,7 +279,7 @@ def main() -> int:
         changed=changed,
         history=history,
         tracked=tracked,
-        importing=frozenset(importing),
+        dependents=frozenset(dependents),
     )
     arguments.list.write_text("".join(f"{path}\n" for path in choice.paths))
     print(f"joue={'true' if choice.plays else 'false'}")

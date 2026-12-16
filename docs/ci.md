@@ -188,14 +188,18 @@ de `tests/`, en deux moitiés ; `vitest` : les dossiers de `vitest.config.ts`). 
 une demande qui change ce que lisent tous les tests (`FULL_SUITE_CHANGES`) : `.github/`, le choix lui-même, les
 réglages (`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `deno.lock`, `vitest.config.ts`, les
 `conftest.py`, `supabase/config.toml`, `src/popote_api/config.py`, `llm-config.yaml`, `ops/env-local.sh`), les
-migrations, les référentiels (`seed/`, `scripts/seed.mjs`) et le contrat (`openapi.json`). Rien n'entre donc dans
-`main` sans que le train qui l'y porte ait tout joué.
+migrations et les référentiels (`seed/`, `scripts/seed.mjs`). Rien n'entre donc dans `main` sans que le
+train qui l'y porte ait tout joué. Le contrat (`openapi.json`) n'en est plus depuis le 16/12 (décision de
+Kamil) : le job `contrat` le régénère et le compare à `main` en entier, et les tests qui le lisent jouent
+(ci-dessous).
 
 **Sinon, la première part joue** :
 - les fichiers de tests que la demande change ;
 - ceux qui importent un fichier changé, directement ou par une aide (`import _client`, `from './helpers/db'`,
   `import('../src/ingere.ts')`), même au-delà du plafond : une aide commune à toute la suite la fait presque
   toute jouer ;
+- ceux qui nomment un fichier changé dans une chaîne (`ROOT / "openapi.json"`, `'../../openapi.json'`), et
+  ceux qui importent ces lecteurs : 11 tests lisent le contrat, dont `test_ruptures_admises.py` ;
 - puis, jusqu'à un quart de la suite, les plus liés aux autres changements : les mots communs de leurs chemins
   (six lettres, ceux d'un quart des tests ou plus ignorés) et les commits des 300 derniers de `main` qui les ont
   changés ensemble, chacun pesant l'inverse de sa taille.
@@ -209,6 +213,23 @@ en font l'essentiel). Pour les 93 autres, la part des tests changés par la dema
 de ses seuls autres fichiers : 0,94 en unitaire (60 demandes), 0,86 en intégration (31), 1,00 en Vitest (4). Le
 choix joue en moyenne 43 fichiers unitaires sur 290, 54 d'intégration sur 337 et 18 de Vitest sur 185 ; 38 de ces
 demandes ne jouent aucun test Vitest. Un test oublié par le choix tombe au plus tard dans le train.
+
+**Mesure** (`mesure-ci.py` et durées des jobs, 16/12) : avant, la médiane des runs complets de `main` ; après, la
+demande d'essai #1469 (un commentaire dans `budget_avances.py`), en brouillon puis prête. Elle a joué 11 fichiers
+unitaires (368 tests en 14 s) et 75 d'intégration dans la première part ; la seconde part et Vitest se sont
+arrêtés après « Choisir ».
+
+| Minutes-jobs | Avant | Après, brouillon | Après, prête |
+|---|---|---|---|
+| `python` | 9,8 | 1,2 | 1,4 |
+| `base, part pytest 1` | 11,7 | sauté | 11,3 |
+| `base, part pytest 2` | 21,0 | sauté | 0,3 |
+| `base, part vitest` | 9,8 | sauté | 0,2 |
+| les autres | 4,2 | 0,3 | 3,3 |
+| run | **56,5** | **1,5** | **16,5** |
+
+Avant, un brouillon coûtait 10,1 minutes-jobs (`python` et `secrets`). Un train, `main` et la nuit jouent toujours
+la suite complète : 56,5 minutes-jobs, comme avant.
 
 ## Ce qui n'a pas été fait, et pourquoi
 

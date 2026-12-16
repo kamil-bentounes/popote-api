@@ -886,6 +886,7 @@ async def test_proposer_une_charge_rend_le_code_de_l_enseigne_jamais_le_libelle(
     assert cree.json() == {
         "id": str(suggestion), "operation_id": str(operation), "state": "open", "theme": 6,
         "suggested_code": "pharmacy", "suggested_name": "Pharmacie", "charge_id": None,
+        "month": _mois_courant().strftime("%Y-%m"),
     }  # fmt: skip
     assert "PHARMACIE DU CENTRE" not in cree.text
     # Une autre clé sur la même opération : la suggestion qui existe, sans seconde ligne.

@@ -170,6 +170,29 @@ describe('les étapes retenues', () => {
     const r = preparer(brute(), CTX)
     expect(r.dependances).toEqual([[1, 2], [2, 3]])
   })
+
+  // Comme l'API (`reading.read_step`) : sans quoi la pâte à crêpes commence par « Y déposer les oeufs » (où ?).
+  it('garde, aux mains et à sa place, un geste que le référentiel ne connaît pas', () => {
+    const r = preparer(brute({
+      etapes: [
+        'Pour la pâte :',
+        'Mettre la farine dans une terrine et former un puits.',
+        'Y déposer les oeufs entiers et mélanger.',
+        'Parfumer de rhum.',
+        'Bon appétit !',
+      ],
+    }), CTX)
+    expect(r.etapes.map(e => e.text)).toEqual([
+      'Mettre la farine dans une terrine et former un puits.',
+      'Y déposer les oeufs entiers et mélanger.',
+      'Parfumer de rhum.',
+    ])
+    expect(r.etapes.map(e => e.ordinal)).toEqual([1, 2, 3])
+    expect(r.dependances).toEqual([[1, 2], [2, 3]])
+    for (const inconnue of [r.etapes[0], r.etapes[2]]) {
+      expect(inconnue).toMatchObject({ verb: null, duration_min: null, duration_source: null, load_type: 'actif' })
+    }
+  })
 })
 
 describe('la décision « planifiable »', () => {
@@ -181,6 +204,12 @@ describe('la décision « planifiable »', () => {
     const { oui, motifs } = estPlanifiable([etape()])
     expect(oui).toBe(false)
     expect(motifs.join(' ')).toMatch(/étape/)
+  })
+
+  it('ne compte pas un geste inconnu : il se montre sans rendre le plan menteur ni la recette non planifiable', () => {
+    const inconnue = etape({ verb: null, duration_min: null, duration_source: null, confidence: 0 })
+    expect(estPlanifiable([etape(), etape(), inconnue]).oui).toBe(true)
+    expect(estPlanifiable([etape(), inconnue]).oui).toBe(false)
   })
 
   it('refuse quand trop d’étapes n’ont pas de durée', () => {
