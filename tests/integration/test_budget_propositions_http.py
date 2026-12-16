@@ -3,7 +3,7 @@
 from typing import Any
 
 import pytest
-from _budget_http import SEATS, Acteur, Monde, charge, revenu, si_match
+from _budget_http import CHARGES, SEATS, Acteur, Monde, charge, revenu, si_match
 
 pytestmark = pytest.mark.integration
 
@@ -101,6 +101,39 @@ async def test_un_autre_changement_pendant_qu_elle_est_ouverte_est_refuse(monde:
     assert (reponse.status_code, reponse.json()["code"]) == (409, "proposition_en_cours")
     d_accord = await monde.lea.ecrit("POST", ACCORD, {"plan_version": 1})
     assert d_accord.status_code == 200
+
+
+async def test_une_charge_a_deux_qui_passe_a_une_place_ouvre_la_proposition_de_son_retrait(
+    monde: Monde,
+) -> None:
+    await budget_pose_et_accepte(monde)
+    electricite = next(c for c in (await monde.lea.brouillon())["charges"] if c["label"] == "Électricité")
+    a_lea = charge(
+        scope="seat", owner_seat_id=str(await monde.lea.ma_place()), label="Électricité", code=None
+    )
+    reponse = await monde.lea.ecrit(
+        "POST", f"{CHARGES}/{electricite['id']}/moves", a_lea, **{"If-Match": f'"v{electricite["version"]}"'}
+    )
+    assert reponse.status_code == 201
+    assert (reponse.json()["auto_accepted"], reponse.json()["proposal_id"] is not None) == (False, True)
+    proposition = (await monde.sam.lit(COURANTE)).json()["proposal"]
+    assert proposition["id"] == reponse.json()["proposal_id"]
+    assert [c["type"] for c in proposition["changes"]] == ["charge_removed"]
+
+
+async def test_deux_charges_a_deux_qui_s_echangent_sur_un_budget_pose_sont_refusees_d_un_bloc(
+    monde: Monde,
+) -> None:
+    # La neuve ouvre la proposition, le retrait de l'ancienne en ferait une seconde : rien ne change.
+    await budget_pose_et_accepte(monde)
+    loyer = next(c for c in (await monde.lea.brouillon())["charges"] if c["label"] == "Loyer")
+    credit = charge(label="Crédit", code=None, amount={"amount_cents": 90000, "currency": "EUR"})
+    reponse = await monde.lea.ecrit(
+        "POST", f"{CHARGES}/{loyer['id']}/moves", credit, **{"If-Match": f'"v{loyer["version"]}"'}
+    )
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "proposition_en_cours")
+    assert (await monde.sam.lit(COURANTE)).json()["proposal"] is None
+    assert [c["label"] for c in (await monde.sam.brouillon())["charges"]] == ["Loyer", "Électricité"]
 
 
 async def test_une_proposition_est_inconnue_d_un_autre_foyer(monde: Monde) -> None:
