@@ -1203,6 +1203,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_met_en_pause(uuid, uuid)": {"authenticated"},
     "public.cuisiner_reprend(uuid)": {"authenticated"},
     "public.cuisiner_change_de_presence(uuid, uuid, boolean)": {"authenticated"},
+    "public.cuisiner_arrive(uuid)": {"authenticated"},
     "public.cuisiner_prend_l_ecoute(uuid, uuid)": {"authenticated"},
     "public.cuisiner_rend_l_ecoute(uuid, uuid)": {"authenticated"},
     "public.cuisiner_qui_ecoute(uuid, uuid)": {"authenticated"},

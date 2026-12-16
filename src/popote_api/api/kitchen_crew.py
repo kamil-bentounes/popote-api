@@ -1,8 +1,9 @@
 """Qui cuisine, et avec quoi, pendant la cuisine (spec § 11.4) : les départs, les arrivées et les pannes.
 
 `POST …/cooks/{cook_id}/departures` et `…/arrivals` sortent un cuisinier de la cuisine ou l'y remettent, dans
-`public.cuisiner_change_de_presence` ; `POST …/appliance-outages` éteint un appareil, dans
-`public.cuisiner_signale_une_panne`, et `POST …/appliance-returns` le rend, dans
+`public.cuisiner_change_de_presence` ; `POST …/arrivals`, « Je suis là ! » de la personne, y remet son
+cuisinier ou l'ajoute à l'équipage, dans `public.cuisiner_arrive` ; `POST …/appliance-outages` éteint un
+appareil, dans `public.cuisiner_signale_une_panne`, et `POST …/appliance-returns` le rend, dans
 `public.cuisiner_rend_un_appareil`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
 recalcul les relit. Le geste le lance après sa réponse, une fois validé : son trigger différé ne le met en
 file qu'à la validation, et la personne qui part ne relit plus sa cuisine, qui le lancerait. Un geste déjà
@@ -49,6 +50,7 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=Ro
 hands_free_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 
 PRESENCE: Final[LiteralString] = "select public.cuisiner_change_de_presence(%s, %s, %s) as result"
+ARRIVE: Final[LiteralString] = "select public.cuisiner_arrive(%s) as result"
 OUTAGE: Final[LiteralString] = "select public.cuisiner_signale_une_panne(%s, %s) as result"
 RETURN: Final[LiteralString] = "select public.cuisiner_rend_un_appareil(%s, %s) as result"
 TAKE_LISTENING: Final[LiteralString] = "select public.cuisiner_prend_l_ecoute(%s, %s) as result"
@@ -109,6 +111,34 @@ async def post_cook_arrival(
     presence = await _change_presence(member.personne.curseur, session_id, cook_id, present=True)
     _start_the_replan(request, background, member, session_id)
     return presence
+
+
+@router.post(
+    "/{id}/arrivals",
+    operation_id="post_my_arrival",
+    summary="« Je suis là ! »",
+    description=(
+        "Met en cuisine la personne qui appelle : son cuisinier, parti plus tôt ou décoché au départ, "
+        "revient ; un membre du foyer laissé hors de l'équipage y entre, au rang suivant. Le plan compte de "
+        "nouveau avec lui. L'arrivée ne reprend pas une pause. Déjà en cuisine : `outcome: already_done`. "
+        "`409 equipage_complet` quand la session a déjà quatre cuisiniers ; `409 session_etat_incompatible` "
+        "(avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=CookPresence,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_my_arrival(
+    request: Request, background: BackgroundTasks, member: PersonneDuFoyer, session_id: SessionId
+) -> CookPresence:
+    result = await _call(member.personne.curseur, ARRIVE, (session_id,))
+    match result["status"]:
+        case "ok":
+            _start_the_replan(request, background, member, session_id)
+            return CookPresence.model_validate(result)
+        case "equipage_complet":
+            raise Probleme(409, "equipage_complet", "Cette cuisine a déjà quatre cuisiniers.")
+        case status:
+            raise _refused(status, result)
 
 
 @router.post(

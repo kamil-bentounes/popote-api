@@ -1,10 +1,11 @@
 """Les départs, les arrivées et les pannes pendant la cuisine (spec § 11.4 ; S11a).
 
-« Je m'en vais » (ou l'autre le dit pour lui) sort un cuisinier de la cuisine, l'arrivée l'y remet, « Le four
-est pris » éteint un appareil. Aucun de ces gestes ne touche une étape ni un minuteur : ils changent les
+« Je m'en vais » (ou l'autre le dit pour lui) sort un cuisinier de la cuisine, l'arrivée l'y remet, « Je suis
+là ! » y fait entrer la personne qui l'appuie, même laissée hors de l'équipage, « Le four est pris » éteint un
+appareil. Aucun de ces gestes ne touche une étape ni un minuteur : ils changent les
 entrées du plan, que le recalcul (S13) relit. Le dernier cuisinier qui part met la session en pause. En SQL,
-puis de bout en bout par `POST /api/v1/cooking-sessions/{id}/cooks/{cook_id}/departures`, `…/arrivals` et
-`…/appliance-outages`. Données inventées ; un foyer neuf par cas.
+puis de bout en bout par `POST /api/v1/cooking-sessions/{id}/cooks/{cook_id}/departures`, `…/arrivals`,
+`/api/v1/cooking-sessions/{id}/arrivals` et `…/appliance-outages`. Données inventées ; un foyer neuf par cas.
 """
 
 import threading
@@ -32,6 +33,7 @@ from popote_api.infra.db import Base
 pytestmark = pytest.mark.integration
 
 PRESENCE = "select public.cuisiner_change_de_presence(%s, %s, %s)"
+ARRIVE = "select public.cuisiner_arrive(%s)"
 OUTAGE = "select public.cuisiner_signale_une_panne(%s, %s)"
 RETURN = "select public.cuisiner_rend_un_appareil(%s, %s)"
 TAKEN = "select public.cuisiner_appareils_pris(%s)"
@@ -48,6 +50,11 @@ def presence(
     fabrique: Fabrique, person: UUID, session: UUID, cook: UUID | str, present: bool, *, now: datetime = NOW
 ) -> dict[str, Any]:
     result: dict[str, Any] = call(fabrique.admin, person, PRESENCE, session, cook, present, now=now)
+    return result
+
+
+def arrive(fabrique: Fabrique, person: UUID, session: UUID) -> dict[str, Any]:
+    result: dict[str, Any] = call(fabrique.admin, person, ARRIVE, session)
     return result
 
 
@@ -98,6 +105,16 @@ def roast_waits(fabrique: Fabrique, session: UUID) -> UUID:
 def cook_row(fabrique: Fabrique, cook: UUID | str) -> tuple[Any, ...]:
     row = fabrique.admin.execute(
         "select present, departed_at from public.cook_session_cook where id = %s", (cook,)
+    ).fetchone()
+    assert row is not None
+    return tuple(row)
+
+
+def crew_row(fabrique: Fabrique, cook: str) -> tuple[Any, ...]:
+    row = fabrique.admin.execute(
+        "select person_id, display_name, rank, added_by, present, departed_at from public.cook_session_cook"
+        " where id = %s",
+        (cook,),
     ).fetchone()
     assert row is not None
     return tuple(row)
@@ -319,6 +336,87 @@ class TestTheEmptyKitchen:
         assert (result["status"], result["step_id"]) == ("ok", "chop")
 
 
+class TestIAmHere:
+    """« Je suis là ! » depuis son propre téléphone : le cuisinier de la personne revient, ou la personne,
+    membre du foyer laissé éteint dans « Qui cuisine ? », entre dans l'équipage (spec § 10.1, § 11.4)."""
+
+    def test_a_member_left_out_of_the_crew_joins_the_kitchen(self, fabrique: Fabrique) -> None:
+        session, _, _ = started(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        before = steps_and_timers(fabrique, session)
+
+        result = arrive(fabrique, other, session)
+
+        joined = cook_ids(fabrique, session)[3]
+        assert result == {
+            "status": "ok",
+            "outcome": "applied",
+            "cook_id": joined,
+            "present": True,
+            "state": "cooking",
+        }
+        assert crew_row(fabrique, joined) == (other, None, 3, other, True, None)
+        assert inputs(fabrique, session)["cooks"] == [1, 2, 3]
+        assert epoch(fabrique, session) == (1, NOW)
+        assert replan_reasons(fabrique, session) == ["arrivee"]
+        assert steps_and_timers(fabrique, session) == before
+
+    def test_once_in_the_crew_she_reads_her_own_kitchen(self, fabrique: Fabrique) -> None:
+        session, _, _ = started(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        away = call(fabrique.admin, other, KITCHEN, session)["kitchen"]
+
+        arrive(fabrique, other, session)
+
+        here = call(fabrique.admin, other, KITCHEN, session)["kitchen"]
+        assert (away["my_cook_id"], away["my_absent_cook_id"]) == (None, None)
+        assert (here["my_cook_id"], here["my_absent_cook_id"]) == (cook_ids(fabrique, session)[3], None)
+
+    def test_a_cook_who_left_comes_back_as_himself(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False)
+
+        result = arrive(fabrique, member, session)
+
+        assert (result["outcome"], result["cook_id"]) == ("applied", cooks[1])
+        assert cook_row(fabrique, cooks[1]) == (True, None)
+        assert cook_ids(fabrique, session) == cooks
+
+    def test_joining_twice_changes_nothing_the_second_time(self, fabrique: Fabrique) -> None:
+        session, _, _ = started(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        first = arrive(fabrique, other, session)
+        before = [written(fabrique, session), cook_ids(fabrique, session)]
+
+        again = arrive(fabrique, other, session)
+
+        assert again == first | {"outcome": "already_done"}
+        assert [written(fabrique, session), cook_ids(fabrique, session)] == before
+
+    def test_a_kitchen_of_four_cooks_takes_no_fifth(self, fabrique: Fabrique) -> None:
+        session = launched(fabrique, cooks=4)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        before = [written(fabrique, session), cook_ids(fabrique, session)]
+
+        assert arrive(fabrique, other, session) == {"status": "equipage_complet"}
+        assert [written(fabrique, session), cook_ids(fabrique, session)] == before
+
+    def test_joining_a_paused_kitchen_does_not_resume_it(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[2], False)
+        presence(fabrique, member, session, cooks[1], False)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        result = arrive(fabrique, other, session)
+
+        assert (result["outcome"], result["state"], state_of(fabrique, session)) == (
+            "applied",
+            "paused",
+            "paused",
+        )
+        assert resume(fabrique, other, session)["state"] == "cooking"
+
+
 class TestOutage:
     def test_the_oven_is_taken_and_the_plan_inputs_lose_it(self, fabrique: Fabrique) -> None:
         session, member, _ = started(fabrique)
@@ -465,6 +563,7 @@ def every_gesture(fabrique: Fabrique, person: UUID, session: UUID, cook: str) ->
     return [
         presence(fabrique, person, session, cook, False),
         presence(fabrique, person, session, cook, True),
+        arrive(fabrique, person, session),
         outage(fabrique, person, session, "four"),
         given_back(fabrique, person, session, "four"),
     ]
@@ -504,6 +603,7 @@ class TestRefusals:
         before = written(fabrique, session)
 
         assert presence(fabrique, stranger, session, cooks[2], False) == {"status": "session_introuvable"}
+        assert arrive(fabrique, stranger, session) == {"status": "session_introuvable"}
         assert outage(fabrique, stranger, session, "four") == {"status": "session_introuvable"}
         assert given_back(fabrique, stranger, session, "four") == {"status": "session_introuvable"}
         assert written(fabrique, session) == before
@@ -558,6 +658,28 @@ class TestTwoPhones:
         assert results == {cooks[1]: {"status": "cuisinier_hors_du_foyer"}}
         assert cook_row(fabrique, cooks[1]) == (False, NOW)
 
+    def test_one_member_joining_from_two_phones_at_once_joins_once(self, fabrique: Fabrique) -> None:
+        session, _, _ = started(fabrique)
+        household = household_of(fabrique, session)
+        other = fabrique.personne(household).id
+        results: dict[int, Any] = {}
+
+        def join(phone: int) -> None:
+            with connecte(DSN_ADMIN) as connection:
+                results[phone] = call(connection, other, ARRIVE, session)
+
+        with connecte(DSN_ADMIN) as holder, holder.transaction():
+            holder.execute("select public.verrou_du_foyer(%s)", (household,))
+            phones = [threading.Thread(target=join, args=(phone,)) for phone in (1, 2)]
+            for phone in phones:
+                phone.start()
+            wait_until_blocked(fabrique, "cuisiner_arrive", connections=2)
+        for phone in phones:
+            phone.join(10)
+
+        assert sorted(result["outcome"] for result in results.values()) == ["already_done", "applied"]
+        assert len(cook_ids(fabrique, session)) == 3
+
 
 class TestTheRoutes:
     async def test_a_departure_answers_the_presence(
@@ -588,6 +710,30 @@ class TestTheRoutes:
             200,
             {"cook_id": cooks[2], "present": True, "outcome": "applied", "state": "cooking"},
         )
+
+    async def test_i_am_here_answers_the_presence(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, _ = started(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        response = await post(application, cookie(fabrique.session(other)), session, "arrivals")
+
+        joined = cook_ids(fabrique, session)[3]
+        assert (response.status_code, response.json()) == (
+            200,
+            {"cook_id": joined, "present": True, "outcome": "applied", "state": "cooking"},
+        )
+
+    async def test_i_am_here_in_a_full_kitchen_is_409(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = launched(fabrique, cooks=4)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        response = await post(application, cookie(fabrique.session(other)), session, "arrivals")
+
+        assert (response.status_code, response.json()["code"]) == (409, "equipage_complet")
 
     async def test_an_outage_answers_the_appliance(
         self, application: httpx.AsyncClient, fabrique: Fabrique
