@@ -15,8 +15,16 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue ;
 - ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures ») ;
-- cuire à la poêle, au gaufrier ou des deux côtés se surveille ;
-- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »).
+- cuire à la poêle, au gaufrier ou des deux côtés se surveille, comme ce qui se retourne sur le feu ;
+- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »), ni le froid d'où
+  l'on sort un aliment (« sortez le beurre du réfrigérateur ») ;
+- un nom qui porte le radical d'un verbe en -er, après un article, n'est pas ce verbe (« les tranches ») ;
+- les durées d'une étape s'ajoutent, sauf celle qui date l'étape (« au bout des 25 minutes »), qui revient
+  (« toutes les 5 minutes ») ou qui est l'autre choix (« ou 1 h ») ; « 20 ou 25 minutes » en vaut le milieu ;
+  une durée par crêpe compte chaque crêpe ;
+- une nuit est une durée ; « air-fryer » s'écrit aussi avec un trait d'union, « sous pression » dit
+  l'autocuiseur ;
+- une attente entre parenthèses ne fait pas attendre l'étape (« déposer le beurre (laisser le refroidir) »).
 """
 
 import re
@@ -46,9 +54,9 @@ _CATALOGUE_APPLIANCES: Final = {"poele": "plaques", "casserole": "plaques", "pla
 _WRITTEN_APPLIANCES: Final = tuple(
     (re.compile(pattern), appliance)
     for pattern, appliance in (
-        (r"\bair\s?fry(?:er|euse)|friteuse\s+(?:sans|a)\s+huile", "air_fryer"),
+        (r"\bair[-\s]?fry(?:er|euse)|friteuse\s+(?:sans|a)\s+huile", "air_fryer"),
         (r"\bmicro[-\s]?ondes?\b", "micro_ondes"),
-        (r"\b(?:autocuiseur|cocotte[-\s]minute|cookeo)\b", "autocuiseur"),
+        (r"\b(?:autocuiseur|cocotte[-\s]minute|cookeo)\b|\bsous\s+pression\b", "autocuiseur"),
         (r"\b(?:thermomix|robot\s+cuiseur|companion)\b", "robot_cuiseur"),
         (r"\b(?:blender|mixeur|mixer\s+plongeant)\b", "blender"),
         (r"\b(?:batteur|fouet\s+electrique|robot\s+pat)", "batteur"),
@@ -57,13 +65,33 @@ _WRITTEN_APPLIANCES: Final = tuple(
     )
 )
 
-_COMPOUND_DURATION: Final = re.compile(r"([0-9]+)\s*h(?:eures?)?\s*([0-9]{1,2})\b")
-_RANGE_DURATION: Final = re.compile(r"([0-9]+)\s*(?:a|-|et)\s*([0-9]+)\s*(min|minutes?|h|heures?)\b")
-_SIMPLE_DURATION: Final = re.compile(r"([0-9]+(?:[.,][0-9]+)?)\s*(min|minutes?|mn|h|heures?|secondes?|sec)\b")
-# Écrites en toutes lettres mais sans ambiguïté ; « quelques minutes » en a une : on ne devine pas.
-_HALF_HOUR: Final = re.compile(r"\bune?\s+demi[-\s]heure\b")
-_QUARTER_HOUR: Final = re.compile(r"\bun\s+quart\s+d.?\s*heure\b")
-_ONE_HOUR: Final = re.compile(r"\bune\s+heure\b")
+# « 1 h 30 », « 10 à 15 minutes » ou « 20 ou 25 minutes », « 25 min », puis les durées écrites en toutes
+# lettres mais sans ambiguïté ; « quelques minutes » en a une : on ne devine pas. À la même place, la plus
+# longue écriture d'abord.
+_DURATION: Final = re.compile(
+    r"(?P<hours>[0-9]+)\s*h(?:eures?)?\s*(?P<and_minutes>[0-9]{1,2})\b"
+    r"|(?P<low>[0-9]+)\s*(?:a|-|et|ou)\s*(?P<high>[0-9]+)\s*(?P<span_unit>min|minutes?|h|heures?)\b"
+    r"|(?P<amount>[0-9]+(?:[.,][0-9]+)?)\s*(?P<unit>min|minutes?|mn|h|heures?|secondes?|sec)\b"
+    r"|\b(?P<half_hour>une?\s+demi[-\s]heure)\b"
+    r"|\b(?P<quarter_hour>un\s+quart\s+d.?\s*heure)\b"
+    r"|\b(?P<one_hour>une\s+heure)\b"
+    r"|\b(?P<night>(?:une|1|la)\s+nuit)\b"
+)
+_WORDED_MINUTES: Final = {
+    "half_hour": Decimal(30),
+    "quarter_hour": Decimal(15),
+    "one_hour": Decimal(60),
+    # Ce qui passe la nuit au frais y reste huit heures au moins.
+    "night": Decimal(480),
+}
+# Une durée qui date l'étape (« au bout des 25 minutes »), qui revient (« toutes les 5 minutes ») ou qui est
+# l'autre choix (« ou 1 h ») ne s'ajoute pas à ce que dure l'étape.
+_NOT_THE_STEP_LENGTH_BEFORE: Final = re.compile(
+    r"(?:\bau\s+bout\s+(?:de|des|du|d)|\bapres|\btou(?:te)?s\s+les|\bou)\W*$"
+)
+_NOT_THE_STEP_LENGTH_AFTER: Final = re.compile(r"\W*avant\s+la\s+fin\b")
+# La poêle ou le gaufrier ne cuit qu'une pièce à la fois : « 2 minutes par crêpe » se répète pour chacune.
+_PER_PIECE: Final = re.compile(r"\s*(?:par|pour\s+chaque)\s+(?:crepe|galette|gaufre|pancake|blini)s?\b")
 _DEGREES: Final = re.compile(r"([0-9]{2,3})\s*°?\s*c\b|\b([0-9]{2,3})\s*degres?")
 _THERMOSTAT: Final = re.compile(r"\bth(?:ermostat)?\.?\s*([0-9]{1,2})\b")
 # Le thermostat français vaut 30 °C par cran : une convention, universelle dans les recettes.
@@ -84,18 +112,30 @@ _IN_THE_COLD: Final = re.compile(
     r"\b(?:au|dans\s+(?:le|un))\s+(?:frigo|refrigerateur|congelateur)\b|\bau\s+(?:frais|froid)\b"
 )
 _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arros|retourn|verifi)")
+# « (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer un ingrédient, pas l'étape.
+_ASIDE: Final = re.compile(r"\([^)]*\)")
 # Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
-# ce qui cuit dans l'eau de la casserole.
+# ce qui cuit dans l'eau de la casserole. Ce qui se retourne sur le feu se surveille, quel que soit le verbe
+# (« faire chauffer une poêle… avant de la retourner »).
 _COOKING_VERB: Final = "cuire"
-_WATCHED_COOKING: Final = re.compile(
-    r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|appareil\s+a\s+gaufres)"
-    r"|\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
+_ON_THE_HEAT: Final = "plaques"
+_PAN: Final = re.compile(r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|appareil\s+a\s+gaufres)")
+_FLIPPED: Final = re.compile(
+    r"\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
 )
 # « Lorsque le rôti est cuit » dit quand vient le geste, pas une cuisson : le participe qui suit un état ne se
 # lit pas comme un verbe.
 _STATE: Final = re.compile(
     r"\b(?:est|sont|soit|soient|sera|seront|etre|une\s+fois)\s+(?:bien\s+|tres\s+|presque\s+)?\w+"
 )
+# Après un article, « tranche » ou « mélange » est un nom ; « les trancher » reste un geste.
+_DETERMINER: Final = re.compile(
+    r"\b(?:le|la|les|l|un|une|des|de|du|d|en|au|aux|ce|ces|cette|sa|ses|son|leurs?|chaque|quelques"
+    r"|fines?|grosses?|petites?|belles?|epaisses?)\W*$"
+)
+_WORD: Final = re.compile(r"\w+")
+# « Sortez le beurre du réfrigérateur » dit d'où il vient : rien n'y va au froid.
+_OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +168,19 @@ class _Verb:
     canonical: str
     pattern: re.Pattern[str]
     uses_appliance: bool
+    noun_forms: frozenset[str]  # celles d'un verbe en -er qu'un nom partage (« tranche », « tranches »)
+
+    def gesture(self, text: str) -> re.Match[str] | None:
+        """Le premier endroit où le verbe se lit comme un geste, pas comme le nom qui porte son radical."""
+        for match in self.pattern.finditer(text):
+            word = _WORD.match(text, match.start())
+            if (
+                word is None
+                or word[0] not in self.noun_forms
+                or not _DETERMINER.search(text, 0, match.start())
+            ):
+                return match
+        return None
 
 
 class StepReader:
@@ -148,11 +201,13 @@ class StepReader:
                 canonical=(canonical := self._aliases.get(verb, verb)),
                 pattern=_verb_pattern(verb),
                 uses_appliance=canonical in with_appliance,
+                noun_forms=_noun_forms(verb),
             )
             for verb in sorted(verbs, key=lambda verb: -len(_fold(verb)))
         )
 
-    def read(self, text: str) -> ReadStep:
+    def read(self, text: str, pieces: int | None = None) -> ReadStep:
+        """`pieces` : ce que fait la recette, pour une durée écrite par crêpe ; sans lui, elle en vaut une."""
         if self.says_no_gesture(text):
             return _NOT_AN_ACTION
         folded = _fold(text.strip())
@@ -161,7 +216,7 @@ class StepReader:
             (appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(folded)), None
         )
         row = self._row(verb, written_appliance)
-        written_minutes = _written_minutes(folded)
+        written_minutes = _written_minutes(folded, pieces)
         temperature_c = _written_temperature(folded)
         if verb is None and written_minutes is None:
             return ReadStep(False, None, None, None, None, temperature_c, None)
@@ -171,18 +226,19 @@ class StepReader:
             minutes, origin = _default_minutes(row, _written_grams(folded)), TimeOrigin.ESTIMATED
         else:
             minutes, origin = None, None
-        if _is_waiting(folded):
+        appliance = written_appliance or _catalogue_appliance(None if row is None else row.appliance_type)
+        if _is_waiting(_ASIDE.sub(" ", folded)):
             nature = StepNature.ALONE
         elif row is None:
             nature = StepNature.HANDS
-        elif _is_watched_cooking(row, folded):
+        elif _is_watched_cooking(row, appliance, folded):
             nature = StepNature.WATCH
         else:
             nature = row.nature
         return ReadStep(
             is_action=True,
             verb=verb,
-            appliance=written_appliance or _catalogue_appliance(None if row is None else row.appliance_type),
+            appliance=appliance,
             minutes=minutes,
             time_origin=origin,
             temperature_c=temperature_c,
@@ -199,10 +255,10 @@ class StepReader:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
         puis celui de tête de phrase. Deux verbes à appareil en tête : le premier écrit est l'impératif, celui
         qui le suit décrit un aliment (« mixez le cabillaud cuit »)."""
-        gestures = _STATE.sub(" ", folded)
+        gestures = _OUT_OF_THE_COLD.sub(" ", _STATE.sub(" ", folded))
         head = " ".join(re.split(r"\s+", gestures)[:_HEAD_WORDS])
-        found = [verb for verb in self._verbs if verb.pattern.search(gestures)]
-        at_head = [verb for verb in found if verb.pattern.search(head)]
+        found = [verb for verb in self._verbs if verb.gesture(gestures)]
+        at_head = [verb for verb in found if verb.gesture(head)]
         chosen = next(
             (
                 verb
@@ -231,7 +287,7 @@ class StepReader:
 def _in_written_order(verbs: Iterable[_Verb], text: str) -> list[_Verb]:
     """Ceux qui se lisent dans `text`, dans l'ordre où ils y sont écrits ; au même endroit, l'ordre reçu (le
     plus long d'abord)."""
-    positions = [(match.start(), verb) for verb in verbs if (match := verb.pattern.search(text))]
+    positions = [(match.start(), verb) for verb in verbs if (match := verb.gesture(text))]
     return [verb for _, verb in sorted(positions, key=lambda position_and_verb: position_and_verb[0])]
 
 
@@ -267,6 +323,13 @@ def _short_forms(stem: str, infinitive: str) -> re.Pattern[str]:
     return re.compile(rf"\b{re.escape(stem)}(?:{endings})\b")
 
 
+def _noun_forms(verb: str) -> frozenset[str]:
+    first = _fold(verb).split()[0]
+    if not first.endswith("er"):
+        return frozenset()
+    return frozenset({first[:-1], f"{first[:-1]}s"})
+
+
 def _verb_pattern(verb: str) -> re.Pattern[str]:
     """« faire revenir » : le premier mot se conjugue, les suivants suivent à deux mots au plus."""
     words = _fold(verb).split()
@@ -281,27 +344,36 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
     return re.compile(rf"\b{re.escape(stem)}\S*\s+(?:\w+\s+){{0,2}}{rest}")
 
 
-def _written_minutes(folded: str) -> Decimal | None:
-    """« 1 h 30 », « 10 à 15 minutes » (le milieu), « 25 min », « une demi-heure »."""
-    if compound := _COMPOUND_DURATION.search(folded):
-        return Decimal(int(compound[1]) * 60 + int(compound[2]))
-    if span := _RANGE_DURATION.search(folded):
-        middle = (Decimal(span[1]) + Decimal(span[2])) / 2
-        return middle * 60 if span[3].startswith("h") else middle
-    if simple := _SIMPLE_DURATION.search(folded):
-        amount = Decimal(simple[1].replace(",", "."))
-        if simple[2].startswith("h"):
+def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
+    """« 1 h 30 », « 10 à 15 minutes » (le milieu), « 25 min », « une demi-heure », « une nuit » : leur somme,
+    ou la durée d'une crêpe autant de fois que la recette en fait."""
+    lengths: list[Decimal] = []
+    for match in _DURATION.finditer(folded):
+        if _NOT_THE_STEP_LENGTH_BEFORE.search(folded, 0, match.start()) or _NOT_THE_STEP_LENGTH_AFTER.match(
+            folded, match.end()
+        ):
+            continue
+        minutes = _minutes(match)
+        if _PER_PIECE.match(folded, match.end()):
+            return minutes * (pieces or 1)
+        lengths.append(minutes)
+    return sum(lengths, Decimal(0)) if lengths else None
+
+
+def _minutes(match: re.Match[str]) -> Decimal:
+    if match["hours"] is not None:
+        return Decimal(int(match["hours"]) * 60 + int(match["and_minutes"]))
+    if match["low"] is not None:
+        middle = (Decimal(match["low"]) + Decimal(match["high"])) / 2
+        return middle * 60 if match["span_unit"].startswith("h") else middle
+    if match["amount"] is not None:
+        amount = Decimal(match["amount"].replace(",", "."))
+        if match["unit"].startswith("h"):
             return amount * 60
-        if simple[2].startswith("sec"):
+        if match["unit"].startswith("sec"):
             return max(_UNIT, (amount / 60).quantize(_UNIT, ROUND_HALF_UP))
         return amount
-    if _HALF_HOUR.search(folded):
-        return Decimal(30)
-    if _QUARTER_HOUR.search(folded):
-        return Decimal(15)
-    if _ONE_HOUR.search(folded):
-        return Decimal(60)
-    return None
+    return next(minutes for name, minutes in _WORDED_MINUTES.items() if match[name] is not None)
 
 
 def _written_temperature(folded: str) -> int | None:
@@ -338,5 +410,9 @@ def _is_waiting(folded: str) -> bool:
     return not _HANDS_STILL_BUSY.search(folded)
 
 
-def _is_watched_cooking(row: DurationRow, folded: str) -> bool:
-    return row.verb == _COOKING_VERB and _WATCHED_COOKING.search(folded) is not None
+def _is_watched_cooking(row: DurationRow, appliance: str | None, folded: str) -> bool:
+    if appliance != _ON_THE_HEAT:
+        return False
+    return _FLIPPED.search(folded) is not None or (
+        row.verb == _COOKING_VERB and _PAN.search(folded) is not None
+    )

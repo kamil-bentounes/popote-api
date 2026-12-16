@@ -47,6 +47,39 @@ def _number(value: float | None) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
+# Les étapes du jeu où le portage s'écarte, voulu, de l'original (en tête de `step_reading.py`) : ce qu'il
+# rend.
+_DEVIATIONS: dict[str, tuple[object, ...]] = {
+    "Laissez tremper les pois chiches une nuit.": (
+        True,
+        "tremper",
+        None,
+        Decimal(480),
+        TimeOrigin.WRITTEN,
+        None,
+        StepNature.ALONE,
+    ),
+    "Faites cuire 1 h 30 à 150 °C, puis 15 minutes à 200 °C.": (
+        True,
+        "cuire",
+        "plaques",
+        Decimal(105),
+        TimeOrigin.WRITTEN,
+        150,
+        StepNature.ALONE,
+    ),
+    "Recouvrez de papier sulfurisé et réservez une nuit au réfrigérateur.": (
+        True,
+        "réfrigérer",
+        None,
+        Decimal(480),
+        TimeOrigin.WRITTEN,
+        None,
+        StepNature.ALONE,
+    ),
+}
+
+
 @pytest.mark.parametrize("expected", _EXPECTED, ids=lambda expected: expected["etape"][:50] or "vide")
 def test_rend_ce_que_rend_l_original(reader: StepReader, expected: dict[str, Any]) -> None:
     step = reader.read(expected["etape"])
@@ -59,15 +92,22 @@ def test_rend_ce_que_rend_l_original(reader: StepReader, expected: dict[str, Any
         step.time_origin,
         step.temperature_c,
         step.nature,
-    ) == (
-        expected["action"],
-        expected["verbe"],
-        expected["appareil"],
-        _number(expected["duree"]),
-        _ORIGINS.get(expected["source_duree"]),
-        expected["temperature"],
-        _NATURES.get(expected["charge"]),
+    ) == _DEVIATIONS.get(
+        expected["etape"],
+        (
+            expected["action"],
+            expected["verbe"],
+            expected["appareil"],
+            _number(expected["duree"]),
+            _ORIGINS.get(expected["source_duree"]),
+            expected["temperature"],
+            _NATURES.get(expected["charge"]),
+        ),
     )
+
+
+def test_chaque_ecart_voulu_est_une_etape_du_jeu() -> None:
+    assert set(_DEVIATIONS) <= {expected["etape"] for expected in _EXPECTED}
 
 
 def test_le_jeu_couvre_chaque_cas_de_l_original() -> None:
@@ -201,3 +241,136 @@ def test_un_participe_qui_dit_un_etat_n_est_pas_le_geste(reader: StepReader) -> 
     assert (served.verb, served.appliance, served.minutes) == (None, None, None)
     assert (drained.verb, drained.nature) == ("égoutter", StepNature.HANDS)
     assert reader.read("Faites cuire jusqu'à ce que le riz soit cuit.").verb == "cuire"
+
+
+def test_ce_qui_se_retourne_a_la_poele_se_surveille_quel_que_soit_le_verbe(reader: StepReader) -> None:
+    """« Faire chauffer une poêle… avant de la retourner » : chaque crêpe se retourne, la poêle n'est pas
+    « sans toi » (verif-monde-recettes, 16/12)."""
+    for text in (
+        "Faites chauffer une poêle, versez une louche de pâte et retournez la crêpe.",
+        "Faire chauffer une poêle légèrement huilée. Y verser une louche de pâte et laisser cuire 1 minute "
+        "de chaque côté.",
+    ):
+        assert reader.read(text).nature is StepNature.WATCH, text
+    assert reader.read("Faites chauffer l'huile dans une poêle.").nature is StepNature.ALONE
+    assert reader.read("Enfournez 20 minutes en retournant à mi-cuisson.").nature is StepNature.ALONE
+
+
+def test_une_duree_par_crepe_compte_chaque_crepe(reader: StepReader) -> None:
+    """« Compter 2 minutes par crêpe » : la poêle ne cuit qu'une crêpe à la fois, l'étape dure autant de fois
+    deux minutes que la recette fait de crêpes ; sans leur nombre, ce qui est écrit vaut pour une."""
+    text = (
+        "Faire chauffer une poêle. Y verser une louche de pâte, laisser cuire environ 1 minute de chaque "
+        "côté avant de la retourner. Cuire ainsi toutes les crêpes à feu doux. Compter 2 minutes par crêpe."
+    )
+
+    assert (reader.read(text, pieces=15).minutes, reader.read(text, pieces=15).time_origin) == (
+        Decimal(30),
+        TimeOrigin.WRITTEN,
+    )
+    assert reader.read(text).minutes == Decimal(2)
+    assert reader.read("Cuire les gaufres 3 min par gaufre.", pieces=8).minutes == Decimal(24)
+    assert reader.read("Faites cuire 10 minutes.", pieces=8).minutes == Decimal(10)
+
+
+def test_une_attente_entre_parentheses_ne_fait_pas_attendre_l_etape(reader: StepReader) -> None:
+    """« (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer le beurre : déposer reste
+    un geste."""
+    step = reader.read(
+        "Y déposer les oeufs entiers, le sucre, l'huile et le beurre fondu (laisser le refroidir un peu "
+        "avant de l'incorporer à la pâte)."
+    )
+
+    assert (step.verb, step.nature) == ("déposer", StepNature.HANDS)
+    assert reader.read("Laisser refroidir 1 heure (au frais).").nature is StepNature.ALONE
+
+
+def test_sortir_puis_decouper_est_un_geste(reader: StepReader) -> None:
+    """« le sortir du plat et le découper » : découper est couper, aux mains, et compte « pour toi »."""
+    for text in (
+        "Lorsque le rôti est cuit, le sortir du plat de cuisson et le découper.",
+        "Sortir le rôti du plat et le découper.",
+    ):
+        step = reader.read(text)
+        assert (step.is_action, step.verb, step.nature, step.time_origin) == (
+            True,
+            "couper",
+            StepNature.HANDS,
+            TimeOrigin.ESTIMATED,
+        ), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Réserver 1 nuit au frais.",
+        "Laisser reposer une nuit au réfrigérateur.",
+        "Laisser mariner toute une nuit.",
+        "Placer la bûche au frais pour la nuit.",
+    ],
+)
+def test_une_nuit_est_une_longue_attente(reader: StepReader, text: str) -> None:
+    """Une nuit dure plusieurs heures, sans toi : ni une minute de « réserver », ni la demi-heure estimée."""
+    step = reader.read(text)
+
+    assert (step.is_action, step.minutes, step.time_origin, step.nature) == (
+        True,
+        Decimal(480),
+        TimeOrigin.WRITTEN,
+        StepNature.ALONE,
+    )
+
+
+def test_le_air_fryer_s_ecrit_aussi_avec_un_trait_d_union(reader: StepReader) -> None:
+    """L'écriture de Jow : « air-fryer ». Il cuit seul, ce n'est pas une poêle."""
+    step = reader.read("Dans le panier du air-fryer, faites-les cuire 8 à 10 minutes à 190°C.")
+
+    assert (step.appliance, step.minutes, step.nature) == ("air_fryer", Decimal(9), StepNature.ALONE)
+
+
+def test_lancer_la_cuisson_du_robot_le_laisse_cuire_seul(reader: StepReader) -> None:
+    """« Lancez la cuisson 25 min » : le Thermomix ou le Cookeo cuit sans toi, ce n'est pas 25 minutes
+    d'« ajouter »."""
+    thermomix = reader.read(
+        "Ajoutez les pommes de terre et le lait dans le bol du Thermomix et lancez la cuisson 25 min / "
+        "100°C / vitesse 1."
+    )
+    cookeo = reader.read("Ajoutez le reste et lancez la cuisson 20 minutes en mode 'sous pression'.")
+
+    assert (thermomix.verb, thermomix.appliance, thermomix.minutes, thermomix.nature) == (
+        "cuire",
+        "robot_cuiseur",
+        Decimal(25),
+        StepNature.ALONE,
+    )
+    assert (cookeo.verb, cookeo.appliance, cookeo.minutes, cookeo.nature) == (
+        "cuire",
+        "autocuiseur",
+        Decimal(20),
+        StepNature.ALONE,
+    )
+
+
+def test_les_durees_d_une_etape_s_ajoutent_sans_celle_qui_date_l_etape(reader: StepReader) -> None:
+    """« Au bout des 25 minutes » dit quand vient l'étape, pas ce qu'elle dure ; deux gestes minutés d'une
+    même étape durent l'un puis l'autre."""
+    mixed = reader.read("Au bout des 25 minutes, ajoutez le beurre et mixez 40 secondes.")
+    risotto = reader.read(
+        "Ajoutez le riz et laissez rissoler 3 min en remuant. Ajoutez le bouillon. "
+        "Laissez cuire 15min /100°C."
+    )
+    assert (mixed.minutes, risotto.minutes) == (Decimal(1), Decimal(18))
+    assert reader.read("Après 10 minutes, retirez le couvercle et laissez cuire 5 min.").minutes == Decimal(5)
+    assert reader.read("Faites cuire 20 min en remuant toutes les 5 minutes.").minutes == Decimal(20)
+    assert reader.read("Laissez reposer 30 min, ou 1 h si possible.").minutes == Decimal(30)
+    assert reader.read("Faites cuire 20 ou 25 minutes.").minutes == Decimal("22.5")
+    assert reader.read("Cuire 1 h 30.").minutes == Decimal(90)
+
+
+def test_un_nom_qui_porte_le_radical_d_un_verbe_n_est_pas_ce_verbe(reader: StepReader) -> None:
+    """« les tranches de pain » ne se tranchent pas : après un article, « tranche » est un nom ; « les
+    trancher », un geste."""
+    assert reader.read("Beurrez les tranches de pain de mie d'un seul côté.").verb == "beurrer"
+    assert reader.read("Déposez les tranches de brioche dans le mélange.").verb == "déposer"
+    assert reader.read("Découpez le rôti en tranches.").verb == "couper"
+    assert reader.read("Prenez le pain et le trancher finement.").verb == "trancher"

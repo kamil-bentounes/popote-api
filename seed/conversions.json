@@ -1089,7 +1089,9 @@
       "fouetter": "battre",
       "saupoudrer": "assaisonner",
       "détailler": "couper",
-      "mettre au four": "enfourner"
+      "mettre au four": "enfourner",
+      "découper": "couper",
+      "lancer la cuisson": "cuire"
     }
   },
   "suggested_item": {

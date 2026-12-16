@@ -248,8 +248,10 @@ Une recette lue par l'API (texte collé, lien, dictée) passe ses étapes par
 référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
 `tests/fixtures/generees/etapes.json` (régénéré par `etapes.mts` depuis
 `worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
-sont écrits en tête du module. Toucher à l'une, c'est régénérer le jeu et
-corriger l'autre. Ce que la lecture d'une étape écarte faute de verbe connu, la
+sont écrits en tête du module, et les étapes du jeu qu'ils changent sont
+nommées dans `_DEVIATIONS` (`tests/unit/test_recipe_step_reading.py`) avec la
+lecture de l'API. Toucher à l'une, c'est régénérer le jeu et corriger l'autre,
+ou écrire l'écart. Ce que la lecture d'une étape écarte faute de verbe connu, la
 recette le garde (`reading._step`) : un geste inconnu (« Montez les blancs en
 neige », « Servir aussitôt ») reste une étape aux mains dont le brouillon
 demande la durée ; seuls un texte vide, un intertitre (« Pour la garniture : »)
