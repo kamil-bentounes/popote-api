@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0926 · L'EAU DU ROBINET NE MANQUE PAS AU FRIGO (vérification monde-cuisine : « Avec mon frigo »)
+-- 0960 · L'EAU DU ROBINET NE MANQUE PAS AU FRIGO (vérification monde-cuisine : « Avec mon frigo »)
 --
 -- « Soupe de carottes » sans carottes au placard disait « il manque 2 ingrédients » : l'eau du robinet (CIQUAL
 -- 18066) comptait comme un manquant, et une recette à deux vrais manques plus de l'eau sortait du filtre. Elle
@@ -8,7 +8,7 @@
 -- La fonction change en place, passage par passage, comme en 0891 : une passe qui ne reconnaît pas son
 -- passage, ou le trouve deux fois, lève.
 --
--- NUMÉRO : tranche 0920-0929.
+-- NUMÉRO : tranche 0960-0969, après 0940 qui remplace la fonction en entier.
 -- VERROUS : aucun (une fonction remplacée) ; ses droits ne changent pas.
 -- COMPATIBLE avec l'appli en ligne : la même fonction (mêmes paramètres, mêmes colonnes rendues).
 -- RETOUR ARRIÈRE : rejouer `public.cuisiner_recettes` de 0940 (avec ses `revoke` et `grant`).
