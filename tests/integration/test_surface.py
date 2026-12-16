@@ -1197,6 +1197,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_rend_l_ecoute(uuid, uuid)": {"authenticated"},
     "public.cuisiner_qui_ecoute(uuid, uuid)": {"authenticated"},
     "public.cuisiner_signale_une_panne(uuid, text)": {"authenticated"},
+    "public.cuisiner_rend_un_appareil(uuid, text)": {"authenticated"},
+    "public.cuisiner_appareils_pris(uuid)": {"authenticated"},
     "private.cuisiner_rate(uuid, text, text, uuid, timestamp with time zone)": set(),
     "public.cuisiner_signale_un_rate(uuid, uuid, text, text)": {"authenticated"},
     "public.cuisiner_signale_un_manque(uuid, uuid, text, uuid, text, uuid)": {"authenticated"},

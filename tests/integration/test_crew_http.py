@@ -67,6 +67,15 @@ def _appliance(fabrique: Fabrique, session: UUID, code: str, places: int, *, ava
     )
 
 
+def _taken(fabrique: Fabrique, session: UUID, code: str) -> None:
+    """« Le four est pris » en cuisine : l'appareil allumé au plan s'éteint, avec l'heure de la panne."""
+    fabrique.admin.execute(
+        "update public.cook_session_appliance set available = false, out_since = now()"
+        " where session_id = %s and appliance_code = %s",
+        (session, code),
+    )
+
+
 def _version(fabrique: Fabrique, session: UUID) -> int:
     return int(one(fabrique, "select version from public.cook_session where id = %s", session)["version"])
 
@@ -150,6 +159,45 @@ async def test_a_new_session_opens_on_the_choices_of_the_last_one_still_in_the_h
         {"person_id": str(partner), "name": None},
     ]
     assert response.json()["appliances"] == _catalogue(four=(1, False), autocuiseur=(1, True))
+
+
+async def test_an_appliance_taken_while_cooking_last_time_is_on_again(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    household = fabrique.foyer()
+    me = fabrique.personne(household).id
+    last = _session(fabrique, household, days_ago=3, state="cooking")
+    _cook(fabrique, last, 1, person=me)
+    _appliance(fabrique, last, "four", 1, available=True)
+    _appliance(fabrique, last, "plaques", 3, available=True)
+    _appliance(fabrique, last, "autocuiseur", 1, available=False)
+    _taken(fabrique, last, "four")
+    session = _session(fabrique, household)
+
+    response = await application.get(
+        f"/api/v1/cooking-sessions/{session}/crew", headers=cookie(fabrique.session(me))
+    )
+
+    assert response.json()["source"] == "last_session"
+    assert response.json()["appliances"] == _catalogue(four=(1, True), plaques=(3, True))
+
+
+async def test_the_session_taking_the_appliance_reads_it_off(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    household = fabrique.foyer()
+    me = fabrique.personne(household).id
+    session = _session(fabrique, household, state="cooking")
+    _cook(fabrique, session, 1, person=me)
+    _appliance(fabrique, session, "four", 1, available=True)
+    _taken(fabrique, session, "four")
+
+    response = await application.get(
+        f"/api/v1/cooking-sessions/{session}/crew", headers=cookie(fabrique.session(me))
+    )
+
+    assert response.json()["source"] == "session"
+    assert response.json()["appliances"] == _catalogue(four=(1, False))
 
 
 async def test_a_last_session_whose_cooks_all_left_is_passed_over(
