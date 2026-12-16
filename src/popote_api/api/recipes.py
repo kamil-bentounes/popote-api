@@ -47,6 +47,7 @@ from popote_api.schemas.recipes import (
     Preference,
     PreferenceChange,
     Provenance,
+    RecentRecipes,
     RecipeItem,
     RecipeSheet,
     RecipeStep,
@@ -63,6 +64,7 @@ from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 router = APIRouter(prefix="/recipes", tags=["cuisiner"], route_class=RouteIdempotente)
 
 PAGE_MAX: Final = 10
+RECENT_MAX: Final = 4
 SERVINGS_MAX: Final = 20
 # Un caractère de contrôle n'est pas du texte tapé (le NUL ferait refuser la requête par Postgres) ;
 # la tabulation et le saut de ligne d'un texte collé sont des espaces comme les autres.
@@ -88,6 +90,33 @@ select id, title, image_url is not null as pictured, active_time_min, kcal, prot
               else jsonb_build_object('relevance', %(relevance)s::int, 'title', %(title)s::text,
                                       'id', %(after)s::uuid) end,
          %(limit)s)
+"""
+# Les recettes ajoutées par le foyer et celles de ses sessions rangées : jamais tout le catalogue.
+RECENT: Final[LiteralString] = """
+with moments as (
+  select r.id as recipe_id, r.created_at as at
+    from public.recipe r
+   where r.owner_household_id = %(household)s
+  union all
+  select sr.recipe_id, coalesce(s.ended_at, s.last_activity_at)
+    from public.cook_session s
+    join public.cook_session_recipe sr on sr.session_id = s.id and sr.dropped_at is null
+   where s.household_id = %(household)s and s.state = 'stored'
+),
+latest as (select recipe_id, max(at) as at from moments group by recipe_id)
+select r.id, r.title, r.image_url is not null as pictured, r.for_you_min as active_time_min,
+       n.kcal, n.protein_g, r.freezable, null::int as missing_count, r.origin,
+       r.owner_household_id is not null as own
+  from latest l
+  join public.recipe r on r.id = l.recipe_id
+  left join public.recipe_preference p on p.household_id = %(household)s and p.recipe_id = r.id
+  left join public.recipe_nutrition n on n.recipe_id = r.id
+ where (r.owner_household_id = %(household)s or (r.owner_household_id is null and r.yield_servings >= 1))
+   and p.kind is distinct from 'never'
+   and not exists (select 1 from public.household_recipe_override o
+                    where o.household_id = %(household)s and o.catalogue_recipe_id = r.id)
+ order by l.at desc, r.title, r.id
+ limit %(limit)s
 """
 RECIPE: Final[LiteralString] = """
 select r.id, r.title, r.image_url is not null as pictured, r.owner_household_id is not null as own, r.origin,
@@ -352,6 +381,27 @@ def _values(
         case nutrition.NothingToWeigh():
             return None, None
     return ServingValues.of(computed), None
+
+
+# Avant `/{id}` : sinon « recent » y serait lu comme un identifiant, et refusé.
+@router.get(
+    "/recent",
+    operation_id="list_recent_recipes",
+    summary="Les dernières recettes du foyer",
+    description=(
+        "« Mes recettes » à l'entrée de Cuisiner : les quatre dernières recettes que le foyer a ajoutées ou "
+        "cuisinées (une session rangée qui ne l'a pas laissée tomber), la dernière d'abord, puis par titre. "
+        "Chacune comme dans la liste, sans `missing_count`."
+    ),
+    response_model=RecentRecipes,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={**LUE, **reponses_erreur(403, 412)},
+)
+async def list_recent_recipes(request: Request, member: PersonneDuFoyer) -> Response:
+    await member.personne.curseur.execute(RECENT, {"household": member.foyer, "limit": RECENT_MAX})
+    rows = await member.personne.curseur.fetchall()
+    body = RecentRecipes(items=[_item(row) for row in rows]).model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
 
 
 @router.get(

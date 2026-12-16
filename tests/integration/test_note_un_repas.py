@@ -740,6 +740,21 @@ async def test_une_ligne_libre_estimee_pose_le_repas_et_se_lit_dans_la_derniere_
     assert reponse.json()["patch"]["journey"]["energy"]["value"] == 950
 
 
+@pytest.mark.parametrize("estimee", [True, False])
+async def test_un_plat_du_stock_se_lit_estime_dans_la_derniere_saisie_selon_sa_part(
+    repas: Repas, estimee: bool
+) -> None:
+    (part,) = repas.parts(LASAGNES, 1)
+    repas.fabrique.admin.execute(
+        "update public.portion set values_estimated = %s where id = %s", (estimee, part)
+    )
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_du_stock(LASAGNES)))
+
+    assert reponse.status_code == 201
+    assert reponse.json()["patch"]["meal_row"]["last_entry"]["estimated"] is estimee
+
+
 @pytest.mark.parametrize(
     ("remplace", "statut"),
     [

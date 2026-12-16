@@ -2906,13 +2906,13 @@
  {
   "etape": "Mettez au four 1 heure.",
   "action": true,
-  "verbe": null,
+  "verbe": "enfourner",
   "appareil": "four",
   "duree": 60,
   "source_duree": "declaree",
   "temperature": null,
   "source_temperature": null,
-  "charge": "actif"
+  "charge": "passif"
  },
  {
   "etape": "Cuire une heure.",
