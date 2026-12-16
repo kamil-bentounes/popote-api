@@ -20475,7 +20475,7 @@
                 "type": "null"
               }
             ],
-            "description": "La part de son revenu que cela représente ; nulle sans revenu.",
+            "description": "La part de son revenu que cela représente ; nulle sans revenu. Pour `income`, la même pour chacun : les charges à deux sur la somme des revenus, et non sa part arrondie.",
             "title": "Effort Percent"
           },
           "seat_id": {
