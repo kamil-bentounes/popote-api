@@ -322,6 +322,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_webauthn_challenge(timestamptz, integer)": set(),
     "public.mes_appareils(integer, timestamptz, uuid)": {"authenticated"},
     "public.mes_cles()": {"authenticated"},
+    "public.cle_de_ma_session(bytea)": {"authenticated"},
     "public.renomme_ma_cle(uuid, text)": {"authenticated"},
     "public.supprime_ma_cle(bytea, uuid, text)": {"authenticated"},
     "private.supprime_ma_cle(uuid, uuid, uuid, text, timestamptz)": set(),
