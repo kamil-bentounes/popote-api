@@ -8248,6 +8248,11 @@
             ],
             "title": "Urgency"
           },
+          "values_estimated": {
+            "description": "Les valeurs nutritionnelles de la part sont estimées, pas lues.",
+            "title": "Values Estimated",
+            "type": "boolean"
+          },
           "values_unknown": {
             "description": "La recette n'avait pas de valeurs au dressage de la part : ses zéros ne disent rien.",
             "title": "Values Unknown",
@@ -8268,6 +8273,7 @@
           "kcal",
           "protein_g",
           "values_unknown",
+          "values_estimated",
           "place",
           "state",
           "due_on",
