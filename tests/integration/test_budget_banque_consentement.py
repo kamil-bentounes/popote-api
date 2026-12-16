@@ -97,7 +97,7 @@ def test_rejouer_la_meme_demande_rend_la_meme_ligne(scene: Scene) -> None:
     "options",
     [
         {"but": "autre"}, {"usage": "autre"}, {"banque": ""}, {"banque": "x" * 121}, {"secret": b"court"},
-        {"but": "renew"}, {"but": "new", "remplace": uuid4()},
+        {"but": "renew"}, {"but": "change_bank"}, {"but": "new", "remplace": uuid4()},
     ],
 )  # fmt: skip
 def test_des_parametres_invalides_sont_refuses(scene: Scene, options: dict[str, Any]) -> None:
@@ -210,6 +210,13 @@ def test_renouveler_est_pour_le_donneur(scene: Scene) -> None:
     connexion, _ = scene.branche(scene.f.sam)
     assert scene.demarre(scene.f.lea, but="renew", remplace=connexion)["status"] == "acces_d_un_autre"
     assert scene.demarre(scene.f.sam, but="renew", remplace=connexion)["status"] == "ok"
+
+
+def test_changer_de_banque_est_pour_le_donneur(scene: Scene) -> None:
+    connexion, _ = scene.branche(scene.f.sam)
+    autre_banque = {"but": "change_bank", "remplace": connexion, "banque": "Caisse d'exemple 02"}
+    assert scene.demarre(scene.f.lea, **autre_banque)["status"] == "acces_d_un_autre"
+    assert scene.demarre(scene.f.sam, **autre_banque)["status"] == "ok"
 
 
 def test_reprendre_n_est_pas_pour_le_donneur(scene: Scene) -> None:
@@ -556,6 +563,19 @@ def test_renouveler_avec_un_autre_compte_efface_l_ancien_uid(scene: Scene) -> No
         "select count(uid_enc) from public.budget_bank_account where connection_id = %s", ancienne
     )
     assert ligne == (0,)
+
+
+def test_changer_de_banque_remplace_la_connexion_par_celle_de_l_autre_banque(scene: Scene) -> None:
+    ancienne, _ = scene.branche(scene.f.sam, comptes=[compte(0, empreinte="11" * 32)])
+    _, nouvelle, candidats = scene.accorde(
+        scene.f.sam, but="change_bank", remplace=ancienne, banque="Caisse d'exemple 02",
+        comptes=[compte(0, empreinte="22" * 32)],
+    )  # fmt: skip
+    assert scene.choisit(scene.f.sam, nouvelle, candidats)["status"] == "ok"
+    assert scene.etat(ancienne)[0] == "revoked"
+    assert scene.comptes_de(ancienne) == []
+    ligne = scene.un("select state, aspsp_name from public.budget_bank_connection where id = %s", nouvelle)
+    assert ligne == ("reading", "Caisse d'exemple 02")
 
 
 def test_reprendre_le_joint_d_un_autre_le_revoque(scene: Scene) -> None:

@@ -33,6 +33,7 @@ COURANTE = "select public.budget_proposition_courante()"
 PREVUS = "select public.budget_virements_prevus(%s)"
 DECEMBRE = "2026-12-01"
 JANVIER = "2027-01-01"
+LE_10_DECEMBRE = "2026-12-10 10:00:00+01"
 
 
 def baseline(duo: Foyers) -> dict[str, Any]:
@@ -202,6 +203,7 @@ def test_l_electricite_passe_de_60_a_65_toi_694_lea_374_prevus(duo: Foyers) -> N
     courante = appelle(duo.lea, COURANTE)["proposal"]
     assert [t["amount_cents"] for t in courante["current_transfers"]] == [69100, 37200]
     assert [t["amount_cents"] for t in courante["new_transfers"]] == [69400, 37400]
+    assert courante["new_shortfalls"] == []
     assert courante["changes"][0]["type"] == "charge_changed"
     assert courante["changes"][0]["before"]["amount_cents"] == 6000
     assert montants(appelle(duo.sam, PREVUS, DECEMBRE)) == [69100, 37200]
@@ -358,6 +360,23 @@ def test_une_proposition_ouverte_le_29_ne_change_pas_les_virements_prepares(duo:
     assert [t[1] for t in transferts(duo, DECEMBRE)] == [69100, 37200]
     prepare(duo, JANVIER, "2026-12-29 00:00:00+01")
     assert [t[1] for t in transferts(duo, JANVIER)][:2] == [106300, 0]
+
+
+def test_les_virements_proposes_disent_le_rattrapage_qu_ils_comprennent(duo: Foyers) -> None:
+    # La copropriété (240 € par trimestre, échéance en janvier) n'a que décembre et janvier pour se garder :
+    # les virements de janvier que la proposition donnerait comprennent ses 80 € qui manquent (budget § 4).
+    pose_et_accepte(duo)
+    prepare(duo, DECEMBRE, LE_29_A_ZERO_HEURE)
+    charge, version = une_charge(duo, "Charge 2")
+    corrige = appelle_a(duo.sam, LE_10_DECEMBRE, CORRIGE, charge, version, '{"amount_cents": 6500}')
+    assert corrige["status"] == "ok"
+    courante = appelle_a(duo.lea, LE_10_DECEMBRE, COURANTE)["proposal"]
+    assert courante["effective_month"] == JANVIER
+    assert courante["new_shortfalls"] == [
+        {"charge_id": str(une_charge(duo, "Charge 7")[0]), "label": "Charge 7", "amount_cents": 8000}
+    ]
+    appelle_a(duo.lea, LE_10_DECEMBRE, REPOND, courante["id"], "accept")
+    assert appelle_a(duo.sam, LE_10_DECEMBRE, COURANTE)["last_answered"]["new_shortfalls"] == []
 
 
 # ── les portes ────────────────────────────────────────────────────────────────────────────────────

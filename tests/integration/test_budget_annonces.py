@@ -4,7 +4,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from _budget_etat import VENDREDI_13, annonce, commence_en_novembre, recoit
+from _budget_etat import VENDREDI_13, annonce, commence_en_novembre, etat, recoit
 from _budget_foyers import Foyers, appelle_a, comme
 from _connexions import DSN_API, connecte
 from _fabrique import Fabrique
@@ -174,6 +174,19 @@ def test_un_seul_rappel_par_jour_et_par_virement_puis_un_autre_le_lendemain(nove
     deuxieme = appelle_a(novembre.sam, "2026-11-13 23:30:00+01", RAPPELLE, identifiant)
     assert deuxieme == {"status": "rappel_deja_envoye", "retry_after_s": 1800}
     assert appelle_a(novembre.sam, SAMEDI_14, RAPPELLE, identifiant)["status"] == "ok"
+
+
+def test_le_virement_rappele_le_dit_jusqu_a_minuit_de_paris(novembre: Foyers) -> None:
+    identifiant, _ = virement(novembre, novembre.place_lea)
+
+    def rappele(instant: str) -> bool:
+        (lu,) = [v for v in etat(novembre, novembre.sam, instant)["transfers"] if v["id"] == str(identifiant)]
+        return bool(lu["reminded_today"])
+
+    assert rappele(VENDREDI_13) is False
+    appelle_a(novembre.sam, VENDREDI_13, RAPPELLE, identifiant)
+    assert rappele("2026-11-13 23:30:00+01") is True
+    assert rappele("2026-11-14 00:10:00+01") is False
 
 
 def test_le_jour_d_un_rappel_est_celui_de_paris(novembre: Foyers) -> None:

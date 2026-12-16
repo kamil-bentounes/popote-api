@@ -28,7 +28,7 @@ def _recipe(**changes: Any) -> dict[str, Any]:
 def _line(**changes: Any) -> dict[str, Any]:
     return {
         "id": uuid4(), "raw_text": "20 cl de crème", "qty": Decimal(20), "unit": "cl", "food_id": CREAM,
-        "confidence": Decimal("0.9"), "state": "recognized",
+        "confidence": Decimal("0.9"), "state": "recognized", "grams_reference": None, "ciqual_subgroup": None,
     } | changes  # fmt: skip
 
 
@@ -63,6 +63,20 @@ def test_each_line_and_step_keeps_its_identifier_and_what_the_recipe_writes() ->
             )
         ],
     )  # fmt: skip
+
+
+def test_a_line_carries_the_grams_the_sheet_counts_for_it() -> None:
+    soda = {"raw_text": "2 c. à café de bicarbonate", "qty": Decimal(2), "unit": "c. à café"}
+    lines = [
+        _line(**soda, grams_reference=Decimal(10), state=None),
+        _line(**soda, grams_reference=Decimal(10), state="recognized"),
+        _line(**soda, grams_reference=Decimal(10), state="how_much"),
+        _line(**soda, grams_reference=None, state=None),
+    ]
+
+    draft = correction_draft(_recipe(), lines, [])
+
+    assert [line.grams_reference for line in draft.ingredients] == [10, 10, None, None]
 
 
 def test_what_the_catalogue_leaves_unsaid_is_read_as_the_sheet_reads_it() -> None:
