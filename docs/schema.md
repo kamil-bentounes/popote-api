@@ -1574,9 +1574,14 @@ refuse tout (`parts_changees`, critère 27). Les cases `prevu` qui portaient les
 (`public.plat_detail`).
 
 `public.annule_un_geste(p_gesture)` (cœur `private.annule_un_geste_core`) rend à chaque part encore à `version_after` son
-état d'avant (« à jeter » comprise) ; les autres sont dans `not_restored`. Les repas lâchés ne reprennent pas la part.
+état d'avant (« à jeter » comprise) ; les autres sont dans `not_restored`. Depuis 0952, une part rendue reprend aussi les
+repas prévus que le geste a lâchés (`portion_gesture_item.meals`, rangés à part de `before`, que l'export donne tel quel)
+s'ils sont encore libres : pas de case, ou une case prévue sans part, sans « je ne mange pas là » et sans autre chose de
+prévu (la case partie renaît) ; les autres sont les `lost_meals` de la réponse, gardés sur le geste.
 Au-delà de 30 s : `annulation_trop_tard` ; un geste d'un autre foyer ou inconnu : `reglement_introuvable` ; déjà annulé :
-la même réponse, même plus tard. Verrou : le geste, puis les parts par la mise à jour, qui relit leur version. Une
+la même réponse, même plus tard. Verrou : le geste, puis ses repas notés (`private.verrouille_le_repas`, triés), les
+parts par la mise à jour, qui relit leur version, et enfin les cases. « Je les sors » note ses parts après avoir lâché
+les cases, qui touchent leur version (0952). Une
 annulation pose le drapeau transactionnel `popote.geste = annule`, sous lequel `private.tg_portion_z_avant_le` remet
 la part qui revient au frigo (une congélation annulée) `au_frais`, sans jour de sortie, au lieu de la décongeler, et
 garde la date d'avant telle quelle, même égale à celle que le geste avait posée ; `tg_portion_peremption` (0047)

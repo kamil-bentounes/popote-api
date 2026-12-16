@@ -36523,6 +36523,14 @@
             ],
             "description": "La fiche relue ; nulle si le plat n'a plus aucune part vivante."
           },
+          "lost_meals": {
+            "description": "Les repas que le geste avait vidés et qui ont pris autre chose depuis : leur part revient libre.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Lost Meals",
+            "type": "array"
+          },
           "not_restored": {
             "description": "Les parts changées depuis le geste, laissées telles quelles.",
             "items": {
@@ -36533,7 +36541,7 @@
             "type": "array"
           },
           "restored": {
-            "description": "Les parts revenues à leur état et à leur date d'avant, sans repas.",
+            "description": "Les parts revenues à leur état et à leur date d'avant, et à leurs repas prévus encore libres.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -36545,7 +36553,8 @@
         "required": [
           "dish",
           "restored",
-          "not_restored"
+          "not_restored",
+          "lost_meals"
         ],
         "title": "GestureCancelled",
         "type": "object"
@@ -74372,7 +74381,7 @@
     },
     "/api/v1/gestures/{gesture_id}/cancellations": {
       "post": {
-        "description": "« Annuler » après « Jeter », « Je les sors » ou « Congeler », jusqu'à son `undo_until` (30 s à l'heure de la base) : chaque part que le geste a changée et que rien n'a touchée depuis retrouve son état et sa date d'avant (`restored`) ; les autres restent telles quelles (`not_restored`). Les repas que le geste a vidés ne sont pas rattachés : la part revient libre. Rejouée : la même réponse. Au-delà de la fenêtre : `409 annulation_trop_tard`. Le geste d'un autre foyer : `404 reglement_introuvable`.",
+        "description": "« Annuler » après « Jeter », « Je les sors » ou « Congeler », jusqu'à son `undo_until` (30 s à l'heure de la base) : chaque part que le geste a changée et que rien n'a touchée depuis retrouve son état et sa date d'avant (`restored`) ; les autres restent telles quelles (`not_restored`). Une part rendue reprend les repas prévus que le geste a vidés s'ils sont encore libres ; ceux qui ont pris autre chose depuis sont les `lost_meals`, et la part revient libre. Rejouée : la même réponse. Au-delà de la fenêtre : `409 annulation_trop_tard`. Le geste d'un autre foyer : `404 reglement_introuvable`.",
         "operationId": "cancel_gesture",
         "parameters": [
           {
