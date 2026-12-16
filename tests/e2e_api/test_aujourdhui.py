@@ -254,6 +254,7 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
         "version": 1,
         "kind": "meal",
         "estimated": False,
+        "portions": 0,
     }
     assert jauges(morceau) == (1720, 99)
     assert morceau["streak"] == {"days": 1, "counts_today": True}
