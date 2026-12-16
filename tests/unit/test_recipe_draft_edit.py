@@ -5,6 +5,8 @@ Ce que la personne n'a pas changé garde ce que le serveur en savait ; ce qu'ell
 
 from uuid import uuid4
 
+import pytest
+
 from popote_api.api.recipe_drafts import apply_edit
 from popote_api.domain.recipes.durations import ScaleRule, StepNature, TimeOrigin
 from popote_api.domain.recipes.plausibility import CookedFood
@@ -21,7 +23,7 @@ from popote_api.schemas.recipe_drafts import (
 CREAM, YOGHURT = uuid4(), uuid4()
 READ_LINE = StoredIngredient(
     id=uuid4(), text="1 pot de crème", quantity=1, unit="pot", name="crème", food_id=CREAM, confidence=0.6,
-    candidates=[CREAM, YOGHURT],
+    candidates=[CREAM, YOGHURT], grams_reference=125,
 )  # fmt: skip
 READ_STEP = StoredStep(
     id=uuid4(), text="Cuire.", nature=StepNature.WATCH, minutes=30, time_origin=TimeOrigin.ESTIMATED,
@@ -77,6 +79,21 @@ def test_a_rewritten_line_no_longer_carries_the_word_that_was_read() -> None:
     line = apply_edit(READ, _edit(line=_line(text="1 pot de crème légère"))).ingredients[0]
 
     assert (line.name, line.confidence, line.candidates) == (None, 0.6, [CREAM, YOGHURT])
+
+
+@pytest.mark.parametrize(
+    ("changes", "grams_reference"),
+    [
+        ({"text": "1 pot de crème fraîche"}, 125),
+        ({"quantity": 2}, None),
+        ({"unit": "boîte"}, None),
+        ({"food_id": YOGHURT}, None),
+    ],
+)
+def test_the_grams_the_recipe_gave_last_while_the_line_weighs_the_same(
+    changes: dict[str, object], grams_reference: float | None
+) -> None:
+    assert apply_edit(READ, _edit(line=_line(**changes))).ingredients[0].grams_reference == grams_reference
 
 
 def test_a_new_line_is_sure_and_unnamed() -> None:

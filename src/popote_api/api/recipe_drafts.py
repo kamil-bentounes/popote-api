@@ -277,6 +277,7 @@ def assess_content(content: DraftContent, references: References) -> Assessment:
                 food=None if line.food_id is None else references.foods.get(line.food_id),
                 confidence=Decimal(str(line.confidence)),
                 counted=line.counted,
+                grams_reference=None if line.grams_reference is None else Decimal(str(line.grams_reference)),
             )
             for line in content.ingredients
         ],
@@ -509,6 +510,7 @@ def _edited_ingredient(read: StoredIngredient | None, edit: IngredientEdit) -> S
         confidence=read.confidence if read is not None and same_food else 1.0,
         candidates=read.candidates if read is not None and same_food else [],
         counted=edit.counted,
+        grams_reference=read.grams_reference if read is not None and _weighs_the_same(read, edit) else None,
     )
 
 
@@ -569,8 +571,23 @@ def apply_answer(content: DraftContent, question: Question, answer: Answer) -> D
 
 
 def _changed_line(content: DraftContent, line_id: UUID | None, **changes: object) -> DraftContent:
-    lines = [line.model_copy(update=changes) if line.id == line_id else line for line in content.ingredients]
+    lines = [
+        _changed_ingredient(line, changes) if line.id == line_id else line for line in content.ingredients
+    ]
     return content.model_copy(update={"ingredients": lines})
+
+
+def _changed_ingredient(line: StoredIngredient, changes: Mapping[str, object]) -> StoredIngredient:
+    changed = line.model_copy(update=changes)
+    if _weighs_the_same(line, changed):
+        return changed
+    return changed.model_copy(update={"grams_reference": None})
+
+
+def _weighs_the_same(read: StoredIngredient, line: StoredIngredient | IngredientEdit) -> bool:
+    """Les grammes que la recette corrigée donnait à une ligne valent tant qu'elle dit la même quantité du
+    même aliment."""
+    return (read.quantity, read.unit, read.food_id) == (line.quantity, line.unit, line.food_id)
 
 
 def _changed_step(content: DraftContent, step_id: UUID | None, **changes: object) -> DraftContent:
