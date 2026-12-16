@@ -1,5 +1,5 @@
 // « Tout ranger » pressé ensemble par les membres du foyer, chacun avec sa propre clé, sur la proposition que
-// l'écran a lue. La base range une fois ; les autres appuis rendent les mêmes barquettes.
+// l'écran a lue. La base range une fois ; les autres appuis, sous une autre clé, trouvent la session rangée.
 // Lancé par `ops/preuve_courses_sous_charge.py`, qui écrit les entrées, lit les comptes et vérifie la base.
 import http from 'k6/http';
 import { check } from 'k6';
@@ -9,6 +9,7 @@ import { problemCode } from './probleme.js';
 
 const inputs = JSON.parse(open(__ENV.ENTREES));
 const stored = new Counter('ranges');
+const alreadyStored = new Counter('deja_ranges');
 const session = `${inputs.api}/api/v1/cooking-sessions/${inputs.session}`;
 
 export const options = {
@@ -39,8 +40,10 @@ export default function (storage) {
   const key = crypto.randomUUID();
   const headers = writeHeaders(inputs.origin, token, { key });
   const response = write('POST', `${session}/storages`, { key, ...storage }, headers);
+  const already = response.status === 409 && problemCode(response) === 'session_deja_rangee';
   stored.add(response.status === 200 ? 1 : 0);
-  if (!check(response, { 'rangée': (r) => r.status === 200 })) {
+  alreadyStored.add(already ? 1 : 0);
+  if (!check(response, { 'rangée, ou déjà rangée': (r) => r.status === 200 || already })) {
     console.warn(`rangement : ${response.status} ${problemCode(response)}`);
   }
 }

@@ -259,10 +259,12 @@ async def test_vingt_cinq_tout_ranger_ensemble_ne_rangent_qu_une_fois(
 
     reponses = await asyncio.gather(*(envoie(client, appui) for appui in appuis))
 
-    assert [reponse.status_code for reponse in reponses] == [200] * preuve_courses_sous_charge.PRESSES
-    assert len({tuple(reponse.json()["portion_ids"]) for reponse in reponses}) == 1
+    (rangeur,) = (reponse for reponse in reponses if reponse.status_code == 200)
+    deja = [reponse.json() for reponse in reponses if reponse is not rangeur]
+    assert {(probleme["status"], probleme["code"]) for probleme in deja} == {(409, "session_deja_rangee")}
+    assert {probleme["stored"]["portions"] for probleme in deja} == {len(rangeur.json()["portion_ids"])}
     rangee = preuve_courses_sous_charge.read_storage(banc, foyer.to_store)
-    assert preuve_courses_sous_charge.storage_discrepancy(preuve_courses_sous_charge.PRESSES, rangee) is None
+    assert preuve_courses_sous_charge.storage_discrepancy(1, len(deja), rangee) is None
     assert_rien_ne_reste(banc)
 
 
