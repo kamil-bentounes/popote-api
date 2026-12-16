@@ -406,9 +406,14 @@ async def pantry_card(
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
             if line["food_id"] is None:
                 continue
-            counted = line["qty"] is not None and line["unit"] in rangement.PIECE_UNITS
-            pieces = line["qty"] * factor.numerator / factor.denominator if counted else None
-            needs.append(rangement.Need(line["food_id"], weight.grams, pieces))
+            quantity = None if line["qty"] is None else line["qty"] * factor.numerator / factor.denominator
+            pieces = quantity if line["unit"] in rangement.PIECE_UNITS else None
+            millilitres = (
+                quantity * rangement.GRAMS_PER_UNIT[line["unit"]]
+                if quantity is not None and line["unit"] in rangement.VOLUME_UNITS
+                else None
+            )
+            needs.append(rangement.Need(line["food_id"], weight.grams, pieces, millilitres))
     await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
     stock = [
         rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
@@ -426,6 +431,7 @@ def pantry_view(card: rangement.PantryCard) -> PantryCard:
                 measure=line.measure,
                 before=float(line.before),
                 after=float(line.after),
+                volume=line.volume,
             )
             for line in card.lines
         ],

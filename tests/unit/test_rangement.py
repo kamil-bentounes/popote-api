@@ -36,6 +36,7 @@ def _id(name: str) -> UUID:
 SAM, LEA = _id("sam"), _id("lea")
 CHILI, CURRY, GRATIN = _id("chili"), _id("curry"), _id("gratin")
 ONION, RICE, SALT = _id("oignon"), _id("riz"), _id("sel")
+COCONUT_MILK = _id("lait-de-coco")
 SUNDAY = date(2026, 12, 13)
 
 
@@ -201,7 +202,49 @@ class TestThePantryCard:
     def test_millilitres_count_as_grams(self) -> None:
         card = pantry_card([Need(RICE, Decimal(200), None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
 
-        assert card.lines == (PantryLine(RICE, "Lait", "mass", Decimal(1000), Decimal(800)),)
+        assert card.lines == (PantryLine(RICE, "Lait", "mass", Decimal(1000), Decimal(800), volume=True),)
+
+    @pytest.mark.parametrize("grams", ["768", "412"])
+    def test_a_volume_the_recipe_writes_is_taken_as_written(self, grams: str) -> None:
+        """« 40 cl de lait de coco » pesé par la densité de l'aliment : le placard, compté un millilitre pour
+        un gramme comme la liste, perd 40 cl, ni plus ni moins."""
+        need = Need(COCONUT_MILK, Decimal(grams), None, millilitres=Decimal(400))
+
+        card = pantry_card([need], [Stock(COCONUT_MILK, "Lait de coco", Decimal(70), "cl")])
+
+        assert card.lines == (
+            PantryLine(COCONUT_MILK, "Lait de coco", "mass", Decimal(700), Decimal(300), volume=True),
+        )
+
+    def test_all_of_a_volume_taken_leaves_nothing(self) -> None:
+        need = Need(COCONUT_MILK, Decimal(768), None, millilitres=Decimal(400))
+
+        card = pantry_card([need], [Stock(COCONUT_MILK, "Lait de coco", Decimal(40), "cl")])
+
+        assert card.lines == (
+            PantryLine(COCONUT_MILK, "Lait de coco", "mass", Decimal(400), Decimal(0), volume=True),
+        )
+
+    def test_a_volume_without_a_weight_is_still_counted(self) -> None:
+        need = Need(COCONUT_MILK, None, None, millilitres=Decimal(250))
+
+        card = pantry_card([need], [Stock(COCONUT_MILK, "Lait de coco", Decimal(1), "l")])
+
+        assert card == PantryCard(
+            (PantryLine(COCONUT_MILK, "Lait de coco", "mass", Decimal(1000), Decimal(750), volume=True),),
+            uncountable=0,
+        )
+
+    def test_a_pantry_in_grams_and_centilitres_is_not_said_in_volume(self) -> None:
+        need = Need(COCONUT_MILK, Decimal(768), None, millilitres=Decimal(400))
+        stock = [
+            Stock(COCONUT_MILK, "Lait de coco", Decimal(200), "g"),
+            Stock(COCONUT_MILK, "Lait de coco", Decimal(40), "cl"),
+        ]
+
+        assert pantry_card([need], stock).lines == (
+            PantryLine(COCONUT_MILK, "Lait de coco", "mass", Decimal(600), Decimal(200)),
+        )
 
     @pytest.mark.parametrize(
         ("quantity", "unit", "grams"),
@@ -219,13 +262,22 @@ class TestThePantryCard:
             [Need(RICE, Decimal(100), None)], [Stock(RICE, "Lait de coco", Decimal(quantity), unit)]
         )
 
-        assert card.lines == (PantryLine(RICE, "Lait de coco", "mass", Decimal(grams), Decimal(grams) - 100),)
+        assert card.lines == (
+            PantryLine(
+                RICE,
+                "Lait de coco",
+                "mass",
+                Decimal(grams),
+                Decimal(grams) - 100,
+                volume=unit not in {"mg", "kg"},
+            ),
+        )
 
     def test_lines_of_one_food_in_litres_and_centilitres_add_up(self) -> None:
         stock = [Stock(RICE, "Lait", Decimal(1), "l"), Stock(RICE, "Lait", Decimal(20), "cl")]
 
         assert pantry_card([Need(RICE, Decimal(400), None)], stock).lines == (
-            PantryLine(RICE, "Lait", "mass", Decimal(1200), Decimal(800)),
+            PantryLine(RICE, "Lait", "mass", Decimal(1200), Decimal(800), volume=True),
         )
 
     @pytest.mark.parametrize(
