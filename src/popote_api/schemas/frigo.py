@@ -160,6 +160,9 @@ class DishPortion(Sortie):
     values_unknown: bool = Field(
         description="La recette n'avait pas de valeurs au dressage de la part : ses zéros ne disent rien."
     )
+    values_estimated: bool = Field(
+        description="Les valeurs nutritionnelles de la part sont estimées, pas lues."
+    )
     place: Literal["fridge", "freezer"]
     state: Literal["fridge", "freezer", "taken_out", "to_discard"]
     due_on: date

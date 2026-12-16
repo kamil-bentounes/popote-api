@@ -371,6 +371,13 @@ describe('le nom de tous les jours d’un aliment', () => {
     ['Huile ou graisse de coco (coprah), raffinée', 'Huile ou graisse de coco'],
     ['Chocolat noir à moins de 70% de cacao, en tablette', 'Chocolat noir à moins de 70% de cacao'],
     ['(sans nom)', '(sans nom)'],
+    // Ce qui se dit en l'achetant reste (0884) : la ligne remplacée par la table des voisins change de nom.
+    ['Oignon, surgelé, cru', 'Oignon surgelé'],
+    ['Poulet, filet, sans peau, cru, bio', 'Poulet bio'],
+    ['Poulet, entier, label rouge, cru', 'Poulet label rouge'],
+    ['Oeuf, cru, bio', 'Œuf bio'],
+    ['Beurre à 82% MG, doux, bio', 'Beurre bio'],
+    ['Haricots verts (extra-fins), surgelés, crus', 'Haricots verts surgelés'],
   ])('%s → %s', (name, everyday) => rolledBack(async () => {
     const { rows } = await owner.query('select private.cuisiner_nom_d_un_aliment($1) as name', [name])
     expect(rows[0].name).toBe(everyday)
