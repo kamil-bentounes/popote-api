@@ -274,15 +274,21 @@ def _per_unit(unit: str | None) -> Decimal:
     return GRAMS_PER_UNIT[unit] if unit is not None and unit in GRAMS_PER_UNIT else Decimal(1)
 
 
-def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:
-    """Ce que la session retire : ce qu'elle a pris, ou ce qu'il reste selon la personne.
+class OffTheCard(ValueError):
+    """Une correction porte sur un aliment que la personne n'a pas vu sur la carte."""
 
-    Une correction hors de la carte est refusée : la personne n'a pas vu cet aliment.
-    """
+
+class MoreThanThere(ValueError):
+    """« Il en reste » plus que le placard n'en avait : retirer ne peut pas en ajouter."""
+
+
+def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:
+    """Ce que la session retire : ce qu'elle a pris, ou ce qu'il reste selon la personne."""
     lines = {line.food_id: line for line in card.lines}
     if not corrections.keys() <= lines.keys():
-        msg = "Une correction porte sur un aliment absent de la carte du placard."
-        raise ValueError(msg)
+        raise OffTheCard
+    if any(remaining > lines[food].before for food, remaining in corrections.items()):
+        raise MoreThanThere
     result: list[Consume | SetTo] = []
     for food, line in lines.items():
         if food in corrections:

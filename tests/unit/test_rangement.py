@@ -9,8 +9,10 @@ import pytest
 from popote_api.domain.rangement import (
     Batch,
     Consume,
+    MoreThanThere,
     Need,
     NotFreezable,
+    OffTheCard,
     PantryCard,
     PantryLine,
     Placement,
@@ -342,8 +344,16 @@ class TestTheDebits:
         ]
 
     def test_a_correction_for_a_food_off_the_card_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="carte"):
+        with pytest.raises(OffTheCard):
             debits(self.CARD, {SALT: Decimal(1)})
+
+    def test_more_left_than_there_was_is_refused(self) -> None:
+        # « Il en reste 6 » de 5 oignons : la carte ne retire rien, elle n'ajoute pas au placard.
+        with pytest.raises(MoreThanThere):
+            debits(self.CARD, {ONION: Decimal(6)})
+
+    def test_all_that_there_was_can_be_left(self) -> None:
+        assert debits(self.CARD, {ONION: Decimal(5)}) == [SetTo(ONION, "count", Decimal(5))]
 
     def test_a_debit_is_written_for_the_base(self) -> None:
         assert Consume(ONION, "count", Decimal(3)).as_json() == {

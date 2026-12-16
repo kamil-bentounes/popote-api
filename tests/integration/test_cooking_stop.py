@@ -556,6 +556,27 @@ class TestTheRoutes:
         assert response.json()["code"] == "correction_hors_carte"
         assert session_row(table.fabrique, cooking.session) == ("cooking", None)
 
+    async def test_more_left_than_there_was_is_refused(
+        self, application: httpx.AsyncClient, table: Table, cooking: Stove
+    ) -> None:
+        # « Il en reste 6 » de 5 oignons : refusé, plutôt qu'un arrêt qui ne retire rien sans le dire.
+        soup_not_done(table.fabrique, cooking)
+
+        response = await post_stop(
+            application,
+            table,
+            cooking,
+            {cooking.gratin: False, cooking.soup: False},
+            pantry_corrections=[{"food_id": str(cooking.onion), "remaining": 6}],
+        )
+
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "correction_au_dela_du_placard"
+        assert (session_row(table.fabrique, cooking.session), held(table.fabrique, cooking)) == (
+            ("cooking", None),
+            (1000, 5),
+        )
+
     async def test_corrections_without_touching_the_pantry_contradict_each_other(
         self, application: httpx.AsyncClient, table: Table, cooking: Stove
     ) -> None:

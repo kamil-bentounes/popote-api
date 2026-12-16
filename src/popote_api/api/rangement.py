@@ -97,6 +97,11 @@ INVALID_STORAGE: Final = Probleme(
 OFF_THE_CARD: Final = Probleme(
     422, "correction_hors_carte", "Cet aliment n'est pas sur la carte du placard de la session."
 )
+MORE_THAN_THERE: Final = Probleme(
+    422,
+    "correction_au_dela_du_placard",
+    "Il ne peut pas en rester plus que le placard n'en avait : relis la carte du placard.",
+)
 REFUSALS: Final[dict[str, Probleme]] = {
     "session_introuvable": NOT_FOUND,
     "cuit_le_invalide": COOKED_ON_INVALID,
@@ -234,6 +239,7 @@ async def set_cooking_storage_placements(
         "dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si "
         "c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
         "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
+        "`422 correction_au_dela_du_placard` (il en resterait plus que le placard n'en avait) ; "
         "`422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec "
         "`recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
     ),
@@ -456,5 +462,7 @@ def pantry_debits(card: rangement.PantryCard, answer: PantryAnswer) -> list[dict
     corrections = {correction.food_id: correction.remaining for correction in answer.pantry_corrections}
     try:
         return [debit.as_json() for debit in rangement.debits(card, corrections)]
-    except ValueError as error:
+    except rangement.OffTheCard as error:
         raise OFF_THE_CARD from error
+    except rangement.MoreThanThere as error:
+        raise MORE_THAN_THERE from error
