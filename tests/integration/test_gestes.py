@@ -632,19 +632,20 @@ async def test_l_apercu_dit_les_repas_que_la_correction_lacherait_sans_rien_ecri
     part = foyer.part()  # sans la règle, sa date est celle de l'emballage : la correction ne la touche pas
     if suit_la_regle:
         a_la_regle(foyer, part)
-    demain, dans_trois_jours = (foyer.aujourdhui() + timedelta(days=jours) for jours in (1, 3))
+    # À la règle, la correction la rend à jeter dans deux jours ; sans, elle reste bonne jusqu'au troisième.
+    demain, dans_deux_jours = (foyer.aujourdhui() + timedelta(days=jours) for jours in (1, 2))
     foyer.prevoit(foyer.sam, demain, part)
-    foyer.prevoit(foyer.lea, dans_trois_jours, part)
+    foyer.prevoit(foyer.lea, dans_deux_jours, part)
     avant_hier = foyer.aujourdhui() - timedelta(days=2)
     lues = foyer.choisies(part)
 
     apercu = await foyer.apercu(foyer.plat(part), [part], avant_hier)
-    gardee = foyer.part_du_soir(foyer.lea, dans_trois_jours)
+    gardee = foyer.part_du_soir(foyer.lea, dans_deux_jours)
     corrigee = await foyer.geste(
         "corrections", foyer.plat(part), {"parts": lues, "cooked_on": avant_hier.isoformat()}
     )
 
-    lache = [{"day": dans_trois_jours.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}]
+    lache = [{"day": dans_deux_jours.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}]
     assert apercu.status_code == 200, apercu.text
     assert apercu.json() == {"released_meals": lache if lache_le_repas_de_lea else []}
     assert gardee == part
@@ -713,14 +714,14 @@ async def test_l_apercu_chez_un_autre_foyer_se_lit_comme_un_plat_inconnu(foyer: 
 async def test_un_apercu_hors_contrat_est_refuse(
     foyer: Foyer, nombre: int, doublee: bool, cuite_le: int | str | None
 ) -> None:
-    part = foyer.part()
+    gardee = foyer.part()
     parts = [uuid4() for _ in range(nombre)] * (2 if doublee else 1)
     jour = foyer.aujourdhui() + timedelta(days=cuite_le) if isinstance(cuite_le, int) else cuite_le
 
-    reponse = await foyer.apercu(foyer.plat(part), parts, jour)
+    reponse = await foyer.apercu(foyer.plat(gardee), parts, jour)
 
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
-    retiree, gardee = foyer.part(), foyer.part()
+    retiree = foyer.part()
     demain = foyer.aujourdhui() + timedelta(days=1)
     foyer.prevoit(foyer.lea, demain, retiree)
 
