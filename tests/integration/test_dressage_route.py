@@ -112,9 +112,10 @@ class TestTheDressing:
             "shares": shares((sam, [414, 414]), (lea, [311, 311])),
             "diagnosis": {"kind": "light", "proposed_count": 3},
         }
-        assert for_sam.json() == {"version": 1, "recipes": [expected | {"complement": None}]}
+        assert for_sam.json() == {"version": 1, "stored": None, "recipes": [expected | {"complement": None}]}
         assert for_lea.json() == {
             "version": 1,
+            "stored": None,
             "recipes": [expected | {"complement": {"food": "skyr", "grams": 175}}],
         }
 
