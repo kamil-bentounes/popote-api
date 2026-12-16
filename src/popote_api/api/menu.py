@@ -175,7 +175,8 @@ class PhraseRead:
         "les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées "
         "redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu"
         " : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part :"
-        " `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; "
+        " `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand Popote ne fait pas la "
+        "cible (jamais après « Changer », « moins » ou « plus ») ; "
         "`allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au"
         " bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on"
         " ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou "
@@ -271,6 +272,7 @@ async def _propose(
         raise TOO_MANY_FILTERS
     context = replace(inputs.context, filters=filters)
     rank: int | None = None
+    reduced_to: int | None = None
     if demand.menu_hash is not None and demand.card is not None:  # le modèle les réserve à une carte
         shown = await _shown(curseur, session_id, demand.menu_hash, inputs.epoch)
         if all(line.recipe_id != demand.card for line in shown):
@@ -286,6 +288,9 @@ async def _propose(
         if rank >= len(menus):
             raise NO_MORE_MENU
         menu = menus[rank]
+        # Seul le menu que Popote compose manque la cible faute de recettes. « Moins », « plus » et
+        # « Changer » partent du menu montré, dont les parts ont déjà été dites : Popote ne les reproche pas.
+        reduced_to = menu.servings if menu.servings < inputs.target else None
     lines = [{"recipe_id": str(item.recipe_id), "servings": item.servings} for item in menu.recipes]
     proposed = _checked(await _call(curseur, PROPOSE, session_id, inputs.epoch, Jsonb(lines)))
     preview = proposed["preview"]
@@ -299,6 +304,7 @@ async def _propose(
         inputs,
         preview,
         estimate["estimate_cents"],
+        reduced_to=reduced_to,
         filters=_filter_set(filters),
         understood=None if understood is None else _understood_set(understood, inputs.food_names),
     )
@@ -470,6 +476,7 @@ def _proposal(
     preview: dict[str, Any] | None,
     estimate_cents: int | None,
     *,
+    reduced_to: int | None,
     filters: MenuFilterSet,
     understood: UnderstoodFilters | None,
 ) -> MenuProposal:
@@ -492,7 +499,7 @@ def _proposal(
             minutes_job_id=None if preview is None else preview["id"],
             estimate_cents=estimate_cents,
         ),
-        reduced_to=menu.servings if menu.servings < inputs.target else None,
+        reduced_to=reduced_to,
         all_freeze=menu.all_freeze,
         allergy_notice="unknown" if inputs.context.allergies is None else None,
         filters=filters,
