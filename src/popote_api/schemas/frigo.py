@@ -76,7 +76,9 @@ class FridgeDish(Sortie):
     image_id: UUID | None = Field(description="La recette dont on montre la photo ; nul sans photo.")
     portions: int = Field(ge=0, description="Les parts encore bonnes, dans ce lieu.")
     to_discard: int = Field(ge=0)
-    urgency: Urgency = Field(description="Celle de la part la plus pressée.")
+    urgency: Urgency = Field(
+        description="Celle de la plus pressée des parts bonnes ; « à jeter » seulement quand toutes le sont."
+    )
     take_out: TakeOutCount | None = Field(
         description="Au congélateur : les parts à sortir pour leur premier repas prévu ; nul sinon."
     )

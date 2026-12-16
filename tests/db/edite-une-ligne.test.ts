@@ -173,8 +173,8 @@ describe('changer la quantité d\'une ligne', () => {
 
       expect(r.status).toBe('ok')
       expect(r.line).toEqual({ line_id: ligne, kind: 'food', provenance: 'known_food', label: 'Amandes, 50 g',
-        quantity: { amount: 50, unit: 'g' }, kcal: 300, protein_g: 10, estimated: false, entry_id: entree.id,
-        line_version: 2, editable: true })
+        quantity: { amount: 50, unit: 'g' }, kcal: 300, protein_g: 10, estimated: false, values_unknown: false,
+        entry_id: entree.id, line_version: 2, editable: true })
       expect(r.gauges).toMatchObject({ energy_kcal: 300, protein_g: 10 })
       expect(r.today).toEqual(expect.objectContaining({ meal_row: expect.anything() }))
       expect(await leStock(sachet)).toBe(150)
@@ -304,8 +304,8 @@ describe('donner les vraies valeurs d\'une ligne estimée', () => {
 
       expect(r.status).toBe('ok')
       expect(r.line).toEqual({ line_id: kebab, kind: 'free', provenance: 'estimate', label: 'Kebab-frites',
-        quantity: null, kcal: 1120, protein_g: 41.5, estimated: false, entry_id: entree.id, line_version: 2,
-        editable: true })
+        quantity: null, kcal: 1120, protein_g: 41.5, estimated: false, values_unknown: false, entry_id: entree.id,
+        line_version: 2, editable: true })
       expect(r.gauges).toMatchObject({ energy_kcal: 1120, protein_g: 42 })
       expect(r.today).toEqual(expect.objectContaining({ meal_row: expect.anything() }))
       expect((await jour(sam.userId, HIER)).blocks.lunch.lines[0]).toMatchObject({ kcal: 1120, estimated: false })

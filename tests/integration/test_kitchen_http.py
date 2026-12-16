@@ -202,6 +202,25 @@ class TestMyCook:
         assert response.json()["my_cook_id"] is None
         assert response.json()["my_absent_cook_id"] == cook_ids(fabrique, session)[rank]
 
+    async def test_the_screen_shared_with_another_member_reads_his_card(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        """« On partage cet écran » (§ 11.1) : la carte de l'autre membre, sur l'écran de l'un."""
+        session, _, headers, _ = crew(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        fabrique.admin.execute(
+            "update public.cook_session_cook set person_id = %s, display_name = null where session_id = %s"
+            " and rank = 2",
+            (other, session),
+        )
+        cook = UUID(cook_ids(fabrique, session)[2])
+
+        response = await read_kitchen(application, headers, session, cook_id=cook)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["current"]["step_id"] == "guest"
+        assert response.json()["my_cook_id"] == str(cook)
+
 
 class TestRefusals:
     async def test_a_guest_another_member_added_is_not_his_to_read(
@@ -215,20 +234,24 @@ class TestRefusals:
         assert response.status_code == 403, response.text
         assert response.json()["code"] == "geste_d_un_autre_compte"
 
-    @pytest.mark.parametrize("cook", ["member", "unknown"])
-    async def test_a_member_s_cook_or_an_unknown_one_is_refused_alike(
-        self, application: httpx.AsyncClient, fabrique: Fabrique, cook: str
+    async def test_an_unknown_cook_is_refused_like_a_guest_of_another(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+
+        response = await read_kitchen(application, headers, session, cook_id=uuid4())
+
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "geste_d_un_autre_compte"
+
+    async def test_a_member_s_cook_of_another_session_is_not_read_in_this_one(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
         session, _, headers, _ = crew(fabrique)
         other = fabrique.personne(household_of(fabrique, session)).id
-        fabrique.admin.execute(
-            "update public.cook_session_cook set person_id = %s, display_name = null where session_id = %s"
-            " and rank = 2",
-            (other, session),
-        )
-        cook_id = UUID(cook_ids(fabrique, session)[2]) if cook == "member" else uuid4()
+        cook = earlier_session_cook(fabrique, session, person_id=other)
 
-        response = await read_kitchen(application, headers, session, cook_id=cook_id)
+        response = await read_kitchen(application, headers, session, cook_id=cook)
 
         assert response.status_code == 403, response.text
         assert response.json()["code"] == "geste_d_un_autre_compte"

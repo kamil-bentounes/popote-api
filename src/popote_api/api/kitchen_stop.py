@@ -94,7 +94,8 @@ async def get_cooking_stop_preview(
         "qu'il reste d'un aliment de leur carte, `touch_pantry: false` n'y touche pas. La pause ouverte se "
         "ferme et les minuteurs s'arrêtent. `409 recettes_a_revoir` (avec `recipes`, à jour) quand les "
         "réponses ne sont pas celles des recettes à demander, ou qu'une recette a commencé depuis la "
-        "lecture : rien n'est arrêté ; `422 correction_hors_carte` ; `409 session_etat_incompatible` (avec "
+        "lecture : rien n'est arrêté ; `422 correction_hors_carte` ; `422 correction_au_dela_du_placard` "
+        "(il en resterait plus que le placard n'en avait) ; `409 session_etat_incompatible` (avec "
         "`state`) hors de la cuisine et de la pause, comme pour un second arrêt ; `404 session_introuvable` "
         "hors du foyer."
     ),

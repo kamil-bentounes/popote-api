@@ -37,6 +37,12 @@ class DayLine(Sortie):
     kcal: int = Field(ge=0)
     protein_g: float = Field(ge=0, description="En grammes, au dixième.")
     estimated: bool
+    values_unknown: bool = Field(
+        description=(
+            "Une part d'une recette sans valeurs au dressage : `kcal` et `protein_g` valent 0, faute de "
+            "les savoir."
+        )
+    )
     entry_id: UUID | None = Field(description="La saisie qui a noté la ligne ; nulle pour l'ancienne appli.")
     line_version: int | None = Field(ge=1, description="À rendre à tout changement de la ligne.")
     editable: bool = Field(description="La ligne vient d'une saisie et le jour se change encore.")

@@ -94,6 +94,27 @@ class HandsFreeListener(Sortie):
     mine: bool = Field(description="Vrai si c'est cet appareil, la session de connexion de la requête.")
 
 
+class WaitingRecipe(Sortie):
+    recipe_id: UUID
+    removable: bool = Field(
+        description=(
+            "Vrai si aucune de ses étapes n'est commencée : « Je l'enlève » la retire "
+            "(`DELETE …/recipes/{recipe_id}`) ; sinon, seul le retour de l'appareil la débloque."
+        )
+    )
+
+
+class ApplianceOut(Sortie):
+    appliance: str
+    out_since: datetime = Field(description="L'heure de « Le four est pris ».")
+    waiting_recipes: list[WaitingRecipe] = Field(
+        description=(
+            "Les recettes dont une étape à faire l'attend, dans l'ordre du menu : « Sans le four, le poulet "
+            "attend. » Un plat déjà dans l'appareil n'y est pas."
+        )
+    )
+
+
 class HandsFreeTaken(Sortie):
     outcome: Literal["taken", "renewed"] = Field(
         description="`taken` : l'écoute était libre ; `renewed` : cet appareil la tenait déjà."
@@ -179,6 +200,12 @@ class CookingKitchen(Sortie):
     )
     hands_free: HandsFreeListener | None = Field(
         description="L'appareil qui écoute en mains libres (`POST …/hands-free`) ; nul si aucun n'écoute."
+    )
+    appliances_out: list[ApplianceOut] = Field(
+        description=(
+            "Les appareils pris en cuisine (« Le four est pris »), le premier pris d'abord, à rendre par "
+            "`POST …/appliance-returns` ; vide hors de la cuisson et de la pause."
+        )
     )
     current: CurrentCard | None = Field(
         description="La carte en cours ; nulle quand rien n'est prêt pour lui."
@@ -443,6 +470,13 @@ class ApplianceDown(Sortie):
     appliance: str
     outcome: Literal["applied", "already_done"] = Field(
         description="`already_done` : l'appareil était déjà indisponible ; rien n'a changé."
+    )
+
+
+class ApplianceBack(Sortie):
+    appliance: str
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : l'appareil était déjà là ; rien n'a changé."
     )
 
 

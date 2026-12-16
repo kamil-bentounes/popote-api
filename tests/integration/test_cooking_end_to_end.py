@@ -265,18 +265,23 @@ async def start_on_both_phones(home: Home, plan_version: str) -> Cooks:
     assert started[0].json() == started[1].json()
     assert started[0].json()["state"] == "cooking"
     seen_by_sam, seen_by_lea = await sam.kitchen(), await lea.kitchen()
-    assert seen_by_sam["current"]["step_id"] == menu.step(menu.gratin, 1)
-    assert seen_by_lea["current"] is None
+    # Le travail est partagé : Noé prépare le gratin, Léa hache la soupe puis commence la salade, et Sam,
+    # dont la salade attend Léa, fait d'abord la vinaigrette.
+    assert seen_by_sam["current"]["step_id"] == menu.step(menu.dressing, 1)
+    assert seen_by_lea["current"]["step_id"] == menu.step(menu.soup, 1)
     others = {cook["person_id"] or cook["display_name"]: cook["cook_id"] for cook in seen_by_sam["others"]}
+    assert {cook["current"]["step_id"] for cook in seen_by_sam["others"]} == {
+        menu.step(menu.soup, 1),
+        menu.step(menu.gratin, 1),
+    }
     sam_cook = next(
         cook["cook_id"] for cook in seen_by_lea["others"] if cook["person_id"] == str(sam.eater.person)
     )
-    assert [(todo["step_id"], todo["cook_id"]) for todo in seen_by_lea["others_todo"]] == [
-        (menu.step(menu.soup, 1), sam_cook),
-        (menu.step(menu.salad, 1), sam_cook),
-        (menu.step(menu.dressing, 1), sam_cook),
+    lea_cook = others[str(lea.eater.person)]
+    assert [(todo["step_id"], todo["cook_id"]) for todo in seen_by_sam["others_todo"]] == [
+        (menu.step(menu.salad, 1), lea_cook),
     ]
-    return Cooks(UUID(sam_cook), UUID(others[str(lea.eater.person)]), UUID(others["Noé"]))
+    return Cooks(UUID(sam_cook), UUID(lea_cook), UUID(others["Noé"]))
 
 
 def outbox(home: Home, timer: str) -> set[tuple[UUID, str, int, str]]:
@@ -303,8 +308,8 @@ def timers(kitchen: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 async def cook_together(home: Home, cooks: Cooks) -> dict[str, Any]:
     """(5), (6) et (11) À deux téléphones : aider, une étape voulue par deux, « Fait », l'annuler, le
-    refaire ; Noé, qui n'a pas de téléphone, fait la vinaigrette par celui de Sam. Le minuteur du four est sur
-    les deux téléphones, et sonnera sur les deux. Rend ce minuteur."""
+    refaire ; Noé, qui n'a pas de téléphone, prépare le gratin et prend la salade de Léa par celui de Sam. Le
+    minuteur du four est sur les deux téléphones, et sonnera sur les deux. Rend ce minuteur."""
     sam, lea, menu = home.sam, home.lea, home.menu
     soup_chop, salad_first, gratin_prep = (
         menu.step(menu.soup, 1),
@@ -313,27 +318,21 @@ async def cook_together(home: Home, cooks: Cooks) -> dict[str, Any]:
     )
     baking, dressing = menu.step(menu.gratin, 2), menu.step(menu.dressing, 1)
 
-    helped = await lea.post(f"steps/{soup_chop}/claims", {"helped_cook_id": str(cooks.sam)})
-    taken = await sam.post(
-        f"steps/{soup_chop}/claims", {"helped_cook_id": str(cooks.sam), "cook_id": str(cooks.noe)}
-    )
-    also = await lea.post(f"steps/{salad_first}/claims", {"helped_cook_id": str(cooks.sam)})
     for_noe = {"cook_id": str(cooks.noe)}
-    instead = await sam.post(f"steps/{dressing}/claims", {"helped_cook_id": str(cooks.sam)} | for_noe)
-    whisked = await sam.gesture({"key": str(uuid4()), "kind": "done", "target_id": dressing} | for_noe)
+    helped = await sam.post(f"steps/{salad_first}/claims", {"helped_cook_id": str(cooks.lea)} | for_noe)
+    taken = await sam.post(f"steps/{salad_first}/claims", {"helped_cook_id": str(cooks.lea)})
+    whisked = await sam.gesture({"key": str(uuid4()), "kind": "done", "target_id": dressing})
 
     assert helped.status_code == 200, helped.text
     assert taken.status_code == 409, taken.text
     assert taken.json()["code"] == "etape_deja_prise"
-    assert also.status_code == 200, also.text
-    assert instead.status_code == 200, instead.text
     assert whisked.status_code == 200, whisked.text
     seen_by_lea = await lea.kitchen()
     assert seen_by_lea["current"]["step_id"] == soup_chop
-    assert [card["step_id"] for card in seen_by_lea["ahead"]] == [salad_first]
+    assert seen_by_lea["ahead"] == []
 
     undone = uuid4()
-    first = await sam.gesture({"key": str(undone), "kind": "done", "target_id": gratin_prep})
+    first = await sam.gesture({"key": str(undone), "kind": "done", "target_id": gratin_prep} | for_noe)
     assert first.status_code == 200, first.text
     dropped = timers(await lea.kitchen())[baking]
     cancelled = await sam.post("gesture-cancellations", {"key": str(undone)})
@@ -342,9 +341,11 @@ async def cook_together(home: Home, cooks: Cooks) -> dict[str, Any]:
     assert timers(await lea.kitchen()) == {}
     assert outbox(home, dropped["id"]) == ringing(1, "dropped", sam, lea)
 
-    again = await sam.gesture({"key": str(uuid4()), "kind": "done", "target_id": gratin_prep})
+    again = await sam.gesture({"key": str(uuid4()), "kind": "done", "target_id": gratin_prep} | for_noe)
+    mixed = await sam.gesture({"key": str(uuid4()), "kind": "done", "target_id": salad_first} | for_noe)
 
     assert again.status_code == 200, again.text
+    assert mixed.status_code == 200, mixed.text
     oven = timers(await sam.kitchen())[baking]
     assert timers(await lea.kitchen())[baking] == oven
     assert outbox(home, oven["id"]) == ringing(1, "queued", sam, lea)
@@ -356,7 +357,7 @@ def at(issued_at: datetime, elapsed_ms: int) -> str:
 
 
 async def go_offline(home: Home, oven: dict[str, Any]) -> dict[str, Any]:
-    """(7) Léa sans réseau : trois gestes en file, partis dans l'ordre à l'heure de l'appui, puis rejoués sans
+    """(7) Léa sans réseau : deux gestes en file, partis dans l'ordre à l'heure de l'appui, puis rejoués sans
     doublon ; un jeton forgé, une heure fournie par l'appareil, et son geste rejoué par Sam sont refusés. Rend
     le minuteur du four, rallongé."""
     sam, lea, menu = home.sam, home.lea, home.menu
@@ -365,17 +366,16 @@ async def go_offline(home: Home, oven: dict[str, Any]) -> dict[str, Any]:
     queue = [
         {"kind": "done", "target_id": menu.step(menu.soup, 1), "elapsed_ms": 5},
         {"kind": "plus5", "target_id": oven["id"], "elapsed_ms": 10},
-        {"kind": "done", "target_id": menu.step(menu.salad, 1), "elapsed_ms": 15},
     ]
     bodies = [gesture | {"key": str(uuid4()), "sync_token": token} for gesture in queue]
 
     sent = [await lea.gesture(body) for body in bodies]
     replayed = [await lea.gesture(body) for body in bodies]
 
-    assert [response.status_code for response in sent] == [200, 200, 200], [r.text for r in sent]
+    assert [response.status_code for response in sent] == [200, 200], [r.text for r in sent]
     assert [response.json() for response in replayed] == [response.json() for response in sent]
-    chop, extended, salad = (response.json() for response in sent)
-    assert (chop["done_at"], salad["done_at"]) == (at(issued_at, 5), at(issued_at, 15))
+    chop, extended = (response.json() for response in sent)
+    assert chop["done_at"] == at(issued_at, 5)
     longer = timers(await sam.kitchen())[oven["step_id"]]
     assert datetime.fromisoformat(longer["ends_at"]) == datetime.fromisoformat(oven["ends_at"]) + FIVE_MINUTES
     assert extended["ends_at"] == longer["ends_at"]
