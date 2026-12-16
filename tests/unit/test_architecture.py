@@ -1469,3 +1469,81 @@ def test_le_controle_attrape_un_champ_de_mot_de_passe_dans_un_schema_ou_un_param
         "components": {"schemas": {"A": {"properties": {"Password": {}, "code": {"format": "password"}}}}},
     }
     assert champs_de_mot_de_passe(contrat) == ["Password", "new_password"]
+
+
+# --- 15. Aucune image tirée de Docker Hub (16/12/2026) ----------------------------------------------------
+
+# Les exécuteurs de GitHub partagent leurs adresses : Docker Hub y refuse des tirages anonymes (429, 401) et
+# fait tomber `image` et `semgrep` sur des demandes qui n'y sont pour rien. Chaque image nomme son registre ;
+# celles de Docker Hub passent par le miroir de Google, qui rend les mêmes empreintes, sans compte.
+REFERENCE_D_IMAGE = re.compile(
+    r"^#[ \t]*syntax[ \t]*=[ \t]*(\S+)|^FROM[ \t]+(?:--\S+[ \t]+)*(\S+)|--from=(\S+)"
+    r"|^[ \t]*image:[ \t]*(\S+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+NOMS_DE_DOCKER_HUB = frozenset({"docker.io", "index.docker.io", "registry-1.docker.io"})
+
+
+def references_d_images(source: str) -> list[str]:
+    return [
+        next(groupe for groupe in trouvee.groups() if groupe)
+        for trouvee in REFERENCE_D_IMAGE.finditer(source)
+    ]
+
+
+def tiree_de_docker_hub(reference: str) -> bool:
+    """Sans registre nommé (un premier segment avec un point, un port, ou `localhost`), c'est Docker Hub."""
+    premier, _, reste = reference.partition("/")
+    nomme = bool(reste) and ("." in premier or ":" in premier or premier == "localhost")
+    return not nomme or premier in NOMS_DE_DOCKER_HUB
+
+
+def images_de_docker_hub(source: str) -> list[str]:
+    return [reference for reference in references_d_images(source) if tiree_de_docker_hub(reference)]
+
+
+def fichiers_qui_tirent_des_images() -> list[Path]:
+    return [RACINE / "Dockerfile", *sorted((RACINE / ".github" / "workflows").glob("*.yml"))]
+
+
+def test_aucune_image_n_est_tiree_de_docker_hub() -> None:
+    tirees = {
+        str(chemin.relative_to(RACINE)): images_de_docker_hub(chemin.read_text())
+        for chemin in fichiers_qui_tirent_des_images()
+    }
+    assert {chemin: references for chemin, references in tirees.items() if references} == {}
+
+
+def test_le_controle_voit_les_images_du_dockerfile_et_de_semgrep() -> None:
+    # Sans elles, le contrôle passerait à vide : la syntaxe, la base, `uv` et `semgrep`.
+    sources = [chemin.read_text() for chemin in fichiers_qui_tirent_des_images()]
+    assert sum(len(references_d_images(source)) for source in sources) >= 4
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "# syntax=docker/dockerfile:1",
+        "FROM python:3.13-slim-bookworm@sha256:f0fa",
+        "FROM --platform=linux/amd64 docker.io/library/python:3.13",
+        "COPY --from=semgrep/semgrep:1.182.0 /usr/local/bin/semgrep /bin/semgrep",
+        "    container:\n      image: semgrep/semgrep:1.182.0",
+        "      image: index.docker.io/library/postgres:17",
+    ],
+)
+def test_le_controle_attrape_une_image_de_docker_hub(source: str) -> None:
+    assert images_de_docker_hub(source) != []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "# syntax=mirror.gcr.io/docker/dockerfile:1",
+        "FROM mirror.gcr.io/library/python:3.13-slim-bookworm@sha256:f0fa",
+        "COPY --from=ghcr.io/astral-sh/uv:0.10.7 /uv /bin/uv",
+        "      image: localhost:5000/popote-api:ci",
+        "  image:\n    name: image\n    runs-on: ubuntu-24.04",
+    ],
+)
+def test_le_controle_laisse_passer_un_registre_nomme(source: str) -> None:
+    assert images_de_docker_hub(source) == []
