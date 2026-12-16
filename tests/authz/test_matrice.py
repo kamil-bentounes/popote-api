@@ -1819,6 +1819,7 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
         "leftover": None,
         "rule": "ask",
         "rule_proposal": None,
+        "rule_refusal": None,
         "untaken_to_cushion": None,
     }
 
