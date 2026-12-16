@@ -606,6 +606,16 @@ def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
 
 
+def _apercu_de_ma_correction(monde: Monde) -> str:
+    avant_hier = (_hier() - timedelta(days=1)).isoformat()
+    return f"/api/v1/dishes/{monde.plat}/correction-preview?cooked_on={avant_hier}&portion_id={monde.part}"
+
+
+def _correction_apercue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert list(reponse.json()) == ["released_meals"]
+
+
 def _ma_part_mangee_hier_soir(monde: Monde) -> dict[str, Any]:
     return _ma_part(monde) | {"day": _hier().isoformat(), "meal": "dinner"}
 
@@ -2773,6 +2783,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _part_d_un_autre_foyer_introuvable,
         corps=_ma_part_pour_nous_deux,
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/dishes/{dish_id}/correction-preview"): Cas(
+        _apercu_de_ma_correction, _correction_apercue_chez_moi, _part_d_un_autre_foyer_introuvable
     ),
     ("POST", "/api/v1/dishes/{dish_id}/removals"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/removals",

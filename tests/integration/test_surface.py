@@ -881,6 +881,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.retire_les_parts(uuid, uuid, jsonb, text, timestamptz)": set(),
     "public.corrige_des_parts(uuid, jsonb, jsonb)": {"authenticated"},
     "public.retire_des_parts(uuid, jsonb, text)": {"authenticated"},
+    # 0958 : ce que corriger le jour de cuisson ferait, sans rien écrire.
+    "public.apercu_d_une_correction(uuid, uuid[], date)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
