@@ -225,15 +225,27 @@ class TestNotTheCurrentCard:
         assert written(fabrique, session) == before
 
 
+class TestSharedScreen:
+    def test_the_cook_of_a_member_is_done_from_the_screen_of_another(self, fabrique: Fabrique) -> None:
+        """« On partage cet écran » (§ 11.1) : une carte par cuisinier, « chacune avec son Fait »."""
+        session, _, _ = crew(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        result = done(fabrique, other, session, "chop", cook=UUID(cook_ids(fabrique, session)[1]))
+
+        assert result["status"] == "ok", result
+        assert steps(fabrique, session)["chop"] == ("done", NOW, other)
+
+
 class TestRefusals:
     @pytest.mark.parametrize(
-        ("cook", "step_id"), [("member", "chop"), ("guest_of_another", "mix"), ("none_of_his", "chop")]
+        ("cook", "step_id"), [("unknown", "chop"), ("guest_of_another", "mix"), ("none_of_his", "chop")]
     )
     def test_a_cook_that_is_not_his_is_refused(self, fabrique: Fabrique, cook: str, step_id: str) -> None:
         session, _, guest = crew(fabrique)
         other = fabrique.personne(household_of(fabrique, session)).id
         cook_id = {
-            "member": UUID(cook_ids(fabrique, session)[1]),
+            "unknown": uuid4(),
             "guest_of_another": guest,
             "none_of_his": None,
         }
