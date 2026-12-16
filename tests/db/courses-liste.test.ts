@@ -372,6 +372,18 @@ describe('les rayons', () => {
     ['Petits pois, surgelés, crus', 'fruits, légumes, légumineuses et oléagineux', 'légumes', 'frozen'],
     ['Thym, séché', 'aides culinaires et ingrédients divers', 'herbes', 'dry_savory'],
     ['Thym, frais', 'aides culinaires et ingrédients divers', 'herbes', 'produce'],
+    // Vérification finale du 16/12/2026 : le maïs en boîte était rangé aux fruits et légumes, puis au frigo.
+    ['Maïs doux, appertisé, égoutté', 'fruits, légumes, légumineuses et oléagineux', 'légumes', 'dry_savory'],
+    ['Thon, au naturel, appertisé, égoutté', 'viandes, œufs, poissons et assimilés',
+      'produits à base de poissons et produits de la mer', 'dry_savory'],
+    ['Pêche au sirop léger, appertisée, égouttée', 'fruits, légumes, légumineuses et oléagineux', 'fruits',
+      'dry_sweet'],
+    ['Crème dessert à la vanille, appertisée', 'produits laitiers et assimilés',
+      'produits laitiers frais et assimilés', 'dry_sweet'],
+    ['Anchois, filets à l\'huile, semi-conserve, égoutté', 'viandes, œufs, poissons et assimilés',
+      'produits à base de poissons et produits de la mer', 'chilled'],
+    ['Crème dessert, rayon frais ou appertisée (aliment moyen)', 'produits laitiers et assimilés',
+      'produits laitiers frais et assimilés', 'chilled'],
   ])('%s : %s, %s → %s', (name, group, subgroup, aisle) => rolledBack(async () => {
     const food = await addFood(owner, name, subgroup, group)
     const recipe = await addRecipe(owner, sam.householdId, [{ food, qty: 1, unit: 'bouquet', grams: 30 }])

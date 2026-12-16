@@ -209,6 +209,13 @@ describe('cocher une ligne (§ 9.2)', () => {
     expect(await lineOf(paper)).toMatchObject({ state: 'checked', version: 2 })
   }))
 
+  it('une conserve se range au placard, pas au frigo', rolledBack(async () => {
+    const corn = await addFood(owner, 'Maïs doux, appertisé, égoutté', 'légumes')
+    await menu([{ food: corn, qty: 150, unit: 'g' }])
+    expect(await checkAs(sam.userId, foodKey(corn), [{ amount: 150, unit: 'g' }], 0)).toMatchObject({ status: 'ok' })
+    expect((await stockOf(foodKey(corn)))[0].location).toBe('placard')
+  }))
+
   it('une coche qui ne compte plus se recoche : l’ancienne entrée n’est plus celle de la ligne', rolledBack(async () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
     await owner.query(
