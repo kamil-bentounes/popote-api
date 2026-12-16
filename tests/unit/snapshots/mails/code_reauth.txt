@@ -1,4 +1,5 @@
-Ton code Popote est 482916. Il confirme un geste sensible (clé d’accès,
-suppression du compte) demandé depuis une session déjà ouverte. Il est
-valable 10 minutes. Ne le donne à personne. Si ce n’est pas toi, ferme
-tes sessions dans « Mes appareils ».
+Ton code Popote est 482916. Il confirme un geste sensible demandé depuis
+une session déjà ouverte, comme télécharger tes données, quitter le
+foyer ou retirer une clé d’accès. Il est valable 10 minutes. Ne le donne
+à personne. Si ce n’est pas toi, ferme tes sessions dans « Mes
+appareils ».
