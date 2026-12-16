@@ -1,4 +1,5 @@
 """`/api/v1/budget/advances` : les gestes sur une avance (B9, spec Budget § 9).
+# Essai de la sélection ciblée de la CI (#1468) : demande à fermer, jamais à fusionner.
 
 Une avance se dit dans un bloc du chat (C12) ; ces routes la confirment, l'annulent, la font rembourser
 plutôt que déduire, ou la répètent chaque mois. Chaque geste est une fonction SQL (0212) qui rend un statut ;
