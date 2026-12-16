@@ -28,7 +28,10 @@ class PartDeLaRegle(Sortie):
     slot: int
     share: Montant = Field(description="Ce que la place verse par mois, à l'euro supérieur.")
     effort_percent: int | None = Field(
-        description="La part de son revenu que cela représente ; nulle sans revenu."
+        description=(
+            "La part de son revenu que cela représente ; nulle sans revenu. Pour `income`, la même"
+            " pour chacun : les charges à deux sur la somme des revenus, et non sa part arrondie."
+        )
     )
 
 
