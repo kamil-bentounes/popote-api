@@ -289,6 +289,21 @@ class TestTheCardsAhead:
             card("slice") | {"not_before": None},
         ]
 
+    def test_a_card_ahead_waiting_for_another_cook_s_step_is_not_given(self, fabrique: Fabrique) -> None:
+        # Sans réseau, l'écran prend la première carte d'avance : celle qui attend l'étape de Léa, pas faite,
+        # ne viendrait pas en ligne non plus. La carte suivante faisable vient avant.
+        session = launched(fabrique)
+        step(fabrique, session, "peel_vegetables", 1, 1)
+        step(fabrique, session, "peel_potatoes", 2, 2)
+        step(fabrique, session, "rub_chicken", 3, 1, depends_on=("peel_potatoes",))
+        step(fabrique, session, "sweat_onion", 4, 1, depends_on=("peel_vegetables",))
+        step(fabrique, session, "season_chicken", 5, 1, depends_on=("rub_chicken",))
+        step(fabrique, session, "stir", 6, 1, depends_on=("sweat_onion",))
+
+        ahead = read(fabrique, session, 1)["ahead"]
+
+        assert [card["step_id"] for card in ahead] == ["sweat_onion", "stir"]
+
 
 class TestTheWholeSession:
     def test_progress_counts_done_steps_out_of_those_not_dropped(self, fabrique: Fabrique) -> None:

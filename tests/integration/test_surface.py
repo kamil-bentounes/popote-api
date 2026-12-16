@@ -926,6 +926,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_carte(cook_step_state)": set(),
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
     "private.cuisiner_rang_du_cuisinier(uuid, uuid, uuid)": set(),
+    "private.cuisiner_est_en_cuisine(uuid, integer, timestamp with time zone)": set(),
     "private.cuisiner_l_ecoute(uuid, uuid, timestamp with time zone)": set(),
     "private.cuisiner_annule_le_fait(uuid, text, timestamp with time zone)": set(),
     "private.cuisiner_etapes_dependantes(uuid, text)": set(),
