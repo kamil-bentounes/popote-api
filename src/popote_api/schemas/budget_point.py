@@ -10,9 +10,9 @@ from uuid import UUID
 from pydantic import Field
 
 from popote_api.errors import ProblemDetails
-from popote_api.formats import Instant, Montant
+from popote_api.formats import Instant, Mois, Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_etat import Mois, PersonneNommee
+from popote_api.schemas.budget_etat import PersonneNommee
 
 
 class PosteDuPoint(Sortie):

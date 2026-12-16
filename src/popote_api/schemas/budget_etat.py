@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.formats import Jour, Montant
+from popote_api.formats import Jour, Mois, Montant
 from popote_api.schemas.base import Sortie
 from popote_api.schemas.budget_mise_en_place import Etape
 
@@ -43,7 +43,6 @@ EtatDuVirement = Literal[
 EtatDeLaBanque = Literal[
     "none", "choosing_account", "reading", "connected", "unreachable", "expiring", "stopped"
 ]
-Mois = Annotated[str, Field(pattern=r"^\d{4}-\d{2}$", description="Un mois civil, `YYYY-MM`.")]
 
 
 class PersonneNommee(Sortie):

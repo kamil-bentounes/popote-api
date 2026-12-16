@@ -60,7 +60,8 @@ NOTE_DEPUIS_L_OPERATION: Final[LiteralString] = (
 )
 # Sous la RLS : seul le titulaire lit ses suggestions.
 LIT_UNE_SUGGESTION: Final[LiteralString] = (
-    "select id, operation_id, state, theme, suggested_code, charge_id"
+    "select id, operation_id, state, theme, suggested_code, charge_id,"
+    " to_char(public.budget_mois_courant(), 'YYYY-MM') as month"
     " from public.budget_personal_charge_suggestion where id = %s"
 )
 
@@ -162,6 +163,7 @@ async def _lit_une_suggestion(curseur: Curseur, suggestion_id: UUID) -> Suggesti
         suggested_code=ligne["suggested_code"],
         suggested_name=du_catalogue.label if du_catalogue else None,
         charge_id=ligne["charge_id"],
+        month=ligne["month"],
     )
 
 

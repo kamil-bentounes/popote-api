@@ -12,10 +12,16 @@ from uuid import UUID
 from pydantic import Field
 
 from popote_api.errors import ProblemDetails
-from popote_api.formats import Jour, Montant
+from popote_api.formats import Jour, Mois, Montant
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.budget_avances import Avance
-from popote_api.schemas.budget_mise_en_place import Charge, MontantDeCharge, Nature, Periode
+from popote_api.schemas.budget_mise_en_place import (
+    MOIS_DES_ECHEANCES,
+    Charge,
+    MontantDeCharge,
+    Nature,
+    Periode,
+)
 from popote_api.schemas.budget_operations import Operation
 
 
@@ -34,6 +40,7 @@ class Suggestion(Sortie):
         description="Le nom de cette pastille au catalogue, jamais le libellé."
     )
     charge_id: UUID | None = Field(description="La charge posée, une fois la suggestion validée.")
+    month: Mois = Field(description=MOIS_DES_ECHEANCES)
 
 
 class ChargeDeLaSuggestion(Entree):

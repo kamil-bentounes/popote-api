@@ -85,7 +85,8 @@ LIT_LE_PLAN: Final[LiteralString] = """
 DEMARRE: Final[LiteralString] = "select public.budget_demarre() as resultat"
 LIE_MON_SIEGE: Final[LiteralString] = "select public.budget_lie_mon_siege() as resultat"
 LIT_LE_PLAN_COURANT: Final[LiteralString] = (
-    "select state, version, draft_step, draft_theme, share_rule from public.budget_plan"
+    "select state, version, draft_step, draft_theme, share_rule,"
+    " to_char(public.budget_mois_courant(), 'YYYY-MM') as month from public.budget_plan"
 )
 # `income_editable` suit `private.budget_peut_dire_le_revenu` (0157), qui garde l'écriture du revenu.
 LIT_LES_PLACES: Final[LiteralString] = """
@@ -359,6 +360,7 @@ async def lit_le_brouillon(personne: PersonneConnectee) -> Setup:
         step=plan["draft_step"],
         theme=plan["draft_theme"],
         share_rule=plan["share_rule"],
+        month=plan["month"],
         places=[
             Place(
                 id=p["id"],

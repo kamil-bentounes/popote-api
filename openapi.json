@@ -31274,6 +31274,12 @@
             "title": "Forgotten",
             "type": "array"
           },
+          "month": {
+            "description": "Le mois courant du foyer, à Paris : la prochaine échéance d'une charge par trimestre ou par an se choisit parmi ce mois-ci et les suivants du cycle (3 ou 12 mois).",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
           "places": {
             "items": {
               "$ref": "#/components/schemas/Place"
@@ -31349,6 +31355,7 @@
           "step",
           "theme",
           "share_rule",
+          "month",
           "places",
           "charges",
           "totals",
@@ -33427,6 +33434,12 @@
             "title": "Id",
             "type": "string"
           },
+          "month": {
+            "description": "Le mois courant du foyer, à Paris : la prochaine échéance d'une charge par trimestre ou par an se choisit parmi ce mois-ci et les suivants du cycle (3 ou 12 mois).",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
           "operation_id": {
             "format": "uuid",
             "title": "Operation Id",
@@ -33487,7 +33500,8 @@
           "theme",
           "suggested_code",
           "suggested_name",
-          "charge_id"
+          "charge_id",
+          "month"
         ],
         "title": "Suggestion",
         "type": "object"

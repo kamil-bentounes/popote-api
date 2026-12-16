@@ -10,10 +10,10 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.formats import Montant
+from popote_api.formats import Mois, Montant
 from popote_api.schemas.base import Sortie
 from popote_api.schemas.budget_banque import EtatDuConsentement
-from popote_api.schemas.budget_etat import Mois, PersonneNommee
+from popote_api.schemas.budget_etat import PersonneNommee
 from popote_api.schemas.budget_mise_en_place import EtatDuPlan
 from popote_api.schemas.budget_partage import ReglePartage
 from popote_api.schemas.budget_reste import RegleDuReste
