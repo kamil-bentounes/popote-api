@@ -66,8 +66,11 @@ class Placement:
 
 @dataclass(frozen=True, slots=True)
 class NotFreezable:
+    """`known` : la recette ne se congèle pas ; sinon, on ne sait pas si elle se congèle."""
+
     recipe_id: UUID
     count: int
+    known: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,15 +189,23 @@ def warnings_for(
 ) -> tuple[NotFreezable, ...]:
     """Les recettes qui ne se congèlent pas dont quelqu'un garde au frigo plus que ses repas, comptées au
     frigo pour tous."""
-    freezable = {batch.recipe_id: batch.freezable is True for batch in batches}
-    kept = [placement for placement in placements if placement.fridge and not freezable[placement.recipe_id]]
+    freezable = {batch.recipe_id: batch.freezable for batch in batches}
+    kept = [
+        placement
+        for placement in placements
+        if placement.fridge and freezable[placement.recipe_id] is not True
+    ]
     warned: set[UUID] = set()
     for person in dict.fromkeys(placement.person_id for placement in kept):
         own = [placement for placement in kept if placement.person_id == person]
         if sum(placement.fridge for placement in own) > _meals(planned, person):
             warned.update(placement.recipe_id for placement in own)
     return tuple(
-        NotFreezable(recipe, sum(placement.fridge for placement in kept if placement.recipe_id == recipe))
+        NotFreezable(
+            recipe,
+            sum(placement.fridge for placement in kept if placement.recipe_id == recipe),
+            known=freezable[recipe] is False,
+        )
         for recipe in dict.fromkeys(placement.recipe_id for placement in kept)
         if recipe in warned
     )

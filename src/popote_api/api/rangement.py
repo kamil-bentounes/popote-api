@@ -168,6 +168,7 @@ async def get_cooking_storage_preview(
                 recipe_id=warning.recipe_id,
                 count=warning.count,
                 until=rangement.last_fridge_day(cooked_on),
+                known=warning.known,
             )
             for warning in rangement.warnings_for(batches, placements, planned)
         ],
