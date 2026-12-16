@@ -18937,6 +18937,12 @@
             "title": "Ask Still Current",
             "type": "boolean"
           },
+          "created_at": {
+            "description": "L'instant où elle est née : deux sessions nées le même jour s'en distinguent.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "created_on": {
             "description": "Le jour de Paris où la session est née.",
             "format": "date",
@@ -19010,6 +19016,7 @@
           "retained_servings",
           "day",
           "created_on",
+          "created_at",
           "current_step",
           "ask_still_current"
         ],
@@ -34117,10 +34124,23 @@
             "format": "uuid",
             "title": "Recipe Id",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre que la session a gardé du plat : sans photo, l'écran en montre l'initiale.",
+            "title": "Title"
           }
         },
         "required": [
           "recipe_id",
+          "title",
           "image_id"
         ],
         "title": "Thumbnail",
