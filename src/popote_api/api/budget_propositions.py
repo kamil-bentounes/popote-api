@@ -13,6 +13,7 @@ from fastapi import APIRouter, Response
 from popote_api.api.budget_mise_en_place import PersonneDuBudget, _appelle, _refuse
 from popote_api.errors import reponses_erreur
 from popote_api.formats import Montant
+from popote_api.schemas.budget_etat import ManqueDEcheance
 from popote_api.schemas.budget_propositions import (
     ChangementPropose,
     Proposition,
@@ -53,6 +54,14 @@ def _proposition(ligne: dict[str, Any]) -> Proposition:
         effective_month=ligne["effective_month"],
         current_transfers=virements(ligne["current_transfers"]),
         new_transfers=virements(ligne["new_transfers"]),
+        new_shortfalls=[
+            ManqueDEcheance(
+                charge_id=m["charge_id"],
+                label=m["label"],
+                amount=Montant(amount_cents=m["amount_cents"], currency="EUR"),
+            )
+            for m in ligne["new_shortfalls"]
+        ],
     )
 
 

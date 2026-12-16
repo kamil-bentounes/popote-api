@@ -329,6 +329,23 @@ async def test_a_cook_outside_the_household_is_refused(
     assert (response.status_code, response.json()["code"]) == (409, "cuisinier_hors_du_foyer"), response.text
 
 
+async def test_a_guest_named_like_a_cook_of_the_crew_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    household = fabrique.foyer()
+    me = fabrique.personne(household).id
+    fabrique.admin.execute("update public.user_profile set display_name = 'Sam' where id = %s", (me,))
+    session = _session(fabrique, household)
+    version = _version(fabrique, session)
+    body = {"cooks": [{"person_id": str(me)}, {"name": "sam"}], "appliances": []}
+
+    response = await _put(application, cookie(fabrique.session(me)), session, body, f'"v{version}"')
+
+    assert (response.status_code, response.json()["code"]) == (422, "prenom_deja_la"), response.text
+    assert response.json()["detail"] == "Ce prénom est déjà là : donne à l'invité un prénom à lui."
+    assert _version(fabrique, session) == version
+
+
 @pytest.mark.parametrize(
     ("cooks", "appliances", "code"),
     [

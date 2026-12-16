@@ -118,6 +118,8 @@ select j.id, j.state, j.error_code, p.version as plan_version, j.preview_minutes
 """
 # Les cuisiniers du calcul : les présents, plus un parti depuis la pose dont une étape porte le rang (un
 # départ n'oublie pas le plan). Un membre parti du foyer n'est plus visible (RLS de `user_profile`) : anonyme.
+# Le texte d'une étape se lit à jour, tel que la carte de la cuisine le copie au lancement (0710) : celui de
+# sa première étape d'origine.
 PLAN: Final[LiteralString] = """
 select p.version, p.chain_gap, p.leave_min, p.finish_min, p.sequential_min, p.steps, p.phrases, p.bottleneck,
        p.bounds, p.no_plan_reason, public.maintenant() + make_interval(mins => p.finish_min) as finish_at,
@@ -132,7 +134,14 @@ select p.version, p.chain_gap, p.leave_min, p.finish_min, p.sequential_min, p.st
          where c.session_id = s.id
            and ((c.present and c.departed_at is null)
                 or c.rank in (select (step ->> 'cook')::int from jsonb_array_elements(p.steps) step))
-       ) as cooks
+       ) as cooks,
+       (select coalesce(jsonb_object_agg(step ->> 'id', rs.text), '{}'::jsonb)
+          from jsonb_array_elements(p.steps) step
+          join public.recipe_step rs
+            on rs.recipe_id = split_part(step -> 'origin_step_ids' ->> 0, ':', 1)::uuid
+           and rs.ordinal = split_part(step -> 'origin_step_ids' ->> 0, ':', 2)::int
+         where step ->> 'label_code' is null
+       ) as step_texts
   from public.cook_session s
   left join public.cook_plan p on p.id = s.current_plan_id
  where s.id = %s
@@ -163,6 +172,9 @@ REFUSALS: Final[dict[str, Probleme]] = {
     ),
     "cuisinier_hors_du_foyer": Probleme(
         409, "cuisinier_hors_du_foyer", "Une personne cochée n'est plus du foyer : relis l'équipage."
+    ),
+    "prenom_deja_la": Probleme(
+        422, "prenom_deja_la", "Ce prénom est déjà là : donne à l'invité un prénom à lui."
     ),
 }
 
@@ -237,7 +249,9 @@ async def get_cooking_crew(
         "posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. "
         "`409 session_etat_incompatible` (avec `state`) une fois "
         "la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; "
-        "`422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue."
+        "`422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors "
+        "catalogue ; `422 prenom_deja_la` pour un invité qui porte le prénom d'un autre cuisinier de "
+        "l'équipage, membre ou invité (sans casse ni accents)."
     ),
     response_model=Crew,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -502,6 +516,7 @@ def _timeline(row: dict[str, Any]) -> PlanTimeline:
                 nature=step["nature"],
                 appliance=step["appliance"],
                 temperature=step["temperature"],
+                text=row["step_texts"].get(step["id"]),
             )
             for step in row["steps"]
         ],
