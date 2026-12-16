@@ -350,6 +350,46 @@ describe('les lignes cochées (T19)', () => {
     })())
 })
 
+// Vérification finale du 16/12/2026 : la liste disait « Oeuf », « Levure chimique ou Poudre à lever », « Beurre à
+// 82% MG ». Un nom d'un mot et son synonyme d'un mot (« Citron ou Lime ») ne gardent que le premier ; une
+// alternative qui ne change qu'un mot (« Riz thaï ou basmati ») ne dit pas le même aliment, elle reste.
+describe('le nom de tous les jours d’un aliment', () => {
+  it.each([
+    ['Courgette, pulpe et peau, crue', 'Courgette'],
+    ['Oeuf, cru', 'Œuf'],
+    ['Coeur, boeuf, cru', 'Cœur'],
+    ['Moelle osseuse, boeuf, crue', 'Moelle osseuse'],
+    ['Levure chimique ou Poudre à lever', 'Levure chimique'],
+    ['Lait de coco ou Crème de coco', 'Lait de coco'],
+    ['Citron ou Lime, pulpe, cru', 'Citron'],
+    ['Beurre à 82% MG, doux', 'Beurre'],
+    ['Lait à 1,2% de matière grasse, UHT', 'Lait'],
+    ['Matière grasse mélangée (végétale et laitière) à 50-63% MG', 'Matière grasse mélangée'],
+    ['Farine de blé tendre ou froment T55 (pour pains)', 'Farine de blé tendre ou froment'],
+    ['Crêpe ou Galette complète (oeuf, jambon, fromage), préemballée', 'Crêpe ou Galette complète'],
+    ['Riz thaï ou basmati, cru', 'Riz thaï ou basmati'],
+    ['Huile ou graisse de coco (coprah), raffinée', 'Huile ou graisse de coco'],
+    ['Chocolat noir à moins de 70% de cacao, en tablette', 'Chocolat noir à moins de 70% de cacao'],
+    ['(sans nom)', '(sans nom)'],
+    // Ce qui se dit en l'achetant reste (0884) : la ligne remplacée par la table des voisins change de nom.
+    ['Oignon, surgelé, cru', 'Oignon surgelé'],
+    ['Poulet, filet, sans peau, cru, bio', 'Poulet bio'],
+    ['Poulet, entier, label rouge, cru', 'Poulet label rouge'],
+    ['Oeuf, cru, bio', 'Œuf bio'],
+    ['Beurre à 82% MG, doux, bio', 'Beurre bio'],
+    ['Haricots verts (extra-fins), surgelés, crus', 'Haricots verts surgelés'],
+  ])('%s → %s', (name, everyday) => rolledBack(async () => {
+    const { rows } = await owner.query('select private.cuisiner_nom_d_un_aliment($1) as name', [name])
+    expect(rows[0].name).toBe(everyday)
+  })())
+
+  it('la liste dit le nom de tous les jours', rolledBack(async () => {
+    const egg = await addFood(owner, 'Oeuf, cru')
+    await sessionNeeding(egg, 4, null)
+    expect(await lineOf(egg)).toMatchObject({ label: 'Œuf' })
+  }))
+})
+
 describe('les rayons', () => {
   it.each<[string | null, string | null, string]>([
     ['fruits, légumes, légumineuses et oléagineux', 'légumes', 'produce'],

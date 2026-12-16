@@ -39,12 +39,17 @@ Issue = Literal["received", "refused", "no_accounts"]
 
 @dataclass(frozen=True, slots=True)
 class IssueDuRetour:
-    """L'issue, et la demande qu'elle termine : l'écran relance ou annonce le bon parcours (§ 11.6)."""
+    """L'issue, et la demande qu'elle termine : l'écran relance ou annonce le bon parcours (§ 11.6).
+
+    La banque de la demande : après un refus, l'écran y retourne sans redemander la caisse (§ 11.1).
+    """
 
     issue: Issue
     account_use: Literal["joint", "personal"]
-    purpose: Literal["new", "renew", "take_over"]
+    purpose: Literal["new", "renew", "take_over", "change_bank"]
     supersedes: UUID | None
+    aspsp_name: str
+    aspsp_country: str
 
 
 # `<identifiant de la demande, forme canonique>.<32 octets en base64url, sans remplissage>`.
@@ -149,6 +154,8 @@ async def _traite(demande: UUID, secret: bytes, retour: Retour, moyens: Moyens) 
         account_use=voulue["account_use"],
         purpose=voulue["purpose"],
         supersedes=None if remplacee is None else UUID(remplacee),
+        aspsp_name=voulue["aspsp_name"],
+        aspsp_country=voulue["aspsp_country"],
     )
 
 

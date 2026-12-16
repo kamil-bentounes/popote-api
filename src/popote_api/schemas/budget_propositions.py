@@ -8,7 +8,7 @@ from pydantic import Field
 
 from popote_api.formats import Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_etat import Mois
+from popote_api.schemas.budget_etat import ManqueDEcheance, Mois
 
 GenreDeProposition = Literal["plan", "review", "leftover", "leftover_rule"]
 EtatDeProposition = Literal["open", "accepted", "refused", "withdrawn"]
@@ -63,6 +63,12 @@ class Proposition(Sortie):
         description=(
             "Ceux que la proposition donnerait ; vide une fois répondue, et pour une hausse du point "
             "(`shortfall` : ses `shares` s'ajoutent au virement visé)."
+        )
+    )
+    new_shortfalls: list[ManqueDEcheance] = Field(
+        description=(
+            "Ce que les charges posées en cours de cycle ajoutent aux `new_transfers` de ce mois-là ; "
+            "vide avec eux."
         )
     )
 

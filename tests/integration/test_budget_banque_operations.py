@@ -509,14 +509,19 @@ def test_renouveler_un_perso_efface_ce_que_le_compte_laisse_avait_lu(scene: Scen
     assert scene.cx.execute("select count(*) from public.budget_operation").fetchone() == (0,)
 
 
-def test_renouveler_un_joint_garde_les_validees_sans_compte_et_efface_le_reste(scene: Scene) -> None:
+@pytest.mark.parametrize(
+    ("but", "banque"), [("renew", "Caisse d'exemple 01"), ("change_bank", "Caisse d'exemple 02")]
+)
+def test_remplacer_un_joint_garde_les_validees_sans_compte_et_efface_le_reste(
+    scene: Scene, but: str, banque: str
+) -> None:
     ancienne, _ = scene.branche(scene.f.sam, comptes=[compte(0, empreinte="bb" * 32)])
     laisse = compte_unique(scene, ancienne)
     validee = operation(scene, scene.f.a, account_id=laisse, state="validated")
     operation(scene, scene.f.a, account_id=laisse, state="to_tell")
     solde(scene, laisse)
     _, nouvelle, candidats = scene.accorde(
-        scene.f.sam, but="renew", remplace=ancienne, comptes=[compte(4, empreinte="aa" * 32)]
+        scene.f.sam, but=but, remplace=ancienne, banque=banque, comptes=[compte(4, empreinte="aa" * 32)]
     )
     assert scene.choisit(scene.f.sam, nouvelle, candidats)["status"] == "ok"
     assert scene.cx.execute("select id, account_id from public.budget_operation").fetchall() == [

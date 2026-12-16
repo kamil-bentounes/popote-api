@@ -6,17 +6,18 @@ from uuid import uuid4
 from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
 from popote_api.domain.recipes.nutrition import Per100g, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import CheckCode, CookedFood
-from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, LineState
+from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, LineState, Weight
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
 
 CREAM = Food(id=uuid4(), subgroup="crèmes")
 OIL = Food(id=uuid4(), subgroup="huiles et graisses végétales", grams_per_ml=Decimal("0.92"))
 CHICKEN = Food(id=uuid4(), subgroup="volailles")
+BAKING_SODA = Food(id=uuid4(), subgroup=None)
 PER_100G = Per100g(
     kcal=Decimal(200), protein_g=Decimal(10), fiber_g=Decimal(0), carb_g=Decimal(5), fat_g=Decimal(15),
     salt_g=Decimal("0.1"),
 )  # fmt: skip
-NUTRIENTS = {CREAM.id: PER_100G, OIL.id: PER_100G, CHICKEN.id: PER_100G}
+NUTRIENTS = {CREAM.id: PER_100G, OIL.id: PER_100G, CHICKEN.id: PER_100G, BAKING_SODA.id: PER_100G}
 SURE = Decimal("0.95")
 
 
@@ -27,6 +28,7 @@ def _line(
     confidence: Decimal = SURE,
     *,
     counted: bool = True,
+    grams_reference: Decimal | None = None,
 ) -> Line:
     return Line(
         id=uuid4(),
@@ -35,6 +37,7 @@ def _line(
         food=food,
         confidence=confidence,
         counted=counted,
+        grams_reference=grams_reference,
     )
 
 
@@ -63,7 +66,7 @@ def _assess(
         lines=lines,
         steps=steps or [],
         nutrients=NUTRIENTS,
-        measures={("c. à soupe", None): Decimal(15)},
+        measures={("c. à soupe", None): Decimal(15), ("c. à café", None): Decimal(5)},
         household=household or HouseholdWeights(),
     )
 
@@ -98,6 +101,39 @@ def test_a_line_said_not_counted_is_a_seasoning_whatever_it_is() -> None:
     assert assessment.questions == ()
     assert isinstance(assessment.values, ServingValues)
     assert assessment.values.grams.value == Decimal(50)
+
+
+def test_a_line_the_corrected_recipe_weighed_counts_the_grams_it_gave() -> None:
+    # Aucune mesure ne pèse une cuillère de bicarbonate : la recette, elle, l'avait pesée.
+    soda = _line(BAKING_SODA, quantity="2", unit="c. à café", grams_reference=Decimal(10))
+    unsure = _line(
+        BAKING_SODA, quantity="2", unit="c. à café", confidence=Decimal("0.5"), grams_reference=Decimal(10)
+    )
+
+    assessment = _assess([soda])
+
+    assert assessment.weights == (Weight(LineState.RECOGNIZED, Decimal(10), Decimal(9), Decimal(11)),)
+    assert assessment.questions == ()
+    assert isinstance(assessment.values, ServingValues)
+    assert _assess([unsure]).questions == (Question(QuestionKind.CONFIRM_FOOD, unsure.id),)
+    unweighed = _line(BAKING_SODA, quantity="2", unit="c. à café")
+    assert _assess([unweighed]).weights[0].state is LineState.HOW_MUCH
+
+
+def test_the_draft_weighs_a_line_as_the_kept_recipe_will_read_it() -> None:
+    # La fiche ne relit que les grammes et l'unité : hors d'une masse ou d'un volume, une estimation.
+    spooned = _line(OIL, quantity="2", unit="c. à soupe")
+    poured = _line(OIL, quantity="20", unit="cl")
+    pot = _line()
+    weighed = HouseholdWeights(container_grams={(CREAM.id, Container.POT): Decimal(125)})
+
+    weights = _assess([spooned, poured, pot], household=weighed).weights
+
+    assert weights == (
+        Weight(LineState.RECOGNIZED, Decimal("27.6"), Decimal("24.84"), Decimal("30.36")),
+        Weight(LineState.RECOGNIZED, Decimal(184), Decimal(184), Decimal(184)),
+        Weight(LineState.RECOGNIZED, Decimal(125), Decimal("112.5"), Decimal("137.5")),
+    )
 
 
 def test_assumed_servings_are_asked_first_and_keep_the_values_unknown() -> None:
