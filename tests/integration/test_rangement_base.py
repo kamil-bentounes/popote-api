@@ -177,16 +177,43 @@ class TestStoring:
             (lea.person, False),
         }
 
-    def test_a_second_call_gives_back_the_first_containers_whatever_its_key(self, table: Table) -> None:
+    def test_the_same_key_again_gives_back_the_first_containers(self, table: Table) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        key = uuid4()
+        first = store(table, sam, session, [lot(recipe, sam)], key=key)
+
+        again = store(table, sam, session, [lot(recipe, sam)], key=key, version=2)
+
+        assert again == {"status": "replay", "portion_ids": first["portion_ids"]}
+        assert len(portions_of(table, session)) == 1
+
+    def test_another_key_stores_nothing_and_says_it_is_already_stored(self, table: Table) -> None:
         sam = table.eater()
         recipe = table.rice_and_chicken()
         session = table.to_store(recipe)
         first = store(table, sam, session, [lot(recipe, sam)])
 
-        again = store(table, sam, session, [lot(recipe, sam), lot(recipe, sam)])
+        again = store(table, sam, session, [lot(recipe, sam), lot(recipe, sam)], version=2)
 
-        assert again == {"status": "replay", "portion_ids": first["portion_ids"]}
+        assert again == {"status": "deja_range", "portion_ids": first["portion_ids"]}
         assert len(portions_of(table, session)) == 1
+
+    def test_storing_moves_the_dressing_on_and_keeps_the_cooking_day(self, table: Table) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        cooked_on = today(table) - timedelta(days=1)
+
+        store(table, sam, session, [lot(recipe, sam)], cooked_on=cooked_on)
+
+        assert one(
+            table.fabrique,
+            "select s.dressing_version, s.dressing_changed_by, c.cooked_on from public.cook_session s"
+            " join public.cook_storage c on c.session_id = s.id where s.id = %s",
+            session,
+        ) == {"dressing_version": 2, "dressing_changed_by": sam.person, "cooked_on": cooked_on}
 
     def test_two_phones_storing_at_once_store_once(self, table: Table) -> None:
         sam, lea = table.eater(), table.eater()
@@ -209,7 +236,7 @@ class TestStoring:
             first.commit()
         second.join(timeout=10)
 
-        assert [result["status"] for result in results] == ["ok", "replay"]
+        assert [result["status"] for result in results] == ["ok", "deja_range"]
         assert results[1]["portion_ids"] == results[0]["portion_ids"]
         assert [portion["for_user_id"] for portion in portions_of(table, session)] == [sam.person]
 

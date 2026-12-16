@@ -10,7 +10,8 @@ ou rien.
 
 Deux niveaux de rejeu : l'`Idempotency-Key` rend la réponse gardée ; la clé du corps, tirée une fois par
 « Tout ranger », rend les mêmes barquettes quand la réponse s'est perdue avant d'être gardée (l'écriture est
-validée dans sa propre transaction).
+validée dans sa propre transaction). Un autre « Tout ranger », sous une autre clé (l'autre téléphone, avec
+peut-être d'autres choix), ne range rien et le dit : `409 session_deja_rangee`, avec ce qui est rangé.
 """
 
 from collections import Counter
@@ -230,7 +231,9 @@ async def set_cooking_storage_placements(
         "`placements`, et retire du placard ce que la session a pris : `pantry_corrections` dit ce qu'il "
         "reste d'un aliment de la carte (« Il reste 2 oignons »), `touch_pantry: false` n'y touche pas. "
         "Les valeurs et les retraits se calculent ici, jamais d'après le client. Tout ou rien ; un renvoi "
-        "de la même session rend les mêmes `portion_ids`. `409 dressage_change` (avec `dressing`, le "
+        "de la même `key` rend les mêmes `portion_ids`. `409 session_deja_rangee` (avec `stored`, ce qui "
+        "est rangé et par qui) quand un autre « Tout ranger » l'a rangée : rien de celui-ci ne se range. "
+        "`409 dressage_change` (avec `dressing`, le "
         "dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si "
         "c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
         "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
@@ -281,6 +284,8 @@ async def post_cooking_storage(
         raise REFUSALS[status]
     if status == "dressage_change":
         raise await _dressing_changed(base, member, session_id)
+    if status == "deja_range":
+        raise await _already_stored(base, member, session_id)
     if status == "session_etat_incompatible":
         raise incompatible(result["state"])
     msg = f"Statut inattendu de la base : {status}."
@@ -310,6 +315,17 @@ async def _dressing_changed(base: Base, member: MembreDuFoyer, session_id: UUID)
             "dressing": fresh.model_dump(mode="json"),
             "changed_by": None if changed_by is None else changed_by["first_name"],
         },
+    )
+
+
+async def _already_stored(base: Base, member: MembreDuFoyer, session_id: UUID) -> Probleme:
+    stored = (await read_dressing(base, member, session_id)).stored
+    assert stored is not None  # noqa: S101  # la base vient de la dire rangée : rangée, elle le reste
+    return Probleme(
+        409,
+        "session_deja_rangee",
+        "La session est déjà rangée : ce « Tout ranger » n'a rien changé.",
+        extensions={"stored": stored.model_dump(mode="json")},
     )
 
 
