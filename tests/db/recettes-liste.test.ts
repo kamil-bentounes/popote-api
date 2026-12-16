@@ -179,7 +179,7 @@ describe('ce que le foyer voit', () => {
     expect((await list(neighbour, { query: word })).map(row => row.id)).toEqual([catalogue])
   })
 
-  it('« Plus jamais » sort de la liste, sauf par « Mes recettes »', async () => {
+  it('« Plus jamais » sort de la liste, sauf par « Mes recettes », celle du catalogue comprise', async () => {
     const word = token()
     const refusedCatalogue = await addRecipe({ title: `Refusée ${word}` })
     const refusedOurs = await addRecipe({ title: `Refusée aussi ${word}`, owner: cook.householdId })
@@ -187,7 +187,8 @@ describe('ce que le foyer voit', () => {
     await prefer(cook, refusedOurs, 'never')
 
     expect(await list(cook, { query: word })).toEqual([])
-    expect((await list(cook, { query: word, filters: ['mine'] })).map(row => row.id)).toEqual([refusedOurs])
+    const mine = (await list(cook, { query: word, filters: ['mine'] })).map(row => row.id)
+    expect(mine.sort()).toEqual([refusedCatalogue, refusedOurs].sort())
     expect(await list(neighbour, { query: word })).toHaveLength(1)
   })
 

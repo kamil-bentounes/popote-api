@@ -253,8 +253,10 @@ def _after(position: Position | None) -> dict[str, Any]:
     summary="Les recettes du foyer",
     description=(
         "Le catalogue (sauf ce que le foyer a remplacé) et les recettes du foyer ; « Plus jamais » en sort, "
-        "sauf avec `mine`. `q` cherche chaque mot, sans accent ni casse, dans le titre ou les ingrédients : "
-        "l'ordre est alors le nombre de mots trouvés dans le titre, puis le titre. Sans `q` : les aimées, "
+        "sauf avec `mine`, qui la garde même venue du catalogue. `q` cherche chaque mot, sans accent ni "
+        "casse, dans le titre ou les ingrédients, et au singulier un mot qui finit par s ou x (« oeufs » "
+        "trouve « 1 oeuf ») ; l'ordre est alors le nombre de mots trouvés dans le titre, puis le titre. "
+        "Sans `q` : les aimées, "
         "puis les jamais essayées, puis le reste ; par temps actif (inconnu à la fin), puis titre. Les "
         "filtres se cumulent. Dix recettes par page au plus."
     ),
