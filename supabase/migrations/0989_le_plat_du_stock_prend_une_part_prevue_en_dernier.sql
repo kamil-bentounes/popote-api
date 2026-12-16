@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0897 · LE PLAT DU STOCK PREND EN DERNIER UNE PART PRÉVUE AILLEURS ; ANNULER LUI REND SES REPAS ENCORE LIBRES
+-- 0989 · LE PLAT DU STOCK PREND EN DERNIER UNE PART PRÉVUE AILLEURS ; ANNULER LUI REND SES REPAS ENCORE LIBRES
 -- (décision n° 27 : D14, D21 ; spec Semaine et Frigo § 10 ; verif-parcours : Léa rattrape son mercredi midi par
 -- « Je le dis », Popote au repos, raccourci « Riz sauté chili » ; sa seule part est sortie pour jeudi midi : 409
 -- `part_plus_disponible` à chaque « Réessayer »)
@@ -20,10 +20,11 @@
 --
 -- Chaque fonction est reprise de sa définition en place, ses passages remplacés, chacun reconnu une fois (0709).
 --
--- NUMÉRO : tranche 0890-0899.
+-- NUMÉRO : au-dessus de 0953, qui a retouché ces trois fonctions (une migration qui reprend une fonction passe après
+--   la dernière qui l'a retouchée) ; tranche 0980-0989.
 -- DROITS : ceux des fonctions redéfinies sont redits.
 -- COMPATIBLE avec l'appli en ligne : mêmes signatures, mêmes statuts, mêmes champs de réponse ; une saisie écrite
---   avant 0897 n'a pas de repas notés : sa part revient libre, comme avant.
+--   avant 0989 n'a pas de repas notés : sa part revient libre, comme avant.
 -- RETOUR ARRIÈRE : remettre les passages d'avant (inverser les remplacements ci-dessous) ;
 --   `alter table public.meal_entry drop column portion_meals`.
 -- ═══════════════════════════════════════════════════════════════════════════
