@@ -410,3 +410,25 @@ def test_un_conseil_n_est_pas_une_etape(reader: StepReader, text: str) -> None:
 
 def test_un_geste_au_choix_reste_une_etape(reader: StepReader) -> None:
     assert not reader.says_no_gesture("Si vous aimez, ajoutez une pincée de sel.")
+
+
+def test_une_vitesse_ou_le_sens_inverse_disent_le_robot_cuiseur(reader: StepReader) -> None:
+    """Une recette Thermomix ne nomme pas l'appareil à chaque étape : « vitesse 1 » ou « sens inverse » sont
+    ses réglages, et la température écrite est celle du bol, pas d'un feu."""
+    cooked = reader.read("Ajoutez le riz et faites cuire 3 min / 120°C / sens inverse / vitesse 1.")
+    simmered = reader.read("Cuire 18 min / 100°C / sens inverse / vitesse mijotage.")
+    steamed = reader.read("Faites cuire 20 min / Varoma / vitesse 1.")
+    mixed = reader.read("Mixez 15 sec / vitesse 6.")
+
+    assert (cooked.appliance, cooked.temperature_c, cooked.minutes) == ("robot_cuiseur", 120, Decimal(3))
+    assert simmered.appliance == "robot_cuiseur"
+    assert steamed.appliance == "robot_cuiseur"
+    assert mixed.appliance == "robot_cuiseur"
+
+
+def test_l_appareil_nomme_passe_avant_la_vitesse(reader: StepReader) -> None:
+    """Un blender ou un batteur a aussi des vitesses : nommé, c'est lui. Une vitesse sans chiffre ne dit
+    rien."""
+    assert reader.read("Mixez au blender à vitesse 6.").appliance == "blender"
+    assert reader.read("Battez les blancs au batteur à vitesse 3.").appliance == "batteur"
+    assert reader.read("Fouettez la crème à vitesse maximale.").appliance is None

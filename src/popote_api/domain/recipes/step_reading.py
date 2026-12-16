@@ -26,7 +26,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
   une durée par crêpe compte chaque crêpe ;
 - une nuit est une durée ; « air-fryer » s'écrit aussi avec un trait d'union, « sous pression » dit
   l'autocuiseur ;
-- une attente entre parenthèses ne fait pas attendre l'étape (« déposer le beurre (laisser le refroidir) »).
+- une attente entre parenthèses ne fait pas attendre l'étape (« déposer le beurre (laisser le refroidir) ») ;
+- une vitesse, le sens inverse ou le Varoma disent le robot cuiseur sans qu'il soit nommé.
 """
 
 import re
@@ -62,6 +63,9 @@ _WRITTEN_APPLIANCES: Final = tuple(
         (r"\b(?:thermomix|robot\s+cuiseur|companion)\b", "robot_cuiseur"),
         (r"\b(?:blender|mixeur|mixer\s+plongeant)\b", "blender"),
         (r"\b(?:batteur|fouet\s+electrique|robot\s+pat)", "batteur"),
+        # Une recette pour robot cuiseur ne le nomme pas à chaque étape, elle donne ses réglages. Un blender
+        # ou un batteur a aussi des vitesses : nommés, ils passent avant.
+        (r"\bvitesse\s+(?:[0-9]|cuillere|mijotage|turbo)|\bsens\s+inverse\b|\bvaroma\b", "robot_cuiseur"),
         (r"\bfour\b(?!\s*(?:chette|nir))", "four"),
         (r"\b(?:poele|sauteuse|wok|casserole|faitout|fait[-\s]tout|cocotte|marmite|plaque)", "plaques"),
     )
