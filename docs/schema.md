@@ -139,11 +139,15 @@ machine à états, lue par sa garde seule). Les quatre premières sont dans l'ex
 `cook_dressing_recipe` (0410, le dressage d'une session à ranger) : une ligne par recette
 retenue, posée à la fin de la cuisine, avec `cooked`, le nombre de barquettes (1 à 40, les
 parts par défaut), leur partage (`split`, des membres vers un nombre, nul pour des parts
-égales), le poids pesé (1 g à 50 kg) et l'instantané (`snapshot`) : le titre, les parts,
+égales), le poids pesé (1 g à 50 kg), où ranger (`freezer`, 0881 : des membres vers le
+nombre de leurs barquettes au congélateur, le reste au frigo ; nul : la proposition de
+l'API) et l'instantané (`snapshot`) : le titre, les parts,
 les parts écrites et les lignes avec leurs nutriments et leur rendement de cuisson à ce
 moment, d'où le poids et les valeurs se dérivent à la lecture sans bouger quand la recette
-change. Le foyer lit ; `cuisiner_dresse` et `cuisiner_pese` (0411) écrivent, sous le verrou de la
-session, et avancent `cook_session.dressing_version` quand elles changent quelque chose.
+change. Le foyer lit ; `cuisiner_dresse` et `cuisiner_pese` (0411) et
+`cuisiner_place_les_barquettes` (0881) écrivent, sous le verrou de la session, et avancent
+`cook_session.dressing_version` quand elles changent quelque chose. Changer le nombre ou le
+partage d'une recette efface ses places (déclencheur `cuisiner_oublie_les_places`, 0881).
 `cook_storage` (0412) : le rangement d'une session, une fois (sa clé, les barquettes créées,
 qui a rangé) ; `cook_pantry_debit` (0412) : ce que la session a retiré du placard, par aliment, en
 grammes (`mass`) ou en pièces (`count`). Le foyer lit ; `cuisiner_range_la_session` écrit.
@@ -224,11 +228,15 @@ fini ne pose aucun plan (`result_plan_id` nul).
 `cook_dressing_recipe` (0410, le dressage d'une session à ranger) : une ligne par recette
 retenue, posée à la fin de la cuisine, avec `cooked`, le nombre de barquettes (1 à 40, les
 parts par défaut), leur partage (`split`, des membres vers un nombre, nul pour des parts
-égales), le poids pesé (1 g à 50 kg) et l'instantané (`snapshot`) : le titre, les parts,
+égales), le poids pesé (1 g à 50 kg), où ranger (`freezer`, 0881 : des membres vers le
+nombre de leurs barquettes au congélateur, le reste au frigo ; nul : la proposition de
+l'API) et l'instantané (`snapshot`) : le titre, les parts,
 les parts écrites et les lignes avec leurs nutriments et leur rendement de cuisson à ce
 moment, d'où le poids et les valeurs se dérivent à la lecture sans bouger quand la recette
-change. Le foyer lit ; `cuisiner_dresse` et `cuisiner_pese` (0411) écrivent, sous le verrou de la
-session, et avancent `cook_session.dressing_version` quand elles changent quelque chose.
+change. Le foyer lit ; `cuisiner_dresse` et `cuisiner_pese` (0411) et
+`cuisiner_place_les_barquettes` (0881) écrivent, sous le verrou de la session, et avancent
+`cook_session.dressing_version` quand elles changent quelque chose. Changer le nombre ou le
+partage d'une recette efface ses places (déclencheur `cuisiner_oublie_les_places`, 0881).
 `cook_storage` (0412) : le rangement d'une session, une fois (sa clé, les barquettes créées,
 qui a rangé) ; `cook_pantry_debit` (0412) : ce que la session a retiré du placard, par aliment, en
 grammes (`mass`) ou en pièces (`count`). Le foyer lit ; `cuisiner_range_la_session` écrit.
@@ -442,6 +450,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `cuisiner_cibles_du_dressage(session, person)` | 0410, `security definer`, `popote_api` seul (A22). Les objectifs du jour (`kcal`, `protein_g`, de `nutrition_target_courante`) des membres du foyer de la session, si `person` en est ; rien sinon. Le calcul du dressage les lit ; aucune réponse ne les porte. |
 | `cuisiner_dresse(session, version, recipes)` | 0411, `security definer`, `authenticated`. Pose, pour chaque `{recipe_id, containers, split}`, le nombre de barquettes (1 à 40) et leur partage (des membres du foyer, dont la somme fait `containers` ; nul : parts égales). Sous le verrou du foyer puis de la session ; `version_perimee` (avec `version`) si `version` n'est pas `dressing_version`, puis `session_etat_incompatible` (avec `state`) hors de `to_store`, `parametre_invalide`, `partage_hors_du_foyer`, `recette_non_dressee` pour une recette pas cuite : tout se valide avant d'écrire. Avance `dressing_version` si quelque chose change ; rend `{status: ok, version}`. Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. |
 | `cuisiner_pese(session, recipe, grams)` | 0411, `security definer`, `authenticated`. Pose le poids pesé (1 g à 50 kg) d'une recette cuite, sous le verrou de la session ; mêmes refus que `cuisiner_dresse`, sans la version ni le partage. Avance `dressing_version` si le poids change ; rend `{status: ok, version}`. La confirmation hors de la moitié au double de l'estimation est faite par l'API, qui seule calcule l'estimation. |
+| `cuisiner_place_les_barquettes(session, version, places)` | 0881, `security definer`, `authenticated`. Pose où ranger : pour chaque `{recipe_id, person_id, freezer}`, le nombre de barquettes (0 à 40) de ce membre au congélateur, le reste au frigo ; une recette cuite absente rend la main à la proposition (`freezer` nul). `parametre_invalide` (tableau de 1 à 200 places, clés exactes, sans doublon) avant tout verrou ; puis, sous le verrou de la session, `version_perimee` (avec `version`), `session_etat_incompatible` (avec `state`) hors de `to_store`, `recette_non_dressee` pour une recette pas cuite. La cohérence avec le nombre et le partage est vérifiée par l'API, qui seule les lit avec la proposition. Avance `dressing_version` si quelque chose change ; rend `{status: ok, version}`. Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. |
 | `cuisiner_range_la_session(person, session, key, version, cooked_on, lots, debits)` | 0412, `security definer`, `popote_api` seul, au nom de `person` (`portion_event` dit qui a rangé). « Tout ranger » : sous le verrou du foyer, de la personne puis de la session. Une session déjà rangée rend `replay` avec ses barquettes, quelle que soit la clé ; puis `dressage_change` (avec `version`) si `version` n'est pas `dressing_version` ou qu'une barquette nomme une recette pas cuite ou un non-membre, `session_etat_incompatible` (avec `state`) hors de `to_store`, `cuit_le_invalide` hors des quatre derniers jours à Paris, `barquette_invraisemblable` hors des bornes de 0120 (5 kg, 6 000 kcal, 1 kg par nutriment), une barquette mal formée lève. Sinon crée les barquettes (`source = 'session'`, titre de l'instantané, `prepared_at` le jour de cuisson à minuit à Paris, `frozen_at` de même au congélateur), retire le placard (`private.cuisiner_debite_le_placard`), passe la session `stored` et écrit `cook_storage` ; rend `{status: ok, portion_ids}`. Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. |
 | `private.cuisiner_debite_le_placard(household, session, debits)` | 0412, sous les verrous de l'appelant (les lignes de l'aliment, par identifiant). Par aliment, `consume` retire au plus ce que le placard tient, `set_to` laisse ce que la personne dit qu'il reste (T5) ; ne comptent que les lignes à quantité de la mesure (`mass` : g et ml ; `count` : sans unité ou `u`). Les plus anciennes d'abord, une ligne vidée est supprimée ; journal dans `cook_pantry_debit`. Le rangement l'appelle, l'arrêt d'une session aussi (T2). |
 | `cuisiner_prend_une_etape(session, step, cook_id, helped_cook_id)` | 0349, `security definer`, `authenticated`. « Aider » : donne `step` au cuisinier de l'appelant ou `cook_id` (`private.cuisiner_rang_du_cuisinier`), à `maintenant()`. `session_etat_incompatible` (avec `state`) hors de `cooking`, `geste_d_un_autre_compte` pour un cuisinier qui n'est pas le sien, `plan_perime` pour un `helped_cook_id` hors de la session. Puis, sur l'étape : `plan_perime` si elle est inconnue, `dropped` ou sans cuisinier ; `{status: ok, step_id}` sans rien écrire si elle est déjà à ce cuisinier ; `etape_deja_prise` si elle n'est plus à `helped_cook_id`, n'est plus `todo` ou est sa carte en cours ; `plan_perime` si ses dépendances ne sont pas finies. Sinon `cook_index` passe au cuisinier, la session avance `inputs_epoch` et `last_activity_at` ; rend `{status: ok, step_id}`. Rend aussi `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session, puis de toutes ses étapes par `step_id` : de deux prises simultanées, une seule passe (critère 17). |

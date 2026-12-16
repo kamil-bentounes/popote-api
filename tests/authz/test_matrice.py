@@ -3827,6 +3827,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
     ),
+    ("PUT", "/api/v1/cooking-sessions/{id}/storage-placements"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storage-placements",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"placements": []},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/cooking-sessions/{id}/storages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storages",
         _session_au_menu_refusee,

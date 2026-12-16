@@ -25,6 +25,7 @@ from popote_api.domain.rangement import (
     meal_days,
     pantry_card,
     propose,
+    warnings_for,
 )
 
 
@@ -70,13 +71,15 @@ class TestTheProposal:
     def test_each_person_keeps_in_the_fridge_the_meals_planned_and_freezes_the_rest(self) -> None:
         batches = [Batch(CHILI, SAM, 3, True), Batch(CHILI, LEA, 2, True)]
 
-        proposal = propose(batches, planned={SAM: 1, LEA: 2})
+        planned = {SAM: 1, LEA: 2}
 
-        assert proposal.placements == (
+        proposal = propose(batches, planned)
+
+        assert proposal == (
             Placement(CHILI, SAM, fridge=1, freezer=2),
             Placement(CHILI, LEA, fridge=2, freezer=0),
         )
-        assert proposal.warnings == ()
+        assert warnings_for(batches, proposal, planned) == ()
 
     def test_without_anything_planned_each_person_keeps_two_alternating_the_recipes(self) -> None:
         batches = [
@@ -86,9 +89,7 @@ class TestTheProposal:
             Batch(CURRY, LEA, 3, True),
         ]
 
-        proposal = propose(batches, planned={})
-
-        assert proposal.placements == (
+        assert propose(batches, planned={}) == (
             Placement(CHILI, SAM, fridge=1, freezer=2),
             Placement(CURRY, SAM, fridge=1, freezer=1),
             Placement(CHILI, LEA, fridge=1, freezer=1),
@@ -98,13 +99,13 @@ class TestTheProposal:
     def test_alternating_goes_round_the_recipes_until_the_meals_are_covered(self) -> None:
         batches = [Batch(CHILI, SAM, 1, True), Batch(CURRY, SAM, 4, True)]
 
-        assert propose(batches, planned={SAM: 4}).placements == (
+        assert propose(batches, planned={SAM: 4}) == (
             Placement(CHILI, SAM, fridge=1, freezer=0),
             Placement(CURRY, SAM, fridge=3, freezer=1),
         )
 
     def test_more_meals_planned_than_containers_keeps_everything_in_the_fridge(self) -> None:
-        assert propose([Batch(CHILI, SAM, 2, True)], planned={SAM: 6}).placements == (
+        assert propose([Batch(CHILI, SAM, 2, True)], planned={SAM: 6}) == (
             Placement(CHILI, SAM, fridge=2, freezer=0),
         )
 
@@ -118,26 +119,50 @@ class TestTheProposal:
             Batch(GRATIN, LEA, 1, freezable),
         ]
 
-        proposal = propose(batches, planned={SAM: 1, LEA: 1})
+        planned = {SAM: 1, LEA: 1}
 
-        assert proposal.placements == (
+        proposal = propose(batches, planned)
+
+        assert proposal == (
             Placement(GRATIN, SAM, fridge=2, freezer=0),
             Placement(CHILI, SAM, fridge=0, freezer=2),
             Placement(GRATIN, LEA, fridge=1, freezer=0),
         )
-        assert proposal.warnings == (NotFreezable(GRATIN, count=3),)
+        assert warnings_for(batches, proposal, planned) == (NotFreezable(GRATIN, count=3),)
 
     def test_a_recipe_that_does_not_freeze_but_is_eaten_in_time_needs_no_warning(self) -> None:
-        proposal = propose([Batch(GRATIN, SAM, 2, False), Batch(CHILI, SAM, 2, True)], planned={SAM: 3})
+        batches = [Batch(GRATIN, SAM, 2, False), Batch(CHILI, SAM, 2, True)]
 
-        assert proposal.placements == (
+        proposal = propose(batches, planned={SAM: 3})
+
+        assert proposal == (
             Placement(GRATIN, SAM, fridge=2, freezer=0),
             Placement(CHILI, SAM, fridge=1, freezer=1),
         )
-        assert proposal.warnings == ()
+        assert warnings_for(batches, proposal, planned={SAM: 3}) == ()
 
     def test_nothing_to_store_proposes_nothing(self) -> None:
-        assert propose([], planned={SAM: 2}).placements == ()
+        assert propose([], planned={SAM: 2}) == ()
+
+
+class TestTheWarningsOfTheChosenPlaces:
+    """Un jeton déplacé (critère 38) : l'avertissement compte ce qui reste au frigo, pas la proposition."""
+
+    def test_a_container_that_does_not_freeze_moved_to_the_freezer_leaves_the_fridge(self) -> None:
+        batches = [Batch(GRATIN, SAM, 4, False), Batch(CHILI, SAM, 2, True)]
+        placements = (Placement(GRATIN, SAM, fridge=3, freezer=1), Placement(CHILI, SAM, fridge=0, freezer=2))
+
+        assert warnings_for(batches, placements, planned={}) == (NotFreezable(GRATIN, count=3),)
+
+    def test_no_more_in_the_fridge_than_the_meals_needs_no_warning(self) -> None:
+        batches = [Batch(GRATIN, SAM, 4, None)]
+
+        assert warnings_for(batches, (Placement(GRATIN, SAM, fridge=2, freezer=2),), planned={}) == ()
+
+    def test_a_recipe_that_freezes_kept_in_the_fridge_needs_no_warning(self) -> None:
+        batches = [Batch(CHILI, SAM, 4, True)]
+
+        assert warnings_for(batches, (Placement(CHILI, SAM, fridge=4, freezer=0),), planned={}) == ()
 
 
 class TestThePantryCard:

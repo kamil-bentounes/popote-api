@@ -30,7 +30,7 @@ class StoragePlacement(Sortie):
 class NotFreezableWarning(Sortie):
     kind: Literal["not_freezable"]
     recipe_id: UUID
-    count: int = Field(description="Les barquettes de la recette, toutes au frigo.")
+    count: int = Field(description="Les barquettes de la recette rangées au frigo.")
     until: Jour = Field(description="« 2 à manger d'ici mercredi » : le dernier jour du frigo.")
 
 
@@ -55,7 +55,8 @@ class StoragePreview(Sortie):
     cooked_on: Jour
     to_eat_before: ToEatBefore
     placements: list[StoragePlacement] = Field(
-        description="Pour chaque recette, dans l'ordre du menu, et chaque personne, dans l'ordre du foyer."
+        description="Pour chaque recette, dans l'ordre du menu, et chaque personne, dans l'ordre du foyer : "
+        "les places choisies par `PUT …/storage-placements`, sinon celles que Popote propose."
     )
     warnings: list[NotFreezableWarning]
     pantry: PantryCard
@@ -66,6 +67,16 @@ class Placement(Entree):
     person_id: UUID
     fridge: int = Field(ge=0, le=MAX_CONTAINERS)
     freezer: int = Field(ge=0, le=MAX_CONTAINERS)
+
+
+class StoragePlacements(Entree):
+    placements: list[Placement] = Field(max_length=MAX_PLACEMENTS)
+
+
+class StoragePlaced(Sortie):
+    version: int = Field(
+        description="La version du dressage, à rendre dans `If-Match` et `dressing_version`."
+    )
 
 
 class PantryCorrection(Entree):

@@ -53,7 +53,7 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=Ro
 
 # Une requête : la version et l'état des recettes se lisent ensemble, l'`ETag` ne précède jamais le contenu.
 RECIPES: Final[LiteralString] = """
-select s.state, s.dressing_version, d.recipe_id, d.containers, d.split, d.weighed_g,
+select s.state, s.dressing_version, d.recipe_id, d.containers, d.split, d.weighed_g, d.freezer,
        d.snapshot ->> 'title' as title, (d.snapshot ->> 'servings')::int as servings,
        (d.snapshot ->> 'recipe_servings')::int as recipe_servings
   from public.cook_session s
@@ -152,14 +152,9 @@ async def set_cooking_dressing(
 ) -> Dressing:
     version = exige_une_version(request)
     recipes = [recipe.model_dump(mode="json") for recipe in change.recipes]
-    result = await _write(member, DRESS, (session_id, version, Jsonb(recipes)))
+    result = await write_dressing(member, DRESS, (session_id, version, Jsonb(recipes)))
     if result["status"] == "version_perimee":
-        raise Probleme(
-            412,
-            "precondition_echouee",
-            "Le dressage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
-            headers={"ETag": etag_de_version(result["version"])},
-        )
+        raise stale_dressing(result["version"])
     body = await current_dressing(request.app.state.base, member, session_id)
     response.headers["ETag"] = etag_de_version(body.version)
     return body
@@ -198,7 +193,7 @@ async def post_cooking_dressing_weighing(
                 "Ce poids est loin de l'estimation : est-ce bien sans le récipient ?",
                 extensions={"confirm_required": True},
             )
-    result = await _write(member, WEIGH, (session_id, weighing.recipe_id, weighing.grams))
+    result = await write_dressing(member, WEIGH, (session_id, weighing.recipe_id, weighing.grams))
     response.headers["ETag"] = etag_de_version(result["version"])
     return WeighingAccepted(version=result["version"], weighed_g=weighing.grams)
 
@@ -409,7 +404,10 @@ def _dressed(
     )
 
 
-async def _write(member: MembreDuFoyer, sql: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:
+async def write_dressing(
+    member: MembreDuFoyer, sql: LiteralString, parameters: tuple[Any, ...]
+) -> dict[str, Any]:
+    """Une écriture du dressage au nom de la personne : rend `ok` ou `version_perimee`, lève les refus."""
     cursor = member.personne.curseur
     await cursor.execute(sql, parameters)
     row = await cursor.fetchone()
@@ -424,6 +422,15 @@ async def _write(member: MembreDuFoyer, sql: LiteralString, parameters: tuple[An
         msg = f"Statut inattendu de la base : {status}."
         raise RuntimeError(msg)
     return result
+
+
+def stale_dressing(version: int) -> Probleme:
+    return Probleme(
+        412,
+        "precondition_echouee",
+        "Le dressage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+        headers={"ETag": etag_de_version(version)},
+    )
 
 
 def incompatible(state: str) -> Probleme:

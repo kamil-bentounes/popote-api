@@ -3,8 +3,8 @@ plan C7a).
 
 `propose` place les barquettes : au frigo, pour chacun, les repas prévus avant la limite du frigo
 (deux sans rien de prévu), en alternant les recettes ; au congélateur, le reste. Une recette qui ne se
-congèle pas, ou dont on ne le sait pas, reste au frigo, et un avertissement le dit quand il y en a plus
-que de repas pour les manger à temps.
+congèle pas, ou dont on ne le sait pas, reste au frigo. `warnings_for` le dit quand quelqu'un en garde au
+frigo plus que de repas pour les manger à temps, d'après les places proposées ou choisies.
 
 `pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
 la mesure du placard (grammes arrondis au gramme, ou pièces arrondies vers le bas, sur la somme de la
@@ -67,12 +67,6 @@ class Placement:
 class NotFreezable:
     recipe_id: UUID
     count: int
-
-
-@dataclass(frozen=True, slots=True)
-class Proposal:
-    placements: tuple[Placement, ...]
-    warnings: tuple[NotFreezable, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,26 +157,40 @@ def meal_days(cooked_on: date, today: date) -> tuple[date, date]:
     return max(cooked_on, today), last_fridge_day(cooked_on)
 
 
-def propose(batches: Sequence[Batch], planned: Mapping[UUID, int]) -> Proposal:
+def propose(batches: Sequence[Batch], planned: Mapping[UUID, int]) -> tuple[Placement, ...]:
     fridge = [0 if batch.freezable is True else batch.count for batch in batches]
-    warned: set[UUID] = set()
     for person in dict.fromkeys(batch.person_id for batch in batches):
         own = [index for index, batch in enumerate(batches) if batch.person_id == person]
-        room = (planned.get(person) or FRIDGE_WITHOUT_PLAN) - sum(fridge[index] for index in own)
-        if room < 0:
-            warned.update(batches[index].recipe_id for index in own if batches[index].freezable is not True)
+        room = _meals(planned, person) - sum(fridge[index] for index in own)
         _alternate(batches, [index for index in own if batches[index].freezable is True], fridge, room)
-    return Proposal(
-        placements=tuple(
-            Placement(batch.recipe_id, batch.person_id, kept, batch.count - kept)
-            for batch, kept in zip(batches, fridge, strict=True)
-        ),
-        warnings=tuple(
-            NotFreezable(recipe, sum(batch.count for batch in batches if batch.recipe_id == recipe))
-            for recipe in dict.fromkeys(batch.recipe_id for batch in batches)
-            if recipe in warned
-        ),
+    return tuple(
+        Placement(batch.recipe_id, batch.person_id, kept, batch.count - kept)
+        for batch, kept in zip(batches, fridge, strict=True)
     )
+
+
+def warnings_for(
+    batches: Sequence[Batch], placements: Sequence[Placement], planned: Mapping[UUID, int]
+) -> tuple[NotFreezable, ...]:
+    """Les recettes qui ne se congèlent pas dont quelqu'un garde au frigo plus que ses repas, comptées au
+    frigo pour tous."""
+    freezable = {batch.recipe_id: batch.freezable is True for batch in batches}
+    kept = [placement for placement in placements if placement.fridge and not freezable[placement.recipe_id]]
+    warned: set[UUID] = set()
+    for person in dict.fromkeys(placement.person_id for placement in kept):
+        own = [placement for placement in kept if placement.person_id == person]
+        if sum(placement.fridge for placement in own) > _meals(planned, person):
+            warned.update(placement.recipe_id for placement in own)
+    return tuple(
+        NotFreezable(recipe, sum(placement.fridge for placement in kept if placement.recipe_id == recipe))
+        for recipe in dict.fromkeys(placement.recipe_id for placement in kept)
+        if recipe in warned
+    )
+
+
+def _meals(planned: Mapping[UUID, int], person: UUID) -> int:
+    """Les repas que le frigo doit couvrir : ceux prévus, deux sans rien de prévu."""
+    return planned.get(person) or FRIDGE_WITHOUT_PLAN
 
 
 def _alternate(batches: Sequence[Batch], freezable: Sequence[int], fridge: list[int], room: int) -> None:

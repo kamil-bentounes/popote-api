@@ -1,7 +1,8 @@
 """Ranger une session par ses routes (spec § 12.2 à § 12.4 ; plan Cuisiner C7c ; critères 20, 22, 38).
 
 `GET …/storage-preview` propose où ranger les barquettes et ce que la session a pris au placard ;
-`POST …/storages` range tout, une fois. Le banc et le plat de référence (4 parts, 1 450 g, 2 120 kcal) sont
+`PUT …/storage-placements` change une barquette de place, pour les deux téléphones ; `POST …/storages` range
+tout, une fois. Le banc et le plat de référence (4 parts, 1 450 g, 2 120 kcal) sont
 dans `_dressage.py`.
 """
 
@@ -63,6 +64,20 @@ async def as_proposed(
         "cooked_on": proposal["cooked_on"],
         "placements": proposal["placements"],
     } | changes
+
+
+async def place(
+    application: httpx.AsyncClient,
+    eater: Eater,
+    session: UUID,
+    placements: list[dict[str, Any]],
+    version: int = 1,
+) -> httpx.Response:
+    return await application.put(
+        f"/api/v1/cooking-sessions/{session}/storage-placements",
+        headers=eater.headers | WRITE | {"If-Match": f'"v{version}"', "Idempotency-Key": f'"{uuid4()}"'},
+        json={"placements": placements},
+    )
 
 
 def placement(recipe: UUID, eater: Eater, fridge: int, freezer: int) -> dict[str, Any]:
@@ -454,6 +469,152 @@ class TestStoringEverything:
         assert {p["expires_at"].astimezone(PARIS).date() for p in portions_of(table, session)} == {
             today() + timedelta(days=1)
         }
+
+
+class TestThePlaces:
+    """Où ranger est un état du dressage, avec sa version (spec § 12.3, critère 38)."""
+
+    async def test_a_moved_container_is_seen_by_the_other_phone(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        moved = [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)]
+
+        response = await place(application, sam, session, moved)
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {"version": 2}
+        assert response.headers["ETag"] == '"v2"'
+        seen = (await preview(application, lea, session)).json()
+        assert (seen["version"], seen["placements"]) == (2, moved)
+
+    async def test_storing_what_the_other_phone_showed_before_a_move_stores_nothing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        stale = await as_proposed(application, lea, session)
+        moved = [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)]
+        assert (await place(application, sam, session, moved)).status_code == 200
+
+        refused = await store(application, lea, session, stale)
+
+        assert (refused.status_code, refused.json()["code"]) == (409, "dressage_change")
+        assert portions_of(table, session) == []
+        stored = await store(application, lea, session, await as_proposed(application, lea, session))
+        assert stored.status_code == 200, stored.text
+        assert sorted(portion["location"] for portion in portions_of(table, session)) == [
+            "congelateur",
+            "frigo",
+            "frigo",
+            "frigo",
+        ]
+
+    async def test_the_same_places_again_keep_the_version(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        moved = [placement(recipe, sam, 3, 1)]
+        await place(application, sam, session, moved)
+
+        again = await place(application, sam, session, moved, version=2)
+
+        assert again.json() == {"version": 2}
+
+    async def test_a_warning_counts_what_stays_in_the_fridge(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=None)
+        session = table.to_store(recipe)
+
+        await place(application, sam, session, [placement(recipe, sam, 3, 1)])
+
+        assert [
+            warning["count"] for warning in (await preview(application, sam, session)).json()["warnings"]
+        ] == [3]
+
+    async def test_a_new_count_starts_again_from_the_proposal(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        await place(application, sam, session, [placement(recipe, sam, 1, 3)])
+
+        changed = await application.put(
+            f"/api/v1/cooking-sessions/{session}/dressing",
+            headers=sam.headers | WRITE | {"If-Match": '"v2"', "Idempotency-Key": f'"{uuid4()}"'},
+            json={"recipes": [{"recipe_id": str(recipe), "containers": 5, "split": None}]},
+        )
+
+        assert changed.status_code == 200, changed.text
+        seen = (await preview(application, sam, session)).json()
+        assert (seen["version"], seen["placements"]) == (3, [placement(recipe, sam, 2, 3)])
+
+    async def test_a_weighing_keeps_the_places(self, application: httpx.AsyncClient, table: Table) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        await place(application, sam, session, [placement(recipe, sam, 1, 3)])
+
+        weighed = await application.post(
+            f"/api/v1/cooking-sessions/{session}/dressing/weighings",
+            headers=sam.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
+            json={"recipe_id": str(recipe), "grams": 1400},
+        )
+
+        assert weighed.status_code == 200, weighed.text
+        assert (await preview(application, sam, session)).json()["placements"] == [
+            placement(recipe, sam, 1, 3)
+        ]
+
+    async def test_a_stale_version_is_refused_with_the_current_one(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        await place(application, sam, session, [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)])
+
+        response = await place(
+            application, lea, session, [placement(recipe, sam, 2, 0), placement(recipe, lea, 0, 2)]
+        )
+
+        assert (response.status_code, response.headers["ETag"]) == (412, '"v2"')
+        assert (await preview(application, lea, session)).json()["placements"] == [
+            placement(recipe, sam, 1, 1),
+            placement(recipe, lea, 2, 0),
+        ]
+
+    async def test_places_that_do_not_store_each_container_once_are_refused(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+
+        response = await place(application, sam, session, [placement(recipe, sam, 4, 1)])
+
+        assert (response.status_code, response.json()["code"]) == (422, "rangement_invalide")
+        assert (await preview(application, sam, session)).json()["version"] == 1
+
+    async def test_a_stored_session_takes_no_more_places(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        await store(application, sam, session, await as_proposed(application, sam, session))
+
+        response = await place(application, sam, session, [placement(recipe, sam, 0, 4)])
+
+        assert (response.status_code, response.json()["code"]) == (409, "session_etat_incompatible")
 
 
 class TestRefusals:
