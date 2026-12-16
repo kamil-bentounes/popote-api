@@ -1439,7 +1439,7 @@ l'instant est `public.maintenant()`, jamais un paramètre (B19).
 la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `other_noted` du premier aliment noté ;
 depuis 0752, une case `mange` dont la saisie vivante a posé une autre part que celle qu'elle portait (un plat du stock
 noté à la place du plat prévu, ou sans rien de prévu) est `other_noted`, avec le plat de sa part ;
-`last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est, ou la part qu'elle a mangée, 0950).
+`last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est, ou la part qu'elle a mangée, 0950 ; `portions` : ses lignes qui portent une part du frigo, mangée en plus, 0957).
 `other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
 même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
 

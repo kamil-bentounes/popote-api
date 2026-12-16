@@ -46,6 +46,11 @@ class LastEntry(Sortie):
     version: int = Field(ge=1)
     kind: Literal["meal", "addition", "nothing"]
     estimated: bool
+    portions: int = Field(
+        ge=0,
+        description="Les parts du frigo que la saisie a notées par ses lignes (« + Manger autre chose "
+        "en plus ») : une `addition` qui en a n'est pas un dessert.",
+    )
 
 
 class OtherMember(Sortie):

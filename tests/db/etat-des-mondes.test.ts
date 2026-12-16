@@ -342,13 +342,13 @@ describe('la ligne du repas : lue sur ma case, jamais sur celle de l’autre', (
       [repasNote, await extraDe(sam, slot, 'Pain')])
     await saisie(sam, 'meal', HIER)
     expect((await ecran(sam))!.meal_row.last_entry)
-      .toEqual({ id: repasNote, version: 1, kind: 'meal', estimated: false })
+      .toEqual({ id: repasNote, version: 1, kind: 'meal', estimated: false, portions: 0 })
 
     const dessert = await saisie(sam, 'addition')
     await proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated) values ($1, $2, 0, true)',
       [dessert, await extraDe(sam, slot, 'Tiramisu')])
     expect((await ecran(sam))!.meal_row)
-      .toMatchObject({ state: 'eaten', last_entry: { id: dessert, version: 1, kind: 'addition', estimated: true } })
+      .toMatchObject({ state: 'eaten', last_entry: { id: dessert, version: 1, kind: 'addition', estimated: true, portions: 0 } })
 
     await saisie(sam, 'addition', AUJOURDHUI, 'diner', false)
     expect((await ecran(sam))!.meal_row.last_entry).toMatchObject({ id: dessert })

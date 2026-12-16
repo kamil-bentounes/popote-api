@@ -14409,6 +14409,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "portions": {
+            "description": "Les parts du frigo que la saisie a notées par ses lignes (« + Manger autre chose en plus ») : une `addition` qui en a n'est pas un dessert.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
           "version": {
             "minimum": 1.0,
             "title": "Version",
@@ -14419,7 +14425,8 @@
           "id",
           "version",
           "kind",
-          "estimated"
+          "estimated",
+          "portions"
         ],
         "title": "LastEntry",
         "type": "object"
