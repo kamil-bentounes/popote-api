@@ -15,9 +15,11 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue ;
 - ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures ») ;
-- cuire à la poêle, au gaufrier ou des deux côtés se surveille, comme ce qui se retourne sur le feu ;
-- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »), ni le froid d'où
-  l'on sort un aliment (« sortez le beurre du réfrigérateur ») ;
+- cuire à la poêle, au gaufrier ou des deux côtés se surveille, comme ce qui se retourne ou se remue sur le
+  feu ;
+- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »), ni l'état visé
+  (« jusqu'à ce que le mélange blanchisse »), ni le froid d'où l'on sort un aliment (« sortez le beurre du
+  réfrigérateur ») ;
 - un nom qui porte le radical d'un verbe en -er, après un article, n'est pas ce verbe (« les tranches ») ;
 - les durées d'une étape s'ajoutent, sauf celle qui date l'étape (« au bout des 25 minutes »), qui revient
   (« toutes les 5 minutes ») ou qui est l'autre choix (« ou 1 h ») ; « 20 ou 25 minutes » en vaut le milieu ;
@@ -115,14 +117,18 @@ _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arr
 # « (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer un ingrédient, pas l'étape.
 _ASIDE: Final = re.compile(r"\([^)]*\)")
 # Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
-# ce qui cuit dans l'eau de la casserole. Ce qui se retourne sur le feu se surveille, quel que soit le verbe
-# (« faire chauffer une poêle… avant de la retourner »).
+# ce qui cuit dans l'eau de la casserole. Ce qui se retourne ou se remue sur le feu se surveille, quel que
+# soit le verbe (« faire chauffer une poêle… avant de la retourner », « faites-les rissoler en remuant »).
 _COOKING_VERB: Final = "cuire"
 _ON_THE_HEAT: Final = "plaques"
 _PAN: Final = re.compile(r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|appareil\s+a\s+gaufres)")
 _FLIPPED: Final = re.compile(
     r"\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
 )
+# Ce qu'on fait rissoler en remuant se surveille ; ce qu'on « laisse mijoter en remuant » ne se remue que de
+# temps en temps.
+_STIRRED: Final = re.compile(r"\ben\s+(?:remuant|melangeant|tournant)\b|\bremue[rz]?\b")
+_LEFT_TO_COOK: Final = re.compile(r"\blaisse[rz]?\b")
 # « Lorsque le rôti est cuit » dit quand vient le geste, pas une cuisson : le participe qui suit un état ne se
 # lit pas comme un verbe.
 _STATE: Final = re.compile(
@@ -134,6 +140,8 @@ _DETERMINER: Final = re.compile(
     r"|fines?|grosses?|petites?|belles?|epaisses?)\W*$"
 )
 _WORD: Final = re.compile(r"\w+")
+# « jusqu'à ce que le mélange blanchisse » dit quand s'arrêter : ce qui le suit n'est pas le geste.
+_TARGET_STATE: Final = re.compile(r"\bjusqu\W*a\s+ce\s+qu[^.,;:!?]*")
 # « Sortez le beurre du réfrigérateur » dit d'où il vient : rien n'y va au froid.
 _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
 
@@ -255,7 +263,7 @@ class StepReader:
         """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
         puis celui de tête de phrase. Deux verbes à appareil en tête : le premier écrit est l'impératif, celui
         qui le suit décrit un aliment (« mixez le cabillaud cuit »)."""
-        gestures = _OUT_OF_THE_COLD.sub(" ", _STATE.sub(" ", folded))
+        gestures = _OUT_OF_THE_COLD.sub(" ", _TARGET_STATE.sub(" ", _STATE.sub(" ", folded)))
         head = " ".join(re.split(r"\s+", gestures)[:_HEAD_WORDS])
         found = [verb for verb in self._verbs if verb.gesture(gestures)]
         at_head = [verb for verb in found if verb.gesture(head)]
@@ -413,6 +421,6 @@ def _is_waiting(folded: str) -> bool:
 def _is_watched_cooking(row: DurationRow, appliance: str | None, folded: str) -> bool:
     if appliance != _ON_THE_HEAT:
         return False
-    return _FLIPPED.search(folded) is not None or (
-        row.verb == _COOKING_VERB and _PAN.search(folded) is not None
-    )
+    if _FLIPPED.search(folded) or (_STIRRED.search(folded) and not _LEFT_TO_COOK.search(folded)):
+        return True
+    return row.verb == _COOKING_VERB and _PAN.search(folded) is not None

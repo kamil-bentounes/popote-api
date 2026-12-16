@@ -374,3 +374,39 @@ def test_un_nom_qui_porte_le_radical_d_un_verbe_n_est_pas_ce_verbe(reader: StepR
     assert reader.read("Déposez les tranches de brioche dans le mélange.").verb == "déposer"
     assert reader.read("Découpez le rôti en tranches.").verb == "couper"
     assert reader.read("Prenez le pain et le trancher finement.").verb == "trancher"
+
+
+def test_ce_qu_on_remue_sur_le_feu_se_surveille(reader: StepReader) -> None:
+    """La truffade chauffe la poêle, puis on y remue les pommes de terre tout du long
+    (verif-monde-recettes)."""
+    step = reader.read(
+        "Faites chauffer un filet d'huile dans une poêle. Ajoutez les pommes de terre. Faites-les rissoler "
+        "8 à 10 minutes, en remuant, jusqu'à ce qu'elles soient bien dorées."
+    )
+
+    assert (step.nature, step.minutes) == (StepNature.WATCH, Decimal(9))
+    assert reader.read("Faites chauffer l'huile dans une poêle.").nature is StepNature.ALONE
+
+
+def test_l_etat_vise_n_est_pas_le_geste(reader: StepReader) -> None:
+    """« jusqu'à ce que le mélange blanchisse » dit quand s'arrêter, pas qu'on blanchit des légumes."""
+    step = reader.read("Fouettez les œufs et le sucre jusqu'à ce que le mélange blanchisse.")
+
+    assert (step.verb, step.appliance, step.nature) == ("battre", None, StepNature.HANDS)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Disponible à la coupe chez vos fromagers préférés.",
+        "Pour un vrai moment de gourmandise, on vous conseille d'ajouter des herbes de Provence.",
+        "Si vous souhaitez réduire les quantités en sucre, vous pouvez éliminer jusqu'à ⅓ du sucre.",
+    ],
+    ids=["fromager", "conseil", "si-vous-souhaitez"],
+)
+def test_un_conseil_n_est_pas_une_etape(reader: StepReader, text: str) -> None:
+    assert reader.says_no_gesture(text)
+
+
+def test_un_geste_au_choix_reste_une_etape(reader: StepReader) -> None:
+    assert not reader.says_no_gesture("Si vous aimez, ajoutez une pincée de sel.")
