@@ -20,6 +20,9 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    « aucun plan ».
 4. `exact.exact_plan` reprend les menus d'au plus six blocs et 24 étapes : un plan plus court, ou la preuve
    qu'il n'y en a pas.
+5. Le meilleur plan donne enfin à un autre cuisinier, libre au même instant, chaque étape qui améliore ainsi
+   le score, une après l'autre. Un essai change l'ordre des étapes, jamais le seul cuisinier d'une étape : le
+   plan d'un seul cuisinier, quand il gagne, laisserait sinon l'autre sans rien faire.
 
 ## Ce que la recherche cherche
 
