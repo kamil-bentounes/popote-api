@@ -7,7 +7,9 @@ sont bornées sur toute la lecture. Le `robots.txt` de chaque nom est lu par le 
 saut.
 
 L'image d'une recette du catalogue se lit par le même chemin (`read_image`), et seulement chez les hôtes
-admis : à chaque saut, l'hôte doit en être, et le corps doit être l'image que son type annonce.
+admis : à chaque saut, l'hôte doit en être, et le corps doit être l'image que son type annonce. Le
+`robots.txt` d'un hôte admis suit ses redirections hors de la liste (RFC 9309 § 2.3.1.2) : elle borne d'où
+vient l'image, pas d'où viennent les règles.
 """
 
 import asyncio
@@ -205,7 +207,7 @@ async def read_page(url: str, resolver: Resolver = system_resolver) -> Page:
 
 async def read_image(url: str, hosts: frozenset[str], resolver: Resolver = system_resolver) -> SiteImage:
     """L'image JPEG, PNG ou WEBP de l'adresse, lue chez les seuls `hosts`, redirections comprises."""
-    return await _within_limits(_Reading(resolver, hosts).image(url))
+    return await _within_limits(_Reading(resolver).image(url, hosts))
 
 
 async def _within_limits[T](reading: Awaitable[T]) -> T:
@@ -222,9 +224,8 @@ async def _within_limits[T](reading: Awaitable[T]) -> T:
 class _Reading:
     """Une lecture : chaque nom n'y est résolu qu'une fois, et son `robots.txt` n'y est lu qu'une fois."""
 
-    def __init__(self, resolver: Resolver, hosts: frozenset[str] | None = None) -> None:
+    def __init__(self, resolver: Resolver) -> None:
         self._resolver = resolver
-        self._hosts = hosts
         self._addresses: dict[str, tuple[IPAddress, ...]] = {}
         self._robots: dict[str, RobotsRules] = {}
 
@@ -232,16 +233,24 @@ class _Reading:
         address, html = await self._follow_redirects(url, PAGE_ACCEPT, _read_html, check_robots=True)
         return Page(address.url, html)
 
-    async def image(self, url: str) -> SiteImage:
-        _, image = await self._follow_redirects(url, IMAGE_ACCEPT, _read_image, check_robots=True)
+    async def image(self, url: str, hosts: frozenset[str]) -> SiteImage:
+        _, image = await self._follow_redirects(
+            url, IMAGE_ACCEPT, _read_image, check_robots=True, hosts=hosts
+        )
         return image
 
     async def _follow_redirects[T](
-        self, url: str, accept: str, read: Callable[[httpx.Response], Awaitable[T]], *, check_robots: bool
+        self,
+        url: str,
+        accept: str,
+        read: Callable[[httpx.Response], Awaitable[T]],
+        *,
+        check_robots: bool,
+        hosts: frozenset[str] | None = None,
     ) -> tuple[CheckedAddress, T]:
         for _ in range(MAX_REDIRECTS + 1):
             address = check_address(url)
-            if self._hosts is not None and address.host not in self._hosts:
+            if hosts is not None and address.host not in hosts:
                 raise LinkRefused(Reason.ADDRESS)
             addresses = await self._resolve(address.host)
             if check_robots:
