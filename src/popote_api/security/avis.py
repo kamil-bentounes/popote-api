@@ -44,6 +44,9 @@ async def envoie_l_avis(app_state: State, demande: AvisDemande) -> None:
         journal.error("Mail (avis) non envoyé : lecture du compte impossible (%s)", type(erreur).__name__)
         return
     if adresse is None:
+        if demande.genre is not GenreDAvis.connexion_par_code:
+            # Une clé ajoutée ou retirée prévient toujours : ce silence-là ne doit pas passer inaperçu.
+            journal.error("Mail (avis) non envoyé : aucune adresse sur le compte (%s)", demande.genre.value)
         return
     try:
         message = MessageAvis(adresse, demande.genre, demande.appareil, demande.quand)

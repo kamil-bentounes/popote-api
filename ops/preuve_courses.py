@@ -14,7 +14,8 @@ les statistiques de `analyze`.
    ranger (3 recettes, « C'est cuit ! » dit) : 60 aliments à acheter, à prendre au placard ou à réserver
    pour la cuisine. Le placard tient 30 de ces aliments, 15 assez pour les couvrir, et 30 produits sans
    aliment. Chaque aliment du menu a son prix, vu il y a un à dix mois. Puis Léa coche 30 lignes et ajoute
-   5 articles.
+   5 articles d'entretien ou d'hygiène, sous leur nom du catalogue : un article d'un autre rayon compte comme
+   alimentaire, et son prix inconnu ôterait l'estimation de la liste.
 2. La liste : 300 appels de `public.cuisiner_lit_la_liste` (la lecture de `GET /api/v1/shopping-list`), sous
    le rôle `authenticated`, avec la revendication de Sam. Le cas courant du magasin : deux personnes qui
    relisent la liste pendant qu'elles cochent.
@@ -64,7 +65,7 @@ CALLS: Final = 300
 P95_LIMIT_MS: Final = 100.0
 HISTORY_WEEKS: Final = 52
 CHECKED_LINES: Final = 30
-MANUAL_ARTICLES: Final = ("Piles", "Éponges", "Papier toilette", "Lessive", "Sacs de congélation")
+MANUAL_ARTICLES: Final = ("Piles", "Éponges", "Papier toilette", "Lessive", "Sacs congélation")
 DURATION = re.compile(r"(Planning|Execution) Time: ([0-9.]+) ms")
 
 # Les identifiants dérivent de la graine, le foyer en texte (`md5(graine || ...)::uuid`) : les lignes se
