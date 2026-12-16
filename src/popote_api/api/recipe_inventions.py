@@ -36,7 +36,7 @@ from popote_api.api.recipe_readings import (
     write_ready,
 )
 from popote_api.domain.allergens import Allergen, AllergenContent
-from popote_api.domain.rangement import PIECE_UNITS
+from popote_api.domain.rangement import comparable_unit
 from popote_api.domain.recipes.food_recognition import named_by_head
 from popote_api.domain.recipes.invention import (
     Held,
@@ -169,7 +169,7 @@ def _shown(name: str, stock: Sequence[Stocked]) -> str:
     for line in stock:
         if line.quantity is None:
             return name
-        unit = None if line.unit in PIECE_UNITS else line.unit
+        unit = None if comparable_unit(line.unit) is None else line.unit
         held[unit] = held.get(unit, Decimal(0)) + line.quantity
     said = (
         f"{quantity.normalize():f}".replace(".", ",") + ("" if unit is None else f" {unit}")

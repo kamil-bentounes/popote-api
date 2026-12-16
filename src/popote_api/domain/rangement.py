@@ -7,9 +7,10 @@ congèle pas, ou dont on ne le sait pas, reste au frigo. `warnings_for` le dit q
 frigo plus que de repas pour les manger à temps, d'après les places proposées ou choisies.
 
 `pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
-la mesure du placard (grammes arrondis au gramme, ou pièces arrondies vers le bas, sur la somme de la
-session ; un litre, un kilo ou un centilitre se compte en grammes, comme la liste) ; le reste est laissé et
-compté. `debits` en tire les retraits que la base borne sous verrou (T5).
+la mesure du placard (grammes arrondis au gramme, ou pièces, gousses, pots… arrondis vers le bas, sur la
+somme de la session ; un litre, un kilo ou un centilitre se compte en grammes, comme la liste ; l'unité
+écrite au Frigo se compare au singulier, « pièce » pour une pièce) ; le reste est laissé et compté.
+`debits` en tire les retraits que la base borne sous verrou (T5).
 """
 
 import math
@@ -39,8 +40,21 @@ GRAMS_PER_UNIT: Final[Mapping[str, Decimal]] = {
     "dl": Decimal(100),
     "l": Decimal(1000),
 }
+# Ce que le Frigo laisse écrire d'une pièce ou d'une mesure, une fois au singulier (`comparable_unit`).
+_PIECE_WORDS: Final = frozenset({"", "u", "pièce", "piece", "unité", "unite", "pc"})
+_MEASURE_WORDS: Final[Mapping[str, str]] = {
+    "gr": "g",
+    "gramme": "g",
+    "milligramme": "mg",
+    "kilo": "kg",
+    "kilogramme": "kg",
+    "millilitre": "ml",
+    "centilitre": "cl",
+    "décilitre": "dl",
+    "decilitre": "dl",
+    "litre": "l",
+}
 VOLUME_UNITS: Final = frozenset({"ml", "cl", "dl", "l"})
-PIECE_UNITS: Final = frozenset({None, "u"})
 _GRAM: Final = Decimal(1)
 
 Measure = Literal["mass", "count"]
@@ -75,7 +89,8 @@ class NotFreezable:
 
 @dataclass(frozen=True, slots=True)
 class Need:
-    """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, ou ses pièces.
+    """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, et ce qu'elle compte dans une unité
+    qui n'est pas une masse (`unit`, `None` pour des pièces : « 2 oignons », « 3 gousses »).
 
     `millilitres` est le volume qu'écrit la recette : le placard le compte tel quel, un millilitre pour un
     gramme comme la liste, plutôt que son poids pesé par la densité de l'aliment.
@@ -83,7 +98,8 @@ class Need:
 
     food_id: UUID
     grams: Decimal | None
-    pieces: Decimal | None
+    count: Decimal | None
+    unit: str | None
     millilitres: Decimal | None = None
 
     @property
@@ -106,6 +122,7 @@ class PantryLine:
     measure: Measure
     before: Decimal
     after: Decimal
+    unit: str | None = None  # l'unité d'un compte, `None` pour des pièces ou une masse
     volume: bool = False
     """Tout ce qui est compté au placard l'est en volume : `before` et `after` sont des millilitres."""
 
@@ -121,12 +138,14 @@ class Consume:
     food_id: UUID
     measure: Measure
     remove: Decimal
+    unit: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
             "kind": "consume",
             "food_id": str(self.food_id),
             "measure": self.measure,
+            "unit": self.unit,
             "remove": str(self.remove),
         }
 
@@ -136,12 +155,14 @@ class SetTo:
     food_id: UUID
     measure: Measure
     remaining: Decimal
+    unit: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
             "kind": "set_to",
             "food_id": str(self.food_id),
             "measure": self.measure,
+            "unit": self.unit,
             "remaining": str(self.remaining),
         }
 
@@ -247,16 +268,14 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
     measures = {_measure(item.unit) for item in counted}
     if len(measures) != 1:
         return None
-    (measure,) = measures
+    ((measure, unit),) = measures
     listed = [need.listed_grams for need in needs]
     if measure == "mass" and all(grams is not None for grams in listed):
         taken = sum((grams for grams in listed if grams is not None), Decimal(0)).quantize(
             _GRAM, ROUND_HALF_UP
         )
-    elif measure == "count" and all(need.pieces is not None for need in needs):
-        taken = Decimal(
-            math.floor(sum((need.pieces for need in needs if need.pieces is not None), Decimal(0)))
-        )
+    elif measure == "count" and all(need.count is not None and need.unit == unit for need in needs):
+        taken = Decimal(math.floor(sum((need.count for need in needs if need.count is not None), Decimal(0))))
     else:
         return None
     before = sum(
@@ -268,21 +287,32 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
         measure,
         before,
         max(Decimal(0), before - taken),
-        volume=all(item.unit in VOLUME_UNITS for item in counted),
+        unit,
+        volume=all(comparable_unit(item.unit) in VOLUME_UNITS for item in counted),
     )
 
 
-def _measure(unit: str | None) -> Measure | None:
-    if unit is not None and unit in GRAMS_PER_UNIT:
-        return "mass"
-    if unit in PIECE_UNITS:
-        return "count"
-    return None
+def comparable_unit(written: str | None) -> str | None:
+    """Une unité écrite librement au Frigo, ou lue d'une recette, sous la forme qui se compare : en
+    minuscules, au singulier, une mesure par son symbole ; `None` pour une pièce (« pièces », « unité »,
+    « u » ou rien). La base compare de même (`private.cuisiner_unite_comparable`, 0920)."""
+    unit = (written or "").strip().lower().removesuffix(".")
+    if len(unit) > 2 and unit.endswith("s") and unit[-2] not in " .":
+        unit = unit[:-1]
+    if unit in _PIECE_WORDS:
+        return None
+    return _MEASURE_WORDS.get(unit, unit)
 
 
-def _per_unit(unit: str | None) -> Decimal:
-    """Ce que vaut une unité d'une ligne comptée dans sa mesure : des grammes, ou une pièce."""
-    return GRAMS_PER_UNIT[unit] if unit is not None and unit in GRAMS_PER_UNIT else Decimal(1)
+def _measure(written: str | None) -> tuple[Measure, str | None]:
+    """La mesure d'une ligne du placard, et l'unité de son compte."""
+    unit = comparable_unit(written)
+    return ("mass", None) if unit in GRAMS_PER_UNIT else ("count", unit)
+
+
+def _per_unit(written: str | None) -> Decimal:
+    """Ce que vaut une unité d'une ligne comptée dans sa mesure : des grammes, ou une unité du compte."""
+    return GRAMS_PER_UNIT.get(comparable_unit(written) or "", Decimal(1))
 
 
 class OffTheCard(ValueError):
@@ -303,7 +333,7 @@ def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consum
     result: list[Consume | SetTo] = []
     for food, line in lines.items():
         if food in corrections:
-            result.append(SetTo(food, line.measure, corrections[food]))
+            result.append(SetTo(food, line.measure, corrections[food], line.unit))
         elif line.after < line.before:
-            result.append(Consume(food, line.measure, line.before - line.after))
+            result.append(Consume(food, line.measure, line.before - line.after, line.unit))
     return result

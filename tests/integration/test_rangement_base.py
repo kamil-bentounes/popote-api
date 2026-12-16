@@ -376,6 +376,44 @@ class TestThePantry:
         assert stock_of(table, table.chicken) == [(Decimal(200), "g")]
         assert journal_of(table, session) == [(table.rice, "count", Decimal(2))]
 
+    def test_a_count_is_taken_from_the_lines_written_in_its_unit_in_the_fridge(self, table: Table) -> None:
+        """« 3 pièces » et « 3 gousses », tapées au Frigo : un compte de pièces prend les pièces, un compte de
+        gousses les gousses, et rien d'une autre unité."""
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        shelf(table, table.rice, "3", "Pièces", age_days=3)
+        shelf(table, table.rice, "1", "gousse", age_days=2)
+        shelf(table, table.chicken, "3", "gousses", age_days=2)
+        shelf(table, table.chicken, "2", None, age_days=1)
+
+        store(
+            table,
+            sam,
+            session,
+            [lot(recipe, sam)],
+            debits=[
+                Consume(table.rice, "count", Decimal(2)),
+                SetTo(table.chicken, "count", Decimal(1), "gousse"),
+            ],
+        )
+
+        assert stock_of(table, table.rice) == [(Decimal(1), "Pièces"), (Decimal(1), "gousse")]
+        assert stock_of(table, table.chicken) == [(Decimal(1), "gousses"), (Decimal(2), None)]
+        assert sorted(journal_of(table, session)) == sorted(
+            [(table.rice, "count", Decimal(2)), (table.chicken, "count", Decimal(2))]
+        )
+
+    def test_a_mass_with_a_unit_is_refused(self, table: Table) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+
+        with pytest.raises(psycopg.errors.InvalidParameterValue, match="mal formé"):
+            store(
+                table, sam, session, [lot(recipe, sam)], debits=[Consume(table.rice, "mass", Decimal(1), "g")]
+            )
+
     def test_a_mass_is_taken_from_lines_in_any_measure_of_the_list_in_their_own_unit(
         self, table: Table
     ) -> None:

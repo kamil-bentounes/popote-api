@@ -426,14 +426,15 @@ async def pantry_card(
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
             if line["food_id"] is None:
                 continue
+            unit = rangement.comparable_unit(line["unit"])
             quantity = None if line["qty"] is None else line["qty"] * factor.numerator / factor.denominator
-            pieces = quantity if line["unit"] in rangement.PIECE_UNITS else None
+            count = quantity if unit not in rangement.GRAMS_PER_UNIT else None
             millilitres = (
-                quantity * rangement.GRAMS_PER_UNIT[line["unit"]]
-                if quantity is not None and line["unit"] in rangement.VOLUME_UNITS
+                quantity * rangement.GRAMS_PER_UNIT[unit]
+                if quantity is not None and unit in rangement.VOLUME_UNITS
                 else None
             )
-            needs.append(rangement.Need(line["food_id"], weight.grams, pieces, millilitres))
+            needs.append(rangement.Need(line["food_id"], weight.grams, count, unit, millilitres))
     await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
     stock = [
         rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
