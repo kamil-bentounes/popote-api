@@ -15,8 +15,10 @@ d'un refus.
 
 La gestion (migration 0155) : `GET /me/passkeys` (une carte par clé, dix au plus, jamais la clé publique),
 `PATCH /me/passkeys/{id}` (le nom, `application/merge-patch+json`), `DELETE /me/passkeys/{id}` (preuve de
-moins de 5 minutes ; ferme les sessions que la clé a ouvertes). Ni `If-Match` ni `ETag` : une personne édite
-ses clés, deux onglets qui renomment la même clé se départagent par le dernier écrit, sans perte qui compte.
+moins de 5 minutes ; ferme les sessions que la clé a ouvertes). Chaque carte dit si sa clé a ouvert la session
+qui la lit (`opened_this_session`, migration 0931) : la retirer déconnecte cet appareil. Ni `If-Match` ni
+`ETag` : une personne édite ses clés, deux onglets qui renomment la même clé se départagent par le dernier
+écrit, sans perte qui compte.
 
 Une clé ajoutée ou retirée envoie un avis par mail à la personne, après la réponse (S10b).
 """
@@ -247,12 +249,14 @@ def _cle_refusee(erreur: ReponseDeCleRefusee) -> Probleme:
         "Les clés de la personne, de la plus ancienne à la plus récente (dix au plus : `next_cursor` est "
         "toujours vide). Chaque clé montre son nom, sa création, sa dernière utilisation et si elle se "
         "synchronise ; jamais la clé publique, l'identifiant de clé ni l'AAGUID. Fermer toutes les sessions "
-        "ne retire pas les clés : `last_used_at` dit lesquelles servent encore."
+        "ne retire pas les clés : `last_used_at` dit lesquelles servent encore. `opened_this_session` "
+        "désigne la clé qui a ouvert cette session : la retirer déconnecte cet appareil."
     ),
     response_model=Page[CleDeLaPersonne],
 )
 async def liste_mes_cles(personne: PersonneDeLaSession) -> Page[CleDeLaPersonne]:
-    cles = [CleDeLaPersonne.model_validate(ligne) for ligne in await liste_les_cles(personne.curseur)]
+    lignes = await liste_les_cles(personne.curseur, empreinte_de_session=personne.empreinte_de_session)
+    cles = [CleDeLaPersonne.model_validate(ligne) for ligne in lignes]
     return Page(items=cles, next_cursor=None)
 
 
@@ -273,7 +277,8 @@ async def renomme_une_cle(
 ) -> CleDeLaPersonne:
     if corps.name is not None and not await renomme_la_cle(personne.curseur, identifiant=id, nom=corps.name):
         raise Probleme(404, "cle_introuvable", CLE_INTROUVABLE)
-    cles = {cle["id"]: cle for cle in await liste_les_cles(personne.curseur)}
+    lignes = await liste_les_cles(personne.curseur, empreinte_de_session=personne.empreinte_de_session)
+    cles = {cle["id"]: cle for cle in lignes}
     if id not in cles:
         raise Probleme(404, "cle_introuvable", CLE_INTROUVABLE)
     return CleDeLaPersonne.model_validate(cles[id])

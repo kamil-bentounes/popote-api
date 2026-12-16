@@ -197,6 +197,10 @@ class CookingKitchen(Sortie):
     finish_at: datetime | None = Field(
         description="La fin prévue, décalée des pauses ; nulle avant « C'est parti ! »."
     )
+    replanning: bool = Field(
+        description="Vrai tant qu'un recalcul du plan attend ou tourne : `finish_at` et les étapes sont alors"
+        " celles du plan d'avant, la nouvelle fin arrive à une lecture suivante."
+    )
     others: list[OtherCook] = Field(description="Les autres cuisiniers présents, dans l'ordre de l'équipage.")
     others_todo: list[OtherTodo] = Field(
         description="Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan."
