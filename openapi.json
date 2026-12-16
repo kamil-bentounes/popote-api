@@ -7544,6 +7544,11 @@
               }
             ],
             "description": "Nulle pour une part, ou si rien n'a été dit."
+          },
+          "values_unknown": {
+            "description": "Une part d'une recette sans valeurs au dressage : `kcal` et `protein_g` valent 0, faute de les savoir.",
+            "title": "Values Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7555,6 +7560,7 @@
           "kcal",
           "protein_g",
           "estimated",
+          "values_unknown",
           "entry_id",
           "line_version",
           "editable"
@@ -18838,6 +18844,11 @@
               }
             ],
             "description": "Nulle pour une part, ou si rien n'a été dit."
+          },
+          "values_unknown": {
+            "description": "Une part d'une recette sans valeurs au dressage : `kcal` et `protein_g` valent 0, faute de les savoir.",
+            "title": "Values Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18849,6 +18860,7 @@
           "kcal",
           "protein_g",
           "estimated",
+          "values_unknown",
           "entry_id",
           "line_version",
           "editable"

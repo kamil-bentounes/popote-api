@@ -124,8 +124,8 @@ const mange = (aliment: string, amount: number, unit: string) =>
 const libre = (label: string, kcal: number, protein: number, grams: number | null, estimated = true) =>
   ({ type: 'free', label, kcal, protein_g: protein, grams, estimated })
 
-const ligne = (faits: R) => ({ quantity: null, estimated: false, entry_id: null, line_version: null, editable: false,
-  ...faits })
+const ligne = (faits: R) => ({ quantity: null, estimated: false, values_unknown: false, entry_id: null,
+  line_version: null, editable: false, ...faits })
 
 describe('le détail d\'un jour', () => {
   it('range les lignes en trois blocs, chacune avec sa provenance, et les jauges en font la somme',
