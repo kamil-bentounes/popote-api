@@ -105,7 +105,8 @@ class TestClaim:
             "slice",
             ["chop"],
         )
-        assert [card["step_id"] for card in read(fabrique, kitchen.session, 3)["ahead"]] == ["glaze", "serve"]
+        # « Napper » attend « couper », qui est au membre : elle ne vient pas en carte d'avance (0922).
+        assert [card["step_id"] for card in read(fabrique, kitchen.session, 3)["ahead"]] == ["serve"]
 
     def test_the_shared_screen_takes_it_for_the_guest(self, fabrique: Fabrique) -> None:
         kitchen = Kitchen(fabrique)
