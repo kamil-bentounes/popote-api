@@ -25,6 +25,12 @@ une demande de fusion, prête ou non : `semgrep` couvre le code de la demande, C
 coexistent pas : GitHub refuse les analyses d'un workflow tant que la configuration par défaut est active.
 Les workflows de sauvegarde, de restauration et de réveil de l'essai ne changent pas.
 
+Aucune image ne vient de Docker Hub : les exécuteurs de GitHub partagent leurs adresses, et Docker Hub y refusait
+des tirages anonymes (429, puis 401), ce qui faisait tomber `image` et `semgrep` sur plusieurs demandes à la fois
+(16/12). La syntaxe et la base du `Dockerfile` et l'image de `semgrep` passent par `mirror.gcr.io`, le miroir de
+Google, sans compte et avec les mêmes empreintes ; `uv` et Supabase viennent déjà de `ghcr.io`.
+`tests/unit/test_architecture.py` refuse une image sans registre nommé.
+
 ## Pourquoi un brouillon ne peut pas être fusionné sans la CI complète
 
 La protection de `main` exige `base`, `secrets`, `semgrep`, `python`, `image`, `contrat`, `workflows` et

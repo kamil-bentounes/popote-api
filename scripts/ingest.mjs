@@ -15,12 +15,18 @@
  *
  * Idempotent : une URL déjà ingérée est mise à jour, jamais dupliquée.
  *
+ * Les recettes écrites sont ensuite relues par ops/relit_les_recettes_heritees.py,
+ * la lecture de l'API : sans elle, la carte (`recipe_nutrition`, les étapes lues
+ * ici) ne dirait pas ce que dit la fiche. Il faut donc POPOTE_ADMIN_DSN et uv.
+ *
  * ⚠️ On lit des pages publiques à un rythme humain (une par seconde, en série).
  *    Ce n'est pas du scraping de masse : c'est une bibliothèque personnelle.
  *    Ne pas augmenter la cadence.
  */
 import { createClient } from '@supabase/supabase-js'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { config } from 'dotenv'
 import { extraire } from '../worker/src/jsonld.ts'
 import { preparer } from '../worker/src/ingere.ts'
@@ -39,6 +45,11 @@ const API = process.env.VITE_SUPABASE_URL
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 if (!API || !KEY) {
   console.error('Il manque VITE_SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY.')
+  process.exit(1)
+}
+// Vérifiée avant toute page lue : sans relecture, chaque recette écrite garderait des valeurs fausses.
+if (!process.env.POPOTE_ADMIN_DSN) {
+  console.error('Il manque POPOTE_ADMIN_DSN : la relecture des recettes écrites en a besoin (docs/ingestion.md).')
   process.exit(1)
 }
 const db = createClient(API, KEY, { auth: { persistSession: false } })
@@ -247,6 +258,7 @@ console.log(`${liste.length} page(s), une par seconde.\n`)
 
 const ctx = await contexte()
 const bilan = { planifiables: 0, aRevoir: 0, sansRecette: 0, erreurs: 0 }
+const ecrites = []
 
 for (const [i, url] of liste.entries()) {
   const prefixe = `[${String(i + 1).padStart(3)}/${liste.length}]`
@@ -268,7 +280,8 @@ for (const [i, url] of liste.entries()) {
     }
 
     const pret = preparer(brute, ctx)
-    await ecrire(pret)
+    const recette = await ecrire(pret)
+    ecrites.push(recette.id)
     await journal(url, pret.recipe.plannable ? 'ready' : 'needs_review',
       pret.motifs.join(' ; ') || null)
 
@@ -294,3 +307,16 @@ console.log(`
   sans recette   ${String(bilan.sansRecette).padStart(4)}
   erreurs        ${String(bilan.erreurs).padStart(4)}
 `)
+
+if (ecrites.length > 0) {
+  console.log(`Relecture des ${ecrites.length} recette(s) écrite(s) par la lecture de l'API…`)
+  const relecture = spawnSync('uv', [
+    'run', 'python', 'ops/relit_les_recettes_heritees.py', '--ecrit',
+    ...ecrites.flatMap(id => ['--recette', id]),
+  ], { cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'inherit' })
+  if (relecture.status !== 0) {
+    console.error('La relecture a échoué : la liste et la fiche peuvent se contredire. Relance-la '
+      + '(docs/exploitation.md, « Relire leurs ingrédients et leurs étapes »).')
+    process.exitCode = 1
+  }
+}

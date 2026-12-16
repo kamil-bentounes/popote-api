@@ -72,12 +72,18 @@ describe('sur de vraies pages', () => {
     }
   })
 
-  it('date toutes les étapes retenues', () => {
+  it('date toute étape au verbe reconnu ; un geste inconnu reste, sans durée inventée', () => {
     for (const b of brutes()) {
       const r = preparer(b, CTX)
-      const sansDuree = r.etapes.filter(e => e.duration_min === null)
+      const sansDuree = r.etapes.filter(e => e.verb !== null && e.duration_min === null)
       expect(sansDuree, `${b.titre} : étapes sans durée`).toHaveLength(0)
     }
+    const flans = preparer(brutes().find(b => b.titre?.startsWith('Flans salés'))!, CTX)
+    expect(flans.etapes[0]).toMatchObject({
+      text: 'Mettre le fromage frais dans un saladier et l\'écraser à la fourchette.',
+      verb: null,
+      duration_min: null,
+    })
   })
 
   it('rattache au moins 80 % des ingrédients à CIQUAL', () => {

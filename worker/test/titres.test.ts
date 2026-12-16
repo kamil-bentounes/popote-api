@@ -19,4 +19,13 @@ describe('les titres réels', () => {
     expect(propres).toContain('Poulet mariné à l\'indienne')
     expect(propres).toContain('Chili con carne traditionnel')
   })
+
+  it('ôte « La meilleure recette de… » en tête, comme « Recette de… »', () => {
+    expect(titrePropre('La meilleure recette de pâte à crêpes')).toBe('Pâte à crêpes')
+    expect(titrePropre('Ma recette du boeuf bourguignon')).toBe('Boeuf bourguignon')
+    expect(titrePropre('Les meilleures recettes de crêpes')).toBe('Crêpes')
+    expect(titrePropre('La vraie recette des cannelés')).toBe('Cannelés')
+    expect(titrePropre('Recette de la quiche lorraine')).toBe('Quiche lorraine')
+    expect(titrePropre('La meilleure pâte à crêpes')).toBe('La meilleure pâte à crêpes')
+  })
 })

@@ -307,12 +307,24 @@ class TestPlan:
 class TestCommand:
     SECRET = "mot-de-passe-qui-ne-sort-jamais"
 
-    @pytest.mark.parametrize("argv", [["--lot", "0"], ["--lot", "deux"], ["--inconnue"]])
+    @pytest.mark.parametrize(
+        "argv",
+        [["--lot", "0"], ["--lot", "deux"], ["--inconnue"], ["--recette", "pas-un-id"], ["--recette"]],
+    )
     def test_a_wrong_argument_is_refused_before_connecting(
         self, argv: list[str], capsys: pytest.CaptureFixture[str]
     ) -> None:
         assert script.main(argv, {script.VARIABLE: "postgresql://ailleurs.invalide/postgres"}) == 2
         assert "Base" not in capsys.readouterr().out
+
+    def test_the_recipes_to_reread_are_named_one_by_one(self) -> None:
+        first, second = uuid4(), uuid4()
+
+        arguments = script.read_arguments(["--recette", str(first), "--recette", str(second)])
+
+        whole_catalogue = script.read_arguments([])
+        assert arguments is not None and arguments.recettes == [first, second]
+        assert whole_catalogue is not None and whole_catalogue.recettes is None
 
     def test_without_a_connection_string_it_says_how_to_call_it(self) -> None:
         assert script.main([], {}) == 2
