@@ -51,7 +51,7 @@ def test_ce_que_popote_a_retenu_part_au_modele_et_la_page_le_dit() -> None:
     assert DataCategory.FACTS in SENT
 
 
-def test_les_allergies_du_foyer_se_lisent_en_francais_et_passent_le_tour_en_sante() -> None:
+def test_les_allergies_du_foyer_se_lisent_en_francais_passent_le_tour_en_sante_et_la_page_le_dit() -> None:
     context = household_context(read(["milk", "peanut", "tree_nut"]))
 
     assert context.carries_health_data
@@ -59,6 +59,7 @@ def test_les_allergies_du_foyer_se_lisent_en_francais_et_passent_le_tour_en_sant
         '<donnee origine="foyer">{"allergies":["lait","arachide","fruits à coque"]}</donnee>'
         in context.content
     )
+    assert DataCategory.ALLERGIES in SENT
 
 
 def test_les_habitudes_de_la_personne_se_lisent_comme_les_siennes_delimitees() -> None:

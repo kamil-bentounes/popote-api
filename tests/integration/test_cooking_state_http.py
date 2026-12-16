@@ -39,8 +39,8 @@ def member(fabrique: Fabrique, household: UUID) -> dict[str, str]:
 def session(fabrique: Fabrique, household: UUID, state: str) -> UUID:
     session_id = uuid4()
     fabrique.admin.execute(
-        "insert into public.cook_session (id, household_id, target_servings, created_on)"
-        " values (%s, %s, 10, '2026-12-01')",
+        "insert into public.cook_session (id, household_id, target_servings, created_on, created_at)"
+        " values (%s, %s, 10, '2026-12-01', '2026-12-01T11:40:00+01:00')",
         (session_id, household),
     )
     for step in PATHS[state]:
@@ -69,6 +69,12 @@ class TestTheState:
     ) -> None:
         household = fabrique.foyer()
         menu = session(fabrique, household, "menu")
+        gratin = fabrique.recette(household, titre="Gratin de courgettes")
+        fabrique.admin.execute(
+            "insert into public.cook_session_recipe (session_id, recipe_id, servings, position)"
+            " values (%s, %s, 4, 0)",
+            (menu, gratin),
+        )
         session(fabrique, fabrique.foyer(), "ready")
 
         response = await application.get(STATE, headers=member(fabrique, household))
@@ -80,16 +86,19 @@ class TestTheState:
                 {
                     "id": str(menu),
                     "state": "menu",
-                    "recipes": [],
+                    "recipes": [
+                        {"recipe_id": str(gratin), "title": "Gratin de courgettes", "image_id": None}
+                    ],
                     "target_servings": 10,
-                    "retained_servings": 0,
+                    "retained_servings": 4,
                     "day": None,
                     "created_on": "2026-12-01",
+                    "created_at": "2026-12-01T10:40:00Z",
                     "current_step": None,
                     "ask_still_current": False,
                 }
             ],
-            "bubble": {"situation": "menu", "session_id": str(menu), "servings": 0, "target": 10},
+            "bubble": {"situation": "menu", "session_id": str(menu), "servings": 4, "target": 10},
             "ringing": [],
         }
 

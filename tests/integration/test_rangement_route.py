@@ -112,6 +112,13 @@ def held(table: Table, food: UUID) -> Decimal:
     return total
 
 
+def name_of(table: Table, eater: Eater) -> str:
+    name: str = one(
+        table.fabrique, "select display_name from public.user_profile where id = %s", eater.person
+    )["display_name"]
+    return name
+
+
 def portions_of(table: Table, session: UUID) -> list[dict[str, Any]]:
     return cursor_rows(
         table,
@@ -217,13 +224,21 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 200,
+                    "volume": False,
                 },
-                {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 5, "after": 2},
+                {
+                    "food_id": str(onion),
+                    "label": "Au placard",
+                    "measure": "count",
+                    "before": 5,
+                    "after": 2,
+                    "volume": False,
+                },
             ],
             "uncountable": 2,
         }
 
-    async def test_a_liquid_the_list_stored_in_centilitres_is_counted_in_grams(
+    async def test_a_liquid_the_list_stored_in_centilitres_is_counted_in_millilitres(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:
         sam = table.eater()
@@ -241,10 +256,42 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 600,
+                    "volume": True,
                 }
             ],
             "uncountable": 0,
         }
+
+    @pytest.mark.parametrize("grams", [412, 768])
+    async def test_a_volume_the_recipe_writes_is_what_the_pantry_loses(
+        self, application: httpx.AsyncClient, table: Table, grams: int
+    ) -> None:
+        """« 40 cl de lait de coco », pesés par la densité de l'aliment : 80 cl au placard en laissent 40,
+        sans fraction fantôme ni liquide plus dense effacé (défaut du banc, 395)."""
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Curry", household=table.household, servings=4)
+        coconut_milk = table.kitchen.food("lait de coco")
+        table.kitchen.ingredient(
+            recipe, 1, "40 cl de lait de coco", food=coconut_milk, quantity=40, unit="cl", grams=grams
+        )
+        session = table.to_store(recipe)
+        shelf(table, coconut_milk, "80", "cl")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry["items"] == [
+            {
+                "food_id": str(coconut_milk),
+                "label": "Au placard",
+                "measure": "mass",
+                "before": 800,
+                "after": 400,
+                "volume": True,
+            }
+        ]
+        assert response.status_code == 200, response.text
+        assert held(table, coconut_milk) == 40
 
     @pytest.mark.parametrize("days", [-4, 1])
     async def test_the_cooking_day_is_one_of_the_last_four(
@@ -367,6 +414,7 @@ class TestStoringEverything:
         response = await store(application, sam, session, body)
 
         assert (response.status_code, response.json()["code"]) == (409, "dressage_change")
+        assert response.json()["changed_by"] == name_of(table, lea)
         assert response.json()["dressing"]["version"] == 2
         assert response.json()["dressing"]["recipes"][0]["containers"] == 2
         assert (portions_of(table, session), held(table, table.rice)) == ([], 1000)
@@ -506,6 +554,7 @@ class TestThePlaces:
         refused = await store(application, lea, session, stale)
 
         assert (refused.status_code, refused.json()["code"]) == (409, "dressage_change")
+        assert refused.json()["changed_by"] == name_of(table, sam)
         assert portions_of(table, session) == []
         stored = await store(application, lea, session, await as_proposed(application, lea, session))
         assert stored.status_code == 200, stored.text
@@ -515,6 +564,24 @@ class TestThePlaces:
             "frigo",
             "frigo",
         ]
+
+    async def test_a_dressing_changed_on_my_other_phone_names_no_one(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        stale = await as_proposed(application, sam, session)
+        moved = [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)]
+        assert (await place(application, sam, session, moved)).status_code == 200
+
+        refused = await store(application, sam, session, stale)
+
+        assert (refused.status_code, refused.json()["code"], refused.json()["changed_by"]) == (
+            409,
+            "dressage_change",
+            None,
+        )
 
     async def test_the_same_places_again_keep_the_version(
         self, application: httpx.AsyncClient, table: Table

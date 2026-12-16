@@ -40,6 +40,10 @@ class PantryItem(Sortie):
     measure: Literal["mass", "count"] = Field(description="`mass` : en grammes ; `count` : en pièces.")
     before: float
     after: float = Field(description="Ce qu'il resterait après la session ; jamais sous zéro.")
+    volume: bool = Field(
+        description="Tout ce qui est compté au placard l'est en volume : `before`, `after` et la correction "
+        "sont alors des millilitres (la liste compte un millilitre pour un gramme)."
+    )
 
 
 class PantryCard(Sortie):

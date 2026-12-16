@@ -40,6 +40,7 @@ from popote_api.schemas.invitations import (
     LienDeSecours,
     RenvoiDemande,
 )
+from popote_api.security.empreintes import email_normalise
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.invitations import courrier_d_invitation, envoie_l_invitation, lien_d_invitation
 from popote_api.security.session import PersonneDeLaSession
@@ -75,8 +76,12 @@ RENVOI: Final[LiteralString] = (
     " from public.renvoie_une_invitation(%s, %s)"
 )
 LIEN: Final[LiteralString] = "select etat, expires_at from public.donne_un_lien(%s, %s)"
+ADRESSE_DE_L_HOTE: Final[LiteralString] = "select public.mon_email() as email"
 RETRAIT: Final[LiteralString] = "select public.retire_une_invitation(%s) as etat"
 INCONNUE: Final = Probleme(404, "invitation_introuvable", "Cette invitation n'existe pas.")
+A_SOI_MEME: Final = Probleme(
+    422, "invitation_a_soi_meme", "C'est ton adresse : écris celle de la personne que tu invites."
+)
 TERMINEE: Final = Probleme(
     409,
     "invitation_terminee",
@@ -100,8 +105,9 @@ def tire_un_jeton() -> tuple[str, bytes]:
         "(même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie "
         "rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 "
         "quota_invitations` avec "
-        "`Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). Aucune "
-        "vérification qu'un compte existe pour cette adresse."
+        "`Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). "
+        "L'adresse de l'hôte est refusée (`422 invitation_a_soi_meme`) : il ne peut pas rejoindre son propre "
+        "foyer. Aucune vérification qu'un compte existe pour une autre adresse."
     ),
     status_code=201,
     response_model=InvitationCreee,
@@ -125,6 +131,10 @@ async def cree_une_invitation(
     response: Response,
     taches: BackgroundTasks,
 ) -> InvitationCreee:
+    await personne.curseur.execute(ADRESSE_DE_L_HOTE)
+    hote = await personne.curseur.fetchone()
+    if hote is not None and hote["email"] and email_normalise(hote["email"]) == corps.email:
+        raise A_SOI_MEME
     jeton, empreinte = tire_un_jeton()
     lien = lien_d_invitation(request.app.state.settings, jeton)
     await personne.curseur.execute(CREE, (empreinte, corps.first_name, corps.email))

@@ -13,8 +13,8 @@ from _budget_etat import (
     voit,
     voit_les_charges_mensuelles,
 )
-from _budget_foyers import Foyers
-from _budget_mois import NOVEMBRE_15, NOVEMBRE_20, admin_a, pose_et_accepte
+from _budget_foyers import Foyers, pose
+from _budget_mois import NOVEMBRE_15, NOVEMBRE_20, admin_a, ouvre, pose_et_accepte, prepare
 
 pytestmark = pytest.mark.integration
 
@@ -58,6 +58,31 @@ def test_une_charge_non_vue_est_reservee_une_seule_fois_et_le_coussin_est_retran
     # 37 930 - (8 000 + 2 500) - 60 = 27 370 : 273 € ; 273 / 18 jours = 15 €.
     assert (montant(bloc["amount"]), montant(bloc["per_day"]), montant(bloc["cushion"])) == (27300, 1500, 60)
     assert montant(bloc["reserved"]["total"]) == 10500
+
+
+def test_une_charge_posee_en_cours_de_cycle_ne_garde_que_les_mois_collectes(duo: Foyers) -> None:
+    # Spec § 4 : posée en cours de cycle, elle n'a pas tout son gardé ; le joint n'a reçu que les mensualités
+    # versées depuis le début des virements (novembre), pas celles des mois écoulés depuis septembre.
+    pose(duo, label="Impôts", natural_key="impots", amount_cents=144000, period="year", due_month=9)
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+
+    def reserves(quand: str) -> list[tuple[str, int]]:
+        items = etat(duo, duo.sam, quand, banque=banque(300000))["to_finish"]["reserved"]["items"]
+        return [(i["label"], montant(i["amount"])) for i in items if i["label"] in {"Charge 7", "Impôts"}]
+
+    assert reserves(VENDREDI_13) == [("Charge 7", 8000), ("Impôts", 12000)]
+
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    assert reserves("2026-12-11 21:00:00+01") == [("Charge 7", 16000), ("Impôts", 24000)]
+    figee = duo.admin.execute(
+        "select l.reserve_cents from public.budget_month_line l"
+        " join public.budget_month m on m.id = l.month_id"
+        " where m.household_id = %s and m.month = '2026-12-01' and l.label = 'Impôts'",
+        (duo.a,),
+    ).fetchone()
+    assert figee == (24000,)
 
 
 def test_une_charge_vue_sur_le_joint_validee_ou_encore_estimee_n_est_plus_reservee(duo: Foyers) -> None:
@@ -131,11 +156,11 @@ def test_sans_banque_le_solde_part_des_virements_annonces_et_du_gardé_reporté(
             " values (%s, '2026-10-01', 'leftover', 60)",
             (duo.a,),
         )
-    garde = duo.admin.execute("select public.budget_garde_du_mois(24000, 'quarter', 2, 10)").fetchone()
-    assert garde is not None
     bloc = etat(duo, duo.sam, VENDREDI_13)["to_finish"]
     assert bloc["balance_kind"] == "estimated"
-    assert montant(bloc["balance"]) == 69100 + 37200 + garde[0] + 60
+    # Octobre, premier mois suivi, n'a reçu que sa mensualité de Charge 7 : c'est elle qui est reportée,
+    # pas les deux mois écoulés depuis l'échéance d'août.
+    assert montant(bloc["balance"]) == 69100 + 37200 + 8000 + 60
     # Sans banque, la réserve et le coussin du mois sont retranchés comme avec la banque.
     assert montant(bloc["cushion"]) == 60
     assert bloc["read_state"] == "none"

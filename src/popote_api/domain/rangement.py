@@ -39,6 +39,7 @@ GRAMS_PER_UNIT: Final[Mapping[str, Decimal]] = {
     "dl": Decimal(100),
     "l": Decimal(1000),
 }
+VOLUME_UNITS: Final = frozenset({"ml", "cl", "dl", "l"})
 PIECE_UNITS: Final = frozenset({None, "u"})
 _GRAM: Final = Decimal(1)
 
@@ -71,11 +72,20 @@ class NotFreezable:
 
 @dataclass(frozen=True, slots=True)
 class Need:
-    """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, ou ses pièces."""
+    """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, ou ses pièces.
+
+    `millilitres` est le volume qu'écrit la recette : le placard le compte tel quel, un millilitre pour un
+    gramme comme la liste, plutôt que son poids pesé par la densité de l'aliment.
+    """
 
     food_id: UUID
     grams: Decimal | None
     pieces: Decimal | None
+    millilitres: Decimal | None = None
+
+    @property
+    def listed_grams(self) -> Decimal | None:
+        return self.millilitres if self.millilitres is not None else self.grams
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +103,8 @@ class PantryLine:
     measure: Measure
     before: Decimal
     after: Decimal
+    volume: bool = False
+    """Tout ce qui est compté au placard l'est en volume : `before` et `after` sont des millilitres."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,8 +237,9 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
     if len(measures) != 1:
         return None
     (measure,) = measures
-    if measure == "mass" and all(need.grams is not None for need in needs):
-        taken = sum((need.grams for need in needs if need.grams is not None), Decimal(0)).quantize(
+    listed = [need.listed_grams for need in needs]
+    if measure == "mass" and all(grams is not None for grams in listed):
+        taken = sum((grams for grams in listed if grams is not None), Decimal(0)).quantize(
             _GRAM, ROUND_HALF_UP
         )
     elif measure == "count" and all(need.pieces is not None for need in needs):
@@ -238,7 +251,14 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
     before = sum(
         (item.quantity * _per_unit(item.unit) for item in counted if item.quantity is not None), Decimal(0)
     )
-    return PantryLine(counted[0].food_id, counted[0].label, measure, before, max(Decimal(0), before - taken))
+    return PantryLine(
+        counted[0].food_id,
+        counted[0].label,
+        measure,
+        before,
+        max(Decimal(0), before - taken),
+        volume=all(item.unit in VOLUME_UNITS for item in counted),
+    )
 
 
 def _measure(unit: str | None) -> Measure | None:

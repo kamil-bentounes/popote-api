@@ -18,8 +18,9 @@ Chaque étape est relue de même (`StepReader`, comme un brouillon) : l'ancienne
 sur un mot de son texte (« Versez… dans un plat à gratin » : gratiner, au four, 8 minutes sans toi) ou, faute
 de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce classement. Une étape dont la
 lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée estimée ; une
-durée que la recette écrivait reste. Une étape sans verbe connu, ou qu'un foyer a changée, ou dont la durée a
-été dite par une personne ou lue par un autre lecteur, reste telle quelle.
+durée que la recette écrivait reste. Une étape sans verbe connu qui attend (« au frigo 2 heures ») en prend la
+charge, sans toi. Une autre étape sans verbe connu, ou qu'un foyer a changée, ou dont la durée a été dite par
+une personne ou lue par un autre lecteur, reste telle quelle.
 
 Sans `--ecrit`, rien n'est écrit : la commande lit tout et dit ce qu'elle changerait. Avec `--ecrit`, chaque
 lot de `--lot` recettes (50 par défaut) a sa transaction : il verrouille ses recettes, suspend la garde de la
@@ -50,7 +51,7 @@ from psycopg.rows import dict_row
 from popote_api.api.recipe_readings import ALIASES, DURATIONS, NON_ACTIONS, duration_row
 from popote_api.api.recipes import serving_values, weight_of
 from popote_api.domain.recipes import nutrition
-from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin, load_type_of
 from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
 from popote_api.domain.recipes.ingredient_line import LineShape, read_line
 from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, weigh
@@ -154,7 +155,7 @@ class Reading:
 class StepReading:
     """Ce que l'étape porterait, lue aujourd'hui ; les noms sont ceux des colonnes."""
 
-    verb: str
+    verb: str | None
     load_type: str | None
     appliance_type: str | None
     duration_min: Decimal | None
@@ -217,7 +218,8 @@ class References:
         if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
             return None
         read = self.steps.read(step["text"])
-        if read.verb is None:
+        # Sans verbe connu, la lecture ne dit qu'une attente (« au frigo 2 heures ») ; le reste se garde.
+        if read.verb is None and read.nature is not StepNature.ALONE:
             return None
         minutes, source = step["duration_min"], step["duration_source"]
         timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
