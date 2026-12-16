@@ -154,34 +154,72 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Toute l'histoire : le manuel d'aide vérifie les commits qu'il cite (verifie_sur).
-          fetch-depth: 0
+          # Toute l'histoire pour vitest : le manuel d'aide vérifie les commits qu'il cite (verifie_sur).
+          fetch-depth: ${{ matrix.part != 'vitest' && 1 || 0 }}
           persist-credentials: false
+      # Sur une demande de fusion qui ne change que du Python, la part vitest s'arrête ici, réussie ; sur main et sur une
+      # demande de train, elle joue toujours (scripts/joue_vitest.py). Une étape plutôt qu'un job de sélection : les
+      # parts qui en dépendraient n'entreraient dans la file qu'à sa fin, et attendraient deux fois leur place.
+      - name: Choisir
+        id: choix
+        if: ${{ matrix.part == 'vitest' }}
+        env:
+          # Passé par l'environnement, jamais interpolé dans le script.
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # Le commit vérifié est la fusion de la demande avec main : son premier parent est main. Sans détection
+            # des renommages, un fichier déplacé compte par son ancien chemin et par le nouveau.
+            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changes"
+          else
+            : > "$RUNNER_TEMP/changes"
+          fi
+          python3 -I scripts/joue_vitest.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" < "$RUNNER_TEMP/changes" \
+            | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      # edge-runtime reste : les tests appellent des fonctions Edge.
+        if: ${{ steps.choix.outputs.joue != 'false' }}
+      # Seul vitest appelle des fonctions Edge : les parts pytest n'ont pas d'edge-runtime.
       - name: Démarrer la pile Supabase (3 essais)
+        if: ${{ steps.choix.outputs.joue != 'false' }}
+        env:
+          SANS: studio,imgproxy,logflare,vector,supavisor${{ matrix.part != 'vitest' && ',edge-runtime' || '' }}
         run: |
           # Les ports de la pile sont dans la plage éphémère : une connexion sortante des téléchargements d'images
           # peut en prendre un, et Docker ne le lie plus (« address already in use » sur 54322, run 49093184300).
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
           for essai in 1 2 3; do
-            npx supabase start -x studio,imgproxy,logflare,vector,supavisor && exit 0
+            npx supabase start -x "$SANS" && exit 0
             echo "essai $essai échoué, nouvel essai dans 20 s"
             npx supabase stop --no-backup || true; sleep 20
           done
           exit 1
+      # Une base de test n'a pas à survivre à une panne de la machine : sans fsync ni attente du journal, chaque
+      # écriture coûte moins. Ce que voit une requête n'en dépend pas (docs/ci.md).
+      - name: Base sans durabilité
+        if: ${{ steps.choix.outputs.joue != 'false' }}
+        run: |
+          set -euo pipefail
+          base=$(docker ps --format '{{.Names}}' --filter name=^supabase_db_)
+          docker exec "$base" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -q \
+            -c 'alter system set fsync = off' -c 'alter system set synchronous_commit = off' \
+            -c 'alter system set full_page_writes = off' -c 'select pg_reload_conf()'
+          docker exec "$base" psql -U supabase_admin -d postgres -Atc 'show fsync' -c 'show synchronous_commit'
       # Les clés locales de démonstration ne sont pas des secrets. Le seed lit le .env du dossier courant.
       # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql : un
       # `db reset` ne ferait que redémarrer la pile.
       - name: Écrire le .env et semer les référentiels
+        if: ${{ steps.choix.outputs.joue != 'false' }}
         run: |
           bash ops/env-local.sh
           npm run seed
       - name: Servir les fonctions Edge
+        if: ${{ matrix.part == 'vitest' && steps.choix.outputs.joue == 'true' }}
         run: |
           nohup npx supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
           for _ in $(seq 1 60); do
@@ -197,7 +235,7 @@ jobs:
           echo "les fonctions ne répondent pas (dernier code : $code)"
           exit 1
       - name: Tests de la base (vitest)
-        if: ${{ matrix.part == 'vitest' }}
+        if: ${{ matrix.part == 'vitest' && steps.choix.outputs.joue == 'true' }}
         run: npx vitest run
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: ${{ matrix.part != 'vitest' }}
@@ -224,7 +262,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part != 'vitest' }}
         run: xargs -a "$RUNNER_TEMP/fichiers" uv run pytest -m "integration and serie" -q
       - name: Journal des fonctions
-        if: failure()
+        if: ${{ failure() && matrix.part == 'vitest' }}
         run: cat "$RUNNER_TEMP/functions.log" || true
   base:
     # The required `base` check passes when every part passed. On a draft it is skipped under another name,

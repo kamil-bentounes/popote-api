@@ -83,7 +83,7 @@ target-version = "py313"
 src = ["src", "tests"]
 # Le dépôt garde aussi des scripts et des outils de conception : seuls l'API, ses outils d'exploitation et la
 # fabrique des jeux d'évaluation sont contrôlés.
-include = ["src/**/*.py", "tests/**/*.py", "ops/**/*.py", "evals/**/*.py", "scripts/ruptures_admises.py"]
+include = ["src/**/*.py", "tests/**/*.py", "ops/**/*.py", "evals/**/*.py", "scripts/ruptures_admises.py", "scripts/joue_vitest.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
@@ -98,7 +98,7 @@ strict = true
 python_version = "3.13"
 # La fabrique des jeux importe ses voisins comme des modules de premier niveau, comme quand on la lance.
 mypy_path = "src:evals/ia/fabrique"
-files = ["src/popote_api", "evals/ia/fabrique", "scripts/ruptures_admises.py"]
+files = ["src/popote_api", "evals/ia/fabrique", "scripts/ruptures_admises.py", "scripts/joue_vitest.py"]
 
 [[tool.mypy.overrides]]
 # Aucune de ces deux bibliothèques ne publie de types.
