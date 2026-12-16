@@ -628,27 +628,34 @@ describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à
       expect(choisies).toEqual([deMaCase, aMoi, dePersonne, deLea])
     })
 
-  it('jamais une part qu’une autre case prévue réclame, même la mienne d’un autre jour : part_plus_disponible', async () => {
-    const { sam, lea } = await foyer('stock-reclamee')
-    const pourLea = await part(sam, { label: CHILI })
-    const pourDemain = await part(sam, { label: CHILI })
-    const caseLea = await repas(lea, DEMAIN, 'diner', 'prevu', pourLea)
+  it('une part libre passe avant celle qu’une autre case prévue réclame, même la mienne qui presse plus', async () => {
+    const { sam, lea } = await foyer('stock-libre-d-abord')
+    const pourDemain = await part(sam, { label: CHILI, pour: sam, expire: '2027-03-11T12:00:00+01:00' })
+    const libre = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-13T12:00:00+01:00' })
     const demain = await repas(sam, DEMAIN, 'diner', 'prevu', pourDemain)
-    const id = randomUUID()
 
-    const r = await note(sam, { id, items: duStock() })
+    await note(sam, { items: duStock() })
 
-    expect(Object.keys(r).sort()).toEqual(['status', 'today'])
-    expect(r.status).toBe('part_plus_disponible')
-    expect(r.today!.meal_row).toMatchObject({ state: 'nothing_planned' })
-    expect(await caseDe(caseLea)).toMatchObject({ state: 'prevu', portion_id: pourLea })
+    expect([await etatDe(libre), await etatDe(pourDemain)]).toEqual(['mangee', 'au_frais'])
     expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: pourDemain })
-    expect([await etatDe(pourLea), await etatDe(pourDemain)]).toEqual(['au_frais', 'au_frais'])
-    expect(await saisies(sam)).toEqual([])
-    const { rowCount } = await proprietaire.query(
-      `select 1 from public.meal_slot where user_profile_id = $1 and day = $2`, [sam.userId, AUJOURDHUI])
-    expect(rowCount).toBe(0)
   })
+
+  it('il ne reste que la part qu’une case de Léa réclame : elle se prend, la case la perd et Léa le saura (D14, D21)',
+    async () => {
+      const { sam, lea } = await foyer('stock-reclamee')
+      const pourLea = await part(sam, { label: CHILI })
+      const caseLea = await repas(lea, DEMAIN, 'diner', 'prevu', pourLea)
+
+      const r = await note(sam, { items: duStock() })
+
+      expect(r).toMatchObject({ status: 'ok', outcome: 'done', entry: { kind: 'meal' } })
+      expect(await etatDe(pourLea)).toBe('mangee')
+      expect(await caseDe(caseLea)).toMatchObject({ state: 'prevu', portion_id: null })
+      const { rows } = await proprietaire.query(
+        'select taken_by, day::text as day, meal from public.portion_taken_notice where owner_id = $1', [lea.userId])
+      expect(rows).toEqual([{ taken_by: sam.userId, day: DEMAIN, meal: 'diner' }])
+      expect(await saisies(sam)).toMatchObject([{ kind: 'meal', portion_id: pourLea }])
+    })
 
   it('le plat est celui de l’écran : même recette, même libellé, même lieu, même état', async () => {
     const { sam } = await foyer('stock-groupe')

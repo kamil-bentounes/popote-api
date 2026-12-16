@@ -1207,7 +1207,7 @@ la migration. Le détail : [ia.md](ia.md#la-voix-de-popote).
 | Objet | Ce qu'il porte |
 |---|---|
 | `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
-| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238), `lost_meals` (posé par l'annulation : les repas que ses parts mangées en plus ne reprennent pas, 0953). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
+| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238), `lost_meals` (posé par l'annulation : les repas que ses parts mangées en plus ne reprennent pas, 0953), `portion_meals` (les repas prévus que sa part a quittés, `[{portion_id, person_id, day, meal, notice_id}]`, que l'annulation lui rend s'ils sont encore libres, 0989). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
 | `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Depuis 0456 (A-7) : `amount`, `unit` et `unit_g` (la quantité dite et les grammes d'une unité, tous trois ou aucun), `portion_id` (la part d'une ligne `chosen_portion`, sans clé étrangère) et `version` (1 à l'écriture). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
@@ -1677,6 +1677,12 @@ de case, ou une case prévue sans part, sans « je ne mange pas là » ni autre 
 (`due_on > day`) : la case partie renaît, l'avis « on a pris ta part » du repas s'efface. Les autres sont dans
 `lost_meals` (`{day, meal, person_id}`, midi et soir), gardés sur la saisie pour le rejeu. Les repas notés sont verrouillés
 avec celui de la saisie, triés par personne, jour et repas.
+
+Depuis 0989, un plat du stock (`stock_dish`) prend en dernier recours une part qu'une autre case prévue porte (D14) :
+une part libre passe d'abord, même dressée pour l'autre ou en attente de son devenir. Le repas qui la portait la perd et
+l'autre membre en est averti (D21). Les repas quittés par la part de la saisie sont gardés dans
+`meal_entry.portion_meals` ; l'annulation (et `public.retire_une_ligne`) les verrouille et les lui rend comme ceux des
+parts mangées en plus.
 
 ## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
 
