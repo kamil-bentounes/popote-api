@@ -43,6 +43,7 @@ async function read(actor: Actor = cook, now = NOW) {
   const iso = (value: string) => new Date(value).toISOString()
   return {
     ...state,
+    sessions: state.sessions.map((card: { created_at: string }) => ({ ...card, created_at: iso(card.created_at) })),
     bubble: state.bubble.since ? { ...state.bubble, since: iso(state.bubble.since) } : state.bubble,
     ringing: state.ringing.map((timer: { ends_at: string }) => ({ ...timer, ends_at: iso(timer.ends_at) })),
   }
@@ -194,10 +195,10 @@ describe('0344 · les sessions ouvertes', () => {
     expect(await read()).toEqual({ sessions: [], bubble: { situation: 'nothing' }, ringing: [] })
   })
 
-  it('rend chaque session ouverte en carte : ses parts, ses recettes retenues en vignettes, dans l\'ordre du menu',
+  it('rend chaque session ouverte en carte : ses parts, sa naissance, ses recettes en vignettes, dans l\'ordre du menu',
     async () => {
       // Les identifiants à rebours des places : l'ordre du menu ne peut pas venir d'eux.
-      const menu = await session('menu', { target: 12, day: '2026-12-20', recipes: [
+      const menu = await session('menu', { target: 12, day: '2026-12-20', createdAt: at(-30), recipes: [
         { id: 'ffffffff-0344-4000-8000-000000000000', servings: 4, pictured: true }, { servings: 3, dropped: true },
         { id: '00000000-0344-4000-8000-000000000000', servings: 2 }] })
 
@@ -205,10 +206,24 @@ describe('0344 · les sessions ouvertes', () => {
 
       expect(sessions).toEqual([{
         id: menu.id, state: 'menu', target_servings: 12, retained_servings: 6, day: '2026-12-20',
-        created_on: '2026-12-01', current_step: null, ask_still_current: false,
-        recipes: [{ recipe_id: menu.recipes[0], image_id: menu.recipes[0] }, { recipe_id: menu.recipes[2], image_id: null }],
+        created_on: '2026-12-01', created_at: at(-30), current_step: null, ask_still_current: false,
+        recipes: [{ recipe_id: menu.recipes[0], title: 'banc 0344', image_id: menu.recipes[0] },
+          { recipe_id: menu.recipes[2], title: 'banc 0344', image_id: null }],
       }])
     })
+
+  it('titre une vignette du nom que la session a gardé, sinon de celui de la recette', async () => {
+    const menu = await session('menu', { recipes: [{ servings: 4 }, { servings: 2 }] })
+    const [renamed, kept] = menu.recipes
+    await owner.query(`update public.recipe set title = 'Gratin de courgettes' where id = $1`, [renamed])
+    await owner.query(`update public.cook_session_recipe set title_copy = case recipe_id when $2 then null
+                         else 'Soupe du dimanche' end where session_id = $1`, [menu.id, renamed])
+
+    const { sessions: [card] } = await read()
+
+    expect(card.recipes).toEqual([expect.objectContaining({ recipe_id: renamed, title: 'Gratin de courgettes' }),
+      expect.objectContaining({ recipe_id: kept, title: 'Soupe du dimanche' })])
+  })
 
   it('ne rend ni une session close ni celle d\'un autre foyer', async () => {
     await session('stored')

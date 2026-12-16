@@ -511,6 +511,7 @@ async def stop_before_the_gratin_is_cooked(home: Home, oven: dict[str, Any]) -> 
                     "measure": "mass",
                     "before": 1000,
                     "after": 600,
+                    "volume": False,
                 }
             ],
             "uncountable": 0,

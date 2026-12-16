@@ -18937,6 +18937,12 @@
             "title": "Ask Still Current",
             "type": "boolean"
           },
+          "created_at": {
+            "description": "L'instant où elle est née : deux sessions nées le même jour s'en distinguent.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "created_on": {
             "description": "Le jour de Paris où la session est née.",
             "format": "date",
@@ -19010,6 +19016,7 @@
           "retained_servings",
           "day",
           "created_on",
+          "created_at",
           "current_step",
           "ask_still_current"
         ],
@@ -20121,6 +20128,11 @@
             ],
             "title": "Measure",
             "type": "string"
+          },
+          "volume": {
+            "description": "Tout ce qui est compté au placard l'est en volume : `before`, `after` et la correction sont alors des millilitres (la liste compte un millilitre pour un gramme).",
+            "title": "Volume",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20128,7 +20140,8 @@
           "label",
           "measure",
           "before",
-          "after"
+          "after",
+          "volume"
         ],
         "title": "PantryItem",
         "type": "object"
@@ -34135,10 +34148,23 @@
             "format": "uuid",
             "title": "Recipe Id",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre que la session a gardé du plat : sans photo, l'écran en montre l'initiale.",
+            "title": "Title"
           }
         },
         "required": [
           "recipe_id",
+          "title",
           "image_id"
         ],
         "title": "Thumbnail",
@@ -68627,7 +68653,7 @@
     },
     "/api/v1/cooking-sessions/{id}/storages": {
       "post": {
-        "description": "Range chaque barquette du dressage lu à `dressing_version`, au frigo ou au congélateur selon `placements`, et retire du placard ce que la session a pris : `pantry_corrections` dit ce qu'il reste d'un aliment de la carte (« Il reste 2 oignons »), `touch_pantry: false` n'y touche pas. Les valeurs et les retraits se calculent ici, jamais d'après le client. Tout ou rien ; un renvoi de la même session rend les mêmes `portion_ids`. `409 dressage_change` (avec `dressing`, le dressage à jour) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; `422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec `recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`.",
+        "description": "Range chaque barquette du dressage lu à `dressing_version`, au frigo ou au congélateur selon `placements`, et retire du placard ce que la session a pris : `pantry_corrections` dit ce qu'il reste d'un aliment de la carte (« Il reste 2 oignons »), `touch_pantry: false` n'y touche pas. Les valeurs et les retraits se calculent ici, jamais d'après le client. Tout ou rien ; un renvoi de la même session rend les mêmes `portion_ids`. `409 dressage_change` (avec `dressing`, le dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; `422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec `recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`.",
         "operationId": "post_cooking_storage",
         "parameters": [
           {
@@ -108542,7 +108568,7 @@
     },
     "/api/v1/recipes": {
       "get": {
-        "description": "Le catalogue (sauf ce que le foyer a remplacé) et les recettes du foyer ; « Plus jamais » en sort, sauf avec `mine`. `q` cherche chaque mot, sans accent ni casse, dans le titre ou les ingrédients : l'ordre est alors le nombre de mots trouvés dans le titre, puis le titre. Sans `q` : les aimées, puis les jamais essayées, puis le reste ; par temps actif (inconnu à la fin), puis titre. Les filtres se cumulent. Dix recettes par page au plus.",
+        "description": "Le catalogue (sauf ce que le foyer a remplacé) et les recettes du foyer ; « Plus jamais » en sort, sauf avec `mine`, qui la garde même venue du catalogue. `q` cherche chaque mot, sans accent ni casse, dans le titre ou les ingrédients, et au singulier un mot qui finit par s ou x (« oeufs » trouve « 1 oeuf ») ; l'ordre est alors le nombre de mots trouvés dans le titre, puis le titre. Sans `q` : les aimées, puis les jamais essayées, puis le reste ; par temps actif (inconnu à la fin), puis titre. Les filtres se cumulent. Dix recettes par page au plus.",
         "operationId": "list_recipes",
         "parameters": [
           {
