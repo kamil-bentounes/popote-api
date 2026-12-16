@@ -231,7 +231,8 @@ async def cancel_gesture(gesture_id: UUID, member: PersonneDuFoyer) -> GestureCa
     description=(
         f"{REPAIR_DESCRIPTION} `cooked_on` dans le futur : `422 cible_impossible` ; plus tard que celui "
         "d'une part choisie : `422 correction_non_prudente`, une correction ne repousse jamais la date à "
-        "manger. `for_person_id` hors du foyer : `422 donnees_invalides`."
+        "manger ; une date rapprochée vide les repas prévus de la part à partir de ce jour-là "
+        "(`released_meals`). `for_person_id` hors du foyer : `422 donnees_invalides`."
     ),
     response_model=CorrectionDone,
     responses={200: {"description": "Les parts sont corrigées."}, **REPAIR_RESPONSES},

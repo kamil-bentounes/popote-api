@@ -169,6 +169,9 @@ class TakeOutDone(GestureReleasingMeals):
 
 class CorrectionDone(Sortie):
     dish: DishDetail | None = Field(description=DISH_REREAD)
+    released_meals: list[ReleasedMeal] = Field(
+        description="Les repas prévus le jour où une part corrigée devient à jeter, ou après : vidés."
+    )
     week_patch: WeekPatch = Field(description="La semaine relue après la correction.")
 
 

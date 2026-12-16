@@ -466,11 +466,32 @@ async def test_corriger_le_jour_de_cuisson_rapproche_la_date_et_rend_la_fiche_et
     rejouee = await foyer.geste("corrections", foyer.plat(part), corps, cle=cle)
 
     assert reponse.status_code == 200, reponse.text
-    assert set(reponse.json()) == {"dish", "week_patch"}
+    assert set(reponse.json()) == {"dish", "released_meals", "week_patch"}
+    assert reponse.json()["released_meals"] == []
     assert reponse.json()["dish"]["dish"]["cooked_on"] == avant_hier.isoformat()
     (corrigee,) = reponse.json()["dish"]["portions"]
     assert corrigee["due_on"] == (avant_hier + timedelta(days=4)).isoformat()
     assert (rejouee.status_code, rejouee.json()) == (200, reponse.json())
+
+
+async def test_corriger_le_jour_de_cuisson_vide_le_repas_ou_la_part_serait_a_jeter_et_le_dit(
+    foyer: Foyer,
+) -> None:
+    part = foyer.part()
+    a_la_regle(foyer, part)
+    demain, dans_trois_jours = (foyer.aujourdhui() + timedelta(days=jours) for jours in (1, 3))
+    foyer.prevoit(foyer.sam, demain, part)
+    foyer.prevoit(foyer.lea, dans_trois_jours, part)
+    corps = {"parts": foyer.choisies(part), "cooked_on": (foyer.aujourdhui() - timedelta(days=2)).isoformat()}
+
+    reponse = await foyer.geste("corrections", foyer.plat(part), corps)
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["released_meals"] == [
+        {"day": dans_trois_jours.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}
+    ]
+    assert foyer.part_du_soir(foyer.sam, demain) == part
+    assert foyer.part_du_soir(foyer.lea, dans_trois_jours) is None
 
 
 async def test_corriger_la_personne_donne_la_part_a_lea_puis_a_vous_deux(foyer: Foyer) -> None:

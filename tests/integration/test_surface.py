@@ -858,6 +858,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.note_les_parts(uuid, uuid[], jsonb)": set(),
     "private.lache_les_cases(uuid, uuid[])": set(),
     "private.lache_les_cases(uuid, uuid[], date)": set(),
+    "private.lache_les_cases_a_jeter(uuid, uuid[])": set(),
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),
