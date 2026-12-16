@@ -134,6 +134,13 @@ class Foyer:
             (personne, self.jour),
         ).fetchone()
 
+    def version(self, portion: UUID) -> int:
+        ligne = self.fabrique.admin.execute(
+            "select version from public.portion where id = %s", (portion,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
     def etat(self, portion: UUID) -> str:
         ligne = self.fabrique.admin.execute(
             "select state from public.portion where id = %s", (portion,)
@@ -198,9 +205,10 @@ async def test_annuler_le_mange_rend_la_part_le_plat_prevu_et_l_ecran_d_avant(fo
     assert reponse.status_code == 200
     assert "location" not in reponse.headers
     corps = reponse.json()
-    assert corps.keys() == {"entry", "restored_planned", "patch"}
+    assert corps.keys() == {"entry", "restored_planned", "lost_meals", "patch"}
     assert corps["entry"] == mange | {"version": 2, "cancelled": True}
     assert corps["restored_planned"] is True
+    assert corps["lost_meals"] == []
     morceau = corps["patch"]
     assert morceau.keys() == CLES_DU_MORCEAU
     assert datetime.fromisoformat(morceau["server_now"]) == foyer.instant
@@ -336,6 +344,39 @@ async def test_annuler_autre_chose_rend_le_plat_prevu_et_le_plat_du_stock(foyer:
     assert reponse.json()["patch"]["meal_row"]["dish"]["name"] == LASAGNES
     assert foyer.case_de(foyer.sam) == ("prevu", lasagnes)
     assert (foyer.etat(lasagnes), foyer.etat(chili)) == ("au_frais", "au_frais")
+
+
+async def test_annuler_manger_en_plus_rend_les_repas_encore_libres_et_dit_les_autres(foyer: Foyer) -> None:
+    lasagnes, chili, autre = (foyer.parts(label, 1)[0] for label in (LASAGNES, CHILI, "Gratin"))
+    apres_demain = foyer.jour + timedelta(days=2)
+    for personne, meal, portion in ((foyer.lea, "diner", lasagnes), (foyer.sam, "dejeuner", chili)):
+        foyer.fabrique.admin.execute(
+            "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
+            " values (%s, %s, %s, %s, 'prevu', %s)",
+            (foyer.foyer, personne, apres_demain, meal, portion),
+        )
+    en_plus = await foyer.note(
+        foyer.sam,
+        *(
+            {"type": "chosen_portion", "portion_id": str(portion), "portion_version": foyer.version(portion)}
+            for portion in (lasagnes, chili)
+        ),
+    )
+    foyer.fabrique.admin.execute(
+        "update public.meal_slot set portion_id = %s where user_profile_id = %s and day = %s",
+        (autre, foyer.sam, apres_demain),
+    )
+
+    reponse = await foyer.annule(foyer.sam, en_plus)
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["lost_meals"] == [
+        {"day": apres_demain.isoformat(), "meal": "lunch", "person_id": str(foyer.sam)}
+    ]
+    assert foyer.fabrique.admin.execute(
+        "select user_profile_id, portion_id from public.meal_slot where day = %s order by meal",
+        (apres_demain,),
+    ).fetchall() == [(foyer.sam, autre), (foyer.lea, lasagnes)]
 
 
 async def test_les_lasagnes_liberees_mangees_par_lea_ne_reviennent_pas(foyer: Foyer) -> None:

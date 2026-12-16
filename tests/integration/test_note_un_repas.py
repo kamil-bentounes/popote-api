@@ -253,6 +253,7 @@ async def test_le_mange_du_diner_prevu_rend_201_la_saisie_ses_lignes_et_le_morce
         "version": 1,
         "kind": "meal",
         "estimated": False,
+        "portions": 0,
     }
     assert morceau["journey"]["energy"]["value"] == 480
     assert morceau["streak"] == {"days": 1, "counts_today": True}
@@ -492,6 +493,8 @@ async def test_une_part_de_lea_mangee_en_plus_du_plat_prevu_rend_le_repas_perdu_
 
     assert reponse.status_code == 201, reponse.text
     assert reponse.json()["entry"]["kind"] == "addition"
+    # « Annuler » se nomme pour la part qu'il retire, pas pour un dessert.
+    assert reponse.json()["patch"]["meal_row"]["last_entry"]["portions"] == 1
     assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 480, "protein_g": 31.0}]
     perdu = {"day": demain.isoformat(), "meal": "dinner", "person_id": str(lea)}
     assert reponse.json()["lost_meals"] == [perdu]

@@ -234,6 +234,7 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
         "version": 1,
         "kind": "addition",
         "estimated": True,
+        "portions": 0,
     }
     assert corps["worlds"]["week"] == {
         "state": "upcoming",

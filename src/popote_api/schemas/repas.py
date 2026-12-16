@@ -217,6 +217,11 @@ LOST_MEALS: Final = (
     "Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part mangée : ils "
     "n'ont plus rien de prévu (D21). Vide au rejeu."
 )
+LOST_AGAIN_MEALS: Final = (
+    "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris "
+    "depuis, ou que la part n'atteint plus avant sa date. Les autres, encore libres, la portent de nouveau "
+    "(spec Semaine et Frigo § 10). Les mêmes au rejeu."
+)
 REPLACEMENT_OFFERS: Final = (
     "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu."
 )
@@ -318,6 +323,7 @@ class MealEntryCancelled(Sortie):
             "d'avant n'est plus disponible ou s'il n'y en avait pas : le repas revient sans plat."
         )
     )
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_AGAIN_MEALS)
     patch: MealPatch
 
 

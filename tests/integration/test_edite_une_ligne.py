@@ -411,6 +411,7 @@ async def test_retirer_une_ligne_parmi_d_autres_puis_la_derniere_annule_la_saisi
         "removed": "line",
         "restored_portion": None,
         "ask_discarded": False,
+        "lost_meals": [],
     }
     assert not foyer.annulee(entree)
 

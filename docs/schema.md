@@ -1207,7 +1207,7 @@ la migration. Le détail : [ia.md](ia.md#la-voix-de-popote).
 | Objet | Ce qu'il porte |
 |---|---|
 | `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
-| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
+| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238), `lost_meals` (posé par l'annulation : les repas que ses parts mangées en plus ne reprennent pas, 0953). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
 | `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Depuis 0456 (A-7) : `amount`, `unit` et `unit_g` (la quantité dite et les grammes d'une unité, tous trois ou aucun), `portion_id` (la part d'une ligne `chosen_portion`, sans clé étrangère) et `version` (1 à l'écriture). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
@@ -1284,7 +1284,7 @@ arrière : en tête de la migration.
 
 | Table | Rôle |
 |---|---|
-| `meal_entry_portion` | Les parts qu'une saisie a mangées en plus : `entry_id` (cascade avec la saisie), `portion_id` (cascade avec la part), `before` (lieu, état et dates d'avant, de quoi la rendre), `version_after` (la version de la part juste après la saisie : l'annulation ne rend qu'une part restée telle). Clé (`entry_id`, `portion_id`). RLS forcée, aucun droit : seules les fonctions l'écrivent et la lisent. |
+| `meal_entry_portion` | Les parts qu'une saisie a mangées en plus : `entry_id` (cascade avec la saisie), `portion_id` (cascade avec la part), `before` (lieu, état et dates d'avant, de quoi la rendre), `version_after` (la version de la part juste après la saisie : l'annulation ne rend qu'une part restée telle), `meals` (les repas prévus que la part a quittés, `[{person_id, day, meal, notice_id}]`, que l'annulation lui rend s'ils sont encore libres, 0953). Clé (`entry_id`, `portion_id`). RLS forcée, aucun droit : seules les fonctions l'écrivent et la lisent. |
 
 Une ligne `chosen_portion` (`{portion_id, portion_version, expired_ok}`, `private.ligne_de_repas`) mange une part du foyer
 en plus de ce que le repas prévoit : `private.ecrit_un_repas` la verrouille avec les autres, dans l'ordre des
@@ -1439,7 +1439,7 @@ l'instant est `public.maintenant()`, jamais un paramètre (B19).
 la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `other_noted` du premier aliment noté ;
 depuis 0752, une case `mange` dont la saisie vivante a posé une autre part que celle qu'elle portait (un plat du stock
 noté à la place du plat prévu, ou sans rien de prévu) est `other_noted`, avec le plat de sa part ;
-`last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est, ou la part qu'elle a mangée, 0950).
+`last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est, ou la part qu'elle a mangée, 0950 ; `portions` : ses lignes qui portent une part du frigo, mangée en plus, 0957).
 `other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
 même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
 
@@ -1656,7 +1656,8 @@ de la migration.
 ## Annuler une saisie précise (migration 0238, parcours « Aujourd'hui » A8)
 
 `public.annule_une_saisie(p_entry, p_version, p_today_day, p_today_meal)` défait ce qu'une saisie a écrit et rend
-`{status: 'ok', replay, entry {…, cancelled: true}, restored_planned, today}`. Un ajout : ses extras, sur ma case seulement.
+`{status: 'ok', replay, entry {…, cancelled: true}, restored_planned, lost_meals, today}`. Un ajout : ses extras, sur ma
+case seulement.
 Un repas : ses extras, puis la case d'avant lui. La part consommée est rendue par `annule_mange` ; la case reprend
 `prev_portion_id` si la part est encore `au_frais` ou `decongelee` et qu'aucune autre case prévue ne la réclame, sinon elle
 revient sans plat (`restored_planned: false`, aussi quand elle n'en portait pas) ; un repas sauté redevient sauté ; une case
@@ -1669,6 +1670,13 @@ foyer, ou une pierre tombale), `cible_impossible` (plus de 7 jours), ou, avec `t
 (la part consommée n'est plus « mangée » par ma seule case). Verrous : la personne et le repas (la clé de
 `note_un_repas`), les parts consommée et d'avant triées, ma case, la saisie, puis les extras. `security definer`,
 exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+Depuis 0953, une part mangée en plus reprend à l'annulation (ou au retrait de sa seule ligne, `public.retire_une_ligne`)
+les repas prévus qu'elle avait quittés, notés à la saisie dans `meal_entry_portion.meals`, s'ils sont encore libres (pas
+de case, ou une case prévue sans part, sans « je ne mange pas là » ni autre chose de prévu) et qu'elle y est encore bonne
+(`due_on > day`) : la case partie renaît, l'avis « on a pris ta part » du repas s'efface. Les autres sont dans
+`lost_meals` (`{day, meal, person_id}`, midi et soir), gardés sur la saisie pour le rejeu. Les repas notés sont verrouillés
+avec celui de la saisie, triés par personne, jour et repas.
 
 ## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
 

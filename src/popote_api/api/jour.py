@@ -215,7 +215,8 @@ async def update_meal_line(
         "La seule ligne d'une saisie, ou la part mangée du repas, annule la saisie (`removed: entry`), comme "
         "`POST /me/meal-entries/{entry_id}/cancellations` : seule la dernière saisie du repas s'annule "
         "(`409 saisie_non_derniere`). Une autre ligne part seule (`removed: line`) ; une part mangée en plus "
-        "revient au frigo à son état d'avant. Le stock rend ce que la ligne avait pris. Si la date de la "
+        "revient au frigo à son état d'avant, avec ses repas prévus encore libres (`lost_meals` : les "
+        "autres). Le stock rend ce que la ligne avait pris. Si la date de la "
         "part revenue est passée, `ask_discarded`. Plus de 7 jours : `422 cible_impossible`. Un `409` porte "
         "l'état à jour dans `today`."
     ),
@@ -248,6 +249,7 @@ async def remove_meal_line(
             "removed": result["removed"],
             "restored_portion": result["restored_portion"],
             "ask_discarded": result["ask_discarded"],
+            "lost_meals": result["lost_meals"],
             "patch": result["today"] | {"server_now": server_now},
         }
     )

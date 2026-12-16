@@ -1059,6 +1059,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Les parts mangées en plus et les repas qui les perdent (0450, D23).
     "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
+    # Leurs repas d'avant, rendus à l'annulation s'ils sont encore libres (0953).
+    "private.repas_quittes(uuid, uuid)": set(),
+    "private.verrouille_la_saisie(public.meal_entry, jsonb)": set(),
+    "private.rend_les_repas_quittes(uuid, jsonb, uuid)": set(),
     # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
     "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
     "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},

@@ -4,9 +4,10 @@
  * `public.change_une_ligne` change la quantité d'une ligne notée : ses valeurs suivent ses grammes, à partir de la
  * copie gardée par la saisie (jamais de l'aliment du moment), son libellé dit la nouvelle quantité, et le stock ajuste
  * de la différence. `public.retire_une_ligne` retire une ligne : la dernière d'une saisie, ou la part mangée du repas,
- * annule la saisie entière et rend la part ; une part mangée en plus revient seule. Pour soi ou pour l'autre membre du
- * foyer, jusqu'à 7 jours en arrière. `public.donne_les_valeurs` (0790) remplace l'estimation d'une ligne libre par
- * les valeurs que la personne donne (« estimé » → « Je les donne ») : la ligne n'est plus estimée.
+ * annule la saisie entière et rend la part ; une part mangée en plus revient seule, avec ses repas d'avant encore
+ * libres (0953). Pour soi ou pour l'autre membre du foyer, jusqu'à 7 jours en arrière. `public.donne_les_valeurs`
+ * (0790) remplace l'estimation d'une ligne libre par les valeurs que la personne donne (« estimé » → « Je les
+ * donne ») : la ligne n'est plus estimée.
  *
  * Les cas tournent dans une transaction annulée, en rôle `authenticated`, l'heure de la base posée
  * (`popote.maintenant`) : le vendredi 20 novembre 2026 à 21 h (Paris). Les verrous se prouvent entre deux connexions,
@@ -394,7 +395,7 @@ describe('retirer une ligne', () => {
 
     const r = await retire(ligne, 1)
 
-    expect(r).toEqual({ status: 'ok', removed: 'line', restored_portion: null, ask_discarded: false,
+    expect(r).toEqual({ status: 'ok', removed: 'line', restored_portion: null, ask_discarded: false, lost_meals: [],
       today: expect.objectContaining({ meal_row: expect.anything() }) })
     expect(await leStock(sachet)).toBe(200)
     expect(await lignesDe(entree)).toEqual([soupe])
@@ -462,6 +463,28 @@ describe('retirer une ligne', () => {
       expect(await comme('select public.annule_une_saisie($1, $2, $3, $4) as r',
         [entree.id, 1, AUJOURDHUI, 'diner'])).toMatchObject({ status: 'ok' })
       expect((await laPart(curry)).state).toBe('mangee')
+    }))
+
+  it('une part mangée en plus reprend son repas d\'avant encore libre ; pris depuis, il est dans lost_meals (spec § 10)',
+    () => dans(async () => {
+      const curry = await unePart('Curry de lentilles')
+      const chili = await unePart('Chili')
+      const autre = await unePart('Gratin dauphinois')
+      await uneCase(lea, '2026-11-22', 'diner', curry)
+      await uneCase(sam.userId, '2026-11-22', 'dejeuner', chili)
+      const entree = await note([libre('Soupe', 300, 12, 400), choisie(curry), choisie(chili)])
+      const [, curryLigne, chiliLigne] = await lignesDe(entree)
+      await c.query(`update public.meal_slot set portion_id = $2 where user_profile_id = $1 and day = '2026-11-22'`,
+        [sam.userId, autre.id])
+
+      expect(await retire(curryLigne, 1)).toMatchObject({ status: 'ok', removed: 'line', lost_meals: [] })
+      expect(await retire(chiliLigne, 1)).toMatchObject({ status: 'ok', removed: 'line',
+        lost_meals: [{ day: '2026-11-22', meal: 'lunch', person_id: sam.userId }] })
+
+      const { rows } = await c.query(`select user_profile_id as personne, meal, portion_id from public.meal_slot
+        where household_id = $1 and day = '2026-11-22' order by meal`, [sam.householdId])
+      expect(rows).toEqual([{ personne: sam.userId, meal: 'dejeuner', portion_id: autre.id },
+        { personne: lea, meal: 'diner', portion_id: curry.id }])
     }))
 
   it('une part du congélateur mangée en plus revient sortie, jamais au congélateur, « à jeter » si sa date est passée',
