@@ -383,11 +383,26 @@ class TestCreationEtEnvoi:
     async def test_une_adresse_qui_a_deja_un_compte_est_invitee_comme_une_autre(
         self, app: FastAPI, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        existante = fabrique.admin.execute("select email from auth.users where id = %s", (moi.id,)).fetchone()
+        ailleurs = fabrique.personne(fabrique.foyer())
+        existante = fabrique.admin.execute(
+            "select email from auth.users where id = %s", (ailleurs.id,)
+        ).fetchone()
         assert existante is not None
         reponse = await invite(client, fabrique, moi.id, corps={"first_name": "Léa", "email": existante[0]})
         assert reponse.status_code == 201
         assert len(boite(app).invitations) == 1
+
+    async def test_l_hote_ne_s_invite_pas_a_sa_propre_adresse(
+        self, app: FastAPI, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        # Le lien partirait à l'hôte, qui ne peut pas rejoindre son propre foyer : la place resterait prise.
+        sienne = fabrique.admin.execute("select email from auth.users where id = %s", (moi.id,)).fetchone()
+        assert sienne is not None
+        corps = {"first_name": "Léa", "email": f"  {sienne[0].upper()} "}
+        refus = await invite(client, fabrique, moi.id, corps=corps)
+        assert (refus.status_code, refus.json()["code"]) == (422, "invitation_a_soi_meme")
+        assert lignes(fabrique, moi.foyer_id) == []
+        assert boite(app).invitations == []
 
 
 class TestUnLienParAdresse:

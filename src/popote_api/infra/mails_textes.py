@@ -22,6 +22,7 @@ from popote_api.infra.mails_gabarit import (
     lien_de_bouton,
     rend_le_html,
     rend_le_texte,
+    typographie,
 )
 
 if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le typage
@@ -151,7 +152,7 @@ def texte_du_code(message: "MessageCode") -> str:
 
 
 def _date(quand: datetime) -> str:
-    return quand.astimezone(_FUSEAU).strftime("%d/%m/%Y à %H h %M")
+    return quand.astimezone(_FUSEAU).strftime("%d/%m/%Y à %H\u00a0h\u00a0%M")
 
 
 def texte_de_l_invitation(message: "MessageInvitation") -> str:
@@ -233,7 +234,7 @@ def texte_de_l_avis(message: "MessageAvis") -> str:
     return "\n\n".join(
         [
             enroule(_CE_QUI_S_EST_PASSE[message.genre]),
-            f"Quand : le {_date(message.quand)} (heure de Paris)\nAppareil : {appareil}",
+            typographie(f"Quand : le {_date(message.quand)} (heure de Paris)\nAppareil : {appareil}"),
             enroule(_SI_C_EST_TOI[message.genre]),
             enroule(_SI_CE_N_EST_PAS_TOI[message.genre]),
         ]

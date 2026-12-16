@@ -50,7 +50,7 @@ def boite(app: Any) -> BoiteDeTest:
 def assert_texte_de_l_avis(message: MessageAvis, debut: str) -> None:
     texte = textes.texte_de_l_avis(message)
     assert texte.startswith(debut)
-    assert "Appareil : Chrome sur Windows" in texte
+    assert "Appareil\u00a0: Chrome sur Windows" in texte
 
 
 def adresse_de(fabrique: Fabrique, personne: Any) -> str:
