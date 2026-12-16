@@ -1,21 +1,20 @@
 name: CodeQL
 # Remplace la configuration CodeQL par défaut du dépôt, qui lançait trois jobs à chaque poussée, brouillons compris :
-# ici un seul job analyse les trois langages, et pas sur un brouillon (docs/ci.md). Ne marche qu'une fois la
-# configuration par défaut désactivée : GitHub refuse les analyses d'un workflow tant qu'elle est active.
+# ici un seul job analyse les trois langages, sur main et chaque lundi, jamais sur une demande de fusion (docs/ci.md).
+# Ne marche qu'une fois la configuration par défaut désactivée : GitHub refuse les analyses d'un workflow tant qu'elle
+# est active.
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "17 4 * * 1"
+  workflow_dispatch:
 permissions: {}
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 jobs:
   analyse:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
