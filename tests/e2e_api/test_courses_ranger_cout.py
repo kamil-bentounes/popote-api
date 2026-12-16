@@ -376,8 +376,10 @@ async def test_ten_containers_stored_once_then_lea_leaves(scene: Scene) -> None:
         scene.write(lea, "POST", f"{SESSIONS}/{session}/storages", tidy_up | {"key": str(uuid4())}),
     )
 
-    assert [response.status_code for response in on_both_phones] == [200, 200]
-    assert on_both_phones[0].json() == on_both_phones[1].json()
+    (stored,) = (response for response in on_both_phones if response.status_code == 200)
+    (too_late,) = (response for response in on_both_phones if response is not stored)
+    assert (too_late.status_code, too_late.json()["code"]) == (409, "session_deja_rangee")
+    assert too_late.json()["stored"]["portions"] == len(stored.json()["portion_ids"]) == 10
     containers = scene.admin.execute(
         "select recipe_id, count(*), sum(grams), sum(kcal) from public.portion where cook_session_id = %s"
         " group by recipe_id",

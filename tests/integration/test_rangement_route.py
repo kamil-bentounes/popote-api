@@ -66,6 +66,10 @@ async def as_proposed(
     } | changes
 
 
+async def dressing_of(application: httpx.AsyncClient, eater: Eater, session: UUID) -> httpx.Response:
+    return await application.get(f"/api/v1/cooking-sessions/{session}/dressing", headers=eater.headers)
+
+
 async def place(
     application: httpx.AsyncClient,
     eater: Eater,
@@ -401,7 +405,8 @@ class TestStoringEverything:
         )
 
         first = await store(application, sam, session, body)
-        again = await store(application, lea, session, body | {"key": str(uuid4())})
+        # La réponse perdue : le même « Tout ranger », sous une autre `Idempotency-Key`.
+        again = await store(application, sam, session, body)
 
         assert first.status_code == 200, first.text
         assert again.json() == first.json()
@@ -431,9 +436,73 @@ class TestStoringEverything:
             store(application, lea, session, body | {"key": str(uuid4())}),
         )
 
-        assert [response.status_code for response in responses] == [200, 200]
-        assert responses[0].json() == responses[1].json()
+        assert sorted(response.status_code for response in responses) == [200, 409]
         assert (len(portions_of(table, session)), held(table, table.rice)) == (4, 600)
+
+    async def test_storing_after_the_other_says_what_is_stored_and_changes_nothing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+        yesterday = today() - timedelta(days=1)
+        lea_body = await as_proposed(application, lea, session)
+        sam_body = await as_proposed(
+            application,
+            sam,
+            session,
+            cooked_on=yesterday.isoformat(),
+            pantry_corrections=[{"food_id": str(table.rice), "remaining": 150}],
+        )
+        assert (await store(application, lea, session, lea_body)).status_code == 200
+        stored = portions_of(table, session)
+
+        refused = await store(application, sam, session, sam_body)
+
+        assert (refused.status_code, refused.json()["code"]) == (409, "session_deja_rangee")
+        assert refused.json()["stored"] == {
+            "portions": 4,
+            "cooked_on": today().isoformat(),
+            "stored_by": name_of(table, lea),
+        }
+        assert (portions_of(table, session), held(table, table.rice)) == (stored, 600)
+
+    async def test_stored_from_my_other_phone_names_no_one(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        body = await as_proposed(application, sam, session)
+        assert (await store(application, sam, session, body)).status_code == 200
+
+        refused = await store(application, sam, session, body | {"key": str(uuid4())})
+
+        assert (refused.status_code, refused.json()["stored"]["stored_by"]) == (409, None)
+
+    async def test_the_other_phone_reads_the_session_stored_in_its_dressing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        before = await dressing_of(application, sam, session)
+        assert before.json()["stored"] is None
+        cooked_on = today() - timedelta(days=2)
+        body = await as_proposed(application, lea, session, cooked_on=cooked_on.isoformat())
+        assert (await store(application, lea, session, body)).status_code == 200
+
+        unchanged = await application.get(
+            f"/api/v1/cooking-sessions/{session}/dressing",
+            headers=sam.headers | {"If-None-Match": before.headers["ETag"]},
+        )
+        mine = await dressing_of(application, lea, session)
+
+        assert unchanged.status_code == 200, "rangée, la session change l'`ETag` de son dressage"
+        assert unchanged.json()["stored"] == {
+            "portions": 4,
+            "cooked_on": cooked_on.isoformat(),
+            "stored_by": name_of(table, lea),
+        }
+        assert mine.json()["stored"]["stored_by"] is None
 
     async def test_a_dressing_changed_meanwhile_stores_nothing_and_shows_the_new_one(
         self, application: httpx.AsyncClient, table: Table
