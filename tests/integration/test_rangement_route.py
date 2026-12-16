@@ -195,6 +195,7 @@ class TestThePreview:
                 "recipe_id": str(recipe),
                 "count": 4,
                 "until": (today() + timedelta(days=3)).isoformat(),
+                "known": False,
             }
         ]
 

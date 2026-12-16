@@ -129,7 +129,9 @@ class TestTheProposal:
             Placement(CHILI, SAM, fridge=0, freezer=2),
             Placement(GRATIN, LEA, fridge=1, freezer=0),
         )
-        assert warnings_for(batches, proposal, planned) == (NotFreezable(GRATIN, count=3),)
+        assert warnings_for(batches, proposal, planned) == (
+            NotFreezable(GRATIN, count=3, known=freezable is False),
+        )
 
     def test_a_recipe_that_does_not_freeze_but_is_eaten_in_time_needs_no_warning(self) -> None:
         batches = [Batch(GRATIN, SAM, 2, False), Batch(CHILI, SAM, 2, True)]
@@ -153,7 +155,7 @@ class TestTheWarningsOfTheChosenPlaces:
         batches = [Batch(GRATIN, SAM, 4, False), Batch(CHILI, SAM, 2, True)]
         placements = (Placement(GRATIN, SAM, fridge=3, freezer=1), Placement(CHILI, SAM, fridge=0, freezer=2))
 
-        assert warnings_for(batches, placements, planned={}) == (NotFreezable(GRATIN, count=3),)
+        assert warnings_for(batches, placements, planned={}) == (NotFreezable(GRATIN, count=3, known=True),)
 
     def test_no_more_in_the_fridge_than_the_meals_needs_no_warning(self) -> None:
         batches = [Batch(GRATIN, SAM, 4, None)]

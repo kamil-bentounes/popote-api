@@ -18743,6 +18743,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "known": {
+            "description": "`true` : la recette ne se congèle pas ; `false` : on ne sait pas si elle se congèle.",
+            "title": "Known",
+            "type": "boolean"
+          },
           "recipe_id": {
             "format": "uuid",
             "title": "Recipe Id",
@@ -18759,7 +18764,8 @@
           "kind",
           "recipe_id",
           "count",
-          "until"
+          "until",
+          "known"
         ],
         "title": "NotFreezableWarning",
         "type": "object"
