@@ -8160,6 +8160,7 @@
             "title": "Grams"
           },
           "kcal": {
+            "description": "0 quand `values_unknown`.",
             "minimum": 0.0,
             "title": "Kcal",
             "type": "number"
@@ -8189,6 +8190,7 @@
             "type": "string"
           },
           "protein_g": {
+            "description": "0 quand `values_unknown`.",
             "minimum": 0.0,
             "title": "Protein G",
             "type": "number"
@@ -8233,6 +8235,11 @@
             ],
             "title": "Urgency"
           },
+          "values_unknown": {
+            "description": "La recette n'avait pas de valeurs au dressage de la part : ses zéros ne disent rien.",
+            "title": "Values Unknown",
+            "type": "boolean"
+          },
           "version": {
             "description": "À rendre telle quelle à tout geste sur cette part.",
             "minimum": 1.0,
@@ -8247,6 +8254,7 @@
           "grams",
           "kcal",
           "protein_g",
+          "values_unknown",
           "place",
           "state",
           "due_on",

@@ -115,7 +115,7 @@ def held(table: Table, food: UUID) -> Decimal:
 def portions_of(table: Table, session: UUID) -> list[dict[str, Any]]:
     return cursor_rows(
         table,
-        "select id, for_user_id, location, grams, kcal, expires_at from public.portion"
+        "select id, for_user_id, location, grams, kcal, values_unknown, expires_at from public.portion"
         " where cook_session_id = %s order by created_at, id",
         session,
     )
@@ -325,6 +325,7 @@ class TestStoringEverything:
             [(sam.person, "frigo"), (sam.person, "congelateur"), (lea.person, "frigo"), (lea.person, "frigo")]
         )
         assert (sum(p["grams"] for p in portions), sum(p["kcal"] for p in portions)) == (1450, 2120)
+        assert not any(p["values_unknown"] for p in portions)
         assert {(p["location"], p["expires_at"].astimezone(PARIS).date()) for p in portions} == {
             ("frigo", fridge_until(today())),
             ("congelateur", freezer_until(today())),
@@ -421,7 +422,9 @@ class TestStoringEverything:
         response = await store(application, sam, session, await as_proposed(application, sam, session))
 
         assert response.status_code == 200, response.text
-        assert {(p["kcal"], p["grams"] > 0) for p in portions_of(table, session)} == {(0, True)}
+        assert {(p["kcal"], p["grams"] > 0, p["values_unknown"]) for p in portions_of(table, session)} == {
+            (0, True, True)
+        }
 
     async def test_what_the_cook_says_is_left_is_what_is_left(
         self, application: httpx.AsyncClient, table: Table
