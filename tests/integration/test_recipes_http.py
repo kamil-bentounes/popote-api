@@ -391,6 +391,27 @@ async def test_with_my_fridge_counts_what_is_missing(
     ]
 
 
+async def test_with_my_fridge_tap_water_is_never_missing(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    # Comme la liste de courses : l'eau du robinet ne s'achète pas, elle ne manque donc jamais.
+    member = _member(fabrique)
+    row = fabrique.admin.execute(
+        "select id from public.food where source = 'ciqual' and source_code = '18066'"
+    ).fetchone()
+    assert row is not None, "l'eau du robinet du référentiel (npm run seed)"
+    tap_water = row[0]
+    leek, cream, egg = (kitchen.food(name) for name in ("Poireau", "Crème", "Oeuf"))
+    kitchen.stock(member.household, leek)
+    soup = kitchen.recipe("soupe", household=member.household)
+    for ordinal, food in enumerate((leek, cream, egg, tap_water)):
+        kitchen.ingredient(soup, ordinal, "un ingrédient", food=food)
+
+    page = await _page(application, member, filters=["mine", "with_fridge"])
+
+    assert [(item["id"], item["missing_count"]) for item in page["items"]] == [(str(soup), 2)]
+
+
 async def test_eleven_pages_follow_one_total_order_while_a_recipe_arrives(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

@@ -4,6 +4,7 @@ La réponse ne porte que des grammes, des nombres de barquettes et des codes : a
 l'appelant, ni des autres (critère 48). Le diagnostic et le complément sont ceux de l'appelant seul.
 """
 
+from datetime import date
 from typing import Literal, Self
 from uuid import UUID
 
@@ -64,9 +65,20 @@ class DressedRecipe(Sortie):
     complement: DressingComplement | None
 
 
+class DressingStored(Sortie):
+    portions: int = Field(description="Le nombre de barquettes rangées.")
+    cooked_on: date = Field(description="« Cuit le » : le jour que le rangement leur a donné.")
+    stored_by: str | None = Field(
+        description="Le prénom de qui a tout rangé ; nul si c'est l'appelant, ou s'il est inconnu."
+    )
+
+
 class Dressing(Sortie):
     version: int = Field(description='La version du dressage, à rendre dans `If-Match: "v<version>"`.')
     recipes: list[DressedRecipe] = Field(description="Les recettes cuites, dans l'ordre du menu.")
+    stored: DressingStored | None = Field(
+        description="Rangée (« Tout ranger », d'un téléphone ou de l'autre) : ce qui l'est ; nul avant."
+    )
 
 
 class DressingRecipeChange(Entree):

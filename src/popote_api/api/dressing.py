@@ -43,6 +43,7 @@ from popote_api.schemas.dressing import (
     DressingComplement,
     DressingDiagnosis,
     DressingShare,
+    DressingStored,
     Weighing,
     WeighingAccepted,
 )
@@ -55,8 +56,13 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=Ro
 RECIPES: Final[LiteralString] = """
 select s.state, s.dressing_version, d.recipe_id, d.containers, d.split, d.weighed_g, d.freezer,
        d.snapshot ->> 'title' as title, (d.snapshot ->> 'servings')::int as servings,
-       (d.snapshot ->> 'recipe_servings')::int as recipe_servings
+       (d.snapshot ->> 'recipe_servings')::int as recipe_servings,
+       cardinality(c.portion_ids) as stored_portions, c.cooked_on as stored_cooked_on,
+       -- Personne n'est nommé quand c'est soi : « Léa a déjà tout rangé » parle de l'autre.
+       case when c.stored_by <> auth.uid() then nullif(btrim(p.display_name), '') end as stored_by
   from public.cook_session s
+  left join public.cook_storage c on c.session_id = s.id
+  left join public.user_profile p on p.id = c.stored_by
   left join public.cook_dressing_recipe d on d.session_id = s.id and d.cooked
   left join public.cook_session_recipe r on r.session_id = d.session_id and r.recipe_id = d.recipe_id
  where s.id = %s
@@ -207,6 +213,7 @@ class DressingRead:
 
     state: str
     version: int
+    stored: DressingStored | None
     rows: list[dict[str, Any]]
     lines: Mapping[UUID, list[dict[str, Any]]]
     people: list[UUID]
@@ -227,7 +234,7 @@ class DressingRead:
 
 async def read_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> DressingRead:
     cursor = member.personne.curseur
-    state, version, rows = await _recipes(cursor, session_id)
+    state, version, stored, rows = await _recipes(cursor, session_id)
     lines = await _lines(cursor, session_id)
     await cursor.execute(MEMBERS)
     people = [row["id"] for row in await cursor.fetchall()]
@@ -255,9 +262,8 @@ async def read_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> 
                 split=split,
             )
         )
-    return DressingRead(
-        state, version, rows, lines, people, estimates, splits, values, dressing.dress(cooked, members)
-    )
+    advice = dressing.dress(cooked, members)
+    return DressingRead(state, version, stored, rows, lines, people, estimates, splits, values, advice)
 
 
 async def current_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> Dressing:
@@ -265,6 +271,7 @@ async def current_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) 
     views = {view.recipe_id: view for view in read.dressed.for_member(member.personne.id)}
     return Dressing(
         version=read.version,
+        stored=read.stored,
         recipes=[
             _dressed(
                 row,
@@ -277,16 +284,29 @@ async def current_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) 
     )
 
 
-async def _recipes(cursor: Curseur, session_id: UUID) -> tuple[str, int, list[dict[str, Any]]]:
+async def _recipes(
+    cursor: Curseur, session_id: UUID
+) -> tuple[str, int, DressingStored | None, list[dict[str, Any]]]:
     await cursor.execute(RECIPES, (session_id,))
     rows = await cursor.fetchall()
     if not rows:
         raise NOT_FOUND
-    if rows[0]["state"] not in READABLE_STATES:
-        raise incompatible(rows[0]["state"])
+    session = rows[0]
+    if session["state"] not in READABLE_STATES:
+        raise incompatible(session["state"])
+    stored = (
+        None
+        if session["stored_portions"] is None
+        else DressingStored(
+            portions=session["stored_portions"],
+            cooked_on=session["stored_cooked_on"],
+            stored_by=session["stored_by"],
+        )
+    )
     return (
-        rows[0]["state"],
-        rows[0]["dressing_version"],
+        session["state"],
+        session["dressing_version"],
+        stored,
         [row for row in rows if row["recipe_id"] is not None],
     )
 
@@ -308,7 +328,7 @@ async def _targets(base: Base, session_id: UUID, person_id: UUID) -> dict[UUID, 
 
 async def _estimate(member: MembreDuFoyer, session_id: UUID, recipe_id: UUID) -> Decimal | None:
     cursor = member.personne.curseur
-    _, _, rows = await _recipes(cursor, session_id)
+    *_, rows = await _recipes(cursor, session_id)
     row = next((row for row in rows if row["recipe_id"] == recipe_id), None)
     if row is None:
         raise NOT_DRESSED
