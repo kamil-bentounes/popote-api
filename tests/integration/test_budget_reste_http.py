@@ -65,6 +65,7 @@ async def test_sans_question_le_reste_est_nul_avec_la_regle(lecteurs: Lecteurs) 
         "leftover": None,
         "rule": "ask",
         "rule_proposal": None,
+        "rule_refusal": None,
         "untaken_to_cushion": None,
     }
 
@@ -159,6 +160,9 @@ async def test_un_non_se_lit_chez_celui_qui_a_propose(duo: Foyers, lecteurs: Lec
     revenue = await la_question(lecteurs.sam)
     assert (revenue["state"], revenue["last_refusal"]["choice"], revenue["last_refusal"]["by"]["is_me"]) == (
         "to_decide", "deduct", False)  # fmt: skip
+    # La question revient pour les deux : ce « non » ne se lit pas comme celui d'une règle.
+    assert (await lecteurs.sam.lit(RESTE)).json()["rule_refusal"] is None
+    assert (await lecteurs.sam.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
 
 
 async def test_seul_l_autre_repond_et_seul_l_auteur_retire(duo: Foyers, lecteurs: Lecteurs) -> None:
@@ -242,6 +246,34 @@ async def test_changer_la_regle_se_propose_et_l_autre_l_accepte(lecteurs: Lecteu
     assert accord.status_code == 201
     apres = (await lecteurs.sam.lit(RESTE)).json()
     assert (apres["rule"], apres["rule_proposal"]) == ("cushion", None)
+
+
+async def test_le_non_a_la_regle_se_lit_chez_l_autrice_jusqu_a_l_avoir_vu(lecteurs: Lecteurs) -> None:
+    proposee = (await lecteurs.lea.ecrit("POST", REGLE, {"rule": "cushion"})).json()["rule_proposal"]
+    non = await lecteurs.sam.ecrit("POST", f"{PROPOSALS}/{proposee['id']}/answers", {"answer": "refuse"})
+    assert non.status_code == 201
+
+    assert (await lecteurs.lea.lit(RESTE)).json()["rule_refusal"] == {"id": proposee["id"], "rule": "cushion"}
+    assert (await lecteurs.sam.lit(RESTE)).json()["rule_refusal"] is None
+    bulle = (await lecteurs.lea.lit(BUDGET)).json()["bubble"]
+    assert (bulle["situation"], bulle["proposal_id"]) == ("proposal_refused", proposee["id"])
+    assert (await lecteurs.sam.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
+
+    vu = await lecteurs.lea.ecrit("POST", f"{PROPOSALS}/{proposee['id']}/acknowledgements")
+    assert (vu.status_code, vu.json()) == (201, {"state": "refused"})
+    assert (await lecteurs.lea.lit(RESTE)).json()["rule_refusal"] is None
+    assert (await lecteurs.lea.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
+
+
+async def test_le_non_a_la_regle_se_tait_des_qu_une_autre_regle_est_proposee(lecteurs: Lecteurs) -> None:
+    refusee = (await lecteurs.lea.ecrit("POST", REGLE, {"rule": "cushion"})).json()["rule_proposal"]
+    await lecteurs.sam.ecrit("POST", f"{PROPOSALS}/{refusee['id']}/answers", {"answer": "refuse"})
+
+    suivante = (await lecteurs.sam.ecrit("POST", REGLE, {"rule": "take"})).json()["rule_proposal"]
+    assert (await lecteurs.lea.lit(RESTE)).json()["rule_refusal"] is None
+    await lecteurs.sam.ecrit("POST", f"{PROPOSALS}/{suivante['id']}/withdrawals")
+    assert (await lecteurs.lea.lit(RESTE)).json()["rule_refusal"] is None
+    assert (await lecteurs.lea.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
 
 
 async def test_les_refus_de_la_regle(lecteurs: Lecteurs) -> None:
