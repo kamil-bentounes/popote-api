@@ -17,10 +17,11 @@ sont pires qu'aucune.
 Chaque étape est relue de même (`StepReader`, comme un brouillon) : l'ancienne ingestion classait une étape
 sur un mot de son texte (« Versez… dans un plat à gratin » : gratiner, au four, 8 minutes sans toi) ou, faute
 de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce classement. Une étape dont la
-lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée estimée ; une
-durée que la recette écrivait reste. Une étape sans verbe connu qui attend (« au frigo 2 heures ») en prend la
-charge, sans toi. Une autre étape sans verbe connu, ou qu'un foyer a changée, ou dont la durée a été dite par
-une personne ou lue par un autre lecteur, reste telle quelle.
+lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée : la durée
+qu'elle lit écrite remplace l'ancienne, une estimation ne remplace pas une durée écrite. Une étape sans verbe
+connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu, ou
+qu'un foyer a changée, ou dont la durée a été dite par une personne ou lue par un autre lecteur, reste telle
+quelle.
 
 Avec `--recette` (autant de fois qu'il le faut), seules les recettes du catalogue nommées sont relues :
 `npm run ingest` relit ainsi celles qu'il vient d'écrire, pour que liste et fiche disent les mêmes valeurs.
@@ -218,20 +219,24 @@ class References:
         )
         return Reading(food_id=food_id, confidence=recognition.confidence, source="reference", grams=grams)
 
-    def step_reading(self, step: Mapping[str, Any]) -> StepReading | None:
+    def step_reading(self, step: Mapping[str, Any], servings: int | None) -> StepReading | None:
         """L'étape relue ; `None` si elle se garde : changée par un foyer, durée dite par une personne ou lue
-        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas."""
+        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas. `servings` compte les
+        crêpes d'une durée écrite par crêpe."""
         if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
             return None
-        read = self.steps.read(step["text"])
+        read = self.steps.read(step["text"], servings)
         # Sans verbe connu, la lecture ne dit qu'une attente (« au frigo 2 heures ») ; le reste se garde.
         if read.verb is None and read.nature is not StepNature.ALONE:
             return None
         minutes, source = step["duration_min"], step["duration_source"]
         timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
-        if source != "declaree" and timed:
+        written = read.time_origin is TimeOrigin.WRITTEN
+        # Une durée écrite relue l'emporte sur l'ancienne (« au bout des 25 minutes… mixez 40 secondes ») ;
+        # une estimation ne remplace pas une durée écrite.
+        if timed and (written or source != "declaree"):
             minutes = read.minutes
-            source = "declaree" if read.time_origin is TimeOrigin.WRITTEN else "defaut"
+            source = "declaree" if written else "defaut"
         return StepReading(
             verb=read.verb,
             load_type=load_type_of(read.nature),
@@ -283,7 +288,7 @@ class References:
         kept_steps = 0
         changed_steps: dict[UUID, StepReading] = {}
         for step in steps:
-            step_reading = self.step_reading(step)
+            step_reading = self.step_reading(step, servings)
             if step_reading is None:
                 kept_steps += 1
             elif asdict(step_reading) != {column: step[column] for column in STEP_COLUMNS}:

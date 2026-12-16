@@ -2476,14 +2476,14 @@
  },
  {
   "etape": "Rissolez les pommes de terre.",
-  "action": false,
-  "verbe": null,
-  "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "action": true,
+  "verbe": "faire revenir",
+  "appareil": "plaques",
+  "duree": 6,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "bloquant"
  },
  {
   "etape": "Braisez l’endive.",
