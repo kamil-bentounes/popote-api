@@ -342,7 +342,8 @@ un **code reçu par mail** ou une **clé d'accès de la personne**, saisi depuis
   Créneau `code_reauth` : 3 demandes par 15 minutes et par compte, sans escalade, `429` + `Retry-After`, **pris par la base après la
   déduplication de 60 s** (un double clic n'en use aucun) ; il n'use pas les essais de connexion. Le mail part après la réponse (même
   coupe-circuit à l'envoi que les codes de connexion) ; **objet et texte propres** (`MessageCode.but = "reauth"` : « Confirme ton geste sur
-  Popote », qui dit que le code confirme un geste sensible depuis une session ouverte, de ne le donner à personne, et où fermer les sessions).
+  Popote », qui dit que le code confirme un geste sensible depuis une session ouverte, par des exemples puisqu'il ne sait pas lequel, de ne le
+  donner à personne, et où fermer les sessions).
 - **Prouver par le code** : `POST /me/reauthentication` `{method: "email_code", code_request_id, code}`.
   `consomme_un_code_de_reauth(p_token_hash, …)` (popote_api seul) prend le verrou de la personne, relit la session (ouverte) et le code
   (vivant, de cette session, de cette personne, moins de 5 essais), compare le HMAC, puis **consomme le code, pose `reauth_at` de cette

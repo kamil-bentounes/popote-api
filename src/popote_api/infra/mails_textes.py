@@ -131,12 +131,19 @@ def prenom_affichable(texte: str) -> str:
     return prenom_valide(texte) or REPLI_DU_PRENOM
 
 
+# Le code ne sait pas quel geste il confirme (télécharger ses données comme supprimer son compte) : des
+# exemples, pour que personne ne lise qu'on supprime son compte alors qu'il voulait ses données.
+_GESTE_SENSIBLE: Final = (
+    "Il confirme un geste sensible demandé depuis une session déjà ouverte, comme télécharger tes données, "
+    "quitter le foyer ou retirer une clé d’accès."
+)
+
+
 def texte_du_code(message: "MessageCode") -> str:
     minutes = f"{message.validite_min} minute{'s' if message.validite_min > 1 else ''}"
     if message.but == "reauth":
         return enroule(
-            f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d’accès, "
-            f"suppression du compte) demandé depuis une session déjà ouverte. Il est valable {minutes}. "
+            f"Ton code Popote est {message.code}. {_GESTE_SENSIBLE} Il est valable {minutes}. "
             "Ne le donne à personne. Si ce n’est pas toi, ferme tes sessions dans « Mes appareils »."
         )
     if message.but == "invitation":
@@ -352,8 +359,7 @@ def contenu_du_code(message: "MessageCode") -> Contenu:
             "rose",
             "Confirme ton geste",
             (
-                "Voici ton code. Il confirme un geste sensible (clé d’accès, suppression du compte) demandé "
-                f"depuis une session déjà ouverte. Il est valable {minutes}.",
+                f"Voici ton code. {_GESTE_SENSIBLE} Il est valable {minutes}.",
                 "Ne le donne à personne. Si ce n’est pas toi, ferme tes sessions dans « Mes appareils ».",
             ),
             message.code,
