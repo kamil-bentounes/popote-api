@@ -107,6 +107,13 @@ class Jour:
         assert ligne is not None
         return ligne[0]  # type: ignore[no-any-return]
 
+    def version_de(self, portion: UUID) -> int:
+        ligne = self.fabrique.admin.execute(
+            "select version from public.portion where id = %s", (portion,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
     def case(self, personne: UUID, day: date, meal: str, portion: UUID | None = None) -> UUID:
         ligne = self.fabrique.admin.execute(
             "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
@@ -239,6 +246,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
                         "kcal": 480,
                         "protein_g": 31.0,
                         "estimated": False,
+                        "values_unknown": False,
                         "entry_id": str(midi),
                         "line_version": 1,
                         "editable": True,
@@ -252,6 +260,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
                         "kcal": 160,
                         "protein_g": 16.0,
                         "estimated": False,
+                        "values_unknown": False,
                         "entry_id": str(dessert),
                         "line_version": 1,
                         "editable": True,
@@ -276,6 +285,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
                         "kcal": 950,
                         "protein_g": 38.0,
                         "estimated": True,
+                        "values_unknown": False,
                         "entry_id": str(soir),
                         "line_version": 1,
                         "editable": True,
@@ -293,6 +303,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
                         "kcal": 40,
                         "protein_g": 2.0,
                         "estimated": False,
+                        "values_unknown": False,
                         "entry_id": None,
                         "line_version": None,
                         "editable": False,
@@ -301,6 +312,34 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
             },
         },
     }
+
+
+async def test_une_part_aux_valeurs_inconnues_le_dit_sur_sa_ligne_prevue_ou_mangee_en_plus(
+    jour: Jour,
+) -> None:
+    aujourdhui = jour.jour(0)
+    gratin = jour.part("Gratin", 480, 31)
+    poelee = jour.part("Poêlée express", 0, 0)
+    curry = jour.part("Curry", 0, 0)
+    jour.fabrique.admin.execute(
+        "update public.portion set values_unknown = true, fiber_g = 0, carb_g = 0, fat_g = 0"
+        " where id = any(%s)",
+        ([poelee, curry],),
+    )
+    jour.case(jour.sam, aujourdhui, "dejeuner", gratin)
+    jour.case(jour.sam, aujourdhui, "diner", poelee)
+    await jour.note(jour.sam, aujourdhui, "lunch", {"type": "planned_dish", "portion_id": str(gratin)})
+    en_plus = {"type": "chosen_portion", "portion_id": str(curry), "portion_version": jour.version_de(curry)}
+    await jour.note(jour.sam, aujourdhui, "lunch", en_plus)
+    await jour.note(jour.sam, aujourdhui, "dinner", {"type": "planned_dish", "portion_id": str(poelee)})
+
+    corps = (await jour.lit(jour.sam, aujourdhui)).json()
+
+    def inconnues(bloc: str) -> list[tuple[str, bool]]:
+        return [(ligne["label"], ligne["values_unknown"]) for ligne in corps["blocks"][bloc]["lines"]]
+
+    assert inconnues("lunch") == [("Gratin", False), ("Curry", True)]
+    assert inconnues("dinner") == [("Poêlée express", True)]
 
 
 async def test_sam_lit_le_jour_de_lea_tel_qu_elle_le_lit_saisies_comprises(jour: Jour) -> None:
