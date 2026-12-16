@@ -376,6 +376,47 @@ class TestTheReadingThatStartsTheReplan:
         assert started.jobs == []
 
 
+class TestTheReadingThatSaysTheReplan:
+    """Le recalcul d'un départ, d'une arrivée ou d'une panne part après la réponse du geste : tant qu'il
+    attend ou tourne, la cuisine lue le dit, et sa fin est encore celle du plan d'avant (§ 11.4 : « la fin
+    est redite »)."""
+
+    async def test_the_kitchen_says_a_replan_waiting_or_computing(
+        self, watched: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member = planned(fabrique)
+        forget_replans(fabrique, session)
+        headers = member_of(fabrique, session)
+        before = (await read_kitchen(watched, headers, session)).json()
+
+        outage(fabrique, member, session, "four")
+        waiting = (await read_kitchen(watched, headers, session)).json()
+        lease_the_replan(fabrique, session)
+        computing = (await read_kitchen(watched, headers, session)).json()
+
+        assert (before["replanning"], waiting["replanning"], computing["replanning"]) == (False, True, True)
+
+    @pytest.mark.parametrize(
+        ("state", "error_code"), [("done", None), ("failed", "calcul_abandonne"), ("superseded", None)]
+    )
+    async def test_a_replan_over_is_no_longer_said(
+        self, watched: httpx.AsyncClient, fabrique: Fabrique, state: str, error_code: str | None
+    ) -> None:
+        session, member = planned(fabrique)
+        outage(fabrique, member, session, "four")
+        fabrique.admin.execute(
+            "update public.cook_job j set state = %s, error_code = %s, finished_at = now(),"
+            " result_plan_id = case when %s = 'done' then s.current_plan_id end"
+            " from public.cook_session s"
+            " where s.id = j.session_id and j.session_id = %s and j.kind = 'replan'",
+            (state, error_code, state, session),
+        )
+
+        response = await read_kitchen(watched, member_of(fabrique, session), session)
+
+        assert response.json()["replanning"] is False
+
+
 class TestTheGestureThatStartsTheReplan:
     """Le recalcul d'un départ, d'une arrivée ou d'une panne part sans attendre qu'un écran relise sa
     cuisine : celui qui s'en va ne la relit plus (critère 16)."""

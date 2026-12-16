@@ -205,6 +205,21 @@ async def test_le_renouvellement_part_vers_la_banque_du_consentement(monde: Mond
     assert envoyee.aspsp == BANQUE_D_EXEMPLE
 
 
+async def test_changer_de_banque_part_vers_la_banque_choisie(monde: Monde, banque: Banque) -> None:
+    await avec_un_budget(monde.sam)
+    ancienne = connexion(monde, monde.sam)
+    autre_banque = {"name": "Caisse d'exemple 02", "country": "FR"}
+    corps = {
+        "id": str(uuid4()), "purpose": "change_bank", "account_use": "joint",
+        "aspsp": autre_banque, "supersedes": str(ancienne),
+    }  # fmt: skip
+    reponse = await monde.sam.ecrit("POST", ACCORDS, corps)
+    assert reponse.status_code == 201, reponse.text
+    (envoyee,) = banque.faux.etat.autorisations.values()
+    assert envoyee.aspsp == autre_banque
+    assert [(ligne[3], ligne[4]) for ligne in demandes(monde)] == [("change_bank", "Caisse d'exemple 02")]
+
+
 async def test_seul_le_donneur_renouvelle_et_seul_l_autre_reprend_le_joint(
     monde: Monde, banque: Banque
 ) -> None:
@@ -216,6 +231,12 @@ async def test_seul_le_donneur_renouvelle_et_seul_l_autre_reprend_le_joint(
 
     refus = {
         "renouvelle le joint de l'autre": (monde.lea, corps("renew", joint), 403, "acces_d_un_autre"),
+        "change la banque du joint de l'autre": (
+            monde.lea,
+            corps("change_bank", joint) | {"aspsp": BANQUE_D_EXEMPLE},
+            403,
+            "acces_d_un_autre",
+        ),
         "reprend son propre joint": (monde.sam, corps("take_over", joint), 422, "reprise_de_soi"),
         "reprend un perso": (monde.lea, corps("take_over", perso, "personal"), 422, "reprise_impossible"),
     }
@@ -227,12 +248,15 @@ async def test_seul_le_donneur_renouvelle_et_seul_l_autre_reprend_le_joint(
     assert [(ligne[1], ligne[3]) for ligne in demandes(monde)] == [(monde.lea.id, "take_over")]
 
 
+@pytest.mark.parametrize(
+    "intention", [{"purpose": "take_over"}, {"purpose": "change_bank", "aspsp": BANQUE_D_EXEMPLE}]
+)
 async def test_le_consentement_d_un_autre_foyer_est_introuvable_sans_appel_a_la_banque(
-    monde: Monde, banque: Banque
+    monde: Monde, banque: Banque, intention: dict[str, Any]
 ) -> None:
     await avec_un_budget(monde.sam, monde.eve)
     chez_sam = connexion(monde, monde.sam)
-    corps = {"id": str(uuid4()), "purpose": "take_over", "account_use": "joint", "supersedes": str(chez_sam)}
+    corps = {"id": str(uuid4()), "account_use": "joint", "supersedes": str(chez_sam)} | intention
     reponse = await monde.eve.ecrit("POST", ACCORDS, corps)
     assert (reponse.status_code, reponse.json()["code"]) == (404, "connexion_introuvable")
     assert banque.faux.etat.autorisations == {}
@@ -263,6 +287,8 @@ async def test_un_corps_incoherent_est_refuse(monde: Monde, banque: Banque) -> N
         {"id": str(uuid4()), "purpose": "new", "account_use": "joint"},
         nouvel_accord(supersedes=str(uuid4())),
         {"id": str(uuid4()), "purpose": "renew", "account_use": "joint", "aspsp": BANQUE_D_EXEMPLE},
+        {"id": str(uuid4()), "purpose": "change_bank", "account_use": "joint", "aspsp": BANQUE_D_EXEMPLE},
+        {"id": str(uuid4()), "purpose": "change_bank", "account_use": "joint", "supersedes": str(uuid4())},
         nouvel_accord(aspsp={"name": "Banque d'exemple", "country": "DE"}),
         nouvel_accord(aspsp={"name": "", "country": "FR"}),
     )

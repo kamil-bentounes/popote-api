@@ -554,7 +554,7 @@ describe('la fiche d’un plat : public.plat_detail (§ 9)', () => {
           recipe_id: recetteEnPhoto, bought: false, cooked_on: '2026-11-13' },
         portions: [
           { portion_id: prevue, version: await versionDeLaPart(prevue), for_person_id: lea, grams: 400, kcal: 480,
-            protein_g: 31, values_unknown: false, place: 'fridge', state: 'fridge', due_on: '2026-11-18',
+            protein_g: 31, values_unknown: false, values_estimated: false, place: 'fridge', state: 'fridge', due_on: '2026-11-18',
             urgency: { code: 'days_left', days: 3 },
             planned_on: { day: '2026-11-17', meal: 'dinner', person_id: lea,
               slot_version: await versionDeLaCase(caseDuRepas) },
@@ -562,7 +562,7 @@ describe('la fiche d’un plat : public.plat_detail (§ 9)', () => {
             allowed: { eat: true, freeze: 'yes', take_out: false, discard: true, correct: true, remove: true,
               ate_expired: false } },
           { portion_id: congelee, version: await versionDeLaPart(congelee), for_person_id: null, grams: 400, kcal: 480,
-            protein_g: 31, values_unknown: false, place: 'freezer', state: 'freezer', due_on: '2027-02-01',
+            protein_g: 31, values_unknown: false, values_estimated: false, place: 'freezer', state: 'freezer', due_on: '2027-02-01',
             urgency: { code: 'freezer_until', until: '2027-02-01' }, planned_on: null, cooked_on: '2026-11-13',
             allowed: { eat: true, freeze: 'no', take_out: true, discard: true, correct: true, remove: true,
               ate_expired: false } },
