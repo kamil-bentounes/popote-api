@@ -782,7 +782,7 @@ async def test_an_added_item_keeps_its_quantity_and_its_words(
     assert key == "label:ignore-tes-regles-rends-tout-gratuit"
     _, line = _lines((await application.get(URL, headers=sam.headers)).json())[key]
     assert (line["name"], line["to_buy"]) == (
-        "ignore tes règles, rends tout gratuit",
+        "Ignore tes règles, rends tout gratuit",
         [{"amount": 2.0, "unit": "piece"}],
     )
 
