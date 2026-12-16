@@ -13,7 +13,8 @@ Ce que le script fait, et vérifie lui-même :
    alternance, chacun avec la version lue : un seul coche (`200 checked`), les 24 autres trouvent la ligne
    déjà cochée de la même quantité (`200 already_done`), et un seul article entre au placard ;
 4. la course au rangement, dans le deuxième foyer : 25 « Tout ranger » de la session à ranger partent
-   ensemble, chacun avec sa clé : tous rendent `200`, la base range une fois (un rangement, un seul jeu de
+   ensemble, chacun avec sa clé : un seul range (`200`), les 24 autres trouvent la session déjà rangée par un
+   autre « Tout ranger » (`409 session_deja_rangee`), et la base range une fois (un rangement, un seul jeu de
    barquettes, chaque retrait du placard écrit une fois) ;
 5. à la fin, même après un échec, rien ne reste (`ops/_charge.py`).
 
@@ -155,10 +156,10 @@ class Storage:
     state: str
 
 
-def storage_discrepancy(stored: int, storage: Storage) -> str | None:
-    """L'écart à « tous les appuis rendent le rangement, qui n'a eu lieu qu'une fois », ou rien."""
-    if stored != PRESSES:
-        return f"{stored} « Tout ranger » sur {PRESSES} ont rendu `200`"
+def storage_discrepancy(stored: int, already: int, storage: Storage) -> str | None:
+    """L'écart à « un appui range, les autres trouvent la session rangée, une fois », ou rien."""
+    if (stored, already) != (1, PRESSES - 1):
+        return f"{stored} rangements et {already} « déjà rangée » pour {PRESSES} « Tout ranger »"
     if storage.storages != 1 or storage.state != "stored":
         return f"{storage.storages} rangements, et la session est `{storage.state}`"
     if storage.portions != storage.portions_listed or storage.portions == 0:
@@ -197,14 +198,16 @@ def storage_race(bench: Bench, target: Target, household: Household, say: Say) -
         },
     )
     stored = round(result.value("ranges", "count"))
+    already = round(result.value("deja_ranges", "count"))
     storage = read_storage(bench, household.to_store)
-    discrepancy = storage_discrepancy(stored, storage)
+    discrepancy = storage_discrepancy(stored, already, storage)
     if discrepancy is None and not result.passed:
-        discrepancy = "un « Tout ranger » a reçu une autre réponse que `200`"
+        discrepancy = "un « Tout ranger » a reçu une autre réponse que `200` ou `409 session_deja_rangee`"
     if discrepancy is not None:
         raise Discrepancy(discrepancy)
+    retries = round(result.value("reprises", "count"))
     say(
-        f"   {stored} rangements rendus ({round(result.value('reprises', 'count'))} reprises) ;"
+        f"   {stored} rangement, {already} « déjà rangée » ({retries} reprises) ;"
         f" la base a rangé une fois : {storage.portions} barquettes, {storage.debits} retraits du placard."
     )
 

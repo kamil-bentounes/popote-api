@@ -302,23 +302,24 @@ RANGEE = preuve_courses_sous_charge.Storage(
 
 
 @pytest.mark.parametrize(
-    ("rendus", "changement", "ecart"),
+    ("ranges", "deja", "changement", "ecart"),
     [
-        (25, {}, None),
-        (24, {}, "24 « Tout ranger » sur 25 ont rendu `200`"),
-        (25, {"storages": 0, "state": "ready"}, "0 rangements, et la session est `ready`"),
-        (25, {"state": "cooking"}, "1 rangements, et la session est `cooking`"),
-        (25, {"portions": 8}, "8 barquettes en base pour 4 rendues"),
-        (25, {"portions": 0, "portions_listed": 0}, "0 barquettes en base pour 0 rendues"),
-        (25, {"debits": 6}, "6 retraits du placard pour 3 aliments"),
-        (25, {"debits": 0, "debited_foods": 0}, "0 retraits du placard pour 0 aliments"),
+        (1, 24, {}, None),
+        (2, 23, {}, "2 rangements et 23 « déjà rangée » pour 25 « Tout ranger »"),
+        (0, 24, {}, "0 rangements et 24 « déjà rangée » pour 25 « Tout ranger »"),
+        (1, 24, {"storages": 0, "state": "ready"}, "0 rangements, et la session est `ready`"),
+        (1, 24, {"state": "cooking"}, "1 rangements, et la session est `cooking`"),
+        (1, 24, {"portions": 8}, "8 barquettes en base pour 4 rendues"),
+        (1, 24, {"portions": 0, "portions_listed": 0}, "0 barquettes en base pour 0 rendues"),
+        (1, 24, {"debits": 6}, "6 retraits du placard pour 3 aliments"),
+        (1, 24, {"debits": 0, "debited_foods": 0}, "0 retraits du placard pour 0 aliments"),
     ],
 )
 def test_une_session_ne_se_range_qu_une_fois(
-    rendus: int, changement: dict[str, Any], ecart: str | None
+    ranges: int, deja: int, changement: dict[str, Any], ecart: str | None
 ) -> None:
     rangee = preuve_courses_sous_charge.Storage(**{**asdict(RANGEE), **changement})
-    assert preuve_courses_sous_charge.storage_discrepancy(rendus, rangee) == ecart
+    assert preuve_courses_sous_charge.storage_discrepancy(ranges, deja, rangee) == ecart
 
 
 @pytest.mark.parametrize(

@@ -32,6 +32,9 @@ class NotFreezableWarning(Sortie):
     recipe_id: UUID
     count: int = Field(description="Les barquettes de la recette rangées au frigo.")
     until: Jour = Field(description="« 2 à manger d'ici mercredi » : le dernier jour du frigo.")
+    known: bool = Field(
+        description="`true` : la recette ne se congèle pas ; `false` : on ne sait pas si elle se congèle."
+    )
 
 
 class PantryItem(Sortie):

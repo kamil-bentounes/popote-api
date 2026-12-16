@@ -1322,6 +1322,27 @@ def _onions_at_home(fabrique: Fabrique, shop: Shop, member: Member) -> UUID:
     return onion
 
 
+@pytest.mark.parametrize("unit", ["pièce", "Pièces", "unités"])
+async def test_pieces_written_in_the_fridge_are_at_home(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop, unit: str
+) -> None:
+    """Vérification monde Cuisiner : « Œufs 6 pièce », tapés au Frigo, couvrent les œufs du menu."""
+    sam = _member(fabrique)
+    egg = shop.food("Oeuf", None)
+    shop.menu(sam.household, "Cake", {egg: (2, None)})
+    fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Œufs', %s, 6, %s, 'frigo')",
+        (sam.household, egg, unit),
+    )
+
+    body = (await application.get(URL, headers=sam.headers)).json()
+
+    assert f"food:{egg}" not in _lines(body)
+    [line] = body["at_home"]
+    assert (line["line_key"], line["at_home_unknown"]) == (f"food:{egg}", False)
+
+
 def _pantry_count(fabrique: Fabrique, household: UUID) -> int:
     row = fabrique.admin.execute(
         "select count(*) from public.stock_item where household_id = %s", (household,)

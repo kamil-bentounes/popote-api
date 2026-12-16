@@ -2,7 +2,8 @@
 
 `POST …/cooks/{cook_id}/departures` et `…/arrivals` sortent un cuisinier de la cuisine ou l'y remettent, dans
 `public.cuisiner_change_de_presence` ; `POST …/appliance-outages` éteint un appareil, dans
-`public.cuisiner_signale_une_panne`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
+`public.cuisiner_signale_une_panne`, et `POST …/appliance-returns` le rend, dans
+`public.cuisiner_rend_un_appareil`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
 recalcul les relit. Le geste le lance après sa réponse, une fois validé : son trigger différé ne le met en
 file qu'à la validation, et la personne qui part ne relit plus sa cuisine, qui le lancerait. Un geste déjà
 fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
@@ -32,6 +33,7 @@ from popote_api.errors import (
 from popote_api.infra.db import Base, BaseError, Curseur
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.schemas.kitchen import (
+    ApplianceBack,
     ApplianceDown,
     ApplianceOutage,
     CookPresence,
@@ -48,6 +50,7 @@ hands_free_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 
 PRESENCE: Final[LiteralString] = "select public.cuisiner_change_de_presence(%s, %s, %s) as result"
 OUTAGE: Final[LiteralString] = "select public.cuisiner_signale_une_panne(%s, %s) as result"
+RETURN: Final[LiteralString] = "select public.cuisiner_rend_un_appareil(%s, %s) as result"
 TAKE_LISTENING: Final[LiteralString] = "select public.cuisiner_prend_l_ecoute(%s, %s) as result"
 RELEASE_LISTENING: Final[LiteralString] = "select public.cuisiner_rend_l_ecoute(%s, %s) as result"
 
@@ -113,10 +116,12 @@ async def post_cook_arrival(
     operation_id="post_appliance_outage",
     summary="« Le four est pris »",
     description=(
-        "Rend indisponible un appareil de la session : le plan ne l'utilise plus. Un appareil déjà "
-        "indisponible rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la "
-        "session n'a pas ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la "
-        "pause ; `404 session_introuvable` hors du foyer."
+        "Rend indisponible un appareil de la session : le plan ne l'utilise plus, et la cuisine le dit "
+        "pris (`appliances_out`) jusqu'à son retour (`POST …/appliance-returns`). La session suivante, qui "
+        "s'ouvre sur les choix de celle-ci, le rallume. Un appareil déjà indisponible rend `outcome: "
+        "already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 "
+        "session_introuvable` hors du foyer."
     ),
     response_model=ApplianceDown,
     responses=reponses_erreur(403, 404, 409, 422),
@@ -135,6 +140,38 @@ async def post_appliance_outage(
             return ApplianceDown(appliance=result["appliance"], outcome=result["outcome"])
         case "appareil_introuvable":
             raise Probleme(404, "appareil_introuvable", "Cette session n'a pas cet appareil.")
+        case status:
+            raise _refused(status, result)
+
+
+@router.post(
+    "/{id}/appliance-returns",
+    operation_id="post_appliance_return",
+    summary="« Le four est libre »",
+    description=(
+        "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau "
+        "l'utiliser, et se refait. Un appareil déjà là rend `outcome: already_done`. `404 "
+        "appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 "
+        "session_introuvable` hors du foyer."
+    ),
+    response_model=ApplianceBack,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_appliance_return(
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: SessionId,
+    appliance: ApplianceOutage,
+) -> ApplianceBack:
+    result = await _call(member.personne.curseur, RETURN, (session_id, appliance.appliance))
+    match result["status"]:
+        case "ok":
+            _start_the_replan(request, background, member, session_id)
+            return ApplianceBack(appliance=result["appliance"], outcome=result["outcome"])
+        case "appareil_introuvable":
+            raise Probleme(404, "appareil_introuvable", "Cette cuisine n'a pas pris cet appareil.")
         case status:
             raise _refused(status, result)
 

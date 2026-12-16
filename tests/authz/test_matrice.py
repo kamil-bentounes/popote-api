@@ -773,7 +773,7 @@ def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) ->
 
 def _geste_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert reponse.json() == {"dish": None, "restored": [], "not_restored": []}
+    assert reponse.json() == {"dish": None, "restored": [], "not_restored": [], "lost_meals": []}
 
 
 def _geste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -3772,6 +3772,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
+        _appareil_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"appliance": "four"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/appliance-returns"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-returns",
         _appareil_introuvable,
         _session_de_cuisine_introuvable,
         lambda _: {"appliance": "four"},
