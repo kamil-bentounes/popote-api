@@ -2232,6 +2232,24 @@
         "title": "BanqueChoisie",
         "type": "object"
       },
+      "BanqueDeLaDemande": {
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "country"
+        ],
+        "title": "BanqueDeLaDemande",
+        "type": "object"
+      },
       "BanqueDuJoint": {
         "properties": {
           "bank_name": {
@@ -29265,6 +29283,10 @@
             "title": "Account Use",
             "type": "string"
           },
+          "aspsp": {
+            "$ref": "#/components/schemas/BanqueDeLaDemande",
+            "description": "La banque de la demande, celle où la personne est allée : après un refus, « Réessayer » y retourne sans redemander la caisse."
+          },
           "outcome": {
             "description": "`received` : les comptes attendent le choix (`choosing_account`) ; `refused` : l'accord a été refusé ou son code a expiré ; `no_accounts` : aucun compte à proposer (tous déjà branchés).",
             "enum": [
@@ -29303,7 +29325,8 @@
           "outcome",
           "account_use",
           "purpose",
-          "supersedes"
+          "supersedes",
+          "aspsp"
         ],
         "title": "RetourRendu",
         "type": "object"

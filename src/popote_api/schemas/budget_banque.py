@@ -112,6 +112,11 @@ class RetourDeBanque(Entree):
     )
 
 
+class BanqueDeLaDemande(Sortie):
+    name: str
+    country: str
+
+
 class RetourRendu(Sortie):
     outcome: Literal["received", "refused", "no_accounts"] = Field(
         description=(
@@ -125,6 +130,12 @@ class RetourRendu(Sortie):
     )
     supersedes: UUID | None = Field(
         description="Le consentement renouvelé ou repris ; nul pour un accord neuf."
+    )
+    aspsp: BanqueDeLaDemande = Field(
+        description=(
+            "La banque de la demande, celle où la personne est allée : après un refus, « Réessayer » "
+            "y retourne sans redemander la caisse."
+        )
     )
 
 

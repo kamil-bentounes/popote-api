@@ -17,6 +17,7 @@ import httpx
 import pytest
 from _banque_http import (  # noqa: F401
     ACCORDS,
+    BANQUE_D_EXEMPLE,
     CLE_DE_DEDOUBLONNAGE,
     RETOURS,
     Banque,
@@ -71,12 +72,16 @@ async def refuse(banque: Banque, depart: Depart) -> dict[str, str]:
 def rendu(
     outcome: str, account_use: str = "joint", purpose: str = "new", supersedes: UUID | None = None
 ) -> dict[str, Any]:
-    """La réponse du retour : l'issue, et la demande qu'elle termine pour relancer le bon parcours."""
+    """La réponse du retour : l'issue, et la demande qu'elle termine pour relancer le bon parcours.
+
+    La banque est celle du départ : après un refus, « Réessayer » y retourne sans redemander la caisse.
+    """
     return {
         "outcome": outcome,
         "account_use": account_use,
         "purpose": purpose,
         "supersedes": None if supersedes is None else str(supersedes),
+        "aspsp": BANQUE_D_EXEMPLE,
     }
 
 
