@@ -21935,6 +21935,18 @@
             ],
             "description": "En degrés Celsius.",
             "title": "Temperature"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le geste écrit dans la recette, celui de sa première étape d'origine pour une étape fusionnée ; nul pour une étape que le plan ajoute, ou dont l'étape de recette n'est plus.",
+            "title": "Text"
           }
         },
         "required": [
@@ -21946,7 +21958,8 @@
           "duration_min",
           "nature",
           "appliance",
-          "temperature"
+          "temperature",
+          "text"
         ],
         "title": "PlanStep",
         "type": "object"

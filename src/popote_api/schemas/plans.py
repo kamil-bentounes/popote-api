@@ -134,6 +134,10 @@ class PlanStep(Sortie):
     nature: Literal["hands", "watch", "alone"]
     appliance: str | None
     temperature: int | None = Field(description="En degrés Celsius.")
+    text: str | None = Field(
+        description="Le geste écrit dans la recette, celui de sa première étape d'origine pour une étape "
+        "fusionnée ; nul pour une étape que le plan ajoute, ou dont l'étape de recette n'est plus."
+    )
 
 
 class MergedPhrase(Sortie):
