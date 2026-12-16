@@ -175,6 +175,13 @@ class CorrectionDone(Sortie):
     week_patch: WeekPatch = Field(description="La semaine relue après la correction.")
 
 
+class CorrectionPreview(Sortie):
+    released_meals: list[ReleasedMeal] = Field(
+        description="Les repas prévus que la correction viderait : le jour où une part corrigée deviendrait "
+        "à jeter, ou après."
+    )
+
+
 class RemovalDone(Sortie):
     dish: DishDetail | None = Field(description=DISH_REREAD)
     released_meals: list[ReleasedMeal] = Field(description="Les repas prévus des parts retirées, vidés.")
