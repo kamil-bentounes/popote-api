@@ -70,7 +70,8 @@ def test_le_texte_et_l_objet_de_chaque_genre_sont_exacts(
     assert enveloppe.destinataire == ADRESSE
     assert enveloppe.objet == objet
     assert enveloppe.texte == (
-        f"{enroule(debut)}\n\nQuand : le 01/03/2031 à 13 h 05 (heure de Paris)\nAppareil : Chrome sur Windows"
+        f"{enroule(debut)}\n\nQuand\u00a0: le 01/03/2031 à 13\u00a0h\u00a005 (heure de Paris)\n"
+        "Appareil\u00a0: Chrome sur Windows"
         "\n\n" + "\n\n".join(enroule(paragraphe) for paragraphe in fin.split("\n\n"))
     )
 
@@ -89,7 +90,9 @@ def test_les_familles_lisibles_couvrent_exactement_celles_de_l_appareil() -> Non
 
 def test_l_heure_est_celle_de_paris_a_l_heure_d_ete_et_quel_que_soit_le_fuseau_donne() -> None:
     en_ete = datetime(2031, 7, 1, 12, 5, tzinfo=timezone(timedelta(hours=-5)))  # 19 h 05 à Paris
-    assert "Quand : le 01/07/2031 à 19 h 05 (heure de Paris)" in textes.texte_de_l_avis(avis(quand=en_ete))
+    assert "Quand\u00a0: le 01/07/2031 à 19\u00a0h\u00a005 (heure de Paris)" in textes.texte_de_l_avis(
+        avis(quand=en_ete)
+    )
 
 
 @pytest.mark.parametrize(
@@ -105,7 +108,7 @@ def test_l_heure_est_celle_de_paris_a_l_heure_d_ete_et_quel_que_soit_le_fuseau_d
     ],
 )
 def test_l_appareil_est_une_famille_lisible(appareil: Appareil, attendu: str) -> None:
-    assert f"Appareil : {attendu}\n" in textes.texte_de_l_avis(avis(appareil=appareil))
+    assert f"Appareil\u00a0: {attendu}\n" in textes.texte_de_l_avis(avis(appareil=appareil))
 
 
 def test_chaque_objet_fait_dix_caracteres_au_moins_sans_variable_ni_chiffre() -> None:
