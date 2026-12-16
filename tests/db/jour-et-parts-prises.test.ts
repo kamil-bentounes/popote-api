@@ -205,8 +205,9 @@ describe('« Je ne note pas ce jour »', () => {
 })
 
 describe('les jours à renseigner (la condition de la relance « Jour à renseigner »)', () => {
-  /** Sam arrive au foyer le 10, son profil est créé le 14 à 23 h 30 UTC : le 15 à Paris. */
-  async function arrive(entreLe = '2026-11-10', creeLe = '2026-11-14T23:30:00Z') {
+  /** Sam arrive au foyer à la création de son profil, le 14 à 23 h 30 UTC : le 15 à Paris. Son Budget compte depuis le
+   *  10 (`entre_le`), ce qui ne dit rien des repas. */
+  async function arrive(creeLe = '2026-11-14T23:30:00Z', entreLe = '2026-11-10') {
     await c.query('update public.user_profile set entre_le = $2, created_at = $3 where id = $1',
       [sam.userId, entreLe, creeLe])
   }
@@ -231,10 +232,24 @@ describe('les jours à renseigner (la condition de la relance « Jour à renseig
     expect(await aRenseigner()).toEqual(['2026-11-15', '2026-11-16'])
   }))
 
-  it('pas avant l\'arrivée au foyer', () => dans(async () => {
-    await arrive('2026-11-17')
-    expect(await aRenseigner()).toEqual(['2026-11-17', '2026-11-18', '2026-11-19'])
-  }))
+  it('pas avant l\'arrivée au foyer, à l\'instant près : arrivé le 17 à 16 h, Sam n\'a pas à noter le midi du 17',
+    () => dans(async () => {
+      await arrive('2026-11-17T15:00:00Z')
+      await uneCase(sam.userId, '2026-11-18', 'dejeuner', 'mange')
+      await uneCase(sam.userId, '2026-11-18', 'diner', 'mange')
+      await uneCase(sam.userId, '2026-11-19', 'dejeuner', 'mange')
+      await uneCase(sam.userId, '2026-11-19', 'diner', 'mange')
+      expect(await aRenseigner()).toEqual(['2026-11-17'])
+
+      await uneCase(sam.userId, '2026-11-17', 'diner', 'mange')
+      expect(await aRenseigner()).toEqual([])
+    }))
+
+  it('une invitée arrivée en cours de mois : son Budget, qui compte du 1er du mois suivant, ne retarde pas la relance',
+    () => dans(async () => {
+      await arrive('2026-11-16T09:00:00Z', '2026-12-01')
+      expect(await aRenseigner()).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'])
+    }))
 
   it('chacun les siennes : les jours de Léa ne dépendent pas de ceux de Sam', () => dans(async () => {
     await c.query(`update public.user_profile set entre_le = '2026-11-01', created_at = '2026-11-01' where id = $1`,

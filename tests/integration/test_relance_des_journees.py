@@ -39,7 +39,10 @@ def essai() -> Iterator[psycopg.Connection[Any]]:
         cx.rollback()
 
 
-def arrive_le(fabrique: Fabrique, personne: Personne, entre_le: date, cree_le: datetime) -> None:
+def arrive_le(
+    fabrique: Fabrique, personne: Personne, cree_le: datetime, *, entre_le: date = ARRIVEE_ANCIENNE
+) -> None:
+    """L'arrivée au foyer est la création du profil ; `entre_le` n'est que le premier mois du Budget."""
     fabrique.admin.execute(
         "update public.user_profile set entre_le = %s, created_at = %s where id = %s",
         (entre_le, cree_le, personne.id),
@@ -50,7 +53,7 @@ def arrive_le(fabrique: Fabrique, personne: Personne, entre_le: date, cree_le: d
 def lea(fabrique: Fabrique) -> Personne:
     """Arrivée bien avant la fenêtre de `JOUR`."""
     personne = fabrique.personne(fabrique.foyer())
-    arrive_le(fabrique, personne, ARRIVEE_ANCIENNE, datetime(2026, 9, 1, 12, tzinfo=UTC))
+    arrive_le(fabrique, personne, datetime(2026, 9, 1, 12, tzinfo=UTC))
     return personne
 
 
@@ -173,17 +176,20 @@ def test_un_repas_note_dans_un_ancien_foyer_ne_remplit_pas_le_jour(fabrique: Fab
     assert jours_vides(fabrique, lea.id) == la_semaine_avant(JOUR)
 
 
-def test_aucun_jour_avant_l_arrivee_dans_le_foyer(fabrique: Fabrique, lea: Personne) -> None:
-    arrive_le(fabrique, lea, JOUR - timedelta(days=2), datetime(2026, 9, 1, 12, tzinfo=UTC))
-
-    assert jours_vides(fabrique, lea.id) == [JOUR - timedelta(days=2), JOUR - timedelta(days=1)]
-
-
-def test_le_profil_cree_apres_l_arrivee_declaree_compte_depuis_sa_creation_a_paris(
+def test_aucun_jour_avant_l_arrivee_dans_le_foyer_a_l_heure_de_paris(
     fabrique: Fabrique, lea: Personne
 ) -> None:
     # 23 h 30 UTC le 16 : déjà le 17 à Paris.
-    arrive_le(fabrique, lea, ARRIVEE_ANCIENNE, datetime(2026, 10, 16, 23, 30, tzinfo=UTC))
+    arrive_le(fabrique, lea, datetime(2026, 10, 16, 23, 30, tzinfo=UTC))
+
+    assert jours_vides(fabrique, lea.id) == [date(2026, 10, 17), date(2026, 10, 18), date(2026, 10, 19)]
+
+
+def test_une_invitee_arrivee_en_cours_de_mois_est_relancee_avant_son_premier_mois_de_budget(
+    fabrique: Fabrique, lea: Personne
+) -> None:
+    # Un invité entre au Budget le 1er du mois suivant ; ses repas, eux, comptent dès son arrivée.
+    arrive_le(fabrique, lea, datetime(2026, 10, 17, 9, tzinfo=UTC), entre_le=date(2026, 11, 1))
 
     assert jours_vides(fabrique, lea.id) == [date(2026, 10, 17), date(2026, 10, 18), date(2026, 10, 19)]
 
@@ -367,7 +373,7 @@ def test_la_relance_est_inscrite_avec_sa_condition_et_ses_parametres(essai: psyc
 def test_la_condition_tombe_des_que_le_dernier_jour_vide_est_note(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
-    arrive_le(fabrique, abonnee, JOUR - timedelta(days=1), datetime(2026, 9, 1, 12, tzinfo=UTC))
+    arrive_le(fabrique, abonnee, datetime(2026, 10, 19, 8, tzinfo=UTC))
     ligne_id = en_file(essai, abonnee, f"jour:{JOUR.isoformat()}")
     assert condition(essai, ligne_id) is True
 
@@ -386,7 +392,7 @@ def test_la_condition_tombe_des_que_le_dernier_jour_vide_est_note(
 def test_une_cle_qui_n_est_pas_un_jour_rend_la_condition_fausse(
     cle: str | None, fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
-    arrive_le(fabrique, abonnee, ARRIVEE_ANCIENNE, datetime(2026, 9, 1, 12, tzinfo=UTC))
+    arrive_le(fabrique, abonnee, datetime(2026, 9, 1, 12, tzinfo=UTC))
 
     assert condition(essai, en_file(essai, abonnee, cle)) is False
 
@@ -407,7 +413,7 @@ def test_les_parametres_disent_le_prenom_le_nombre_de_jours_vides_et_la_forme(
     abonnee: Personne,
     essai: psycopg.Connection[Any],
 ) -> None:
-    arrive_le(fabrique, abonnee, ARRIVEE_ANCIENNE, datetime(2026, 9, 1, 12, tzinfo=UTC))
+    arrive_le(fabrique, abonnee, datetime(2026, 9, 1, 12, tzinfo=UTC))
     fabrique.admin.execute(
         "update public.user_profile set display_name = 'Léa Martin' where id = %s", (abonnee.id,)
     )
@@ -423,7 +429,7 @@ def test_les_parametres_disent_le_prenom_le_nombre_de_jours_vides_et_la_forme(
 def test_sans_jour_vide_les_parametres_ne_disent_que_le_prenom(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
-    arrive_le(fabrique, abonnee, JOUR - timedelta(days=1), datetime(2026, 9, 1, 12, tzinfo=UTC))
+    arrive_le(fabrique, abonnee, datetime(2026, 10, 19, 8, tzinfo=UTC))
     case(fabrique, abonnee, JOUR - timedelta(days=1))
     fabrique.admin.execute("update public.user_profile set display_name = 'Sam' where id = %s", (abonnee.id,))
 
