@@ -18280,7 +18280,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni caractère invisible.",
+            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés, avec une majuscule s'il n'en porte aucune : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni caractère invisible.",
             "title": "Name",
             "type": "string"
           },
