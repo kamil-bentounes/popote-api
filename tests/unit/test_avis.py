@@ -1,5 +1,6 @@
 """0.4bis S10b : le message et les textes des avis de sécurité (purs ; le parcours est dans l'intégration)."""
 
+import logging
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
@@ -199,14 +200,29 @@ def demande(genre: GenreDAvis = GenreDAvis.cle_ajoutee) -> AvisDemande:
     return AvisDemande(UUID(int=1), genre, CHROME, QUAND)
 
 
-async def test_sans_adresse_a_prevenir_rien_ne_part(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("genre", "journalise"),
+    [
+        # Sans clé, la connexion par code est la voie ordinaire : se taire est voulu.
+        (GenreDAvis.connexion_par_code, False),
+        # Une clé ajoutée ou retirée prévient toujours : un compte sans adresse se dit au journal.
+        (GenreDAvis.cle_ajoutee, True),
+        (GenreDAvis.cle_supprimee, True),
+    ],
+)
+async def test_sans_adresse_a_prevenir_rien_ne_part_et_un_avis_de_cle_le_journalise(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, genre: GenreDAvis, journalise: bool
+) -> None:
     async def personne(*_: object) -> None:
         return None
 
     monkeypatch.setattr(module_avis, "_adresse_a_prevenir", personne)
     etat = EtatDeLApplication()
-    await envoie_l_avis(etat, demande())  # type: ignore[arg-type]
+    await envoie_l_avis(etat, demande(genre))  # type: ignore[arg-type]
     assert etat.mails.avis == []
+    erreurs = [e.getMessage() for e in caplog.records if e.levelno >= logging.ERROR]
+    attendu = [f"Mail (avis) non envoyé : aucune adresse sur le compte ({genre.value})"]
+    assert erreurs == (attendu if journalise else [])
 
 
 async def test_une_adresse_invalide_n_est_pas_ecrite_et_le_journal_ne_la_porte_pas(
