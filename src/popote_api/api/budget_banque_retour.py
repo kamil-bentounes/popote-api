@@ -14,7 +14,7 @@ from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.banque import BanqueError
 from popote_api.infra.banque_fabrique import DispositifBancaire
 from popote_api.routes_publiques import RETOUR_DE_BANQUE
-from popote_api.schemas.budget_banque import RetourDeBanque, RetourRendu
+from popote_api.schemas.budget_banque import BanqueDeLaDemande, RetourDeBanque, RetourRendu
 from popote_api.security.retour_banque import Moyens, Retour, revient
 
 router = APIRouter(tags=["budget"])
@@ -69,5 +69,9 @@ async def revient_de_la_banque(corps: RetourDeBanque, request: Request) -> Retou
     if issue is None:
         raise Probleme(*INTROUVABLE)
     return RetourRendu(
-        outcome=issue.issue, account_use=issue.account_use, purpose=issue.purpose, supersedes=issue.supersedes
+        outcome=issue.issue,
+        account_use=issue.account_use,
+        purpose=issue.purpose,
+        supersedes=issue.supersedes,
+        aspsp=BanqueDeLaDemande(name=issue.aspsp_name, country=issue.aspsp_country),
     )
