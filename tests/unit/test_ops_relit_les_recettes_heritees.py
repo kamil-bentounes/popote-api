@@ -191,16 +191,45 @@ class TestStepReading:
         assert reading is not None
         assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree")
 
+    def test_a_step_without_a_known_verb_that_waits_is_no_longer_hands_on(
+        self, references: script.References
+    ) -> None:
+        """La mousse « très rapide » comptait ses deux heures de frigo en gestes (verif-monde-recettes)."""
+        step = legacy_step(
+            "Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.",
+            verb=None,
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(120),
+            duration_source="declaree",
+        )
+
+        assert references.step_reading(step) == script.StepReading(
+            verb=None,
+            load_type="passif",
+            appliance_type=None,
+            duration_min=Decimal(120),
+            duration_source="declaree",
+        )
+
     @pytest.mark.parametrize(
         "columns",
         [
             {"text": "Tassez bien."},
+            {"text": "Tassez bien pendant 2 minutes."},
             {"text": "Bon appétit !"},
             {"edited_by_household_id": uuid4()},
             {"duration_source": "confirmee"},
             {"duration_source": "llm"},
         ],
-        ids=["unknown-verb", "not-an-action", "edited-by-a-household", "said-by-a-person", "other-source"],
+        ids=[
+            "unknown-verb",
+            "unknown-verb-timed",
+            "not-an-action",
+            "edited-by-a-household",
+            "said-by-a-person",
+            "other-source",
+        ],
     )
     def test_a_step_today_s_reader_does_not_know_or_a_person_settled_is_kept(
         self, references: script.References, columns: dict[str, Any]
