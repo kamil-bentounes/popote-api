@@ -29,7 +29,7 @@ from popote_api.domain.allergens import (
     as_named,
     verify,
 )
-from popote_api.domain.rangement import PIECE_UNITS
+from popote_api.domain.rangement import comparable_unit
 from popote_api.domain.recipes.durations import StepNature
 from popote_api.domain.recipes.nutrition import NothingToWeigh, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import GRAMS_PER_SERVING, KCAL_PER_SERVING
@@ -116,7 +116,7 @@ class HouseholdLimits:
 
 @dataclass(frozen=True, slots=True)
 class Stocked:
-    """Une ligne du stock ; `unit` : celle du rangement (`PIECE_UNITS` pour une pièce) ou d'une recette."""
+    """Une ligne du stock ; `unit` : celle écrite au Frigo ou celle d'une recette."""
 
     quantity: Decimal | None
     unit: str | None
@@ -187,8 +187,7 @@ def stocked_grams(stock: Iterable[Stocked], food: Food, household: HouseholdWeig
     for line in stock:
         if line.quantity is None:
             return None
-        unit = None if line.unit in PIECE_UNITS else line.unit
-        weight = weigh(IngredientLine(line.quantity, unit, food, _SURE), {}, household)
+        weight = weigh(IngredientLine(line.quantity, comparable_unit(line.unit), food, _SURE), {}, household)
         if weight.high is None:
             return None
         total += weight.high

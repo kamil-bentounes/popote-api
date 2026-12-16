@@ -246,6 +246,30 @@ class TestThePreview:
             "uncountable": 0,
         }
 
+    async def test_pieces_and_cloves_written_in_the_fridge_are_counted(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Vérification monde Cuisiner : « Oignons 3 pièce » et « Ail 3 gousses », tapés au Frigo, se comptent
+        contre « 1 oignon » et « 3 gousses d'ail » de la recette (cuite pour 4, écrite pour 4)."""
+        sam = table.eater()
+        onion, garlic = (table.kitchen.food(name) for name in ("oignon", "ail"))
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(recipe, 3, "1 oignon", food=onion, quantity=1)
+        table.kitchen.ingredient(
+            recipe, 4, "3 gousses d'ail", food=garlic, quantity=3, unit="gousse", grams=15
+        )
+        session = table.to_store(recipe)
+        shelf(table, onion, "3", "pièce")
+        shelf(table, garlic, "3", "gousses")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert sorted(pantry["items"], key=lambda item: item["food_id"] == str(garlic)) == [
+            {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 3, "after": 2},
+            {"food_id": str(garlic), "label": "Au placard", "measure": "count", "before": 3, "after": 0},
+        ]
+        assert pantry["uncountable"] == 0
+
     @pytest.mark.parametrize("days", [-4, 1])
     async def test_the_cooking_day_is_one_of_the_last_four(
         self, application: httpx.AsyncClient, table: Table, days: int

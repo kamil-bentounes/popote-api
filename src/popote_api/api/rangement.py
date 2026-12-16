@@ -406,9 +406,10 @@ async def pantry_card(
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
             if line["food_id"] is None:
                 continue
-            counted = line["qty"] is not None and line["unit"] in rangement.PIECE_UNITS
-            pieces = line["qty"] * factor.numerator / factor.denominator if counted else None
-            needs.append(rangement.Need(line["food_id"], weight.grams, pieces))
+            unit = rangement.comparable_unit(line["unit"])
+            counted = line["qty"] is not None and unit not in rangement.GRAMS_PER_UNIT
+            count = line["qty"] * factor.numerator / factor.denominator if counted else None
+            needs.append(rangement.Need(line["food_id"], weight.grams, count, unit))
     await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
     stock = [
         rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])

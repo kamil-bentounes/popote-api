@@ -208,6 +208,7 @@ POTATO = Food(UUID(int=15), "pommes de terre et autres tubercules", Decimal("0.5
         ((Stocked(Decimal(100), "ml"),), HouseholdWeights(), "50"),
         ((Stocked(Decimal(2), "u"),), HouseholdWeights(piece_grams={POTATO.id: Decimal(120)}), "240"),
         ((Stocked(Decimal(2), None),), HouseholdWeights(), "330"),
+        ((Stocked(Decimal(2), "pièces"),), HouseholdWeights(), "330"),
         ((), HouseholdWeights(), "0"),
     ],
     ids=[
@@ -215,6 +216,7 @@ POTATO = Food(UUID(int=15), "pommes de terre et autres tubercules", Decimal("0.5
         "volume par la densité",
         "pièce pesée par le foyer",
         "pièce de référence",
+        "pièces écrites au Frigo",
         "rien",
     ],
 )

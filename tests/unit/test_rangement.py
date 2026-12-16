@@ -16,6 +16,7 @@ from popote_api.domain.rangement import (
     Placement,
     SetTo,
     Stock,
+    comparable_unit,
     cooked_on_allowed,
     debits,
     freezer_until,
@@ -35,7 +36,7 @@ def _id(name: str) -> UUID:
 
 SAM, LEA = _id("sam"), _id("lea")
 CHILI, CURRY, GRATIN = _id("chili"), _id("curry"), _id("gratin")
-ONION, RICE, SALT = _id("oignon"), _id("riz"), _id("sel")
+ONION, RICE, SALT, GARLIC = _id("oignon"), _id("riz"), _id("sel"), _id("ail")
 SUNDAY = date(2026, 12, 13)
 
 
@@ -168,8 +169,8 @@ class TestTheWarningsOfTheChosenPlaces:
 class TestThePantryCard:
     def test_pieces_are_rounded_down_on_the_sum_of_the_session(self) -> None:
         needs = [
-            Need(ONION, grams=None, pieces=Decimal("1.5")),
-            Need(ONION, grams=None, pieces=Decimal("1.5")),
+            Need(ONION, grams=None, count=Decimal("1.5"), unit=None),
+            Need(ONION, grams=None, count=Decimal("1.5"), unit=None),
         ]
 
         card = pantry_card(needs, [Stock(ONION, "Oignons", Decimal(5), None)])
@@ -179,12 +180,14 @@ class TestThePantryCard:
         )
 
     def test_half_a_piece_removes_nothing(self) -> None:
-        card = pantry_card([Need(ONION, None, Decimal("0.5"))], [Stock(ONION, "Oignons", Decimal(5), "u")])
+        card = pantry_card(
+            [Need(ONION, None, Decimal("0.5"), None)], [Stock(ONION, "Oignons", Decimal(5), "u")]
+        )
 
         assert card.lines == (PantryLine(ONION, "Oignons", "count", Decimal(5), Decimal(5)),)
 
     def test_grams_add_up_over_every_line_of_the_food_and_never_go_below_zero(self) -> None:
-        needs = [Need(RICE, Decimal(300), None), Need(RICE, Decimal(250), None)]
+        needs = [Need(RICE, Decimal(300), None, None), Need(RICE, Decimal(250), None, None)]
         stock = [Stock(RICE, "Riz", Decimal(400), "g"), Stock(RICE, "Riz entamé", Decimal(100), "g")]
 
         assert pantry_card(needs, stock).lines == (PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(0)),)
@@ -192,14 +195,14 @@ class TestThePantryCard:
     def test_grams_are_taken_to_the_gram_on_the_sum_of_the_session(self) -> None:
         """Deux tiers de recette : 533,33… g pris sur 550 g. Le placard se pèse au gramme : il en reste 17,
         pas 16,666666666666668."""
-        needs = [Need(RICE, Decimal(800) / 3, None), Need(RICE, Decimal(800) / 3, None)]
+        needs = [Need(RICE, Decimal(800) / 3, None, None), Need(RICE, Decimal(800) / 3, None, None)]
 
         card = pantry_card(needs, [Stock(RICE, "Courgettes", Decimal(550), "g")])
 
         assert card.lines == (PantryLine(RICE, "Courgettes", "mass", Decimal(550), Decimal(17)),)
 
     def test_millilitres_count_as_grams(self) -> None:
-        card = pantry_card([Need(RICE, Decimal(200), None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
+        card = pantry_card([Need(RICE, Decimal(200), None, None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
 
         assert card.lines == (PantryLine(RICE, "Lait", "mass", Decimal(1000), Decimal(800)),)
 
@@ -216,7 +219,7 @@ class TestThePantryCard:
     def test_every_measure_the_list_knows_counts_in_grams(self, quantity: str, unit: str, grams: str) -> None:
         """La liste range un liquide en centilitres : le placard le pèse comme elle."""
         card = pantry_card(
-            [Need(RICE, Decimal(100), None)], [Stock(RICE, "Lait de coco", Decimal(quantity), unit)]
+            [Need(RICE, Decimal(100), None, None)], [Stock(RICE, "Lait de coco", Decimal(quantity), unit)]
         )
 
         assert card.lines == (PantryLine(RICE, "Lait de coco", "mass", Decimal(grams), Decimal(grams) - 100),)
@@ -224,7 +227,7 @@ class TestThePantryCard:
     def test_lines_of_one_food_in_litres_and_centilitres_add_up(self) -> None:
         stock = [Stock(RICE, "Lait", Decimal(1), "l"), Stock(RICE, "Lait", Decimal(20), "cl")]
 
-        assert pantry_card([Need(RICE, Decimal(400), None)], stock).lines == (
+        assert pantry_card([Need(RICE, Decimal(400), None, None)], stock).lines == (
             PantryLine(RICE, "Lait", "mass", Decimal(1200), Decimal(800)),
         )
 
@@ -232,24 +235,28 @@ class TestThePantryCard:
         ("needs", "stock"),
         [
             pytest.param(
-                [Need(SALT, None, None)], [Stock(SALT, "Sel", Decimal(500), "g")], id="sans quantité"
+                [Need(SALT, None, None, None)], [Stock(SALT, "Sel", Decimal(500), "g")], id="sans quantité"
             ),
             pytest.param(
-                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", None, None)], id="placard sans quantité"
+                [Need(SALT, Decimal(5), None, None)],
+                [Stock(SALT, "Sel", None, None)],
+                id="placard sans quantité",
             ),
             pytest.param(
-                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", Decimal(1), "pot")], id="un pot"
+                [Need(SALT, Decimal(5), None, None)], [Stock(SALT, "Sel", Decimal(1), "pot")], id="un pot"
             ),
             pytest.param(
-                [Need(SALT, Decimal(5), None)],
+                [Need(SALT, Decimal(5), None, None)],
                 [Stock(SALT, "Sel", Decimal(500), "g"), Stock(SALT, "Sel", Decimal(2), None)],
                 id="deux mesures",
             ),
             pytest.param(
-                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", Decimal(2), "u")], id="pièces et grammes"
+                [Need(SALT, Decimal(5), None, None)],
+                [Stock(SALT, "Sel", Decimal(2), "u")],
+                id="pièces et grammes",
             ),
             pytest.param(
-                [Need(SALT, Decimal(5), None), Need(SALT, None, Decimal(1))],
+                [Need(SALT, Decimal(5), None, None), Need(SALT, None, Decimal(1), None)],
                 [Stock(SALT, "Sel", Decimal(500), "g")],
                 id="une ligne qui ne se pèse pas",
             ),
@@ -261,14 +268,89 @@ class TestThePantryCard:
         assert pantry_card(needs, stock) == PantryCard((), uncountable=1)
 
     def test_a_food_the_pantry_does_not_hold_is_not_on_the_card(self) -> None:
-        assert pantry_card([Need(RICE, Decimal(300), None)], []) == PantryCard((), uncountable=0)
+        assert pantry_card([Need(RICE, Decimal(300), None, None)], []) == PantryCard((), uncountable=0)
+
+    @pytest.mark.parametrize("written", ["pièce", "Pièces", "piece", "unité", "unités", "pcs", " u "])
+    def test_pieces_written_in_the_fridge_count_as_pieces(self, written: str) -> None:
+        """Le Frigo laisse écrire l'unité : « 3 pièces » d'oignons se comptent comme « 3 oignons »."""
+        card = pantry_card(
+            [Need(ONION, None, Decimal(1), None)], [Stock(ONION, "Oignons", Decimal(3), written)]
+        )
+
+        assert card.lines == (PantryLine(ONION, "Oignons", "count", Decimal(3), Decimal(2)),)
+
+    def test_cloves_written_in_the_plural_count_against_the_cloves_of_the_recipe(self) -> None:
+        """« 3 gousses » au placard, « 3 gousses » d'une recette aux trois quarts : il en reste 1."""
+        card = pantry_card(
+            [Need(GARLIC, Decimal(12), Decimal("2.25"), "gousse")],
+            [Stock(GARLIC, "Ail", Decimal(3), "gousses")],
+        )
+
+        assert card.lines == (PantryLine(GARLIC, "Ail", "count", Decimal(3), Decimal(1), "gousse"),)
+
+    @pytest.mark.parametrize(
+        ("needs", "stock"),
+        [
+            pytest.param(
+                [Need(GARLIC, Decimal(12), Decimal(3), "gousse")],
+                [Stock(GARLIC, "Ail", Decimal(3), None)],
+                id="des gousses contre des têtes",
+            ),
+            pytest.param(
+                [Need(GARLIC, Decimal(12), Decimal(3), "gousse"), Need(GARLIC, Decimal(5), None, None)],
+                [Stock(GARLIC, "Ail", Decimal(3), "gousse")],
+                id="une ligne en grammes",
+            ),
+            pytest.param(
+                [Need(GARLIC, Decimal(12), Decimal(3), "gousse")],
+                [Stock(GARLIC, "Ail", Decimal(3), "gousse"), Stock(GARLIC, "Ail", Decimal(1), "tête")],
+                id="deux unités au placard",
+            ),
+        ],
+    )
+    def test_a_count_in_another_unit_is_left(self, needs: list[Need], stock: list[Stock]) -> None:
+        assert pantry_card(needs, stock) == PantryCard((), uncountable=1)
+
+    def test_a_mass_written_in_words_or_capitals_counts_in_grams(self) -> None:
+        stock = [Stock(RICE, "Riz", Decimal("0.5"), "Kilos"), Stock(RICE, "Riz", Decimal(100), "grammes")]
+
+        assert pantry_card([Need(RICE, Decimal(200), None, None)], stock).lines == (
+            PantryLine(RICE, "Riz", "mass", Decimal(600), Decimal(400)),
+        )
 
     def test_a_line_without_quantity_beside_a_counted_one_is_ignored(self) -> None:
         stock = [Stock(RICE, "Riz", Decimal(500), "g"), Stock(RICE, "Riz", None, None)]
 
-        assert pantry_card([Need(RICE, Decimal(300), None)], stock).lines == (
+        assert pantry_card([Need(RICE, Decimal(300), None, None)], stock).lines == (
             PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(200)),
         )
+
+
+class TestTheComparableUnit:
+    @pytest.mark.parametrize(
+        ("written", "unit"),
+        [
+            (None, None),
+            ("", None),
+            ("u", None),
+            ("Pièces", None),
+            ("unite", None),
+            ("pc.", None),
+            ("gousses", "gousse"),
+            ("Pots", "pot"),
+            ("noix", "noix"),
+            ("c. à s.", "c. à s"),
+            ("G", "g"),
+            ("kgs", "kg"),
+            ("gramme", "g"),
+            ("litres", "l"),
+            ("centilitre", "cl"),
+        ],
+    )
+    def test_a_unit_is_compared_in_lower_case_singular_and_by_its_symbol(
+        self, written: str | None, unit: str | None
+    ) -> None:
+        assert comparable_unit(written) == unit
 
 
 class TestTheDebits:
@@ -276,17 +358,22 @@ class TestTheDebits:
         (
             PantryLine(ONION, "Oignons", "count", Decimal(5), Decimal(2)),
             PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(500)),
+            PantryLine(GARLIC, "Ail", "count", Decimal(3), Decimal(1), "gousse"),
         ),
         uncountable=0,
     )
 
     def test_what_the_session_took_is_consumed(self) -> None:
-        assert debits(self.CARD, {}) == [Consume(ONION, "count", Decimal(3))]
+        assert debits(self.CARD, {}) == [
+            Consume(ONION, "count", Decimal(3)),
+            Consume(GARLIC, "count", Decimal(2), "gousse"),
+        ]
 
     def test_a_correction_sets_what_remains(self) -> None:
-        assert debits(self.CARD, {ONION: Decimal(4), RICE: Decimal(200)}) == [
+        assert debits(self.CARD, {ONION: Decimal(4), RICE: Decimal(200), GARLIC: Decimal(0)}) == [
             SetTo(ONION, "count", Decimal(4)),
             SetTo(RICE, "mass", Decimal(200)),
+            SetTo(GARLIC, "count", Decimal(0), "gousse"),
         ]
 
     def test_a_correction_for_a_food_off_the_card_is_refused(self) -> None:
@@ -298,11 +385,14 @@ class TestTheDebits:
             "kind": "consume",
             "food_id": str(ONION),
             "measure": "count",
+            "unit": None,
             "remove": "3",
         }
         assert SetTo(RICE, "mass", Decimal("12.5")).as_json() == {
             "kind": "set_to",
             "food_id": str(RICE),
             "measure": "mass",
+            "unit": None,
             "remaining": "12.5",
         }
+        assert Consume(GARLIC, "count", Decimal(2), "gousse").as_json()["unit"] == "gousse"
