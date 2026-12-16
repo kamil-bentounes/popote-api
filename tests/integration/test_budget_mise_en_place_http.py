@@ -6,8 +6,10 @@ Les fonctions SQL sont éprouvées par `test_budget_mise_en_place_*.py` : ici, l
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from _budget_foyers import comme
@@ -71,6 +73,12 @@ async def test_la_premiere_lecture_pose_le_brouillon_et_les_deux_places(monde: M
     assert all(p["linked"] for p in corps["places"])
     assert corps["charges"] == []
     assert corps["totals"]["shared"] == {"amount_cents": 0, "currency": "EUR"}
+
+
+async def test_le_brouillon_dit_le_mois_courant_du_foyer(monde: Monde) -> None:
+    # La prochaine échéance d'une charge se choisit à partir de ce mois-ci, jamais de l'horloge de l'appareil.
+    corps = (await monde.sam.lit(SETUP)).json()
+    assert corps["month"] == datetime.now(ZoneInfo("Europe/Paris")).strftime("%Y-%m")
 
 
 async def test_lea_lit_ce_que_sam_a_pose_et_un_autre_foyer_n_en_voit_rien(monde: Monde) -> None:

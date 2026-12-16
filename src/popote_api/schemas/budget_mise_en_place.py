@@ -12,7 +12,7 @@ from pydantic import AfterValidator, Field
 
 from popote_api.domain.budget.catalogue import CODES
 from popote_api.errors import ProblemDetails, ValeurRefusee
-from popote_api.formats import Montant
+from popote_api.formats import Mois, Montant
 from popote_api.infra.mails_textes import prenom_valide
 from popote_api.schemas.base import Entree, Sortie
 
@@ -211,6 +211,12 @@ class Oubli(Sortie):
     annual_first: bool
 
 
+MOIS_DES_ECHEANCES = (
+    "Le mois courant du foyer, à Paris : la prochaine échéance d'une charge par trimestre ou par an "
+    "se choisit parmi ce mois-ci et les suivants du cycle (3 ou 12 mois)."
+)
+
+
 class Setup(Sortie):
     """Le brouillon du budget : ce que la personne reprend sur n'importe quel appareil."""
 
@@ -219,6 +225,7 @@ class Setup(Sortie):
     step: Etape | None
     theme: int | None
     share_rule: Literal["income", "half", "custom"] | None
+    month: Mois = Field(description=MOIS_DES_ECHEANCES)
     places: list[Place]
     charges: list[Charge]
     totals: Totaux
