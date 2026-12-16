@@ -442,7 +442,10 @@ class TestTheDebits:
             debits(self.CARD, {ONION: Decimal(6)})
 
     def test_all_that_there_was_can_be_left(self) -> None:
-        assert debits(self.CARD, {ONION: Decimal(5)}) == [SetTo(ONION, "count", Decimal(5))]
+        assert debits(self.CARD, {ONION: Decimal(5)}) == [
+            SetTo(ONION, "count", Decimal(5)),
+            Consume(GARLIC, "count", Decimal(2), "gousse"),
+        ]
 
     def test_a_debit_is_written_for_the_base(self) -> None:
         assert Consume(ONION, "count", Decimal(3)).as_json() == {
