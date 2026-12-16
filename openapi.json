@@ -5165,6 +5165,11 @@
             "title": "Name",
             "type": "string"
           },
+          "opened_this_session": {
+            "description": "Vrai si cette clé a ouvert la session qui fait la requête : la retirer la ferme aussi.",
+            "title": "Opened This Session",
+            "type": "boolean"
+          },
           "transports": {
             "items": {
               "type": "string"
@@ -5180,7 +5185,8 @@
           "last_used_at",
           "device_type",
           "backed_up",
-          "transports"
+          "transports",
+          "opened_this_session"
         ],
         "title": "CleDeLaPersonne",
         "type": "object"
@@ -6303,6 +6309,11 @@
           "progress": {
             "$ref": "#/components/schemas/Progress"
           },
+          "replanning": {
+            "description": "Vrai tant qu'un recalcul du plan attend ou tourne : `finish_at` et les étapes sont alors celles du plan d'avant, la nouvelle fin arrive à une lecture suivante.",
+            "title": "Replanning",
+            "type": "boolean"
+          },
           "server_now": {
             "description": "L'heure du serveur, pour décompter les minuteurs.",
             "format": "date-time",
@@ -6373,6 +6384,7 @@
           "ahead",
           "progress",
           "finish_at",
+          "replanning",
           "others",
           "others_todo",
           "timers",
@@ -92678,7 +92690,7 @@
     },
     "/api/v1/me/passkeys": {
       "get": {
-        "description": "Les clés de la personne, de la plus ancienne à la plus récente (dix au plus : `next_cursor` est toujours vide). Chaque clé montre son nom, sa création, sa dernière utilisation et si elle se synchronise ; jamais la clé publique, l'identifiant de clé ni l'AAGUID. Fermer toutes les sessions ne retire pas les clés : `last_used_at` dit lesquelles servent encore.",
+        "description": "Les clés de la personne, de la plus ancienne à la plus récente (dix au plus : `next_cursor` est toujours vide). Chaque clé montre son nom, sa création, sa dernière utilisation et si elle se synchronise ; jamais la clé publique, l'identifiant de clé ni l'AAGUID. Fermer toutes les sessions ne retire pas les clés : `last_used_at` dit lesquelles servent encore. `opened_this_session` désigne la clé qui a ouvert cette session : la retirer déconnecte cet appareil.",
         "operationId": "list_my_passkeys",
         "responses": {
           "200": {
