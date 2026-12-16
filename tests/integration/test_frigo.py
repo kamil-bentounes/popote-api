@@ -275,6 +275,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
             "planned_on": planned_on,
             "cooked_on": cooked_on.isoformat(),
             "values_unknown": False,
+            "values_estimated": False,
             "allowed": {
                 "eat": True,
                 "freeze": "check",
@@ -339,6 +340,20 @@ async def test_la_fiche_dit_la_part_dont_les_valeurs_sont_inconnues(frigo: Frigo
     assert {p["portion_id"]: (p["kcal"], p["values_unknown"]) for p in fiche["portions"]} == {
         str(inconnue): (0, True),
         str(connue): (480, False),
+    }
+
+
+async def test_la_fiche_dit_la_part_aux_valeurs_estimees(frigo: Frigo) -> None:
+    estimee, lue = frigo.parts(LASAGNES, 2)
+    frigo.fabrique.admin.execute(
+        "update public.portion set values_estimated = true where id = %s", (estimee,)
+    )
+
+    fiche = (await frigo.lit(plat(frigo.plat_de(estimee)), frigo.sam)).json()
+
+    assert {p["portion_id"]: p["values_estimated"] for p in fiche["portions"]} == {
+        str(estimee): True,
+        str(lue): False,
     }
 
 
