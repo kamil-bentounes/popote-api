@@ -16,7 +16,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue ;
 - ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures ») ;
 - cuire à la poêle, au gaufrier ou des deux côtés se surveille ;
-- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »).
+- un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir ») ;
+- une vitesse, le sens inverse ou le Varoma disent le robot cuiseur sans qu'il soit nommé.
 """
 
 import re
@@ -52,6 +53,9 @@ _WRITTEN_APPLIANCES: Final = tuple(
         (r"\b(?:thermomix|robot\s+cuiseur|companion)\b", "robot_cuiseur"),
         (r"\b(?:blender|mixeur|mixer\s+plongeant)\b", "blender"),
         (r"\b(?:batteur|fouet\s+electrique|robot\s+pat)", "batteur"),
+        # Une recette pour robot cuiseur ne le nomme pas à chaque étape, elle donne ses réglages. Un blender
+        # ou un batteur a aussi des vitesses : nommés, ils passent avant.
+        (r"\bvitesse\s+(?:[0-9]|cuillere|mijotage|turbo)|\bsens\s+inverse\b|\bvaroma\b", "robot_cuiseur"),
         (r"\bfour\b(?!\s*(?:chette|nir))", "four"),
         (r"\b(?:poele|sauteuse|wok|casserole|faitout|fait[-\s]tout|cocotte|marmite|plaque)", "plaques"),
     )
