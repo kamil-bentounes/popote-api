@@ -1,0 +1,2 @@
+# Raison : le retour de la banque peut dire un changement de banque (purpose change_bank) ; la nouvelle appli n'est pas en ligne et personne ne consomme ce contrat
+error at revision.json, in API POST /api/v1/budget/bank-authorizations/returns added the new `change_bank` enum value to the `purpose` response property for the response status `200` [response-property-enum-value-added]. The server may now return a value the previous contract excluded, so a client written against it may not handle the response. If the value set is meant to grow, declare it with x-extensible-enum.

@@ -17,6 +17,7 @@ import httpx
 import pytest
 from _banque_http import (  # noqa: F401
     ACCORDS,
+    BANQUE_D_EXEMPLE,
     CLE_DE_DEDOUBLONNAGE,
     RETOURS,
     Banque,
@@ -71,12 +72,16 @@ async def refuse(banque: Banque, depart: Depart) -> dict[str, str]:
 def rendu(
     outcome: str, account_use: str = "joint", purpose: str = "new", supersedes: UUID | None = None
 ) -> dict[str, Any]:
-    """La réponse du retour : l'issue, et la demande qu'elle termine pour relancer le bon parcours."""
+    """La réponse du retour : l'issue, et la demande qu'elle termine pour relancer le bon parcours.
+
+    La banque est celle du départ : après un refus, « Réessayer » y retourne sans redemander la caisse.
+    """
     return {
         "outcome": outcome,
         "account_use": account_use,
         "purpose": purpose,
         "supersedes": None if supersedes is None else str(supersedes),
+        "aspsp": BANQUE_D_EXEMPLE,
     }
 
 
@@ -221,6 +226,15 @@ async def test_le_retour_d_un_renouvellement_perso_dit_lequel_meme_rejoue(
     attendu = rendu(issue, "personal", "renew", ancienne)
     assert (await revient(monde, corps)).json() == attendu
     assert (await revient(monde, corps)).json() == attendu
+
+
+async def test_le_retour_d_un_changement_de_banque_le_dit(
+    monde: Monde, banque: Banque, espion: Espion
+) -> None:
+    ancienne = connexion(monde, monde.sam)
+    depart = await part(monde, monde.sam, purpose="change_bank", supersedes=str(ancienne))
+    corps = await accorde(banque, depart)
+    assert (await revient(monde, corps)).json() == rendu("received", "joint", "change_bank", ancienne)
 
 
 async def test_retour_rejoue_hors_fenetre_404(monde: Monde, banque: Banque, espion: Espion) -> None:
