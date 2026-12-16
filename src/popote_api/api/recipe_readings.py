@@ -228,7 +228,7 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
         return Failure.TOO_LARGE
     servings_known = reading.servings is not None and 1 <= reading.servings <= SERVINGS_MAX
     ingredients = [stored_ingredient(line, uuid4()) for line in reading.lines]
-    steps = [_step(step) for step in reading.steps]
+    steps = [stored_step(step, uuid4()) for step in reading.steps]
     return DraftContent(
         title=reading.title,
         servings=reading.servings if servings_known else None,
@@ -246,15 +246,23 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     )
 
 
+def measured(quantity: Decimal | None, unit: str | None) -> tuple[float | None, str | None]:
+    """Une quantité lue et son unité dans les bornes du brouillon ; hors bornes, ni l'une ni l'autre : elle
+    sera demandée."""
+    if quantity is None or not 0 < quantity <= QUANTITY_MAX:
+        return None, None
+    return float(quantity), unit
+
+
 def stored_ingredient(line: ReadLine, line_id: UUID) -> StoredIngredient:
     """La ligne lue dans les bornes du brouillon : une quantité hors bornes sera demandée."""
-    measured = line.quantity is not None and 0 < line.quantity <= QUANTITY_MAX
+    quantity, unit = measured(line.quantity, line.unit)
     candidates = () if line.recognition is None else line.recognition.candidates
     return StoredIngredient(
         id=line_id,
         text=line.text,
-        quantity=float(line.quantity) if measured and line.quantity is not None else None,
-        unit=line.unit if measured else None,
+        quantity=quantity,
+        unit=unit,
         name=line.name if line.name is not None and len(line.name) <= NAME_MAX else None,
         food_id=candidates[0].food_id if candidates else None,
         confidence=float(candidates[0].confidence) if candidates else 1.0,
@@ -262,10 +270,11 @@ def stored_ingredient(line: ReadLine, line_id: UUID) -> StoredIngredient:
     )
 
 
-def _step(step: ReadRecipeStep) -> StoredStep:
+def stored_step(step: ReadRecipeStep, step_id: UUID) -> StoredStep:
+    """L'étape lue dans les bornes du brouillon : une durée ou une température hors bornes sera demandée."""
     timed = step.minutes is not None and 1 <= step.minutes <= STEP_MINUTES_MAX
     return StoredStep(
-        id=uuid4(),
+        id=step_id,
         text=step.text,
         nature=step.nature,
         minutes=step.minutes if timed else None,
@@ -358,14 +367,20 @@ class Household:
 
     async def references(self, written: Written) -> tuple[FoodIndex, StepReader, dict[str, Candidate]]:
         async with self._base.personne(self._person) as cursor:
-            await cursor.execute(DURATIONS)
-            durations = [duration_row(row) for row in await cursor.fetchall()]
-            await cursor.execute(ALIASES)
-            aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
-            await cursor.execute(NON_ACTIONS)
-            non_actions = [row["pattern"] for row in await cursor.fetchall()]
+            reader = await step_reader(cursor)
             foods, learned = await recognition_references(cursor, ingredient_names(written))
-        return foods, StepReader(durations, aliases, non_actions), learned
+        return foods, reader, learned
+
+
+async def step_reader(cursor: Curseur) -> StepReader:
+    """Le lecteur d'étapes sur les référentiels des durées, des synonymes et des phrases sans geste."""
+    await cursor.execute(DURATIONS)
+    durations = [duration_row(row) for row in await cursor.fetchall()]
+    await cursor.execute(ALIASES)
+    aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
+    await cursor.execute(NON_ACTIONS)
+    non_actions = [row["pattern"] for row in await cursor.fetchall()]
+    return StepReader(durations, aliases, non_actions)
 
 
 def duration_row(row: Mapping[str, Any]) -> DurationRow:

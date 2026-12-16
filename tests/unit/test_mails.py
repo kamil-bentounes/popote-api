@@ -48,9 +48,9 @@ def test_texte_de_l_invitation_est_exact() -> None:
     assert textes.texte_de_l_invitation(invitation()) == (
         "Bonjour Claire,\n\n"
         "Marc t’invite à rejoindre son foyer sur Popote.\n\n"
-        f"Pour accepter, ouvre ce lien :\n{LIEN}\n\n"
+        f"Pour accepter, ouvre ce lien\u00a0:\n{LIEN}\n\n"
         + enroule(
-            "Ce lien est valable jusqu’au 20/11/2026 à 11 h 30. Si tu en as reçu un autre avant, "
+            "Ce lien est valable jusqu’au 20/11/2026 à 11\u00a0h\u00a030. Si tu en as reçu un autre avant, "
             "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
         )
     )
@@ -59,7 +59,7 @@ def test_texte_de_l_invitation_est_exact() -> None:
 def test_la_date_de_l_invitation_est_celle_de_paris() -> None:
     minuit_passe = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)  # 00 h 30 le 21 à Paris
     message = MessageInvitation(ADRESSE, "Claire", "Marc", LIEN, minuit_passe)
-    assert "jusqu’au 21/11/2026 à 00 h 30" in textes.texte_de_l_invitation(message)
+    assert "jusqu’au 21/11/2026 à 00\u00a0h\u00a030" in textes.texte_de_l_invitation(message)
 
 
 @pytest.mark.parametrize(

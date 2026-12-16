@@ -1,9 +1,9 @@
 /**
- * Ce que la migration 0383 doit tenir : ce que le foyer apprend de ses courses (plan Cuisiner, voie courses, C9 ;
- * K16). Cocher une ligne de la nouvelle liste apprend l'ordre des rayons, par la formule de l'ancien déclencheur
- * (`tg_shopping_check`), dans le magasin par défaut du foyer ; la liste se range dans cet ordre et dit l'âge du
- * dernier prix de chaque article. Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile
- * partagée.
+ * Ce que les migrations 0383 et 0882 doivent tenir : ce que le foyer apprend de ses courses (plan Cuisiner, voie
+ * courses, C9 ; K16). Le premier article coché d'un rayon dans une sortie apprend le rang de ce rayon dans la sortie,
+ * lissé comme dans l'ancien déclencheur (`tg_shopping_check`), dans le magasin par défaut du foyer ; la liste se
+ * range dans cet ordre et dit l'âge du dernier prix de chaque article. Chaque cas joue dans une transaction annulée :
+ * le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -14,12 +14,12 @@ import { connexion } from './helpers/pg'
 const NOW = new Date('2026-11-20T12:00:00Z')
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000)
 const daysAgo = (days: number) => hoursAgo(days * 24)
+const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000)
 const CEREALS = 'produits céréaliers'
 
 let sam: Actor
 let lea: string
 let neighbour: Actor
-let oldApp: Actor
 let owner: pg.Client
 
 /** Joue `body` dans une transaction annulée à la fin, à l'heure `NOW`. */
@@ -34,7 +34,7 @@ const rolledBack = (body: () => Promise<void>) => async () => {
 }
 
 /** Une ligne ajoutée à la main, d'une pièce, dans ce rayon ; cochée à cette heure si `checkedAt` est dit. */
-async function line(name: string, aisle: string, checkedAt?: Date): Promise<string> {
+async function line(name: string, aisle: string | null, checkedAt?: Date): Promise<string> {
   const { rows } = await owner.query(
     `insert into public.shopping_line (household_id, line_key, label, aisle, detached, detached_amount, detached_unit,
                                        taken, checked_by, checked_at)
@@ -52,13 +52,6 @@ async function setCheckedAt(key: string, at: Date | null) {
         set checked_at = $3::timestamptz,
             taken = case when $3::timestamptz is not null then '[{"amount": 1, "unit": "piece"}]'::jsonb end
       where household_id = $1 and line_key = $2`, [sam.householdId, key, at])
-}
-
-/** Ce que l'ancienne appli coche : un article de sa liste, dans un cycle (nul : hors cycle) et un magasin. */
-async function oldCheck(household: string, store: string, cycle: string | null, aisle: string) {
-  await owner.query(
-    `insert into public.shopping_item (household_id, store_id, cycle_id, label, aisle, checked_at)
-     values ($1, $2, $3, $4, $5, now())`, [household, store, cycle, `article ${crypto.randomUUID()}`, aisle])
 }
 
 async function store(household: string, name: string, isDefault: boolean): Promise<string> {
@@ -109,7 +102,6 @@ const aisleOrder = async () => (await readList()).aisles.map(aisle => aisle.aisl
 beforeAll(async () => {
   sam = await makeActor('sam-rayons-0383')
   neighbour = await makeActor('voisin-rayons-0383')
-  oldApp = await makeActor('ancienne-appli-rayons-0383')
   lea = (await makeOrphan()).userId
   owner = await connexion()
   await owner.query(`insert into public.user_profile (id, household_id, display_name) values ($1, $2, 'Léa')`,
@@ -120,27 +112,37 @@ afterAll(async () => {
   const check = (what: string, error: { message: string } | null) => {
     if (error) throw new Error(`le banc n’a pas rendu ${what} : ${error.message}`)
   }
-  for (const user of [sam.userId, lea, neighbour.userId, oldApp.userId])
+  for (const user of [sam.userId, lea, neighbour.userId])
     check(`le compte ${user}`, (await admin().auth.admin.deleteUser(user)).error)
   check('les foyers', (await admin().from('household').delete()
-    .in('id', [sam.householdId, neighbour.householdId, oldApp.householdId])).error)
+    .in('id', [sam.householdId, neighbour.householdId])).error)
   await owner.end()
 })
 
 describe('l’ordre des rayons (§ 9.2, K16)', () => {
-  it('apprend comme l’ancien déclencheur, cochage pour cochage', rolledBack(async () => {
-    const outings = [['butcher_fish', 'chilled', 'produce', 'butcher_fish'], ['produce', 'chilled', 'butcher_fish', 'drinks']]
-    const oldStore = await store(oldApp.householdId, 'Lidl', true)
-    const { rows } = await owner.query(
-      `insert into public.cycle (household_id, week_of) values ($1, '2026-11-23') returning id`, [oldApp.householdId])
-    for (const [outing, cycle, day] of [[0, null, 7], [1, rows[0].id, 0]] as const)
-      for (const [rank, aisle] of outings[outing].entries()) {
-        await oldCheck(oldApp.householdId, oldStore, cycle, aisle)
-        await line(`article ${outing}-${rank}`, aisle, new Date(daysAgo(day).getTime() + rank * 60_000))
-      }
-    const expected = { butcher_fish: 2.52, chilled: 2, produce: 2.2, drinks: 4 }
-    expect(await learned({ store: oldStore })).toEqual(expected)
-    expect(await learned({ household: sam.householdId })).toEqual(expected)
+  it('apprend le rang du rayon dans la sortie, pas celui de l’article ; un rayon déjà vu dans la sortie n’apprend plus',
+    rolledBack(async () => {
+      const outings = [['produce', 'produce', 'produce', 'butcher_fish', 'produce'], ['chilled', 'produce', 'produce', 'butcher_fish']]
+      for (const [outing, day] of [[0, 7], [1, 0]] as const)
+        for (const [rank, aisle] of outings[outing].entries())
+          await line(`article ${outing}-${rank}`, aisle, new Date(daysAgo(day).getTime() - 3_600_000 + rank * 60_000))
+      expect(await learned({ household: sam.householdId })).toEqual({ produce: 1.4, butcher_fish: 2.4, chilled: 1 })
+    }))
+
+  it('trois articles cochés aux fruits et légumes : le rayon reste en tête, un rayon jamais appris ne passe pas devant',
+    rolledBack(async () => {
+      const fruits = [await line('Pomme', 'produce'), await line('Poire', 'produce'), await line('Banane', 'produce')]
+      await line('Steak', 'butcher_fish')
+      for (const key of fruits) expect(await checkAs(sam.userId, key)).toMatchObject({ status: 'ok' })
+      expect(await learned({ household: sam.householdId })).toEqual({ produce: 1 })
+      expect(await aisleOrder()).toEqual(['produce', 'butcher_fish'])
+    }))
+
+  it('un article sans rayon ni aliment, rangé aux autres, apprend le rayon « autres »', rolledBack(async () => {
+    await line('Pomme', 'produce', minutesAgo(2))
+    await line('Truc', null, minutesAgo(1))
+    await line('Machin', 'other', NOW)
+    expect(await learned({ household: sam.householdId })).toEqual({ produce: 1, other: 2 })
   }))
 
   it('trois cochages dans l’ordre boucherie, frais, fruits : la liste suit cet ordre', rolledBack(async () => {

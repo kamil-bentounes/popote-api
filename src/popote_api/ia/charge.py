@@ -357,8 +357,7 @@ class DataCategory(StrEnum):
     VOICE = "voice"
 
 
-# Ce que les outils et les lectures d'avance de l'assistant lisent dans l'appli ; les allergies, seulement
-# pour que le serveur juge une recette inventée.
+# Ce que les outils et les lectures d'avance de l'assistant lisent dans l'appli.
 READ_IN_APP: Final = (
     DataCategory.FIRST_NAME,
     DataCategory.MY_GOALS,
@@ -373,7 +372,7 @@ READ_IN_APP: Final = (
     DataCategory.TASTES,
 )
 # Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
-# plus du texte libre.
+# plus du texte libre. Les allergies partent dans la lecture d'ouverture du tour (`household_context`).
 SENT: Final = (
     DataCategory.MY_GOALS,
     DataCategory.MY_MEALS,
@@ -383,6 +382,7 @@ SENT: Final = (
     DataCategory.SHOPPING,
     DataCategory.RECIPES,
     DataCategory.FACTS,
+    DataCategory.ALLERGIES,
     DataCategory.TASTES,
     DataCategory.PHOTOS,
     DataCategory.VOICE,

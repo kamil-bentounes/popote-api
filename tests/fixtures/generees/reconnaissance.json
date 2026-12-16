@@ -427,7 +427,7 @@
  {
   "ecrit": "cacao",
   "code": "18100",
-  "confiance": 0.608
+  "confiance": 1
  },
  {
   "ecrit": "levure chimique",
@@ -1463,5 +1463,20 @@
   "ligne": "2 épis de maïs doux cuits",
   "code": "20049",
   "confiance": 0.827
+ },
+ {
+  "ligne": "100 g Salade verte",
+  "code": "25604",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 tasse de thé vert",
+  "code": "18155",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 c. à soupe de cacao",
+  "code": "18100",
+  "confiance": 1
  }
 ]

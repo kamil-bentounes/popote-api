@@ -299,7 +299,7 @@ async def test_l_auteur_dit_le_revenu_de_l_autre_tant_qu_elle_n_a_rien_confirme_
     assert pour_lea.status_code == 200
     place_de_sam = await monde.lea.sa_place()
     refus = await monde.lea.ecrit(
-        "PUT", f"{SEATS}/{place_de_sam}/income", revenu(1), **si_match(await monde.lea.brouillon())
+        "PUT", f"{SEATS}/{place_de_sam}/income", revenu(100), **si_match(await monde.lea.brouillon())
     )
     assert refus.status_code == 403
     assert refus.json()["code"] == "revenu_de_l_autre"
@@ -368,6 +368,16 @@ async def test_un_revenu_hors_bornes_est_refuse(monde: Monde, centimes: int) -> 
     )
     assert reponse.status_code == 422
     assert reponse.json()["errors"][0]["pointer"] == "/amount"
+
+
+async def test_un_revenu_se_dit_en_euros_entiers(monde: Monde) -> None:
+    moi = await monde.sam.ma_place()
+    reponse = await monde.sam.ecrit(
+        "PUT", f"{SEATS}/{moi}/income", revenu(260050), **si_match(await monde.sam.brouillon())
+    )
+    assert reponse.status_code == 422
+    assert reponse.json()["errors"][0]["pointer"] == "/amount"
+    assert next(p for p in (await monde.sam.brouillon())["places"] if p["is_me"])["income"] is None
 
 
 async def test_un_revenu_n_est_qu_en_euros(monde: Monde) -> None:
@@ -645,9 +655,9 @@ async def test_les_journaux_ne_disent_ni_nom_de_charge_ni_montant(
         charge(label="Sentinelle-4242", code=None, amount={"amount_cents": 424242, "currency": "EUR"})
     )
     await monde.sam.ecrit(
-        "PUT", f"{SEATS}/{moi}/income", revenu(171717), **si_match(await monde.sam.brouillon())
+        "PUT", f"{SEATS}/{moi}/income", revenu(171700), **si_match(await monde.sam.brouillon())
     )
     texte = "\n".join(f"{r.getMessage()} {r.__dict__.get('extra', '')}" for r in caplog.records)
     assert "Sentinelle-4242" not in texte
     assert "424242" not in texte
-    assert "171717" not in texte
+    assert "171700" not in texte

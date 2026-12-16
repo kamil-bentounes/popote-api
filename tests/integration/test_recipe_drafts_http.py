@@ -592,6 +592,29 @@ async def test_a_line_written_by_hand_is_recognized_or_asked_like_a_read_one(
     ] == [(100.0, "g", {"id": str(cheese), "name": "Fromage râpé"}, "recognized")]
 
 
+async def test_a_step_written_by_hand_says_its_duration_like_a_read_one(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    """« Cuire 20 minutes au four » ne demande plus combien de temps (verif-monde-recettes, 16/12)."""
+    sam = _member(fabrique)
+    draft, rested, baked = uuid4(), uuid4(), uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    steps = [
+        {"id": str(rested), "text": "Couvrir et laisser reposer 30 minutes."},
+        {"id": str(baked), "text": "Cuire 20 minutes au four."},
+    ]
+
+    written = await _put(application, sam, draft, {"title": "Pain", "servings": 4, "steps": steps}, 2)
+    shown = await _get(application, sam, draft)
+
+    assert written.status_code == 200, written.text
+    assert [
+        (step["nature"], step["minutes"], step["time_origin"], step["appliance_type"])
+        for step in shown["steps"]
+    ] == [("alone", 30, "written", None), ("alone", 20, "written", "four")]
+    assert not [question for question in shown["questions"] if question["kind"] == "duration"]
+
+
 async def test_a_food_changed_by_hand_teaches_the_household_its_word(
     application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
 ) -> None:
@@ -635,6 +658,45 @@ async def test_a_food_changed_by_hand_teaches_the_household_its_word(
     assert [line["food"]["id"] for line in (await _get(application, sam, other))["ingredients"]] == [
         str(chosen)
     ]
+
+
+async def test_a_chosen_food_keeps_the_quantity_its_line_writes(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    """« Changer l'aliment » sur « 200 g de lentilles » ne fait pas demander « quelle quantité ? » : sans
+    quantité dans les champs, la ligne garde celle que son texte écrit (vérification finale du 16/12, N1)."""
+    sam = _member(fabrique)
+    word = _word()
+    # La ligne reconnaît d'abord le premier aliment ; la personne choisit ensuite l'autre.
+    foods.add(f"{word.capitalize()} sec")
+    chosen = foods.add(_word().capitalize())
+    draft, read, added, weighed = uuid4(), uuid4(), uuid4(), uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    first = {"id": str(read), "text": f"200 g de {word}"}
+    dal: dict[str, Any] = {"title": "Dal", "servings": 2}
+    read_first = await _put(application, sam, draft, dal | {"ingredients": [first]}, 2)
+
+    changed = await _put(application, sam, draft, dal | {
+        "ingredients": [
+            first | {"food_id": str(chosen)},
+            {"id": str(added), "text": f"150 g de {word}", "food_id": str(chosen)},
+            # Ce que la personne dit dans les champs l'emporte encore sur ce que le texte écrit.
+            {"id": str(weighed), "text": f"200 g de {word}", "quantity": 1, "unit": "kg",
+             "food_id": str(chosen)},
+        ],
+    }, 3)  # fmt: skip
+    shown = await _get(application, sam, draft)
+
+    assert read_first.status_code == 200, read_first.text
+    assert changed.status_code == 200, changed.text
+    assert [
+        (line["quantity"], line["unit"], line["food"]["id"], line["state"]) for line in shown["ingredients"]
+    ] == [
+        (200.0, "g", str(chosen), "recognized"),
+        (150.0, "g", str(chosen), "recognized"),
+        (1.0, "kg", str(chosen), "recognized"),
+    ]
+    assert shown["questions"] == []
 
 
 async def test_a_step_to_check_is_kept_as_it_is_once_answered(

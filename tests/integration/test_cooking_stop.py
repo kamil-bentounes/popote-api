@@ -425,7 +425,14 @@ async def post_stop(
 
 
 def pantry_line(food: UUID, measure: str, before: float, after: float) -> dict[str, Any]:
-    return {"food_id": str(food), "label": "Au placard", "measure": measure, "before": before, "after": after}
+    return {
+        "food_id": str(food),
+        "label": "Au placard",
+        "measure": measure,
+        "before": before,
+        "after": after,
+        "volume": False,
+    }
 
 
 class TestTheRoutes:

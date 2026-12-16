@@ -14,6 +14,9 @@ OpenState = Literal["menu", "shopping", "ready", "cooking", "paused", "to_store"
 
 class Thumbnail(Sortie):
     recipe_id: UUID
+    title: str | None = Field(
+        description="Le titre que la session a gardé du plat : sans photo, l'écran en montre l'initiale."
+    )
     image_id: UUID | None = Field(description="L'identifiant de la photo du plat ; nul sans photo.")
 
 
@@ -32,6 +35,9 @@ class OpenSession(Sortie):
     retained_servings: int = Field(description="La somme des parts retenues.")
     day: date | None = Field(description="Le jour prévu ; nul, la session est pour le jour où elle est née.")
     created_on: date = Field(description="Le jour de Paris où la session est née.")
+    created_at: datetime = Field(
+        description="L'instant où elle est née : deux sessions nées le même jour s'en distinguent."
+    )
     current_step: StepProgress | None = Field(description="L'avancement, en cuisine ou en pause ; nul sinon.")
     ask_still_current: bool = Field(
         description="« Toujours d'actualité ? » : un menu, des courses ou une session prête sans activité "
