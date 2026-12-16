@@ -56,7 +56,7 @@ def choose(suite: outil.Suite, changed: list[str], **options: object) -> outil.C
         "changed": changed,
         "history": [],
         "tracked": TRACKED,
-        "importing": frozenset(),
+        "dependents": frozenset(),
     }
     arguments.update(options)
     return outil.choose(suite, **arguments)  # type: ignore[arg-type]
@@ -88,7 +88,6 @@ def test_main_the_night_and_a_train_play_every_test(event: str, title: str) -> N
         "supabase/migrations/0950_une_table.sql",
         "seed/allergens.json",
         "scripts/seed.mjs",
-        "openapi.json",
         "package.json",
         "package-lock.json",
         "deno.lock",
@@ -174,10 +173,10 @@ def test_every_changed_test_plays_even_beyond_a_quarter_of_the_suite() -> None:
     assert choose(INTEGRATION, changed).paths == tuple(sorted(changed))
 
 
-def test_every_test_importing_a_changed_file_plays_even_beyond_a_quarter_of_the_suite() -> None:
-    importing = frozenset({*INTEGRATION_TESTS[:5], "tests/integration/_fabrique.py"})
+def test_every_test_depending_on_a_changed_file_plays_even_beyond_a_quarter_of_the_suite() -> None:
+    dependents = frozenset({*INTEGRATION_TESTS[:5], "tests/integration/_fabrique.py"})
 
-    choice = choose(INTEGRATION, ["tests/integration/_client.py"], importing=importing)
+    choice = choose(INTEGRATION, ["tests/integration/_client.py"], dependents=dependents)
 
     assert choice.paths == tuple(sorted(INTEGRATION_TESTS[:5]))
 
@@ -221,6 +220,23 @@ def test_a_file_importing_a_changed_module_by_a_relative_path_imports_it() -> No
     assert outil.importers(["supabase/functions/_shared/mails.ts"], sources) == {
         "tests/db/rappels/mails.test.ts"
     }
+
+
+def test_a_file_naming_a_changed_file_in_a_string_reads_it() -> None:
+    sources = {
+        "tests/unit/test_contrat.py": 'CONTRAT = ROOT / "openapi.json"\n',
+        "tests/db/contrat.test.ts": "const contrat = readFileSync(new URL('../../openapi.json', base))\n",
+        "tests/unit/test_copie.py": 'COPIE = "openapi.json.bak"\n',
+        "tests/unit/test_commentaire.py": "# régénère openapi.json\n",
+        "tests/unit/test_autre.py": 'AUTRE = "docs/openapi.json"\n',
+    }
+
+    assert outil.readers(["openapi.json"], sources) == {
+        "tests/unit/test_contrat.py",
+        "tests/db/contrat.test.ts",
+        "tests/unit/test_autre.py",
+    }
+    assert outil.readers(["src/popote_api/api/budget_avances.py"], sources) == set()
 
 
 def test_a_word_shared_by_more_than_a_quarter_of_the_suite_relates_nothing() -> None:
@@ -340,6 +356,27 @@ def test_the_command_plays_the_tests_importing_a_changed_helper(tmp_path: Path) 
     )
 
     assert chosen == ("joue=true\nsuite=ciblee\n", "tests/integration/test_frigo.py\n")
+
+
+def test_the_command_plays_the_tests_reading_a_changed_contract_and_those_importing_its_reader(
+    tmp_path: Path,
+) -> None:
+    main = [
+        {
+            **INTEGRATION_FILES,
+            "openapi.json": "{}",
+            "tests/integration/test_menus.py": 'CONTRAT = ROOT / "openapi.json"\n',
+            "tests/integration/_contrat.py": 'CONTRAT = "../../openapi.json"\n',
+            "tests/integration/test_courses.py": "from _contrat import CONTRAT\n",
+        }
+    ]
+
+    chosen = _choose_in_a_merged_pull_request(tmp_path / "depot", main, {"openapi.json": '{"info": {}}'})
+
+    assert chosen == (
+        "joue=true\nsuite=ciblee\n",
+        "tests/integration/test_courses.py\ntests/integration/test_menus.py\n",
+    )
 
 
 @pytest.mark.parametrize(
