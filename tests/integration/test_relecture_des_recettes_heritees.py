@@ -214,3 +214,26 @@ def test_the_command_runs_dry_by_default(
 
     assert "À blanc" in capsys.readouterr().out
     assert _line(admin, legacy.wrong) == before
+
+
+def test_the_command_rereads_and_writes_only_the_recipes_it_names(
+    admin: Connection, legacy: Legacy, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--ecrit", "--recette", str(legacy.recipe)]
+
+    assert script.main(argv, {script.VARIABLE: DSN_ADMIN}) == 0
+
+    assert "Recettes lues : 1 ; changées : 1 ;" in capsys.readouterr().out
+    assert _line(admin, legacy.wrong)["food_state"] == "cuit"
+    assert _guards_enabled(admin)
+
+
+def test_a_named_recipe_missing_from_the_catalogue_fails_the_command(
+    admin: Connection, legacy: Legacy, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Une base autre que celle de l'ingestion n'a pas ses recettes : la relecture ne dit pas « fait ».
+    argv = ["--ecrit", "--recette", str(legacy.recipe), "--recette", str(uuid4())]
+
+    assert script.main(argv, {script.VARIABLE: DSN_ADMIN}) == 1
+
+    assert "absentes du catalogue : 1" in capsys.readouterr().out

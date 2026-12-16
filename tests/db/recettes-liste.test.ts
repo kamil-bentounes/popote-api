@@ -226,12 +226,34 @@ describe('la recherche', () => {
     const ae = await addRecipe({ title: `Tarte ex æquo ${word}` })
 
     const found = async (query: string) => new Set((await list(cook, { query })).map(row => row.id))
-    expect(await found(`oeuf ${word}`)).toEqual(new Set([ligature, twoLetters, ingredient]))
-    expect(await found(`Œuf ${word}`)).toEqual(new Set([ligature, twoLetters, ingredient]))
+    expect(await found(`boeuf ${word}`)).toEqual(new Set([ligature, twoLetters]))
+    expect(await found(`Bœuf ${word}`)).toEqual(new Set([ligature, twoLetters]))
+    expect(await found(`oeufs ${word}`)).toEqual(new Set([ingredient]))
+    expect(await found(`Œufs ${word}`)).toEqual(new Set([ingredient]))
     expect(await found(`aequo ${word}`)).toEqual(new Set([ae]))
     expect(await found(`Æquo ${word}`)).toEqual(new Set([ae]))
     expect((await list(cook, { query: `boeuf ${word}` }))[0].sort_key).toMatchObject({ relevance: 2 })
   })
+
+  it('un mot se cherche en début de mot : « oeuf » ne trouve pas « boeuf », « choco » trouve « chocolat »',
+    async () => {
+      const word = token()
+      const beef = await addRecipe({ title: `Boeuf bourguignon ${word}` })
+      const noodles = await addRecipe({ title: `Nouilles sautées aux œufs ${word}` })
+      const pancakes = await addRecipe({
+        title: `Crêpes ${word}`, ingredients: [{ text: '3 oeufs', food: food.egg }],
+      })
+      const mousse = await addRecipe({ title: `Mousse au chocolat ${word}` })
+
+      for (const query of ['oeufs', 'oeuf', 'Œuf', 'Oeufs']) {
+        const rows = await list(cook, { query: `${query} ${word}` })
+        expect(rows.map(row => row.id), query).toEqual([noodles, pancakes])
+        expect(rows.map(row => row.sort_key.relevance), query).toEqual([2, 1])
+      }
+      expect((await list(cook, { query: `choco ${word}` })).map(row => row.id)).toEqual([mousse])
+      expect((await list(cook, { query: `uf ${word}` })).map(row => row.id)).toEqual([])
+      expect((await list(cook, { query: `bourguignon ${word}` })).map(row => row.id)).toEqual([beef])
+    })
 
   it('suit chaque ingrédient ajouté, réécrit ou retiré ; ce qu’elle lit, un foyer ne l’écrit pas', async () => {
     const word = token()

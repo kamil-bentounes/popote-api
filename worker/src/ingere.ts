@@ -15,7 +15,7 @@ import { titrePropre } from './partage/texte.ts'
 import { analyser } from './ingredient.ts'
 import { rattacher } from './aliment.ts'
 import type { AlimentIndexe } from './aliment.ts'
-import { analyserEtape, dependances } from './etape.ts'
+import { analyserEtape, dependances, pliure } from './etape.ts'
 import type { EtapeAnalysee, Referentiel } from './etape.ts'
 import type { RecetteBrute } from './jsonld.ts'
 
@@ -273,11 +273,16 @@ const pliureSimple = (s: string) =>
  * Deux conditions, et elles sont volontairement sévères : on préfère garder une
  * recette hors du choix du mercredi plutôt que de la faire entrer dans une
  * session avec des durées inventées.
+ *
+ * Elles ne portent que sur les étapes lues (un verbe connu ou une durée écrite) :
+ * un geste inconnu, gardé pour qu'on le lise (`gesteInconnuGarde`), ne date rien,
+ * et ne fait pas sortir du choix une recette qui y entrait sans lui.
  */
 export const SEUIL_ETAPES_DATEES = 0.8
 export const MINIMUM_ETAPES = 2
 
-export function estPlanifiable(etapes: EtapePrete[]): { oui: boolean; motifs: string[] } {
+export function estPlanifiable(toutes: EtapePrete[]): { oui: boolean; motifs: string[] } {
+  const etapes = toutes.filter(e => e.verb !== null || e.duration_min !== null)
   const motifs: string[] = []
   if (etapes.length < MINIMUM_ETAPES) {
     motifs.push(`seulement ${etapes.length} étape(s) exploitable(s)`)
@@ -324,10 +329,27 @@ function enEtapePrete(
   }
 }
 
+const INTERTITRE = /:\s*$/
+
+/**
+ * Un geste que le référentiel ne connaît pas (« Mettre la farine dans une terrine
+ * et former un puits ») reste une étape aux mains, sans durée, à sa place dans la
+ * chaîne : l'API garde de même un tel geste (`reading.read_step`), et la fiche
+ * qui le perdait commençait par « Y déposer les oeufs ». Seuls un texte vide, un
+ * intertitre (« Pour la pâte : ») ou une phrase sans geste (« Bon appétit ! »)
+ * ne sont pas des étapes.
+ */
+function gesteInconnuGarde(e: EtapeAnalysee, ref: Referentiel): EtapeAnalysee {
+  const texte = e.brut.trim()
+  if (e.estAction || texte.length === 0 || INTERTITRE.test(texte)) return e
+  if (ref.nonActions.some(m => m.test(pliure(texte)))) return e
+  return { ...e, brut: texte, estAction: true, charge: 'actif' }
+}
+
 export function preparer(brute: RecetteBrute, ctx: Contexte): RecettePrete {
   const ingredients = preparerIngredients(brute, ctx)
 
-  const analysees = brute.etapes.map(t => analyserEtape(t, ctx.referentiel))
+  const analysees = brute.etapes.map(t => gesteInconnuGarde(analyserEtape(t, ctx.referentiel), ctx.referentiel))
   const liens = dependances(analysees)
 
   // On renumérote sur les seules étapes retenues : le graphe doit parler des
