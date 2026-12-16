@@ -252,6 +252,12 @@ class Virement(Sortie):
     announced_source: Literal["declared", "personal_auto", "personal_validation"] | None
     received: Montant
     received_on: date | None
+    reminded_today: bool = Field(
+        description=(
+            "Vrai si « Lui rappeler » est déjà parti aujourd'hui (jour de Paris) pour ce virement : un seul"
+            " rappel par jour, le suivant est refusé (`429 rappel_deja_envoye`). Faux pour une prévision."
+        )
+    )
 
 
 class Calendrier(Sortie):
