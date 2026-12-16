@@ -26,6 +26,7 @@ afterAll(async () => {
 })
 
 const AUJOURDHUI = '2027-03-10'
+const DEMAIN = '2027-03-11'
 const SOIR = '2027-03-10T19:30:00+01:00'
 const LASAGNES = 'Lasagnes aux légumes'
 const CHILI = 'Chili con carne'
@@ -111,6 +112,7 @@ type Resultat = {
   replay?: boolean
   entry?: { id: string; version: number; kind: string; day: string; meal: string; cancelled: boolean }
   restored_planned?: boolean
+  lost_meals?: { day: string; meal: string; person_id: string }[]
   today?: Morceau
 }
 
@@ -148,6 +150,23 @@ async function etatDe(portionId: string) {
 async function extrasDe(slotId: string) {
   const { rows } = await proprietaire.query(
     'select label, planifie from public.meal_extra where meal_slot_id = $1 order by label', [slotId])
+  return rows
+}
+
+/** Le dîner de demain du membre, prévu avec la part. */
+async function caseDeDemain(membre: Actor, portionId: string) {
+  const { data, error } = await db.from('meal_slot').insert({
+    household_id: membre.householdId, user_profile_id: membre.userId, day: DEMAIN, meal: 'diner', state: 'prevu',
+    portion_id: portionId,
+  }).select().single()
+  expect(error).toBeNull()
+  return data!.id as string
+}
+
+/** Les avis « on a pris ta part » laissés au membre (D21). */
+async function avisDe(membre: Actor) {
+  const { rows } = await proprietaire.query(
+    'select id from public.portion_taken_notice where owner_id = $1', [membre.userId])
   return rows
 }
 
@@ -193,6 +212,41 @@ describe('annuler « Mangé » : tout revient comme avant', () => {
     expect(await caseDe(soir)).toEqual({ state: 'prevu', portion_id: lasagnes, eaten_at: null })
     expect([await etatDe(lasagnes), await etatDe(chili)]).toEqual(['au_frais', 'au_frais'])
   })
+
+  it('un plat du stock qui avait pris la part du dîner de Léa demain : elle le reprend, son avis s’efface ; '
+    + 'rejouée, la même réponse', async () => {
+    const { sam, lea } = await foyer('annule-stock-prise')
+    const chili = await part(sam, CHILI)
+    const demain = await caseDeDemain(lea, chili)
+    const id = await note(sam, duStock())
+    expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: null })
+    expect(await avisDe(lea)).toHaveLength(1)
+
+    const r = await annule(sam, id)
+
+    expect(r).toMatchObject({ status: 'ok', lost_meals: [] })
+    expect(await etatDe(chili)).toBe('au_frais')
+    expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: chili })
+    expect(await avisDe(lea)).toEqual([])
+    expect(await annule(sam, id)).toEqual({ ...r, replay: true })
+  })
+
+  it('le dîner de Léa a pris un autre plat depuis : il est dans lost_meals, la part revient libre et l’avis reste',
+    async () => {
+      const { sam, lea } = await foyer('annule-stock-reprise')
+      const chili = await part(sam, CHILI)
+      const lasagnes = await part(sam)
+      const demain = await caseDeDemain(lea, chili)
+      const id = await note(sam, duStock())
+      await proprietaire.query('update public.meal_slot set portion_id = $2 where id = $1', [demain, lasagnes])
+
+      const r = await annule(sam, id)
+
+      expect(r).toMatchObject({ status: 'ok', lost_meals: [{ day: DEMAIN, meal: 'dinner', person_id: lea.userId }] })
+      expect(await etatDe(chili)).toBe('au_frais')
+      expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: lasagnes })
+      expect(await avisDe(lea)).toHaveLength(1)
+    })
 
   it('« autre chose » à la place du plat prévu : ses extras partent, le plat prévu revient', async () => {
     const { sam } = await foyer('annule-autre')
