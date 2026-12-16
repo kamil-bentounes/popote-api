@@ -2,9 +2,10 @@
 
 « Jeter », « Je les sors » et « Congeler » prennent des parts choisies d'un plat, chacune à la version que la
 fiche a donnée, tout ou rien : `public.jette_des_parts` (0283), `public.sort_des_parts` et
-`public.congele_des_parts` (0284). « Annuler » (`public.annule_un_geste`, 0283) rend à chaque part intacte son
-état d'avant, dans les 30 s à l'heure de la base. Chaque fonction prend ses verrous dans l'ordre de 0272 :
-deux téléphones du même foyer ne prennent jamais deux fois la même part et ne se bloquent jamais.
+`public.congele_des_parts` (0284). « Annuler » (`public.annule_un_geste`, 0283, 0952) rend à chaque part
+intacte son état d'avant et ses repas prévus encore libres, dans les 30 s à l'heure de la base. Chaque
+fonction prend ses verrous dans l'ordre de 0272 : deux téléphones du même foyer ne prennent jamais deux fois
+la même part et ne se bloquent jamais.
 
 « Et ta part de lasagnes ? » (`public.repond_a_une_part`, 0288, D20) dit plus tard le devenir d'une part
 prévue qu'on n'a pas mangée et qui attend sa réponse ; n'importe quel membre du foyer répond.
@@ -206,7 +207,8 @@ async def freeze_portions(
         "« Annuler » après « Jeter », « Je les sors » ou « Congeler », jusqu'à son `undo_until` (30 s "
         "à l'heure de la base) : chaque part que le geste a changée et que rien n'a touchée depuis "
         "retrouve son état et sa date d'avant (`restored`) ; les autres restent telles quelles "
-        "(`not_restored`). Les repas que le geste a vidés ne sont pas rattachés : la part revient libre. "
+        "(`not_restored`). Une part rendue reprend les repas prévus que le geste a vidés s'ils sont encore "
+        "libres ; ceux qui ont pris autre chose depuis sont les `lost_meals`, et la part revient libre. "
         "Rejouée : la même réponse. Au-delà de la fenêtre : `409 annulation_trop_tard`. Le geste d'un "
         "autre foyer : `404 reglement_introuvable`."
     ),
@@ -231,7 +233,8 @@ async def cancel_gesture(gesture_id: UUID, member: PersonneDuFoyer) -> GestureCa
     description=(
         f"{REPAIR_DESCRIPTION} `cooked_on` dans le futur : `422 cible_impossible` ; plus tard que celui "
         "d'une part choisie : `422 correction_non_prudente`, une correction ne repousse jamais la date à "
-        "manger. `for_person_id` hors du foyer : `422 donnees_invalides`."
+        "manger ; une date rapprochée vide les repas prévus de la part à partir de ce jour-là "
+        "(`released_meals`). `for_person_id` hors du foyer : `422 donnees_invalides`."
     ),
     response_model=CorrectionDone,
     responses={200: {"description": "Les parts sont corrigées."}, **REPAIR_RESPONSES},

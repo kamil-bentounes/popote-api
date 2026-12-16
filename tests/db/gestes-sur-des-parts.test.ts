@@ -2,7 +2,7 @@
  * Les gestes sur des parts choisies (plan Semaine et Frigo, W15 ; spec § 9 et § 10). « Jeter 2 parts » depuis la fiche
  * d'un plat : `public.jette_des_parts` jette les parts choisies, par identifiant et version, tout ou rien, et lâche les
  * repas prévus qui les portaient. « Annuler » : `public.annule_un_geste` rend à chaque part encore intacte son état et
- * ses dates d'avant pendant 30 s à l'heure de la base, sans la rattacher à ses repas.
+ * ses dates d'avant pendant 30 s à l'heure de la base, et ses repas prévus encore libres (0952).
  *
  * Les cas tournent dans une transaction annulée, en rôle `authenticated`, l'heure de la base posée (`popote.maintenant`) :
  * le dimanche 15 novembre 2026 à 17 h 30 (Paris) sauf mention. Les verrous, eux, se prouvent entre deux connexions, sur
@@ -173,6 +173,8 @@ describe('jeter des parts choisies', () => {
       expect(g.items).toEqual([a, b].sort((x, y) => x.id.localeCompare(y.id)).map(p => ({
         portion_id: p.id, before: expect.objectContaining(avant),
         version_after: (p.id === a.id ? ja : jb).version })))
+      // L'export de la personne donne `before` tel quel : les repas lâchés, ceux de Léa aussi, sont rangés à part.
+      expect(g.items.map((i: R) => Object.keys(i.before))).not.toContainEqual(expect.arrayContaining(['meals']))
     }))
 
   it('critère 43 : une part à jeter liée à un repas passé pas noté se jette, ce qui délie le repas (la réponse « Non »)',
@@ -333,13 +335,13 @@ describe('annuler un geste', () => {
   }
   const memesFaits = (p: R) => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on, instant(p.expires_at)]
 
-  it('critère 32 : dans les 6 s, chaque part retrouve son état et ses dates d’avant, « à jeter » comprise, sans son repas',
+  it('critère 32 : dans les 6 s, chaque part retrouve son état et ses dates d’avant, « à jeter » comprise, et son repas',
     () => dans(async () => {
       const { a, perimee, libre, avant, geste } = await unJete()
 
       const r = await annule(geste, { at: SIX_SECONDES_APRES })
 
-      expect(r).toMatchObject({ status: 'ok', not_restored: [] })
+      expect(r).toMatchObject({ status: 'ok', not_restored: [], lost_meals: [] })
       expect([...r.restored].sort()).toEqual([a.id, perimee.id].sort())
       expect(r.dish.dish.dish_id).toBe(a.dish_id)
       expect(idsDuPlat(r).sort()).toEqual([a.id, perimee.id, libre.id].sort())
@@ -347,7 +349,7 @@ describe('annuler un geste', () => {
       expect(apres.map(memesFaits)).toEqual(avant.map(memesFaits))
       expect(apres.map(p => p.discarded_at)).toEqual([null, null])
       expect(r.dish.portions.find((p: R) => p.portion_id === perimee.id).state).toBe('to_discard')
-      expect((await cases()).map(k => k.portion_id)).toEqual([null])
+      expect((await cases()).map(k => k.portion_id)).toEqual([a.id])
       expect(instant((await gestes())[0].undone_at)).toBe('2026-11-15T16:30:06.000Z')
     }))
 
@@ -380,9 +382,10 @@ describe('annuler un geste', () => {
 
     const r = await annule(geste, { at: SIX_SECONDES_APRES })
 
-    expect(r).toMatchObject({ status: 'ok', restored: [] })
+    expect(r).toMatchObject({ status: 'ok', restored: [], lost_meals: [] })
     expect([...r.not_restored].sort()).toEqual([a.id, perimee.id].sort())
     expect((await parts([a.id]))[0].state).toBe('jetee')
+    expect((await cases()).map(k => k.portion_id)).toEqual([null])
   }))
 
   it('rend reglement_introuvable pour un geste d’un autre foyer ou inconnu, sans rien changer', () => dans(async () => {
@@ -679,7 +682,7 @@ describe('congeler des parts choisies', () => {
     expect(await gestes()).toEqual([])
   }))
 
-  it('critère 50 : « Annuler » remet les parts au frigo, au frais, avec leur date, sans leur repas lâché', () =>
+  it('critère 50 : « Annuler » remet les parts au frigo, au frais, avec leur date, et leur repas lâché encore libre', () =>
     dans(async () => {
       const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15' })
       await prevue(a.id, '2026-11-16')
@@ -688,10 +691,10 @@ describe('congeler des parts choisies', () => {
 
       const r = await annule(geste, { at: SIX_SECONDES_APRES })
 
-      expect(r).toMatchObject({ status: 'ok', restored: [a.id] })
+      expect(r).toMatchObject({ status: 'ok', restored: [a.id], lost_meals: [] })
       expect((await parts([a.id])).map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
         .toEqual(avant.map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
-      expect((await cases()).map(k => k.portion_id)).toEqual([null])
+      expect((await cases()).map(k => k.portion_id)).toEqual([a.id])
     }))
 })
 
@@ -736,6 +739,27 @@ describe('corriger des parts choisies', () => {
         .toEqual({ status: 'correction_non_prudente' })
       expect(await fiches(ids)).toEqual(avant)
       expect((await corrige(samedi.dish_id, await choisies([dimanche.id]), { cooked_on: '2026-11-15' })).status).toBe('ok')
+    }))
+
+  it('§ 9 : une date rapprochée lâche les repas prévus le jour où la part est à jeter et après, et les rend', () =>
+    dans(async () => {
+      const a = await aLaRegle()
+      const b = await aLaRegle({ dish: a.dish_id })
+      const emballee = await unePart({ cooked_on: '2026-11-15', due_on: '2026-11-25', dish: a.dish_id })
+      await prevue(a.id, '2026-11-16', 'dejeuner')
+      await prevue(a.id, '2026-11-17', 'diner', lea)
+      await prevue(a.id, '2026-11-18', 'dejeuner', lea)
+      await prevue(b.id, '2026-11-18', 'diner')
+      await prevue(emballee.id, '2026-11-20')
+
+      const r = await corrige(a.dish_id, await choisies([a.id, emballee.id]), { cooked_on: '2026-11-13' })
+
+      expect(r).toMatchObject({ status: 'ok', released_meals: [
+        { day: '2026-11-17', meal: 'dinner', person_id: lea }, { day: '2026-11-18', meal: 'lunch', person_id: lea }] })
+      expect((await cases()).map(k => [k.day, k.meal, k.portion_id])).toEqual([
+        ['2026-11-16', 'dejeuner', a.id], ['2026-11-17', 'diner', null], ['2026-11-18', 'dejeuner', null],
+        ['2026-11-18', 'diner', b.id], ['2026-11-20', 'diner', emballee.id]])
+      expect((await corrige(a.dish_id, await choisies([a.id]), { for_person_id: lea })).released_meals).toEqual([])
     }))
 
   it('une part congelée, sortie ou à la date de l’emballage : le jour de cuisson change l’étiquette, pas sa date', () =>

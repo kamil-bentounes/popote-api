@@ -773,7 +773,7 @@ def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) ->
 
 def _geste_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert reponse.json() == {"dish": None, "restored": [], "not_restored": []}
+    assert reponse.json() == {"dish": None, "restored": [], "not_restored": [], "lost_meals": []}
 
 
 def _geste_introuvable(monde: Monde, reponse: httpx.Response) -> None:

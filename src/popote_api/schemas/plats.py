@@ -169,6 +169,9 @@ class TakeOutDone(GestureReleasingMeals):
 
 class CorrectionDone(Sortie):
     dish: DishDetail | None = Field(description=DISH_REREAD)
+    released_meals: list[ReleasedMeal] = Field(
+        description="Les repas prévus le jour où une part corrigée devient à jeter, ou après : vidés."
+    )
     week_patch: WeekPatch = Field(description="La semaine relue après la correction.")
 
 
@@ -181,10 +184,15 @@ class RemovalDone(Sortie):
 class GestureCancelled(Sortie):
     dish: DishDetail | None = Field(description=DISH_REREAD)
     restored: list[UUID] = Field(
-        description="Les parts revenues à leur état et à leur date d'avant, sans repas."
+        description="Les parts revenues à leur état et à leur date d'avant, et à leurs repas prévus "
+        "encore libres."
     )
     not_restored: list[UUID] = Field(
         description="Les parts changées depuis le geste, laissées telles quelles."
+    )
+    lost_meals: list[ReleasedMeal] = Field(
+        description="Les repas que le geste avait vidés et qui ont pris autre chose depuis : leur part "
+        "revient libre."
     )
 
 

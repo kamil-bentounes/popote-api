@@ -66,8 +66,11 @@ class Placement:
 
 @dataclass(frozen=True, slots=True)
 class NotFreezable:
+    """`known` : la recette ne se congèle pas ; sinon, on ne sait pas si elle se congèle."""
+
     recipe_id: UUID
     count: int
+    known: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,15 +189,23 @@ def warnings_for(
 ) -> tuple[NotFreezable, ...]:
     """Les recettes qui ne se congèlent pas dont quelqu'un garde au frigo plus que ses repas, comptées au
     frigo pour tous."""
-    freezable = {batch.recipe_id: batch.freezable is True for batch in batches}
-    kept = [placement for placement in placements if placement.fridge and not freezable[placement.recipe_id]]
+    freezable = {batch.recipe_id: batch.freezable for batch in batches}
+    kept = [
+        placement
+        for placement in placements
+        if placement.fridge and freezable[placement.recipe_id] is not True
+    ]
     warned: set[UUID] = set()
     for person in dict.fromkeys(placement.person_id for placement in kept):
         own = [placement for placement in kept if placement.person_id == person]
         if sum(placement.fridge for placement in own) > _meals(planned, person):
             warned.update(placement.recipe_id for placement in own)
     return tuple(
-        NotFreezable(recipe, sum(placement.fridge for placement in kept if placement.recipe_id == recipe))
+        NotFreezable(
+            recipe,
+            sum(placement.fridge for placement in kept if placement.recipe_id == recipe),
+            known=freezable[recipe] is False,
+        )
         for recipe in dict.fromkeys(placement.recipe_id for placement in kept)
         if recipe in warned
     )
@@ -274,15 +285,21 @@ def _per_unit(unit: str | None) -> Decimal:
     return GRAMS_PER_UNIT[unit] if unit is not None and unit in GRAMS_PER_UNIT else Decimal(1)
 
 
-def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:
-    """Ce que la session retire : ce qu'elle a pris, ou ce qu'il reste selon la personne.
+class OffTheCard(ValueError):
+    """Une correction porte sur un aliment que la personne n'a pas vu sur la carte."""
 
-    Une correction hors de la carte est refusée : la personne n'a pas vu cet aliment.
-    """
+
+class MoreThanThere(ValueError):
+    """« Il en reste » plus que le placard n'en avait : retirer ne peut pas en ajouter."""
+
+
+def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:
+    """Ce que la session retire : ce qu'elle a pris, ou ce qu'il reste selon la personne."""
     lines = {line.food_id: line for line in card.lines}
     if not corrections.keys() <= lines.keys():
-        msg = "Une correction porte sur un aliment absent de la carte du placard."
-        raise ValueError(msg)
+        raise OffTheCard
+    if any(remaining > lines[food].before for food, remaining in corrections.items()):
+        raise MoreThanThere
     result: list[Consume | SetTo] = []
     for food, line in lines.items():
         if food in corrections:

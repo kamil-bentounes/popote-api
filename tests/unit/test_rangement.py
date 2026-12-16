@@ -9,8 +9,10 @@ import pytest
 from popote_api.domain.rangement import (
     Batch,
     Consume,
+    MoreThanThere,
     Need,
     NotFreezable,
+    OffTheCard,
     PantryCard,
     PantryLine,
     Placement,
@@ -129,7 +131,9 @@ class TestTheProposal:
             Placement(CHILI, SAM, fridge=0, freezer=2),
             Placement(GRATIN, LEA, fridge=1, freezer=0),
         )
-        assert warnings_for(batches, proposal, planned) == (NotFreezable(GRATIN, count=3),)
+        assert warnings_for(batches, proposal, planned) == (
+            NotFreezable(GRATIN, count=3, known=freezable is False),
+        )
 
     def test_a_recipe_that_does_not_freeze_but_is_eaten_in_time_needs_no_warning(self) -> None:
         batches = [Batch(GRATIN, SAM, 2, False), Batch(CHILI, SAM, 2, True)]
@@ -153,7 +157,7 @@ class TestTheWarningsOfTheChosenPlaces:
         batches = [Batch(GRATIN, SAM, 4, False), Batch(CHILI, SAM, 2, True)]
         placements = (Placement(GRATIN, SAM, fridge=3, freezer=1), Placement(CHILI, SAM, fridge=0, freezer=2))
 
-        assert warnings_for(batches, placements, planned={}) == (NotFreezable(GRATIN, count=3),)
+        assert warnings_for(batches, placements, planned={}) == (NotFreezable(GRATIN, count=3, known=True),)
 
     def test_no_more_in_the_fridge_than_the_meals_needs_no_warning(self) -> None:
         batches = [Batch(GRATIN, SAM, 4, None)]
@@ -342,8 +346,16 @@ class TestTheDebits:
         ]
 
     def test_a_correction_for_a_food_off_the_card_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="carte"):
+        with pytest.raises(OffTheCard):
             debits(self.CARD, {SALT: Decimal(1)})
+
+    def test_more_left_than_there_was_is_refused(self) -> None:
+        # « Il en reste 6 » de 5 oignons : la carte ne retire rien, elle n'ajoute pas au placard.
+        with pytest.raises(MoreThanThere):
+            debits(self.CARD, {ONION: Decimal(6)})
+
+    def test_all_that_there_was_can_be_left(self) -> None:
+        assert debits(self.CARD, {ONION: Decimal(5)}) == [SetTo(ONION, "count", Decimal(5))]
 
     def test_a_debit_is_written_for_the_base(self) -> None:
         assert Consume(ONION, "count", Decimal(3)).as_json() == {
