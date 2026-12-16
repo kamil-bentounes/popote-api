@@ -547,6 +547,23 @@ async def test_a_recipe_not_cooked_never_again_or_from_another_household_is_not_
     assert await _recent(application, member) == []
 
 
+async def test_a_catalogue_recipe_the_household_replaced_gives_way_to_its_copy(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    catalogue = kitchen.recipe(_token())
+    kitchen.cooked(member.household, catalogue, "2026-11-05T12:00:00+01:00")
+    copy = kitchen.recipe("Ma version", household=member.household)
+    kitchen.added_at(copy, "2026-11-01T10:00:00+01:00")
+    fabrique.admin.execute(
+        "insert into public.household_recipe_override (household_id, catalogue_recipe_id, recipe_id)"
+        " values (%s, %s, %s)",
+        (member.household, catalogue, copy),
+    )
+
+    assert await _recent(application, member) == [str(copy)]
+
+
 async def test_a_recent_recipe_says_what_its_tile_in_the_list_says(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
