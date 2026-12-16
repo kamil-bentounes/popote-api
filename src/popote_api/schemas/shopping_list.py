@@ -189,8 +189,9 @@ class NewItem(Entree):
         "quantité, il n'ajoute rien de plus ; avec un autre contenu, `409 identifiant_deja_utilise`."
     )
     name: Annotated[str, AfterValidator(_list_name)] = Field(
-        description="Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères, sans "
-        "caractère de contrôle, marque de sens d'écriture ni caractère invisible."
+        description="Le nom dit, gardé tel quel une fois ses espaces resserrés, avec une majuscule s'il n'en "
+        "porte aucune : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni "
+        "caractère invisible."
     )
     quantity: TakenQuantity | None = Field(
         default=None, description="Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."

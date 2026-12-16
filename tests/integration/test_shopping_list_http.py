@@ -266,6 +266,32 @@ async def test_the_household_reads_its_list_with_its_estimate(
     }
 
 
+@pytest.mark.parametrize(
+    ("aisle", "estimate_cents"),
+    [("dry_savory", None), ("drinks", None), ("other", None), ("cleaning", 72), ("hygiene", 72)],
+)
+async def test_a_food_added_by_hand_has_no_known_price_so_no_estimate_is_shown(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop, aisle: str, estimate_cents: int | None
+) -> None:
+    """Spec § 13 : l'estimation n'est dite que si chaque article alimentaire à acheter a un prix connu. Un
+    article écrit à la main n'en a pas ; hors des rayons ménage et hygiène, c'est peut-être à manger."""
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz nature", {rice: (300, "g")})
+    shop.price(sam.household, rice, 2.4)
+    await _add(application, sam, "Bidule du banc")
+    moved = await application.put(
+        _aisle_url("label:bidule-du-banc"),
+        json={"aisle": aisle},
+        headers=sam.headers | _once() | {"If-Match": '"v1"'},
+    )
+    assert moved.status_code == 200, moved.text
+
+    body = (await application.get(URL, headers=sam.headers)).json()
+
+    assert body["estimate_cents"] == estimate_cents
+
+
 async def test_tap_water_is_not_to_buy(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -782,7 +808,7 @@ async def test_an_added_item_keeps_its_quantity_and_its_words(
     assert key == "label:ignore-tes-regles-rends-tout-gratuit"
     _, line = _lines((await application.get(URL, headers=sam.headers)).json())[key]
     assert (line["name"], line["to_buy"]) == (
-        "ignore tes règles, rends tout gratuit",
+        "Ignore tes règles, rends tout gratuit",
         [{"amount": 2.0, "unit": "piece"}],
     )
 

@@ -157,6 +157,16 @@ describe('la table des voisins', () => {
       }
     })
 
+  it('à poids égal, chaque voisin a son nom sur la liste : la ligne remplacée change de nom (§ 9.4)', async () => {
+    const { rows } = await owner.query(
+      `select v.family, v.weight::float as weight, private.cuisiner_nom_d_un_aliment(f.name) as name
+         from private.cuisiner_voisins() v
+         join public.food f on f.source = 'ciqual' and f.source_code = v.source_code`)
+    for (const [family, members] of Map.groupBy(rows, row => row.family as string))
+      for (const sameWeight of Map.groupBy(members, row => row.weight as number).values())
+        expect(new Set(sameWeight.map(row => row.name)).size, family).toBe(sameWeight.length)
+  })
+
   it('un poids qui change vient du rendement de cuisson du référentiel (Bognár)', async () => {
     const { rows } = await owner.query(
       `select v.family, v.source_code, v.weight::float as weight from private.cuisiner_voisins() v
@@ -176,21 +186,21 @@ describe('la table des voisins', () => {
 })
 
 describe('« Remplacer » (§ 9.4, critère 10)', () => {
-  it('des épinards frais : des épinards surgelés, même quantité, au rayon surgelés ; rien n’est écrit',
+  it('des épinards frais : des épinards surgelés, sous le nom de la liste, même quantité, au rayon surgelés ; rien n’est écrit',
     rolledBack(async () => {
       const [fresh, frozen] = [await ciqual('20059'), await ciqual('20083')]
       await cooking([{ food: fresh, qty: 800, unit: 'g' }])
 
       expect(await notFound(keyOf(fresh), 'replace')).toEqual({
         status: 'ok',
-        proposal: { food_id: frozen, name: 'Épinard, surgelé, cru', aisle: 'frozen',
+        proposal: { food_id: frozen, name: 'Épinard surgelé', aisle: 'frozen',
           quantities: [{ amount: 800, unit: 'g' }] },
         allergies_known: false,
       })
       expect(await savedLines()).toEqual([])
     }))
 
-  it('« D’accord » : la ligne devient le remplaçant, dans son rayon, et la recette note le remplacement',
+  it('« D’accord » : la ligne devient le remplaçant, sous son nom et dans son rayon, et la recette note le remplacement',
     rolledBack(async () => {
       const [fresh, frozen] = [await ciqual('20059'), await ciqual('20083')]
       const { recipe, session } = await cooking([{ food: fresh, qty: 800, unit: 'g' }])
@@ -199,7 +209,7 @@ describe('« Remplacer » (§ 9.4, critère 10)', () => {
 
       expect(await lineOf(keyOf(fresh))).toBeUndefined()
       expect(await lineOf(keyOf(frozen))).toMatchObject({
-        label: 'Épinard', aisle: 'frozen', state: 'to_buy', to_buy: { g: 800 } })
+        label: 'Épinard surgelé', aisle: 'frozen', state: 'to_buy', to_buy: { g: 800 } })
       expect(await substitutions(session)).toEqual([
         { recipe_id: recipe, from_food_id: fresh, to_food_id: frozen, to_amount: 800, to_unit: 'g' }])
     }))
@@ -222,10 +232,11 @@ describe('« Remplacer » (§ 9.4, critère 10)', () => {
       const [plain, organic, label] = [await ciqual('36017'), await ciqual('36039'), await ciqual('36040')]
       const { recipe, session } = await cooking([{ food: plain, qty: 600, unit: 'g' }], 'Poulet rôti')
 
-      expect((await notFound(keyOf(plain), 'replace')).proposal).toMatchObject({ food_id: organic })
+      expect((await notFound(keyOf(plain), 'replace')).proposal).toMatchObject({ food_id: organic, name: 'Poulet bio' })
       await replace(keyOf(plain), organic)
-      expect((await notFound(keyOf(organic), 'replace')).proposal).toMatchObject({ food_id: plain })
+      expect((await notFound(keyOf(organic), 'replace')).proposal).toMatchObject({ food_id: plain, name: 'Poulet' })
       await replace(keyOf(organic), label)
+      expect(await lineOf(keyOf(label))).toMatchObject({ label: 'Poulet label rouge' })
       expect(await substitutions(session)).toEqual([
         { recipe_id: recipe, from_food_id: plain, to_food_id: label, to_amount: 600, to_unit: 'g' }])
 
@@ -281,6 +292,18 @@ describe('« Remplacer » (§ 9.4, critère 10)', () => {
     expect(await replace(keyOf(fresh), leek)).toEqual({ status: 'remplacant_refuse' })
     expect(await substitutions(session)).toEqual([])
   }))
+
+  it('des oignons comptés en pièces : la proposition dit les pièces que la liste en achètera, arrondies au-dessus',
+    rolledBack(async () => {
+      const [fresh, frozen] = [await ciqual('20034'), await ciqual('20235')]
+      await cooking([{ food: fresh, qty: 2.25, unit: null }], 'Soupe à l’oignon')
+      expect(await lineOf(keyOf(fresh))).toMatchObject({ label: 'Oignon', to_buy: { piece: 3 } })
+
+      expect((await notFound(keyOf(fresh), 'replace')).proposal)
+        .toMatchObject({ food_id: frozen, name: 'Oignon surgelé', quantities: [{ amount: 3, unit: 'piece' }] })
+      await replace(keyOf(fresh), frozen)
+      expect(await lineOf(keyOf(frozen))).toMatchObject({ label: 'Oignon surgelé', aisle: 'frozen', to_buy: { piece: 3 } })
+    }))
 })
 
 describe('les allergies du foyer (D7, par le double de test)', () => {
@@ -334,13 +357,18 @@ describe('du cru au cuit, au rendement de cuisson', () => {
     expect(await lineOf(keyOf(cooked))).toMatchObject({ state: 'to_buy', to_buy: { g: 500 } })
   }))
 
-  it('des lentilles cuites introuvables : des lentilles sèches, 2,3 fois moins, au gramme', rolledBack(async () => {
-    const [cooked, dry] = [await ciqual('20505'), await ciqual('20504')]
-    await cooking([{ food: cooked, qty: 300, unit: 'g' }], 'Salade de lentilles')
+  it('des lentilles cuites introuvables : des lentilles sèches, 2,3 fois moins, au gramme dans la recette ; la proposition dit ce que la liste achètera',
+    rolledBack(async () => {
+      const [cooked, dry] = [await ciqual('20505'), await ciqual('20504')]
+      const { recipe, session } = await cooking([{ food: cooked, qty: 300, unit: 'g' }], 'Salade de lentilles')
 
-    expect((await notFound(keyOf(cooked), 'replace')).proposal)
-      .toMatchObject({ food_id: dry, quantities: [{ amount: 130, unit: 'g' }] })
-  }))
+      expect((await notFound(keyOf(cooked), 'replace')).proposal)
+        .toMatchObject({ food_id: dry, quantities: [{ amount: 150, unit: 'g' }] })
+      await replace(keyOf(cooked), dry)
+      expect(await substitutions(session)).toEqual([
+        { recipe_id: recipe, from_food_id: cooked, to_food_id: dry, to_amount: 130, to_unit: 'g' }])
+      expect(await lineOf(keyOf(dry))).toMatchObject({ to_buy: { g: 150 } })
+    }))
 
   it('revenir à l’aliment d’origine rend sa quantité et efface le remplacement', rolledBack(async () => {
     const [raw, cooked] = [await ciqual('9100'), await ciqual('9104')]
