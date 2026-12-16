@@ -261,6 +261,30 @@ async def test_search_ignores_accents_and_ranks_by_the_words_found_in_the_title(
     assert page["next_cursor"] is None
 
 
+async def test_a_word_searched_in_the_plural_finds_it_written_in_the_singular(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """« oeufs » trouve « 1 oeuf, battu » comme « marron » trouve « marrons » (verif-monde-recettes, 16/12) ;
+    le singulier se cherche en fin de mot : « pois » ne trouve pas « poivre »."""
+    member, token = _member(fabrique), _token()
+    shortbread = kitchen.recipe(f"Sablé {token}")
+    kitchen.ingredient(shortbread, 0, "1 oeuf, battu")
+    stew = kitchen.recipe(f"Potée {token}")
+    kitchen.ingredient(stew, 0, "1 chou")
+    peppered = kitchen.recipe(f"Soupe {token}")
+    kitchen.ingredient(peppered, 0, "1 pincée de poivre")
+
+    eggs = await _page(application, member, q=f"Œufs {token}")
+    cabbage = await _page(application, member, q=f"choux {token}")
+    peas = await _page(application, member, q=f"pois {token}")
+    in_title = await _page(application, member, q=f"sables {token}")
+
+    assert _ids(eggs) == [str(shortbread)]
+    assert _ids(cabbage) == [str(stew)]
+    assert _ids(peas) == []
+    assert _ids(in_title) == [str(shortbread)]
+
+
 async def test_a_shared_recipe_without_servings_leaves_the_list_but_its_sheet_still_opens(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
@@ -814,6 +838,24 @@ async def test_never_replaces_like_and_is_undone_from_the_sheet(
         {"kind": None, "version": 0},
         '"v0"',
     )
+
+
+async def test_a_catalogue_recipe_put_aside_is_found_again_under_mine_only(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """« Plus jamais » promet qu'elle reste sous « Mes recettes », pour y revenir (spec Cuisiner § 7.2)."""
+    member, token = _member(fabrique), _token()
+    recipe = kitchen.recipe(f"Gratin {token}")
+    tart = kitchen.recipe(f"Tarte {token}")
+    await _prefer(application, member, recipe, "never", '"v0"')
+
+    listed = await _page(application, member, q=token)
+    mine = await _page(application, member, filters=["mine"])
+    searched = await _page(application, member, q=token, filters=["mine"])
+
+    assert _ids(listed) == [str(tart)]
+    assert _ids(mine) == [str(recipe)]
+    assert _ids(searched) == [str(recipe)]
 
 
 async def test_a_stale_preference_is_refused_with_the_current_one_but_a_replay_succeeds(
