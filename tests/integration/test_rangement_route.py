@@ -726,6 +726,20 @@ class TestRefusals:
 
         assert (response.status_code, response.json()["code"]) == (422, "correction_hors_carte")
 
+    async def test_more_left_than_there_was_is_refused(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+        corrections = [{"food_id": str(table.rice), "remaining": 1200}]
+
+        body = await as_proposed(application, sam, session, pantry_corrections=corrections)
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (422, "correction_au_dela_du_placard")
+        assert (portions_of(table, session), held(table, table.rice)) == ([], 1000)
+
     async def test_a_dish_too_heavy_for_its_containers_is_refused(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:
