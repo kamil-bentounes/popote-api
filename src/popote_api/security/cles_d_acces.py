@@ -62,7 +62,9 @@ class CleSupprimee:
 
 
 LISTE_DES_CLES = (
-    "select id, name, created_at, last_used_at, device_type, backed_up, transports from public.mes_cles()"
+    "select k.id, k.name, k.created_at, k.last_used_at, k.device_type, k.backed_up, k.transports,"
+    " k.id is not distinct from s.cle as opened_this_session"
+    " from public.mes_cles() k cross join (select public.cle_de_ma_session(%s) as cle) s"
 )
 RENOMME = "select public.renomme_ma_cle(%s, %s) as trouvee"
 SUPPRIME = "select etat, sessions_fermees, courante_fermee from public.supprime_ma_cle(%s, %s, %s)"
@@ -175,9 +177,10 @@ async def enregistre_la_cle(
     return Refus(ligne["etat"])
 
 
-async def liste_les_cles(curseur: Curseur) -> list[dict[str, Any]]:
-    """Les clés de la personne du contexte, dix au plus, de la plus ancienne à la plus récente."""
-    await curseur.execute(LISTE_DES_CLES)
+async def liste_les_cles(curseur: Curseur, *, empreinte_de_session: bytes) -> list[dict[str, Any]]:
+    """Les clés de la personne du contexte, dix au plus, de la plus ancienne à la plus récente ; chacune dit
+    si elle a ouvert la session de ce cookie."""
+    await curseur.execute(LISTE_DES_CLES, (empreinte_de_session,))
     return list(await curseur.fetchall())
 
 

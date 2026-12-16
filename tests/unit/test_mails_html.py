@@ -369,7 +369,7 @@ def test_le_lien_en_clair_vient_en_petit_apres_une_phrase_qui_dit_quoi_en_faire(
     paragraphe = re.search(r'</a></td></tr></table><p style="([^"]*)"[^>]*>([^<]*)<br>([^<]*)</p>', html)
     assert paragraphe is not None
     style, phrase, en_clair = paragraphe.groups()
-    assert (phrase, en_clair) == ("Le bouton ne marche pas ? Copie ce lien :", lien)
+    assert (phrase, en_clair) == ("Le bouton ne marche pas\u202f? Copie ce lien\u00a0:", lien)
     taille = re.search(r"font:\d+ (\d+)px", style)
     assert taille is not None and int(taille.group(1)) <= 12
 
@@ -406,7 +406,7 @@ def test_les_mails_composes_disent_la_meme_chose_en_texte_et_en_html() -> None:
     )
     texte = gabarit.rend_le_texte(contenu)
     assert texte == (
-        "Popote\n\nTitre\n\nun\ndeux\n\ntrois\n\n123456\n\nOuvrir :\nhttps://essai.notre-popote.fr/compte"
+        "Popote\n\nTitre\n\nun\ndeux\n\ntrois\n\n123456\n\nOuvrir\u00a0:\nhttps://essai.notre-popote.fr/compte"
         "\n\nNote finale\n"
     )
     lus = lit(gabarit.rend_le_html(contenu, ORIGINE)).textes
@@ -547,6 +547,38 @@ async def test_sans_fournisseur_les_quatre_nouveaux_envois_echouent_proprement()
         await absent.envoie_le_depart_de_l_autre(MessageDepartDeLAutre(ADRESSE, "Léa"))
     with pytest.raises(MailIndisponible):
         await absent.envoie_le_rappel_d_effacement(MessageRappelDEffacement(ADRESSE, EFFACEMENT))
+
+
+# Une espace ordinaire avant ? ! : ; » ou après « (ou autour du « h » d'une heure) : le texte coupé à 72
+# caractères, ou le client de messagerie, peut laisser la ponctuation seule en tête (ou en fin) de ligne.
+ESPACE_SECABLE_DE_PONCTUATION = re.compile(r"« | [»?!:;]|\d h\b|\bh \d")
+
+
+@pytest.mark.parametrize("nom", NOMS)
+def test_ni_la_ponctuation_ni_l_heure_ne_se_coupent_au_milieu(nom: str) -> None:
+    enveloppe = RENDUS[nom](ORIGINE)
+    assert enveloppe.html is not None
+    sans_style = re.sub(r"<style>.*?</style>", "", enveloppe.html, flags=re.DOTALL)
+    for texte in (enveloppe.texte, *lit(sans_style).textes):
+        assert ESPACE_SECABLE_DE_PONCTUATION.search(texte) is None, texte
+
+
+@pytest.mark.parametrize(
+    "paragraphe",
+    [
+        # Coupées avec des espaces ordinaires, ces phrases laissent « » » puis « « » seuls sur une ligne.
+        "Si ce n’est pas toi, ferme vite toutes tes sessions dans « Mes appareils » puis change de clé.",
+        "Si ce n’est pas toi, ouvre vite Popote, puis ferme tes sessions dans « Mes appareils » tout de "
+        "suite.",
+    ],
+    ids=["guillemet_fermant", "guillemet_ouvrant"],
+)
+def test_le_texte_coupe_ne_laisse_aucun_guillemet_seul_au_bord_d_une_ligne(paragraphe: str) -> None:
+    lignes = gabarit.enroule(paragraphe).split("\n")
+
+    assert len(lignes) == 2
+    for ligne in lignes:
+        assert not ligne.startswith("»") and not ligne.endswith("«"), lignes
 
 
 # --- Instantanés : un rendu par mail, régénérés à la demande seulement ---

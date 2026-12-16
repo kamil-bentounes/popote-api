@@ -40,7 +40,13 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.api.household_learning import CHOOSE_FOOD, LEARN_CONTAINER, LEARN_UNIT_WEIGHT
-from popote_api.api.recipe_readings import recognition_references, step_reader, stored_ingredient, stored_step
+from popote_api.api.recipe_readings import (
+    measured,
+    recognition_references,
+    step_reader,
+    stored_ingredient,
+    stored_step,
+)
 from popote_api.conditionnel import (
     EN_TETES_CONDITIONNELS,
     REPONSE_304,
@@ -278,6 +284,7 @@ def assess_content(content: DraftContent, references: References) -> Assessment:
                 food=None if line.food_id is None else references.foods.get(line.food_id),
                 confidence=Decimal(str(line.confidence)),
                 counted=line.counted,
+                grams_reference=None if line.grams_reference is None else Decimal(str(line.grams_reference)),
             )
             for line in content.ingredients
         ],
@@ -443,17 +450,19 @@ def apply_edit(read: DraftContent, edit: DraftEdit) -> DraftContent:
 
 async def _recognized(cursor: Curseur, read: DraftContent, content: DraftContent) -> DraftContent:
     """Une ligne neuve ou réécrite, sans aliment choisi, se lit comme une ligne d'un texte : l'aliment reconnu
-    et son doute, le nom que le foyer apprend, et la quantité écrite si les champs n'en disent rien."""
+    et son doute, le nom que le foyer apprend, et la quantité écrite si les champs n'en disent rien. Une ligne
+    à l'aliment choisi garde aussi la quantité que son texte écrit : « Changer l'aliment » ne la fait pas
+    redemander."""
     before = {line.id: line.text for line in read.ingredients}
     written = [
         line for line in content.ingredients if line.food_id is None and before.get(line.id) != line.text
     ]
-    if not written:
-        return content
-    names = [name for line in written if (name := read_line(line.text).name)]
-    foods, learned = await recognition_references(cursor, names)
-    recognized = {line.id: _by_hand(line, read_ingredient(line.text, foods, learned)) for line in written}
-    lines = [recognized.get(line.id, line) for line in content.ingredients]
+    recognized: dict[UUID, StoredIngredient] = {}
+    if written:
+        names = [name for line in written if (name := read_line(line.text).name)]
+        foods, learned = await recognition_references(cursor, names)
+        recognized = {line.id: _by_hand(line, read_ingredient(line.text, foods, learned)) for line in written}
+    lines = [recognized.get(line.id) or _written_quantity(line) for line in content.ingredients]
     return content.model_copy(update={"ingredients": lines})
 
 
@@ -514,6 +523,14 @@ _READ_FIELDS: Final = ("nature", "minutes", "appliance_type", "temperature_c")
 _CHECKED_FIELDS: Final = frozenset({"minutes", "appliance_type", "temperature_c"})
 
 
+def _written_quantity(line: StoredIngredient) -> StoredIngredient:
+    if line.quantity is not None or line.unit is not None:
+        return line
+    parsed = read_line(line.text)
+    quantity, unit = measured(parsed.quantity, parsed.unit)
+    return line if quantity is None else line.model_copy(update={"quantity": quantity, "unit": unit})
+
+
 async def _learn_chosen_foods(cursor: Curseur, read: DraftContent, edit: DraftEdit) -> None:
     """« Changer l'aliment » est un choix, comme la réponse à « lequel de ces aliments ? » : le foyer apprend
     le mot de la ligne, pour ne plus le lui demander (spec § 4.4). Un aliment que le référentiel n'a pas ne
@@ -567,6 +584,7 @@ def _edited_ingredient(read: StoredIngredient | None, edit: IngredientEdit) -> S
         confidence=read.confidence if read is not None and same_food else 1.0,
         candidates=read.candidates if read is not None and same_food else [],
         counted=edit.counted,
+        grams_reference=read.grams_reference if read is not None and _weighs_the_same(read, edit) else None,
     )
 
 
@@ -627,8 +645,23 @@ def apply_answer(content: DraftContent, question: Question, answer: Answer) -> D
 
 
 def _changed_line(content: DraftContent, line_id: UUID | None, **changes: object) -> DraftContent:
-    lines = [line.model_copy(update=changes) if line.id == line_id else line for line in content.ingredients]
+    lines = [
+        _changed_ingredient(line, changes) if line.id == line_id else line for line in content.ingredients
+    ]
     return content.model_copy(update={"ingredients": lines})
+
+
+def _changed_ingredient(line: StoredIngredient, changes: Mapping[str, object]) -> StoredIngredient:
+    changed = line.model_copy(update=changes)
+    if _weighs_the_same(line, changed):
+        return changed
+    return changed.model_copy(update={"grams_reference": None})
+
+
+def _weighs_the_same(read: StoredIngredient, line: StoredIngredient | IngredientEdit) -> bool:
+    """Les grammes que la recette corrigée donnait à une ligne valent tant qu'elle dit la même quantité du
+    même aliment."""
+    return (read.quantity, read.unit, read.food_id) == (line.quantity, line.unit, line.food_id)
 
 
 def _changed_step(content: DraftContent, step_id: UUID | None, **changes: object) -> DraftContent:
@@ -853,11 +886,11 @@ async def get_recipe_draft(request: Request, member: PersonneDuFoyer, draft_id: 
         'modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: "v<version>"`, corrige le '
         "brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou "
         "échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une "
-        "ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Un `food_id` "
-        "changé est un choix : le foyer apprend l'aliment du mot de la ligne, comme par une réponse. Une "
-        "étape neuve ou réécrite se lit comme une étape lue : ce que son texte dit (durée, nature, appareil, "
-        "température) remplit ce qui est laissé vide ou tel que lu. Rend la nouvelle version ; le brouillon "
-        "se relit par `GET`."
+        "ligne lue. Une ligne sans `quantity` ni `unit`, `food_id` donné ou non, prend la quantité que son "
+        "texte écrit. Un `food_id` changé est un choix : le foyer apprend l'aliment du mot de la ligne, "
+        "comme par une réponse. Une étape neuve ou réécrite se lit comme une étape lue : ce que son texte "
+        "dit (durée, nature, appareil, température) remplit ce qui est laissé vide ou tel que lu. Rend la "
+        "nouvelle version ; le brouillon se relit par `GET`."
     ),
     response_model=DraftVersion,
     dependencies=[EN_TETES_CONDITIONNELS],
