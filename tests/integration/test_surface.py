@@ -961,6 +961,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_pese(uuid, uuid, integer)": {"authenticated"},
     "public.cuisiner_place_les_barquettes(uuid, integer, jsonb)": {"authenticated"},
     "private.cuisiner_oublie_les_places()": set(),
+    "private.cuisiner_note_qui_change_le_dressage()": set(),
     "public.cuisiner_range_la_session(uuid, uuid, uuid, integer, date, jsonb, jsonb)": {"popote_api"},
     "private.cuisiner_debite_le_placard(uuid, uuid, jsonb)": set(),
     "private.cuisiner_par_mesure(text, text)": set(),
