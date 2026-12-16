@@ -3,14 +3,19 @@ name: Contrôles
 # sur une demande prête et sur main (docs/ci.md). Un job sauté par `if:` compte comme réussi pour la protection de
 # branche : sur un brouillon, les jobs sautés portent donc un autre nom, et les contrôles requis (`base`, `contrat`…)
 # restent absents tant que la CI complète n'a pas tourné sur le dernier commit, ce qui bloque la fusion.
+# Une demande ordinaire ne joue que les tests liés à ses changements ; main, la nuit, un train et une demande qui
+# change ce que lisent tous les tests jouent tout (scripts/choisit_les_tests.py, docs/ci.md).
 on:
   push:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "23 1 * * *" # 02:23 ou 03:23 à Paris
 permissions: {}
 concurrency:
-  group: ci-${{ github.ref }}
+  # La nuit a son groupe : dans celui de main, elle remplacerait un envoi en attente, qui ne serait jamais vérifié.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   # Annuler un run dépassé seulement sur une demande de fusion : chaque envoi sur main est vérifié.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
@@ -23,7 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # L'historique de main relie les tests aux fichiers changés.
+          fetch-depth: 0
           persist-credentials: false
+      - name: Choisir les tests unitaires
+        id: choix
+        env:
+          # Passé par l'environnement, jamais interpolé dans le script.
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/choisit_les_tests.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" --suite unit \
+            --list "$RUNNER_TEMP/tests" | tee -a "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # Même version que `required-version` du pyproject et que l'image.
@@ -36,9 +52,19 @@ jobs:
       # Les tests `oasdiff` tournent dans le job `contrat`, qui installe le binaire figé.
       # `worksteal` : les deux tests schemathesis durent chacun près d'une minute et demie, les autres quelques
       # millisecondes ; un processus libre reprend le travail d'un autre.
-      - run: uv run pytest -m "not integration and not oasdiff and not perf and not serie" -q -n auto --dist worksteal
+      - name: Tests unitaires
+        if: ${{ steps.choix.outputs.joue == 'true' }}
+        env:
+          SUITE: ${{ steps.choix.outputs.suite }}
+        run: >-
+          scripts/joue_pytest.sh "$RUNNER_TEMP/tests"
+          -m "not integration and not oasdiff and not perf and not serie" -q -n auto --dist worksteal
       # Une mesure de durée, seule : en parallèle, les processus voisins gonflent même le temps de calcul.
-      - run: uv run pytest -m "serie and not integration and not oasdiff and not perf" -q
+      - name: Tests unitaires en série
+        if: ${{ steps.choix.outputs.joue == 'true' }}
+        env:
+          SUITE: ${{ steps.choix.outputs.suite }}
+        run: scripts/joue_pytest.sh "$RUNNER_TEMP/tests" -m "serie and not integration and not oasdiff and not perf" -q
       # On audite le verrou (`uv.lock`), pas l'environnement : le projet lui-même, installé en
       # mode éditable, n'existe pas sur PyPI et ferait échouer `--strict`.
       # Les quatre failles d'`orjson` 3.13.0, sans version corrigée : langgraph l'importe, rien ne l'appelle
@@ -144,7 +170,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [vitest, pytest 1, pytest 2]
+        include:
+          - { part: vitest, suite: vitest, half: 1 }
+          - { part: pytest 1, suite: integration, half: 1 }
+          - { part: pytest 2, suite: integration, half: 2 }
     timeout-minutes: 30
     env:
       # public.ecr.aws limite les tirages anonymes depuis les runners partagés (toomanyrequests).
@@ -154,39 +183,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Toute l'histoire pour vitest : le manuel d'aide vérifie les commits qu'il cite (verifie_sur).
-          fetch-depth: ${{ matrix.part != 'vitest' && 1 || 0 }}
+          # L'historique de main relie les tests aux fichiers changés ; le manuel d'aide vérifie aussi les commits
+          # qu'il cite (verifie_sur).
+          fetch-depth: 0
           persist-credentials: false
-      # Sur une demande de fusion qui ne change que du Python, la part vitest s'arrête ici, réussie ; sur main et sur une
-      # demande de train, elle joue toujours (scripts/joue_vitest.py). Une étape plutôt qu'un job de sélection : les
-      # parts qui en dépendraient n'entreraient dans la file qu'à sa fin, et attendraient deux fois leur place.
+      # Une demande ordinaire joue dans sa première part les tests liés à ses changements ; une part sans test lié
+      # s'arrête ici, réussie (scripts/choisit_les_tests.py). Une étape plutôt qu'un job de sélection : les parts qui
+      # en dépendraient n'entreraient dans la file qu'à sa fin, et attendraient deux fois leur place.
       - name: Choisir
         id: choix
-        if: ${{ matrix.part == 'vitest' }}
         env:
           # Passé par l'environnement, jamais interpolé dans le script.
           TITRE: ${{ github.event.pull_request.title }}
+          SUITE: ${{ matrix.suite }}
+          PART: ${{ matrix.half }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # Le commit vérifié est la fusion de la demande avec main : son premier parent est main. Sans détection
-            # des renommages, un fichier déplacé compte par son ancien chemin et par le nouveau.
-            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changes"
-          else
-            : > "$RUNNER_TEMP/changes"
-          fi
-          python3 -I scripts/joue_vitest.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" < "$RUNNER_TEMP/changes" \
-            | tee -a "$GITHUB_OUTPUT"
+          python3 -I scripts/choisit_les_tests.py --event "$GITHUB_EVENT_NAME" --title "$TITRE" --suite "$SUITE" \
+            --part "$PART" --list "$RUNNER_TEMP/tests" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: ${{ steps.choix.outputs.joue != 'false' }}
+        if: ${{ steps.choix.outputs.joue == 'true' }}
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-        if: ${{ steps.choix.outputs.joue != 'false' }}
+        if: ${{ steps.choix.outputs.joue == 'true' }}
       # Seul vitest appelle des fonctions Edge : les parts pytest n'ont pas d'edge-runtime.
       - name: Démarrer la pile Supabase (3 essais)
-        if: ${{ steps.choix.outputs.joue != 'false' }}
+        if: ${{ steps.choix.outputs.joue == 'true' }}
         env:
           SANS: studio,imgproxy,logflare,vector,supavisor${{ matrix.part != 'vitest' && ',edge-runtime' || '' }}
         run: |
@@ -202,7 +226,7 @@ jobs:
       # Une base de test n'a pas à survivre à une panne de la machine : sans fsync ni attente du journal, chaque
       # écriture coûte moins. Ce que voit une requête n'en dépend pas (docs/ci.md).
       - name: Base sans durabilité
-        if: ${{ steps.choix.outputs.joue != 'false' }}
+        if: ${{ steps.choix.outputs.joue == 'true' }}
         run: |
           set -euo pipefail
           base=$(docker ps --format '{{.Names}}' --filter name=^supabase_db_)
@@ -214,7 +238,7 @@ jobs:
       # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql : un
       # `db reset` ne ferait que redémarrer la pile.
       - name: Écrire le .env et semer les référentiels
-        if: ${{ steps.choix.outputs.joue != 'false' }}
+        if: ${{ steps.choix.outputs.joue == 'true' }}
         run: |
           bash ops/env-local.sh
           npm run seed
@@ -236,31 +260,30 @@ jobs:
           exit 1
       - name: Tests de la base (vitest)
         if: ${{ matrix.part == 'vitest' && steps.choix.outputs.joue == 'true' }}
-        run: npx vitest run
+        run: |
+          mapfile -t tests < "$RUNNER_TEMP/tests"
+          npx vitest run "${tests[@]}"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: ${{ matrix.part != 'vitest' }}
+        if: ${{ matrix.part != 'vitest' && steps.choix.outputs.joue == 'true' }}
         with:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
           enable-cache: true
-      # Every other test file in name order, so each file belongs to exactly one half.
-      - name: Installer et choisir la moitié des fichiers
-        if: ${{ matrix.part != 'vitest' }}
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          uv sync --frozen
-          find tests -name 'test_*.py' | LC_ALL=C sort | awk -v part="${PART#pytest }" 'NR % 2 == part - 1' > "$RUNNER_TEMP/fichiers"
-          wc -l "$RUNNER_TEMP/fichiers"
+      - run: uv sync --frozen
+        if: ${{ matrix.part != 'vitest' && steps.choix.outputs.joue == 'true' }}
       # Quatre processus, un test à la fois chacun. Les tests marqués `serie` touchent ou lisent un état commun
       # à toute la base (purge, file des mails, verrou, déclencheur, compte global) ou mesurent une durée : ils
       # jouent seuls ensuite (docs/ci.md).
       - name: Tests d'intégration en parallèle
-        if: ${{ matrix.part != 'vitest' }}
-        run: xargs -a "$RUNNER_TEMP/fichiers" uv run pytest -m "integration and not serie" -q -n 4 --dist worksteal
+        if: ${{ matrix.part != 'vitest' && steps.choix.outputs.joue == 'true' }}
+        env:
+          SUITE: ${{ steps.choix.outputs.suite }}
+        run: scripts/joue_pytest.sh "$RUNNER_TEMP/tests" -m "integration and not serie" -q -n 4 --dist worksteal
       - name: Tests d'intégration en série
-        if: ${{ !cancelled() && matrix.part != 'vitest' }}
-        run: xargs -a "$RUNNER_TEMP/fichiers" uv run pytest -m "integration and serie" -q
+        if: ${{ !cancelled() && matrix.part != 'vitest' && steps.choix.outputs.joue == 'true' }}
+        env:
+          SUITE: ${{ steps.choix.outputs.suite }}
+        run: scripts/joue_pytest.sh "$RUNNER_TEMP/tests" -m "integration and serie" -q
       - name: Journal des fonctions
         if: ${{ failure() && matrix.part == 'vitest' }}
         run: cat "$RUNNER_TEMP/functions.log" || true
