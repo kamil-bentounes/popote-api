@@ -3560,6 +3560,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/recipes"): Cas(
         lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/recipes/recent"): Cas(
+        lambda _: "/api/v1/recipes/recent", _recettes_chez_moi, _recettes_chez_un_autre_foyer
+    ),
     ("GET", "/api/v1/recipes/{id}"): Cas(
         lambda monde: f"/api/v1/recipes/{monde.recette}", _fiche_chez_moi, _recette_introuvable
     ),

@@ -35,8 +35,8 @@ def _un_prenom(texte: str) -> str:
 
 
 def _un_revenu(montant: Montant) -> Montant:
-    if not 0 <= montant.amount_cents <= REVENU_MAX_CENTIMES:
-        raise ValeurRefusee("Un revenu va de 0 à 99 999 € par mois.")
+    if not 0 <= montant.amount_cents <= REVENU_MAX_CENTIMES or montant.amount_cents % 100:
+        raise ValeurRefusee("Un revenu se dit en euros entiers, de 0 à 99 999 € par mois.")
     return montant
 
 
@@ -68,7 +68,7 @@ class PlaceDemandee(Entree):
 
 
 class RevenuDit(Entree):
-    amount: Revenu = Field(description="Le revenu mensuel net, de 0 à 99 999 €.")
+    amount: Revenu = Field(description="Le revenu mensuel net, en euros entiers, de 0 à 99 999 €.")
 
 
 class ChargeDite(Entree):

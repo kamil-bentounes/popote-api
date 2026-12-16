@@ -1,7 +1,8 @@
 /**
  * Ce que la migration 0377 doit tenir : retirer une ligne de la liste et « Le remettre à chaque fois » (spec § 9.3).
  *  - `public.cuisiner_retire_une_ligne(p_line, p_version)` : un article ajouté à la main quitte la liste ; celui
- *    d'une recette n'est pas retiré, la décision revient à l'écran (« Je les enlève du menu ? ») ;
+ *    d'une recette n'est pas retiré, la décision revient à l'écran (« Je les enlève du menu ? ») ; pris en entier, il
+ *    ne manque plus à la recette et se retire (0877) ;
  *  - `public.cuisiner_remet_a_chaque_fois(p_line, p_recurring, p_version)` : un article ajouté à la main revient
  *    sur la liste quand il est coché depuis plus de 7 jours, par `private.cuisiner_remet_les_habituelles(p_now)`.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux connexions, sur un foyer à eux, validés.
@@ -151,6 +152,31 @@ describe('retirer une ligne (§ 9.3)', () => {
       expect(await lineOf(key)).toEqual(before)
       expect(await storedLines()).toEqual([])
     }))
+
+  it('l’article d’une recette pris en entier quitte la liste sans question : il passe dans « Déjà chez toi »',
+    rolledBack(async () => {
+      const onion = await addFood(owner, 'Oignon du banc', 'légumes', VEGETABLES)
+      await needed(onion, 'Soupe')
+      const key = `food:${onion}`
+      await check(key, [{ amount: 2, unit: 'piece' }], 0)
+      expect(await lineOf(key)).toMatchObject({ state: 'checked', version: 1 })
+      expect(await remove(key, 1)).toEqual({ status: 'ok' })
+      expect(await lineOf(key)).toMatchObject({ state: 'at_home', taken: null, version: 0 })
+      expect(await storedLines()).toEqual([])
+      expect(await pantry()).toEqual([{ quantity: 2, shopping_line_id: null }])
+    }))
+
+  it('pris en partie, il demande encore les recettes : le reste manque', rolledBack(async () => {
+    const onion = await addFood(owner, 'Oignon du banc', 'légumes', VEGETABLES)
+    const soup = await needed(onion, 'Soupe')
+    const key = `food:${onion}`
+    await check(key, [{ amount: 1, unit: 'piece' }], 0)
+    expect(await lineOf(key)).toMatchObject({ state: 'partly', version: 1 })
+    expect(await remove(key, 1)).toEqual({ status: 'remove_recipe', recipes: [
+      { session_id: soup.session, recipe_id: soup.recipe, title: 'Soupe' },
+    ] })
+    expect(await storedLines()).toMatchObject([{ line_key: key, version: 1 }])
+  }))
 
   it('une ligne d’aliment gardée quitte la liste sans laisser de ligne : redemandée, elle se coche de nouveau',
     rolledBack(async () => {

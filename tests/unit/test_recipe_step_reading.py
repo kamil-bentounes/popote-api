@@ -148,3 +148,56 @@ def test_le_verbe_de_tete_l_emporte_sur_un_participe_qui_le_suit(reader: StepRea
         Decimal(2),
     )
     assert reader.read("Faites cuire le riz mixé.").verb == "cuire"
+
+
+def test_ce_qui_attend_au_froid_n_est_pas_aux_mains(reader: StepReader) -> None:
+    """« au frigo » sans « laisser » est une attente : la mousse « très rapide » ne compte pas deux heures de
+    gestes (verif-monde-recettes, 16/12)."""
+    step = reader.read("Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.")
+
+    assert (step.minutes, step.time_origin, step.nature) == (
+        Decimal(120),
+        TimeOrigin.WRITTEN,
+        StepNature.ALONE,
+    )
+    assert reader.read("Placez le moule au réfrigérateur pendant 2 h.").nature is StepNature.ALONE
+    assert reader.read("Sortez le beurre du réfrigérateur et coupez-le en dés.").nature is StepNature.HANDS
+
+
+def test_mettre_au_four_est_enfourner(reader: StepReader) -> None:
+    """Le four cuit seul : une heure au four n'est pas une heure de « mélanger »."""
+    step = reader.read("Bien mélanger puis mettre au four 1h")
+
+    assert (step.verb, step.appliance, step.minutes, step.nature) == (
+        "enfourner",
+        "four",
+        Decimal(60),
+        StepNature.ALONE,
+    )
+    assert reader.read("Mettez le plat au four préchauffé 30 min.").nature is StepNature.ALONE
+
+
+def test_ce_qui_cuit_a_la_poele_ou_au_gaufrier_se_surveille(reader: StepReader) -> None:
+    """Une crêpe se retourne, une gaufre se sort à point ; ce qui mijote dans la casserole, non."""
+    for text in (
+        "Verser une petite louche dans une poêle chaude et faire cuire à feu moyen (on doit voir les bulles "
+        "se former et éclater), comme une crêpe.",
+        "Cuire des 2 côtés.",
+        "Faites cuire dans le gaufrier.",
+        "Laissez cuire 2 minutes de chaque côté.",
+    ):
+        assert reader.read(text).nature is StepNature.WATCH, text
+    boiled = reader.read("Faites cuire les pâtes dans une casserole d'eau bouillante.")
+    assert (boiled.appliance, boiled.nature) == ("plaques", StepNature.ALONE)
+
+
+def test_un_participe_qui_dit_un_etat_n_est_pas_le_geste(reader: StepReader) -> None:
+    """« Lorsque le rôti est cuit » dit quand le geste vient, pas une cuisson : le geste est de le sortir."""
+    served = reader.read(
+        "Lorsque le rôti est cuit, le sortir du plat de cuisson et le mettre dans un plat de service."
+    )
+    drained = reader.read("Une fois cuites, égouttez les pâtes.")
+
+    assert (served.verb, served.appliance, served.minutes) == (None, None, None)
+    assert (drained.verb, drained.nature) == ("égoutter", StepNature.HANDS)
+    assert reader.read("Faites cuire jusqu'à ce que le riz soit cuit.").verb == "cuire"

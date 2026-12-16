@@ -278,7 +278,9 @@ async def move_shopping_line(
     summary="Retirer une ligne de la liste",
     description=(
         "Retire l'article de la liste, coché ou non ; il n'est plus « Toujours ». Un article qu'une recette "
-        "du menu demande ne se retire pas : `200` `remove_recipe` nomme ces recettes, à retirer du menu. "
+        "du menu demande ne se retire pas : `200` `remove_recipe` nomme ces recettes, à retirer du menu ; "
+        "pris en entier, il ne manque plus à aucune recette et se retire, ce qu'il a mis au placard le met "
+        "dans « Déjà chez toi ». "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Une ligne qui n'est plus sur la liste rend `200` `already_done` quelle que soit la version ; une "
         "version périmée : `409 ligne_changee` avec la liste à jour."

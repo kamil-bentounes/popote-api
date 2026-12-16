@@ -40,7 +40,13 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.api.household_learning import CHOOSE_FOOD, LEARN_CONTAINER, LEARN_UNIT_WEIGHT
-from popote_api.api.recipe_readings import measured, recognition_references, stored_ingredient
+from popote_api.api.recipe_readings import (
+    measured,
+    recognition_references,
+    step_reader,
+    stored_ingredient,
+    stored_step,
+)
 from popote_api.conditionnel import (
     EN_TETES_CONDITIONNELS,
     REPONSE_304,
@@ -56,7 +62,8 @@ from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
-from popote_api.domain.recipes.reading import ReadLine, read_ingredient
+from popote_api.domain.recipes.reading import ReadLine, read_ingredient, read_step
+from popote_api.domain.recipes.step_reading import StepReader
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.recipe_drafts import (
@@ -458,6 +465,63 @@ async def _recognized(cursor: Curseur, read: DraftContent, content: DraftContent
     return content.model_copy(update={"ingredients": lines})
 
 
+def _written_steps(read: DraftContent, content: DraftContent) -> set[UUID]:
+    before = {step.id: step.text for step in read.steps}
+    return {step.id for step in content.steps if before.get(step.id) != step.text}
+
+
+async def _steps_read(cursor: Curseur, read: DraftContent, content: DraftContent) -> DraftContent:
+    if not _written_steps(read, content):
+        return content
+    return with_written_steps_read(read, content, await step_reader(cursor))
+
+
+def with_written_steps_read(read: DraftContent, content: DraftContent, reader: StepReader) -> DraftContent:
+    """Une étape neuve ou réécrite se lit comme une étape d'un texte : « laisser reposer 30 minutes » dit sa
+    durée. Ce que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu
+    suit le texte, qui a pu changer."""
+    before = {step.id: step for step in read.steps}
+    written = _written_steps(read, content)
+    steps = [
+        _read_by_hand(before.get(step.id), step, reader) if step.id in written else step
+        for step in content.steps
+    ]
+    return content.model_copy(update={"steps": steps})
+
+
+def _read_by_hand(before: StoredStep | None, step: StoredStep, reader: StepReader) -> StoredStep:
+    if (read := read_step(step.text, reader)) is None:
+        return step
+    text = stored_step(read, step.id)
+    taken = {
+        field: said
+        for field in _READ_FIELDS
+        if (said := getattr(text, field)) is not None
+        and getattr(step, field) in {None, getattr(before, field, None)}
+    }
+    # Une durée dite ne cède qu'à une durée que le nouveau texte écrit, pas à une estimation.
+    if step.time_origin is TimeOrigin.SAID and text.time_origin is not TimeOrigin.WRITTEN:
+        taken.pop("minutes", None)
+    if "minutes" in taken:
+        taken["time_origin"] = text.time_origin
+    return step.model_copy(
+        update=taken
+        | {
+            "scale_rule": step.scale_rule if taken.get("nature", step.nature) == step.nature else None,
+            "cooks": text.cooks,
+            "verified": step.verified
+            and _CHECKED_FIELDS.isdisjoint(
+                field for field, value in taken.items() if value != getattr(step, field)
+            ),
+        }
+    )
+
+
+_READ_FIELDS: Final = ("nature", "minutes", "appliance_type", "temperature_c")
+# Ce que les contrôles regardent : une étape relue « à vérifier » le reste tant qu'ils n'ont pas changé.
+_CHECKED_FIELDS: Final = frozenset({"minutes", "appliance_type", "temperature_c"})
+
+
 def _written_quantity(line: StoredIngredient) -> StoredIngredient:
     if line.quantity is not None or line.unit is not None:
         return line
@@ -807,7 +871,9 @@ async def get_recipe_draft(request: Request, member: PersonneDuFoyer, draft_id: 
         "échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une "
         "ligne lue. Une ligne sans `quantity` ni `unit`, `food_id` donné ou non, prend la quantité que son "
         "texte écrit. Un `food_id` changé est un choix : le foyer apprend l'aliment du mot de la ligne, "
-        "comme par une réponse. Rend la nouvelle version ; le brouillon se relit par `GET`."
+        "comme par une réponse. Une étape neuve ou réécrite se lit comme une étape lue : ce que son texte "
+        "dit (durée, nature, appareil, température) remplit ce qui est laissé vide ou tel que lu. Rend la "
+        "nouvelle version ; le brouillon se relit par `GET`."
     ),
     response_model=DraftVersion,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -836,7 +902,8 @@ async def put_recipe_draft(
         version, content = await _open(cursor, draft_id, "manual"), apply_edit(read, edit)
         response.status_code = 201
         response.headers["Location"] = request.url.path
-    written = await _write(cursor, draft_id, version, await _recognized(cursor, read, content))
+    content = await _steps_read(cursor, read, await _recognized(cursor, read, content))
+    written = await _write(cursor, draft_id, version, content)
     await _learn_chosen_foods(cursor, read, edit)
     response.headers["ETag"] = etag_de_version(written)
     return DraftVersion(id=draft_id, version=written)
