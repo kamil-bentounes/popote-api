@@ -346,6 +346,43 @@ class TestPlusFive:
         assert gesture(fabrique, member, session, "plus5", soak)["outcome"] == "applied"
         assert timer_of(fabrique, soak)["ends_at"] == NOW + timedelta(minutes=6)
 
+    def test_two_phones_pressing_together_extend_once(self, fabrique: Fabrique) -> None:
+        # Le minuteur sonne chez les deux : chacun touche « + 5 min » pour le même rallongement.
+        session, member, bake = oven(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        gesture(fabrique, member, session, "plus5", bake)
+
+        result = gesture(fabrique, other, session, "plus5", bake, now=NOW + timedelta(seconds=9))
+
+        ends_at = NOW + timedelta(minutes=5)
+        assert result == {
+            "status": "ok",
+            "outcome": "already_done",
+            "timer_id": str(bake),
+            "ends_at": ends_at.isoformat(),
+        }
+        assert (timer_of(fabrique, bake)["ends_at"], timer_of(fabrique, bake)["generation"]) == (ends_at, 2)
+        assert [row[2] for row in gestures(fabrique, session)] == ["plus5", "plus5"]
+
+    def test_the_same_phone_pressing_twice_extends_twice(self, fabrique: Fabrique) -> None:
+        session, member, bake = oven(fabrique)
+        gesture(fabrique, member, session, "plus5", bake)
+
+        result = gesture(fabrique, member, session, "plus5", bake, now=NOW + timedelta(seconds=2))
+
+        assert result["outcome"] == "applied"
+        assert timer_of(fabrique, bake)["ends_at"] == NOW + timedelta(minutes=10)
+
+    def test_another_member_pressing_after_seeing_the_new_end_extends_again(self, fabrique: Fabrique) -> None:
+        session, member, bake = oven(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        gesture(fabrique, member, session, "plus5", bake)
+
+        result = gesture(fabrique, other, session, "plus5", bake, now=NOW + timedelta(seconds=10))
+
+        assert result["outcome"] == "applied"
+        assert timer_of(fabrique, bake)["ends_at"] == NOW + timedelta(minutes=10)
+
 
 class TestAlreadyDone:
     @pytest.mark.parametrize("kind", ["out", "plus5"])

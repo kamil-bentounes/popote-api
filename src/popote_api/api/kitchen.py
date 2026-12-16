@@ -174,15 +174,18 @@ async def read_kitchen(
         "déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, "
         "pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` "
         "le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, "
-        "ou un repos que son minuteur a fini, rend `outcome: already_done`, sans effet : un autre téléphone "
-        "l'a devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et "
+        "un repos que son minuteur a fini, ou un `plus5` d'une autre personne à moins de 10 s d'un `plus5` "
+        "appliqué au même minuteur, rend `outcome: already_done`, sans effet : un autre téléphone l'a "
+        "devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et "
         "« Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la "
         "dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` "
         "est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien "
         "refaire. L'écran relit ensuite sa cuisine. `409 etape_non_passable` (avec les étapes qui "
         "l'attendent, `needed_by`), `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 "
         "plan_perime` pour une étape qui n'est pas la carte en cours (ou, pour `skip`, plus à faire), avec "
-        "la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, "
+        "la cuisine à jour (`kitchen`) ; `409 cuisinier_absent` pour `done` ou `skip` d'un cuisinier qui "
+        "n'était pas en cuisine à l'heure de l'appui, avec la cuisine à jour ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson, "
         "ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; "
         "`403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le "
         "sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 "
@@ -299,6 +302,13 @@ async def _step_acknowledgement(
                 409,
                 "plan_perime",
                 "Le plan a changé. Regarde ta nouvelle carte.",
+                extensions={"kitchen": await _kitchen(request, member, session_id, gesture.cook_id)},
+            )
+        case "cuisinier_absent":
+            raise Probleme(
+                409,
+                "cuisinier_absent",
+                "Ce cuisinier n'est pas en cuisine : « Je suis là ! » l'y remet.",
                 extensions={"kitchen": await _kitchen(request, member, session_id, gesture.cook_id)},
             )
         case "session_etat_incompatible":
@@ -587,7 +597,9 @@ async def post_cooking_timer(
     summary="« Reprendre »",
     description=(
         "Ferme la pause et remet la session en cuisine, pour tout le monde ; tout membre du foyer peut "
-        "reprendre. L'heure de fin prévue recule de la durée de la pause. Si la dernière étape a fini "
+        "reprendre. Si plus personne n'est en cuisine, le cuisinier de la personne qui reprend revient en "
+        "cuisine ; une personne hors de l'équipage reçoit alors `409 personne_en_cuisine`, rien ne change. "
+        "L'heure de fin prévue recule de la durée de la pause. Si la dernière étape a fini "
         "pendant la pause (un repos, à son minuteur), la cuisine finit à l'heure de cette étape : `state: "
         "to_store` et `finished` porte le bilan. Une session déjà en cuisine rend `state: cooking` sans rien "
         "changer : deux téléphones qui reprennent ensemble ne reprennent qu'une fois. `409 "
@@ -614,6 +626,12 @@ async def post_cooking_resumption(
                 "session_etat_incompatible",
                 "Seule une session en pause se reprend.",
                 extensions={"state": result["state"]},
+            )
+        case "personne_en_cuisine":
+            raise Probleme(
+                409,
+                "personne_en_cuisine",
+                "Plus personne en cuisine : un cuisinier revient d'abord (« Je suis là ! »).",
             )
         case status:
             raise _refused(status)

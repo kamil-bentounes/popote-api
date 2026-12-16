@@ -208,12 +208,18 @@ class CookingKitchen(Sortie):
         )
     )
     current: CurrentCard | None = Field(
-        description="La carte en cours ; nulle quand rien n'est prêt pour lui."
+        description="La carte en cours ; nulle quand rien n'est prêt pour lui, ou qu'il n'est pas en cuisine."
     )
     waiting_for: list[Awaited] = Field(
         description="Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan."
     )
-    ahead: list[CardAhead] = Field(description="Ses six étapes suivantes au plus, dans l'ordre du plan.")
+    ahead: list[CardAhead] = Field(
+        description=(
+            "Ses six cartes suivantes au plus, dans l'ordre où elles viendront s'il enchaîne ses « Fait » : "
+            "une étape qui attend celle d'un autre cuisinier, pas encore faite, n'y est pas, ni ce qui la "
+            "suit. Vide s'il n'est pas en cuisine."
+        )
+    )
     progress: Progress
     finish_at: datetime | None = Field(
         description="La fin prévue, décalée des pauses ; nulle avant « C'est parti ! »."
@@ -336,9 +342,14 @@ class TimerExtended(Sortie):
     kind: Literal["plus5"]
     timer_id: UUID
     outcome: Literal["applied", "already_done"] = Field(
-        description="`already_done` : le minuteur était déjà arrêté ou son étape finie, rien n'est rallongé."
+        description=(
+            "`already_done` : le minuteur était déjà arrêté ou son étape finie, ou une autre personne "
+            "vient de le rallonger (moins de 10 s avant ou après) ; rien n'est rallongé."
+        )
     )
-    ends_at: datetime | None = Field(description="La nouvelle fin du minuteur ; nulle sans effet.")
+    ends_at: datetime | None = Field(
+        description="La fin du minuteur : la nouvelle, ou celle de l'autre rallongement ; nulle sinon."
+    )
 
 
 class StepSkipped(Sortie):

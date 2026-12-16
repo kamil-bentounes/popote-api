@@ -8,6 +8,8 @@ puis de bout en bout par `POST /api/v1/cooking-sessions/{id}/cooks/{cook_id}/dep
 """
 
 import threading
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,11 +20,12 @@ from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
 from _plan import one, wait_until_blocked
 from test_kitchen_cards import NOW, cook_ids, launched, step, timer
+from test_offline_gestures import offline
 from test_plan_current_http import household_of
 from test_plan_jobs_http import menu_recipe
 from test_plan_worker import kitchen
-from test_skip_and_pause import LATER, epoch, pause, pauses, post, written
-from test_step_done import call, crew
+from test_skip_and_pause import LATER, epoch, pause, pauses, post, resume, skip, written
+from test_step_done import call, crew, done
 
 from popote_api.infra.db import Base
 
@@ -33,6 +36,7 @@ OUTAGE = "select public.cuisiner_signale_une_panne(%s, %s)"
 RETURN = "select public.cuisiner_rend_un_appareil(%s, %s)"
 TAKEN = "select public.cuisiner_appareils_pris(%s)"
 INPUTS = "select public.cuisiner_entrees_de_la_session(%s)"
+KITCHEN = "select public.cuisiner_cuisine(%s, null)"
 
 
 @pytest.fixture
@@ -41,9 +45,9 @@ def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClien
 
 
 def presence(
-    fabrique: Fabrique, person: UUID, session: UUID, cook: UUID | str, present: bool
+    fabrique: Fabrique, person: UUID, session: UUID, cook: UUID | str, present: bool, *, now: datetime = NOW
 ) -> dict[str, Any]:
-    result: dict[str, Any] = call(fabrique.admin, person, PRESENCE, session, cook, present)
+    result: dict[str, Any] = call(fabrique.admin, person, PRESENCE, session, cook, present, now=now)
     return result
 
 
@@ -247,6 +251,72 @@ class TestArrival:
         fabrique.admin.execute("delete from auth.users where id = %s", (gone,))
 
         assert presence(fabrique, member, session, cooks[2], True) == {"status": "cuisinier_hors_du_foyer"}
+
+
+class TestTheEmptyKitchen:
+    """Plus personne en cuisine : la session est en pause, et rien ne cuisine sans quelqu'un."""
+
+    def test_an_absent_cook_who_resumes_comes_back_into_the_kitchen(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[2], False)
+        presence(fabrique, member, session, cooks[1], False)
+
+        result = resume(fabrique, member, session)
+
+        assert result == {"status": "ok", "state": "cooking", "finished": None}
+        assert cook_row(fabrique, cooks[1]) == (True, None)
+        assert cook_row(fabrique, cooks[2]) == (False, NOW)
+        assert inputs(fabrique, session)["cooks"] == [1]
+
+    def test_a_member_out_of_the_crew_does_not_resume_an_empty_kitchen(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[2], False)
+        presence(fabrique, member, session, cooks[1], False)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        before = written(fabrique, session)
+
+        assert resume(fabrique, other, session) == {"status": "personne_en_cuisine"}
+        assert state_of(fabrique, session) == "paused"
+        assert written(fabrique, session) == before
+
+    def test_an_absent_cook_who_resumes_a_kitchen_with_someone_stays_away(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False)
+        pause(fabrique, member, session)
+
+        assert resume(fabrique, member, session)["state"] == "cooking"
+        assert cook_row(fabrique, cooks[1]) == (False, NOW)
+
+    def test_an_absent_cook_is_given_no_card(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False)
+
+        kitchen_state = call(fabrique.admin, member, KITCHEN, session)["kitchen"]
+
+        assert (kitchen_state["my_cook_id"], kitchen_state["my_absent_cook_id"]) == (None, cooks[1])
+        assert (kitchen_state["current"], kitchen_state["ahead"]) == (None, [])
+        assert [other["cook_id"] for other in kitchen_state["others"]] == [cooks[2]]
+
+    @pytest.mark.parametrize(("press", "step_id"), [(done, "chop"), (skip, "sauce")])
+    def test_an_absent_cook_s_card_gesture_is_refused(
+        self, fabrique: Fabrique, press: Callable[..., dict[str, Any]], step_id: str
+    ) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False)
+        before = written(fabrique, session)
+
+        assert press(fabrique, member, session, step_id) == {"status": "cuisinier_absent"}
+        assert written(fabrique, session) == before
+
+    def test_a_done_pressed_offline_before_leaving_is_kept(self, fabrique: Fabrique) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False, now=LATER)
+
+        result = offline(
+            fabrique, member, session, "done", "chop", at=LATER - timedelta(minutes=1), now=LATER
+        )
+
+        assert (result["status"], result["step_id"]) == ("ok", "chop")
 
 
 class TestOutage:
@@ -640,3 +710,32 @@ class TestTheRoutes:
         )
 
         assert response.status_code == 422, response.text
+
+    async def test_resuming_an_empty_kitchen_out_of_the_crew_is_409(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[2], False)
+        presence(fabrique, member, session, cooks[1], False)
+        other = fabrique.personne(household_of(fabrique, session)).id
+
+        response = await post(application, cookie(fabrique.session(other)), session, "resumptions")
+
+        assert (response.status_code, response.json()["code"]) == (409, "personne_en_cuisine")
+
+    async def test_an_absent_cook_s_done_is_409_with_the_kitchen(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, cooks = started(fabrique)
+        presence(fabrique, member, session, cooks[1], False)
+
+        response = await post(
+            application,
+            cookie(fabrique.session(member)),
+            session,
+            "gestures",
+            {"key": str(uuid4()), "kind": "done", "target_id": "chop"},
+        )
+
+        assert (response.status_code, response.json()["code"]) == (409, "cuisinier_absent")
+        assert response.json()["kitchen"]["my_absent_cook_id"] == cooks[1]
