@@ -18280,7 +18280,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni caractère invisible.",
+            "description": "Le nom dit, gardé tel quel une fois ses espaces resserrés, avec une majuscule s'il n'en porte aucune : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni caractère invisible.",
             "title": "Name",
             "type": "string"
           },
@@ -21941,6 +21941,18 @@
             ],
             "description": "En degrés Celsius.",
             "title": "Temperature"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le geste écrit dans la recette, celui de sa première étape d'origine pour une étape fusionnée ; nul pour une étape que le plan ajoute, ou dont l'étape de recette n'est plus.",
+            "title": "Text"
           }
         },
         "required": [
@@ -21952,7 +21964,8 @@
           "duration_min",
           "nature",
           "appliance",
-          "temperature"
+          "temperature",
+          "text"
         ],
         "title": "PlanStep",
         "type": "object"
@@ -106101,7 +106114,7 @@
         ]
       },
       "put": {
-        "description": "Le brouillon entier : lignes et étapes dans leur ordre ; ce qui n'y est plus est retiré. Sans `If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: \"v<version>\"`, corrige le brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Un `food_id` changé est un choix : le foyer apprend l'aliment du mot de la ligne, comme par une réponse. Une étape neuve ou réécrite se lit comme une étape lue : ce que son texte dit (durée, nature, appareil, température) remplit ce qui est laissé vide ou tel que lu. Rend la nouvelle version ; le brouillon se relit par `GET`.",
+        "description": "Le brouillon entier : lignes et étapes dans leur ordre ; ce qui n'y est plus est retiré. Sans `If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: \"v<version>\"`, corrige le brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une ligne lue. Une ligne sans `quantity` ni `unit`, `food_id` donné ou non, prend la quantité que son texte écrit. Un `food_id` changé est un choix : le foyer apprend l'aliment du mot de la ligne, comme par une réponse. Une étape neuve ou réécrite se lit comme une étape lue : ce que son texte dit (durée, nature, appareil, température) remplit ce qui est laissé vide ou tel que lu. Rend la nouvelle version ; le brouillon se relit par `GET`.",
         "operationId": "put_recipe_draft",
         "parameters": [
           {

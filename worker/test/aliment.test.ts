@@ -102,6 +102,13 @@ describe('rattachement à CIQUAL', () => {
     expect(nom('pain de mie complet')).toBe('Pain de mie, complet')
     expect(nom('maïs doux')).toBe('Maïs doux, appertisé, égoutté')
   })
+
+  // Vérification du 16/12/2026 : « Salade verte, crue, sans assaisonnement » était pénalisée comme assaisonnée.
+  it('ne reproche pas à un aliment ce que son nom nie', () => {
+    expect(nom('salade verte')).toBe('Salade verte, crue, sans assaisonnement')
+    expect(nom('thé vert')).toBe('Thé vert, infusé, non sucré')
+    expect(nom('spécialité fromagère à tartiner')).not.toMatch(/aromatisée/)
+  })
 })
 
 describe('la table des synonymes', () => {
