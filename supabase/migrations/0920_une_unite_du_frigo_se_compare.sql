@@ -55,7 +55,12 @@ language sql immutable set search_path = '' as $$
     from (values ('mg', 0.001, 'g'), ('g', 1, 'g'), ('kg', 1000, 'g'),
                  ('ml', 0.1, 'cl'), ('cl', 1, 'cl'), ('dl', 10, 'cl'), ('l', 100, 'cl'),
                  ('u', 1, 'piece')) as measure (label, factor, unit)
-   where measure.label = private.cuisiner_unite_comparable(p_unit)
+   -- Une unité déjà comparable (celles des recettes, presque tout le placard) ne passe pas par l'écriture
+   -- comparable : appelée d'ici, à chaque ligne, elle coûte la milliseconde qui ferait sortir la liste de son
+   -- temps (p95 sous 100 ms, tests/db/courses-liste.test.ts).
+   where measure.label = case when p_unit is null then 'u'
+                              when p_unit in ('mg', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'u') then p_unit
+                              else private.cuisiner_unite_comparable(p_unit) end
 $$;
 
 -- Ce que vaut une unité d'une ligne du placard dans la mesure d'un retrait : des grammes pour `mass`, une unité
