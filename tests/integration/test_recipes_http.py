@@ -55,6 +55,10 @@ def _token() -> str:
     return "zq" + "".join(secrets.choice(string.ascii_lowercase) for _ in range(10))
 
 
+# Le chemin d'une session du menu au rangement, par les transitions que la base permet.
+SESSION_PATH = ("menu", "ready", "cooking", "to_store", "stored")
+
+
 class Kitchen:
     """Des recettes, des aliments et un placard posés en direct, retirés à la fin."""
 
@@ -183,10 +187,16 @@ class Kitchen:
         )
 
     def like(self, member: Member, recipe: UUID) -> None:
+        self._prefer(member, recipe, "like")
+
+    def never(self, member: Member, recipe: UUID) -> None:
+        self._prefer(member, recipe, "never")
+
+    def _prefer(self, member: Member, recipe: UUID, kind: str) -> None:
         self._admin.execute(
             "insert into public.recipe_preference (household_id, recipe_id, kind, set_by)"
-            " values (%s, %s, 'like', %s)",
-            (member.household, recipe, member.person),
+            " values (%s, %s, %s, %s)",
+            (member.household, recipe, kind, member.person),
         )
 
     def portion(self, household: UUID, recipe: UUID) -> None:
@@ -212,6 +222,36 @@ class Kitchen:
             (session, recipe),
         )
         self._sessions.append(session)
+
+    def added_at(self, recipe: UUID, moment: str) -> None:
+        self._admin.execute("update public.recipe set created_at = %s where id = %s", (moment, recipe))
+
+    def cooked(
+        self, household: UUID, recipe: UUID, ended_at: str, *, state: str = "stored", dropped: bool = False
+    ) -> None:
+        """Une session de la recette, menée par ses transitions jusqu'à `state`, finie à `ended_at`."""
+        session = uuid4()
+        self._admin.execute(
+            "insert into public.cook_session (id, household_id, target_servings, created_on)"
+            " values (%s, %s, 4, current_date)",
+            (session, household),
+        )
+        self._sessions.append(session)
+        self._admin.execute(
+            "insert into public.cook_session_recipe"
+            " (session_id, recipe_id, title_copy, servings, position, dropped_at)"
+            " values (%s, %s, 'test', 4, 0, case when %s then %s::timestamptz end)",
+            (session, recipe, dropped, ended_at),
+        )
+        for step in SESSION_PATH[1 : SESSION_PATH.index(state) + 1]:
+            self._admin.execute(
+                "update public.cook_session set state = %(step)s,"
+                " started_at = case when %(step)s <> 'ready'"
+                " then %(ended_at)s::timestamptz - interval '2 hours' end,"
+                " ended_at = case when %(step)s in ('to_store', 'stored') then %(ended_at)s::timestamptz end"
+                " where id = %(session)s",
+                {"step": step, "ended_at": ended_at, "session": session},
+            )
 
     def exists(self, recipe: UUID) -> bool:
         return (
@@ -449,6 +489,79 @@ async def test_the_list_answers_304_to_its_own_etag(
     )
 
     assert (first.json()["items"][0]["kcal"], first.json()["items"][0]["protein_g"]) == (513, 31.3)
+    assert again.status_code == 304
+
+
+async def _recent(application: httpx.AsyncClient, member: Member) -> list[str]:
+    response = await application.get("/api/v1/recipes/recent", headers=member.headers)
+    assert response.status_code == 200, response.text
+    return _ids(response.json())
+
+
+async def test_my_recipes_are_the_last_added_or_cooked_the_latest_first(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    added_first = kitchen.recipe("Ajoutée d'abord", household=member.household)
+    kitchen.added_at(added_first, "2026-11-01T10:00:00+01:00")
+    added_then = kitchen.recipe("Ajoutée ensuite", household=member.household)
+    kitchen.added_at(added_then, "2026-11-03T10:00:00+01:00")
+    cooked_from_catalogue = kitchen.recipe(_token())
+    kitchen.cooked(member.household, cooked_from_catalogue, "2026-11-05T12:00:00+01:00")
+    kitchen.cooked(member.household, added_first, "2026-11-07T12:00:00+01:00")
+    kitchen.recipe(_token())
+
+    assert await _recent(application, member) == [
+        str(added_first),
+        str(cooked_from_catalogue),
+        str(added_then),
+    ]
+
+
+async def test_only_the_four_latest_come_back(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipes = [kitchen.recipe(f"Recette {day}", household=member.household) for day in range(1, 6)]
+    for day, recipe in enumerate(recipes, start=1):
+        kitchen.added_at(recipe, f"2026-11-0{day}T10:00:00+01:00")
+
+    assert await _recent(application, member) == [str(recipe) for recipe in reversed(recipes[1:])]
+
+
+async def test_a_recipe_not_cooked_never_again_or_from_another_household_is_not_among_mine(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member, neighbour = _member(fabrique), _member(fabrique)
+    dropped = kitchen.recipe(_token())
+    kitchen.cooked(member.household, dropped, "2026-11-05T12:00:00+01:00", dropped=True)
+    # Après la session rangée : un foyer n'a qu'une session en cours à la fois.
+    still_cooking = kitchen.recipe(_token())
+    kitchen.cooked(member.household, still_cooking, "2026-11-05T12:00:00+01:00", state="cooking")
+    never_again = kitchen.recipe("Plus jamais", household=member.household)
+    kitchen.never(member, never_again)
+    cooked_next_door = kitchen.recipe(_token())
+    kitchen.cooked(neighbour.household, cooked_next_door, "2026-11-05T12:00:00+01:00")
+    kitchen.recipe("Chez le voisin", household=neighbour.household)
+
+    assert await _recent(application, member) == []
+
+
+async def test_a_recent_recipe_says_what_its_tile_in_the_list_says(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Gratin", household=member.household, minutes=25, freezable=True)
+    kitchen.photograph(recipe)
+    kitchen.nutrition(recipe, kcal=512.4, protein=21.26)
+
+    response = await application.get("/api/v1/recipes/recent", headers=member.headers)
+    listed = await _page(application, member, filters="mine")
+
+    assert response.json()["items"] == listed["items"]
+    again = await application.get(
+        "/api/v1/recipes/recent", headers=member.headers | {"If-None-Match": response.headers["ETag"]}
+    )
     assert again.status_code == 304
 
 
