@@ -141,7 +141,10 @@ class FakeSupabaseWithStorage(FauxSupabase):
             stored = self.buckets.get(bucket, {}).get(name)
             if stored is None or not (privileged or self.publishable_reads_object):
                 return httpx.Response(400, json={"statusCode": "404", "error": "not_found"})
-            return httpx.Response(200, content=b"x" + stored[1:] if self.object_altered else stored)
+            # Inverser le premier octet change l'objet quel qu'il soit ; le remplacer par « x » le laissait
+            # intact une fois sur 256.
+            altered = bytes([stored[0] ^ 0xFF]) + stored[1:]
+            return httpx.Response(200, content=altered if self.object_altered else stored)
         return httpx.Response(404)
 
 
@@ -272,6 +275,17 @@ class TestDeviations:
         assert "PREUVE COMPLÈTE" not in output
         assert fake.utilisateurs == {}
         assert fake.buckets == {}
+
+    def test_an_altered_object_is_caught_whatever_its_first_byte(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(proof.secrets, "token_bytes", lambda size: b"x" * size)
+        fake = FakeSupabaseWithStorage(object_altered=True)
+
+        code, output = run(fake, capsys)
+
+        assert code == 1
+        assert "L'objet relu n'est pas celui déposé" in output
 
     def test_network_failure_during_storage_exits_2_and_still_removes_account_and_bucket(
         self, capsys: pytest.CaptureFixture[str]
