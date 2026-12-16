@@ -633,8 +633,10 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   WEBP), sous `catalogue/<recette>-<16 hex>.<ext>`, au premier accès du relais à une recette **du catalogue**
   qui n'a que `image_url` (R13b). Elle n'est lue que chez un hôte de la liste blanche `POPOTE_HOTES_DES_IMAGES`
   (vide par défaut : aucune image de site ne se lit), **à chaque saut** de redirection, par le client épinglé
-  de § 6.3 (adresses publiques, `robots.txt`, 10 s, 2 Mio) : le relais n'est pas un SSRF ouvert. Le corps
-  doit commencer par la signature du type annoncé (JPEG, PNG ou WEBP), sinon rien n'est gardé. La copie est
+  de § 6.3 (adresses publiques, `robots.txt`, 10 s, 2 Mio) : le relais n'est pas un SSRF ouvert. Le
+  `robots.txt` d'un hôte admis suit ses redirections hors de la liste (RFC 9309 § 2.3.1.2 ; celui de
+  `static.jow.fr` renvoie vers `api.jow.fr`), sous les mêmes gardes : la liste borne d'où vient l'image, pas
+  d'où viennent ses règles. Le corps doit commencer par la signature du type annoncé (JPEG, PNG ou WEBP), sinon rien n'est gardé. La copie est
   écrite par le rôle de service (seul admis sous `catalogue/`), et seulement si la recette montre encore cette
   adresse sans copie : de deux premiers accès ensemble, l'un écrit, l'autre retire la sienne. Une adresse
   refusée n'est pas relue pendant une heure (mémoire du processus, 1 000 adresses au plus). Aucune donnée de

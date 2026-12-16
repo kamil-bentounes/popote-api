@@ -567,6 +567,44 @@ async def test_une_redirection_vers_un_hote_hors_de_la_liste_est_refusee(site: L
     ]
 
 
+async def test_le_robots_txt_d_un_hote_admis_suit_ses_redirections_hors_de_la_liste(site: LocalSite) -> None:
+    site.replies |= {
+        "/robots.txt": redirect(f"https://{OTHER_SITE}/regles?cle=robots.txt", 307),
+        "/plat.jpg": image(JPEG, "image/jpeg"),
+    }
+    site.replies[f"{OTHER_SITE}/regles?cle=robots.txt"] = Reply(status=204, body=b"")
+
+    read = await read_image(f"https://{SITE}/plat.jpg", frozenset({SITE}), site.resolver)
+
+    assert read == SiteImage(JPEG, "image/jpeg")
+    assert [(request.headers["host"], request.path) for request in site.received] == [
+        (SITE, "/robots.txt"),
+        (OTHER_SITE, "/regles?cle=robots.txt"),
+        (SITE, "/plat.jpg"),
+    ]
+
+
+async def test_les_regles_lues_hors_de_la_liste_jugent_toujours_l_image(site: LocalSite) -> None:
+    site.replies |= {
+        "/robots.txt": redirect(f"https://{OTHER_SITE}/regles.txt", 307),
+        "/plat.jpg": image(JPEG, "image/jpeg"),
+    }
+    site.replies[f"{OTHER_SITE}/regles.txt"] = robots("User-agent: *\nDisallow: /plat")
+
+    assert await image_refusal(site, f"https://{SITE}/plat.jpg") == Reason.ROBOTS
+    assert pages(site) == ["/regles.txt"]
+
+
+async def test_le_robots_txt_d_un_hote_admis_ne_suit_pas_une_redirection_interne(site: LocalSite) -> None:
+    site.replies |= {
+        "/robots.txt": redirect("https://169.254.169.254/robots.txt", 307),
+        "/plat.jpg": image(JPEG, "image/jpeg"),
+    }
+
+    assert await image_refusal(site, f"https://{SITE}/plat.jpg") == Reason.ADDRESS
+    assert pages(site) == []
+
+
 async def test_l_image_interdite_par_robots_n_est_pas_lue(site: LocalSite) -> None:
     site.replies |= {
         "/robots.txt": robots("User-agent: *\nDisallow: /"),
