@@ -94,6 +94,7 @@
                 "type": "null"
               }
             ],
+            "description": "Du 1er au 5 avec une banque, les virements reçus ; en mode `finish`, le virement du mois qui manque encore. Nulle sinon.",
             "title": "Note"
           },
           "partial": {
@@ -25500,6 +25501,14 @@
             "title": "Kind",
             "type": "string"
           },
+          "new_shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux `new_transfers` de ce mois-là ; vide avec eux.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "New Shortfalls",
+            "type": "array"
+          },
           "new_transfers": {
             "description": "Ceux que la proposition donnerait ; vide une fois répondue, et pour une hausse du point (`shortfall` : ses `shares` s'ajoutent au virement visé).",
             "items": {
@@ -25531,7 +25540,8 @@
           "changes",
           "effective_month",
           "current_transfers",
-          "new_transfers"
+          "new_transfers",
+          "new_shortfalls"
         ],
         "title": "Proposition",
         "type": "object"
