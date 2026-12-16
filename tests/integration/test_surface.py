@@ -550,6 +550,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_clot_le_mois(uuid, date, timestamp with time zone)": set(),
     "private.budget_poids_de(jsonb)": set(),
     "private.budget_lignes_du_mois(uuid, date, jsonb, boolean)": set(),
+    "private.budget_collecte(uuid, uuid, bigint, date, date)": set(),
     "private.budget_virements_du_mois(uuid, date, jsonb, bigint, bigint)": set(),
     "private.budget_peut_virer(uuid, date)": set(),
     "private.budget_fige_le_mois(uuid, date, timestamp with time zone, boolean)": set(),
