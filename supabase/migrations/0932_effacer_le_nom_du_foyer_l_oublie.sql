@@ -4,7 +4,7 @@
 --
 -- 0303 laissait `household.name` garder le dernier nom choisi quand on l'efface, pour l'ancienne appli : le nom
 -- effacé restait en base et revenait dans « Télécharger mes données ». Effacer le nom remet désormais `name` à
--- « Mon foyer », le nom que l'ancienne appli donne à un foyer qu'on n'a pas nommé (0091). Le reste de 0303 ne
+-- « Mon foyer », le nom que la base donne à un foyer créé sans nom (0091). Le reste de 0303 ne
 -- change pas : un `name` écrit par l'ancienne appli devient le nom choisi s'il en a la forme, et reste tel
 -- quel sinon.
 --
