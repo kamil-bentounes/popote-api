@@ -1664,7 +1664,9 @@ La liste des banques est gardée 24 heures en mémoire (`infra/banque_liste.py`)
 demande annulée d'une personne ne coupe pas la lecture qu'une autre attend. Seuls le nom, le pays, le groupe et le nombre de caisses sortent
 (liste blanche) ; une banque au nom plus long que la colonne `aspsp_name` n'est jamais proposée. Le départ n'accepte qu'une banque de cette
 liste (`422 banque_inconnue`) ; un renouvellement ou une reprise part vers la banque du consentement, lu sous la RLS (un consentement d'un
-autre foyer est introuvable avant tout appel). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
+autre foyer est introuvable avant tout appel). Un changement de banque (`change_bank`, migration 0913) nomme l'autre banque, mais lit
+aussi le consentement qu'il remplace avant tout appel ; comme un renouvellement, il est au seul donneur, et les comptes de l'ancienne
+banque, qui ne suivent pas, perdent ce qu'un débranchement efface (0176). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
 le SHA-256, aucun journal ne l'écrit. La banque est appelée avant l'écriture, sous 12 s : la transaction de la personne l'attend, et la base
 coupe une transaction inactive après 15 s. La liste se lit aussi sous 12 s (sa lecture continue pour la suivante). Une panne, un
 délai dépassé ou une adresse de départ qui n'est pas en `https` rend `503` et n'écrit rien. Un refus de la base après l'appel laisse chez le prestataire
@@ -1679,7 +1681,7 @@ raison de refus (forme, demande inconnue, périmée, en cours d'échange, autre 
 même `404`. Un `state` hors de la forme `<uuid canonique>.<43 caractères base64url>`, ou dont le secret a une seconde écriture, ne touche ni
 la base ni la banque. La comparaison du secret se fait en base, sur son SHA-256 (`budget_prend_la_demande`), et passe la demande en
 `exchanging` sous un bail de 60 s : un second retour pendant l'échange rend `404`, un retour rejoué après rend l'issue rangée sans second
-échange (D9). L'issue dit quelle demande elle termine (`account_use`, `purpose`, `supersedes`, migration 0705), rejouée comprise :
+échange (D9). L'issue dit quelle demande elle termine (`account_use`, `purpose`, `supersedes`, migration 0705 ; `aspsp`, la banque où la personne est allée), rejouée comprise :
 ce que celui qui tient le `state` a lui-même demandé, et rien qu'un refus ne dise. Trois temps, jamais deux à la fois : prendre
 (transaction du rôle `popote_api`), échanger le `code` hors de toute transaction,
 ranger. Ils tournent dans une tâche que l'annulation de la requête n'atteint pas : la route rend `503` après 20 s, la tâche finit et range
