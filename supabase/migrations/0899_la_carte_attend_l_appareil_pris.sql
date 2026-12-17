@@ -3,9 +3,10 @@
 --        (vérification finale, verif-monde-cuisine : « Le four est pris » quand « Allumer le four » est donné ;
 --        Popote dit « Sans le four, « Hachis parmentier » attend. » et la carte reste « Allumer le four »)
 --
--- La cuisine ne retenait qu'une étape « sans toi » dont l'appareil est en panne (0740). Une carte de cuisinier
--- n'a souvent pas d'appareil : « Allumer le four » (`oven:T:light`) lance le préchauffage, qui est sur le four, par
--- un lien `launch`. `private.cuisiner_cartes_en_cours` ne donne plus une étape qui attend un appareil pris :
+-- La cuisine ne retenait qu'une étape « sans toi » dont l'appareil est en panne (0740) ; la carte d'un cuisinier
+-- était donnée même sur le four pris. « Allumer le four » (`oven:T:light`) d'une session posée avant
+-- popote-api #1543 n'a pas d'appareil : il lance le préchauffage, qui est sur le four, par un lien `launch`.
+-- `private.cuisiner_cartes_en_cours` ne donne plus une étape qui attend un appareil pris :
 --  - `private.cuisiner_attend_un_appareil(p_step)` : vrai quand un appareil de la session est en panne et que
 --    l'étape s'en sert, ou lance une étape qui s'en sert. Une sortie (« Sortir le gratin ») n'a pas d'appareil
 --    et ne lance rien : le plat déjà au four sort toujours ;

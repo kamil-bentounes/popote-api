@@ -574,6 +574,14 @@ class TestTheCardsWithoutTheAppliance:
 
         assert cards(fabrique, session) == {1: "peel", 2: "garnish"}
 
+    def test_the_oven_withheld_is_not_lit_by_a_done_either(self, fabrique: Fabrique) -> None:
+        session, member = oven_to_light(fabrique)
+        outage(fabrique, member, session, "four")
+        before = written(fabrique, session)
+
+        assert done(fabrique, member, session, "oven:200:light") == {"status": "plan_perime"}
+        assert written(fabrique, session) == before
+
     def test_a_cook_with_nothing_but_the_oven_left_waits(self, fabrique: Fabrique) -> None:
         session, member = oven_to_light(fabrique)
         fabrique.admin.execute(
