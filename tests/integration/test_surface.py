@@ -1043,6 +1043,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # Le journal part avec le profil (0933) : un déclencheur, que personne n'appelle.
+    "private.oublie_les_objectifs_du_profil()": set(),
     # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
     "private.objectif_en_vigueur(uuid, uuid, date)": set(),
     "private.objectif_en_attente(uuid, uuid, date)": set(),
@@ -1188,6 +1190,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_garde_la_session_d_une_barquette()": set(),
     "private.cuisiner_besoins(uuid, jsonb)": set(),
     "private.cuisiner_en_unite_de_liste(numeric, text)": set(),
+    "private.cuisiner_reste_au_placard(uuid, uuid)": set(),
     "private.cuisiner_rayon(text, text, text)": set(),
     "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
     "private.cuisiner_liste(uuid)": set(),

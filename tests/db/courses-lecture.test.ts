@@ -218,7 +218,8 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         lines: [{
           line_key: `food:${rice}`, name: 'Riz', state: 'to_buy', to_buy: [{ amount: 200, unit: 'g' }],
           at_home: [{ amount: 100, unit: 'g' }], at_home_unknown: false, taken: null, checked_by: null, added_by: null,
-          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false,
+          needs: [{ session_id: session, amount: 300, unit: 'g' }], needed: [{ amount: 300, unit: 'g' }],
+          for: forRisotto, recurring: false,
           last_price_age_days: 1, version: 0,
         }],
       }],
@@ -226,7 +227,7 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         line_key: `food:${onion}`, name: 'Oignon', state: 'at_home', to_buy: [], at_home: [{ amount: 5, unit: 'piece' }],
         at_home_unknown: false, taken: null, checked_by: null, added_by: null,
         // Le placard couvre déjà la session : la ligne ne la retient plus (0781).
-        needs: [], for: forRisotto, recurring: false,
+        needs: [], needed: [{ amount: 3, unit: 'piece' }], for: forRisotto, recurring: false,
         last_price_age_days: null, version: 0,
       }],
       counts: { done: 0, total: 1 },
@@ -336,6 +337,20 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
     const [line] = (await readAs(sam.userId)).aisles[0].lines
     expect(line.to_buy).toEqual([{ amount: 300, unit: 'g' }, { amount: 2, unit: 'piece' }])
     expect(line.for.recipes.map((recipe: { title: string }) => recipe.title).sort()).toEqual(['Soupe', 'Tian'])
+  }))
+
+  it('« Déjà chez toi » dit ce qu’en demandent les menus, sans les sessions qui font sans', rolledBack(async () => {
+    const butter = await addFood(owner, 'Beurre', 'matières grasses')
+    await menu('Hachis', [{ food: butter, qty: 40, unit: 'g' }])
+    await menu('Gratin', [{ food: butter, qty: 20, unit: 'g' }])
+    const without = await menu('Crêpes', [{ food: butter, qty: 50, unit: 'g' }])
+    await owner.query(`insert into public.cook_need_override (session_id, food_id, mode) values ($1, $2, 'without')`,
+      [without.session, butter])
+    await stock(butter, 125, 'g')
+
+    const [line] = (await readAs(sam.userId)).at_home
+    expect(line).toMatchObject({ name: 'Beurre', at_home: [{ amount: 125, unit: 'g' }], needs: [],
+      needed: [{ amount: 60, unit: 'g' }] })
   }))
 
   it('un foyer ne lit que sa liste', rolledBack(async () => {
