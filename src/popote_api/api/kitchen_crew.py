@@ -4,10 +4,11 @@
 `public.cuisiner_change_de_presence` ; `POST …/arrivals`, « Je suis là ! » de la personne, y remet son
 cuisinier ou l'ajoute à l'équipage, dans `public.cuisiner_arrive` ; `POST …/appliance-outages` éteint un
 appareil, dans `public.cuisiner_signale_une_panne`, et `POST …/appliance-returns` le rend, dans
-`public.cuisiner_rend_un_appareil`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
-recalcul les relit. Le geste le lance après sa réponse, une fois validé : son trigger différé ne le met en
-file qu'à la validation, et la personne qui part ne relit plus sa cuisine, qui le lancerait. Un geste déjà
-fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
+`public.cuisiner_rend_un_appareil`. Aucune étape ne change : les entrées du plan changent, et le recalcul
+les relit. Le geste le lance après sa réponse, une fois validé : son trigger différé ne le met en file qu'à la
+validation, et la personne qui part ne relit plus sa cuisine, qui le lancerait. Seul le retour d'un appareil
+lance un minuteur : celui d'une étape qui se fait seule et n'attendait plus que lui. Un geste déjà fait rend
+`already_done` : le renvoi d'une réponse perdue se rejoue.
 
 `POST` et `DELETE …/hands-free` prennent et rendent l'écoute en mains libres : un seul appareil à la fois
 (critère 52), la session de connexion de la requête, pour un bail de 60 s que l'écran reprend toutes les 20 s.
@@ -180,7 +181,8 @@ async def post_appliance_outage(
     summary="« Le four est libre »",
     description=(
         "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau "
-        "l'utiliser, et se refait. Un appareil déjà là rend `outcome: already_done`. `404 "
+        "l'utiliser, et se refait ; une étape qui se fait seule et n'attendait plus que lui part, avec son "
+        "minuteur. Un appareil déjà là rend `outcome: already_done`. `404 "
         "appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 "
         "session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 "
         "session_introuvable` hors du foyer."

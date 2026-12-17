@@ -160,9 +160,17 @@ async def test_un_non_se_lit_chez_celui_qui_a_propose(duo: Foyers, lecteurs: Lec
     revenue = await la_question(lecteurs.sam)
     assert (revenue["state"], revenue["last_refusal"]["choice"], revenue["last_refusal"]["by"]["is_me"]) == (
         "to_decide", "deduct", False)  # fmt: skip
-    # La question revient pour les deux : ce « non » ne se lit pas comme celui d'une règle.
+    assert revenue["last_refusal"]["id"] == lue["proposal_id"]
     assert (await lecteurs.sam.lit(RESTE)).json()["rule_refusal"] is None
+    # § 10 : celui qui l'a faite lit le « non » dans sa bulle, puis la question revient pour les deux.
+    bulle = (await lecteurs.sam.lit(BUDGET)).json()["bubble"]
+    assert (bulle["situation"], bulle["proposal_id"]) == ("proposal_refused", lue["proposal_id"])
+    assert (await lecteurs.lea.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
+
+    vu = await lecteurs.sam.ecrit("POST", f"{PROPOSALS}/{lue['proposal_id']}/acknowledgements")
+    assert (vu.status_code, vu.json()) == (201, {"state": "refused"})
     assert (await lecteurs.sam.lit(BUDGET)).json()["bubble"]["situation"] != "proposal_refused"
+    assert (await la_question(lecteurs.sam))["last_refusal"]["choice"] == "deduct"
 
 
 async def test_seul_l_autre_repond_et_seul_l_auteur_retire(duo: Foyers, lecteurs: Lecteurs) -> None:

@@ -1,0 +1,3 @@
+# Raison : L'aliment d'une ligne de carte et de la fiche porte aussi everyday_name, le nom de tous les jours (LineFood étend IngredientFood) : rien n'est retiré, le front d'avant ignore le champ.
+error at revision.json, in API GET /api/v1/cooking-sessions/{id}/kitchen added `#/components/schemas/LineFood` to the `ahead/items/ingredients/items/food` response property `anyOf` list for the response status `200` (shared schema: `CardIngredient`, also at `current/anyOf[subschema #1: CurrentCard]/ingredients/items/food`) [response-property-any-of-added].
+error at revision.json, in API GET /api/v1/recipes/{id} added `#/components/schemas/LineFood` to the `ingredients/items/food` response property `anyOf` list for the response status `200` [response-property-any-of-added].
