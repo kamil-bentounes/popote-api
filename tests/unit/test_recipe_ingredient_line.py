@@ -459,6 +459,22 @@ def test_le_calibre_l_elevage_et_sans_la_peau_sont_des_preparations(
     assert (line.name, line.preparation) == (name, preparation)
 
 
+@pytest.mark.parametrize(
+    ("raw", "name", "preparation"),
+    [
+        ("1 oignon, haché finement", "oignon", "haché finement"),
+        ("1 œuf, battu légèrement", "œuf", "battu légèrement"),
+        ("2 oeufs légèrement battus", "oeufs", "légèrement battus"),
+        ("4 gousses d’ail, râpées finement", "ail", "râpées finement"),
+        ("1 clémentine, coupée en fines rondelles", "clémentine", "coupée en fines rondelles"),
+    ],
+)
+def test_l_adverbe_et_la_taille_font_partie_de_la_preparation(raw: str, name: str, preparation: str) -> None:
+    line = read_line(raw)
+
+    assert (line.name, line.preparation) == (name, preparation)
+
+
 def test_une_briquette_est_une_unite() -> None:
     line = read_line("1 briquette de crème liquide")
 

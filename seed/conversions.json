@@ -1755,6 +1755,83 @@
       "grams": 350,
       "confidence": 0.5,
       "_source": "magret du commerce, 300 à 400 g"
+    },
+    {
+      "ciqual_code": "10045",
+      "label": "noix de Saint-Jacques",
+      "grams": 20,
+      "confidence": 0.5,
+      "_source": "noix du commerce, 15 à 30 g"
+    },
+    {
+      "ciqual_code": "13050",
+      "label": "pomme",
+      "grams": 150,
+      "confidence": 0.6,
+      "_source": "comme la pomme pulpe et peau"
+    },
+    {
+      "ciqual_code": "19600",
+      "label": "pot de yaourt",
+      "grams": 125,
+      "confidence": 0.8,
+      "_source": "pot du commerce, 125 g"
+    },
+    {
+      "ciqual_code": "23420",
+      "label": "rouleau de pâte feuilletée",
+      "grams": 230,
+      "confidence": 0.7,
+      "_source": "rouleau du commerce, 230 g"
+    },
+    {
+      "ciqual_code": "23424",
+      "label": "rouleau de pâte feuilletée pur beurre",
+      "grams": 230,
+      "confidence": 0.7,
+      "_source": "rouleau du commerce, 230 g"
+    },
+    {
+      "ciqual_code": "26161",
+      "label": "pavé de saumon",
+      "grams": 130,
+      "confidence": 0.5,
+      "_source": "comme le pavé de saumon d'élevage"
+    },
+    {
+      "ciqual_code": "12001",
+      "label": "camembert",
+      "grams": 250,
+      "confidence": 0.8,
+      "_source": "camembert du commerce, 250 g"
+    },
+    {
+      "ciqual_code": "7815",
+      "label": "tortilla de blé",
+      "grams": 40,
+      "confidence": 0.5,
+      "_source": "USDA FDC 175037 (Tortillas, ready-to-bake or -fry, flour) : 32 g « 6 inch », 49 g « 8 inch »"
+    },
+    {
+      "ciqual_code": "20134",
+      "label": "potimarron",
+      "grams": 1200,
+      "confidence": 0.4,
+      "_source": "potimarron du commerce, 1 à 1,5 kg"
+    },
+    {
+      "ciqual_code": "24430",
+      "label": "biscuit à la cuillère",
+      "grams": 6,
+      "confidence": 0.6,
+      "_source": "paquet du commerce, environ 6 g le biscuit"
+    },
+    {
+      "ciqual_code": "13040",
+      "label": "pamplemousse",
+      "grams": 250,
+      "confidence": 0.5,
+      "_source": "USDA FDC 174673 (Grapefruit, raw, pink and red and white) : 123 g « 1/2 fruit (3-3/4 inch diameter) »"
     }
   ],
   "cooking_yield": {

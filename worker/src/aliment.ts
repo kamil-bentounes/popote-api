@@ -259,7 +259,10 @@ export const SYNONYMES: Record<string, string> = {
   // CIQUAL nomme la butternut « Courge doubeurre » : « courge butternut » rendait la courge générique.
   'butternut': 'courge doubeurre butternut',
   'courge butternut': 'courge doubeurre butternut',
-  'potimarron': 'courge potimarron',
+  // CIQUAL nomme le potimarron par son autre nom : « courge potimarron » rendait la courge générique.
+  'potimarron': 'courge hokkaido',
+  // Au Québec, l'échalote française est l'échalote ; « échalote » seule y désigne l'oignon vert.
+  'echalote francaise': 'echalote',
   'pomme de terre': 'pomme de terre chair ferme',
 
   /*

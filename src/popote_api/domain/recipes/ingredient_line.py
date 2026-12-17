@@ -131,14 +131,18 @@ _SECTION_TITLE: Final = re.compile(r"[^:]{3,40}\s*:\s*")
 _DIGIT: Final = re.compile("[0-9]")
 
 _PREPOSITION: Final = re.compile(r"^\s*(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re.IGNORECASE)
+# L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo).
+_MANNER: Final = r"(?:finement|grossi[èe]rement|l[ée]g[èe]rement)"
 _PREPARATION: Final = re.compile(
-    r"\b((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
-    r"|coup[ée]e?s?(?:\s+en\s+\w+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
+    rf"\b((?:{_MANNER}\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
+    r"|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\w+)?"
+    r"|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
     r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
     r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)"
     r"|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)"
     # Le calibre et l'élevage : « 4 oeufs moyens extra frais », « 6 œufs de plein air ».
-    r"|moyen(?:ne)?s?|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air))\b",
+    r"|moyen(?:ne)?s?|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)"
+    rf"(?:\s+{_MANNER})?)\b",
     re.IGNORECASE,
 )
 # CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment.
