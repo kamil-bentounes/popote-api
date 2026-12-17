@@ -242,6 +242,25 @@ def test_no_plan_for_what_remains_leaves_the_plan_as_it_is() -> None:
     assert failure.value.code is ErrorCode.NO_PLAN
 
 
+def test_a_cooking_launched_by_a_step_under_way_waits_for_the_oven_rather_than_fail() -> None:
+    """verif-banc T3-16 : l'épluchage, en cours, finit avant que le four, pas encore allumé, soit chaud ; la
+    cuisson qu'il lance attend le four, et le cuisinier resté seul a un plan."""
+    peel_then_bake = Recipe(
+        "gratin", 2, (step(1, HANDS, 6), step(2, ALONE, 3, appliance="four", temperature=200))
+    )
+    posed = first_plan([(peel_then_bake, 2)])
+    peeler = placed(posed)["gratin:1"][0]
+    assert {s["id"]: s["link"]["kind"] for s in posed["steps"] if s["link"]}["gratin:2"] == "launch"
+
+    for cooks in ((1, 2), (peeler,)):
+        inputs = remaining_of(posed, under_way={"gratin:1": (peeler, 5)}, cooks=cooks)
+        replanned = placed(compute_replan(inputs))
+
+        assert replanned["gratin:1"] == (peeler, 0, 5)
+        heat = replanned["oven:200:heat"]
+        assert replanned["gratin:2"][1] == heat[1] + heat[2]
+
+
 def test_a_replan_too_big_fails_as_the_first_plan_does() -> None:
     inputs = remaining_of(first_plan([(Recipe("salad", 2, (step(1, HANDS, 1),)), 2)]))
     inputs["steps"] = [inputs["steps"][0] | {"id": f"salad:{rank}"} for rank in range(MAX_PLAN_STEPS + 1)]
