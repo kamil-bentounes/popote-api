@@ -15,7 +15,7 @@ from uuid import UUID
 from popote_api.domain.plan.computation import ErrorCode, JobFailure, posed
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed, replan_version
 from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Pin, Placement, Plan, Step
-from popote_api.domain.plan.scaling import DependencyCycle, PlanRefusal, PlanTooBig, check_size
+from popote_api.domain.plan.scaling import LIGHT_OVEN, DependencyCycle, PlanRefusal, PlanTooBig, check_size
 from popote_api.domain.plan.search import search
 from popote_api.domain.plan.validation import cookings_without_exit
 from popote_api.domain.recipes.durations import StepNature
@@ -79,9 +79,12 @@ def residual(inputs: Mapping[str, Any]) -> tuple[Instance, Plan]:
         linked_to = link["before"] if link is not None and link["before"] in remaining else None
         if linked_to is not None:
             links.append(Link(linked_to, row["id"], LinkKind(link["kind"]), link["max_gap"]))
+        # Un allumage du four n'attend les plats d'une autre température que dans l'ordre du plan qui l'a
+        # posé : le recalcul choisit de nouveau quel plat passe d'abord.
+        waits_for = () if row["label_code"] == LIGHT_OVEN else row["depends_on"]
         dependencies += [
             Dependency(before, row["id"])
-            for before in row["depends_on"]
+            for before in waits_for
             if before in remaining and before != linked_to
         ]
     instance = Instance(
