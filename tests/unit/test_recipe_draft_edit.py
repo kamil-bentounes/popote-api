@@ -143,7 +143,7 @@ READER = StepReader(
         DurationRow("laisser reposer", None, Decimal(30), StepNature.ALONE, scales_with_weight=False),
     ],
     aliases={},
-    non_actions=[],
+    non_actions=["^c.est pr[êe]t\\b"],
 )
 
 
@@ -249,3 +249,18 @@ def test_a_step_rewritten_without_a_gesture_loses_its_verb() -> None:
     ).steps[0]
 
     assert (step.text, step.verb) == ("Pour la sauce :", None)
+
+
+def test_a_step_written_by_hand_that_says_no_gesture_leaves_the_draft_as_from_a_read_text() -> None:
+    """« C'est prêt » n'est pas une étape : gardée, elle demandait sa durée et ôtait son temps à la fiche."""
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[_step(), _step(id=uuid4(), text="C'est prêt !", **bare)],
+    )
+
+    steps = with_written_steps_read(READ, apply_edit(READ, edit), READER).steps
+
+    assert [step.id for step in steps] == [READ_STEP.id]

@@ -19,7 +19,13 @@ from popote_api.security import acceptation_invitation as modele
 
 pytestmark = pytest.mark.integration
 
-CHAMPS_INSPECTION = {"host_first_name", "invited_first_name", "expires_at", "needs_mail_code"}
+CHAMPS_INSPECTION = {
+    "host_first_name",
+    "host_color_slot",
+    "invited_first_name",
+    "expires_at",
+    "needs_mail_code",
+}
 
 
 def evenements(cadre: Cadre, personne: Any, genre: str) -> int:

@@ -68,6 +68,11 @@ REFUS_DU_POINT: Final[dict[str, tuple[int, str, str]]] = {
         "decision_perimee",
         "Les chiffres ont changé depuis la décision : elle se reprend avant de valider le point.",
     ),
+    "virement_manquant": (
+        409,
+        "virement_manquant",
+        "Un virement du mois n'est pas arrivé : le point attend qu'il arrive.",
+    ),
 }
 
 MoisDuPoint = Annotated[
@@ -168,7 +173,8 @@ async def lit_le_point(request: Request, personne: PersonneDeLaSession, month: M
         "s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 "
         "proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse "
         "proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). "
-        '`409 pas_de_manque`, `409 point_valide`. `If-Match: "v<version>"` ; version périmée : `412` '
+        "`409 pas_de_manque`, `409 point_valide` ; un virement du mois pas arrivé : `409 "
+        'virement_manquant`, le point attend. `If-Match: "v<version>"` ; version périmée : `412` '
         "avec le point à jour. Redemander la décision en place ne change rien."
     ),
     response_model=PointDuMois,
@@ -198,8 +204,10 @@ async def decide_le_manque(
         "montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois "
         "(`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se "
         "reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans "
-        'décision se valide : le manque reste affiché. `If-Match: "v<version>"` ; version périmée : '
-        "`412` avec le point à jour. Rejouée sur un point validé : `200`."
+        "décision se valide : le manque reste affiché. Tant qu'un virement du mois n'est pas arrivé, "
+        "le point attend (`409 virement_manquant`) : son reste ne compte que l'argent arrivé. "
+        '`If-Match: "v<version>"` ; version périmée : `412` avec le point à jour. Rejouée sur un point '
+        "validé : `200`."
     ),
     status_code=201,
     response_model=PointDuMois,

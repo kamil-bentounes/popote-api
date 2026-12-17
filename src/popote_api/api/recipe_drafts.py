@@ -342,7 +342,11 @@ def _question(
     if container is None:
         return PieceWeightQuestion(id=question.id, ingredient_id=subject, food=food)
     return ContainerWeightQuestion(
-        id=question.id, ingredient_id=subject, food=food, container=container, choices=list(CONTAINER_CHOICES)
+        id=question.id,
+        ingredient_id=subject,
+        food=food,
+        container=container,
+        choices=list(CONTAINER_CHOICES[container]),
     )
 
 
@@ -481,13 +485,15 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     """Une étape neuve ou réécrite se lit comme une étape d'un texte, à sa place dans la recette :
     « laisser reposer 30 minutes » dit sa durée, « cuire 45 minutes » après un préchauffage cuit au four. Ce
     que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu suit le
-    texte, qui a pu changer."""
+    texte, qui a pu changer. Une phrase sans geste (« C'est prêt ») quitte le brouillon, comme d'un texte lu :
+    gardée, elle demanderait sa durée et ôterait son temps à la recette."""
     before = {step.id: step for step in read.steps}
     written = _written_steps(read, content)
     readings = read_steps([step.text for step in content.steps], reader, content.servings)
     steps = [
         _read_by_hand(before.get(step.id), step, reading) if step.id in written else step
         for step, reading in zip(content.steps, readings, strict=True)
+        if step.id not in written or not reader.says_no_gesture(step.text)
     ]
     return content.model_copy(update={"steps": steps})
 
@@ -637,7 +643,8 @@ def apply_answer(content: DraftContent, question: Question, answer: Answer) -> D
         case QuestionKind.CONTAINER_WEIGHT | QuestionKind.PIECE_WEIGHT, GramsAnswer():
             return content
         case QuestionKind.MEASURE_WEIGHT, GramsAnswer(grams=grams):
-            return _changed_line(content, subject, quantity=grams, unit="g")
+            # « 1 verre » reste écrit : la recette garde la mesure, et le poids dit pour elle.
+            return _changed_line(content, subject, grams_reference=grams)
         case QuestionKind.QUANTITY, QuantityAnswer(quantity=quantity, unit=unit):
             return _changed_line(content, subject, quantity=quantity, unit=unit)
         case QuestionKind.QUANTITY, NotCountedAnswer():

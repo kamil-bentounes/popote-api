@@ -172,6 +172,21 @@ describe('la porte du frigo (§ 8, plan W8 : le même calcul que la tuile)', () 
     expect(await porte()).toMatchObject({ state: 'to_discard', portions: 1, dishes: 1, to_discard: 3 })
   }))
 
+  it('un seul plat à manger et des parts à jeter d’un autre plat : pas de plat unique, sinon on lirait ses parts à jeter',
+    () => annule(async () => {
+      await desParts(2, { due_on: '2026-11-19', label: 'Clafoutis' })
+      await unePart({ due_on: '2026-11-14', plat: PLAT_2, label: 'Tarte aux pommes' })
+      expect(await porte()).toEqual({ state: 'to_discard', portions: 2, dishes: 1, to_take_out: 0, to_discard: 1,
+        single_dish: null })
+    }))
+
+  it('les parts à jeter du plat unique le gardent : « 2 parts de clafoutis, 1 à jeter »', () => annule(async () => {
+    await desParts(2, { due_on: '2026-11-19', label: 'Clafoutis' })
+    await unePart({ due_on: '2026-11-14', label: 'Clafoutis' })
+    expect(await porte()).toEqual({ state: 'to_discard', portions: 2, dishes: 1, to_take_out: 0, to_discard: 1,
+      single_dish: { short_name: 'Clafoutis', portions: 2 } })
+  }))
+
   it('« à sortir » compte toutes les parts dues (curry 2 + chili 2 = 4), dès 17 h la veille', () => annule(async () => {
     for (const [plat, label, meal] of [[PLAT_1, 'Curry', 'dejeuner'], [PLAT_2, 'Chili', 'diner']]) {
       for (const personne of [sam.userId, lea]) {

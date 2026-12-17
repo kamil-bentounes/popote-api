@@ -66,12 +66,18 @@ _LEADING_AMOUNT: Final = re.compile(
 _MIXED: Final = re.compile(rf"({_INTEGER})(?:\s+({_INTEGER})/({_INTEGER})|\s*({_VULGAR}))")
 _FRACTION: Final = re.compile(rf"({_INTEGER})/({_INTEGER})")
 _RANGE: Final = re.compile(rf"({_DECIMAL})\s*(?:à|-)\s*({_DECIMAL})")
+# « 1 boîte 1/2 », « 2 sachets ½ » : la demie s'écrit aussi après l'unité.
+_FRACTION_AFTER_UNIT: Final = re.compile(rf"({_INTEGER}/{_INTEGER}|{_VULGAR})(?:\s+|$)")
+# Collée d'une liste, la ligne garde sa puce : « - 2 oeufs », « -3 flûtes de rosé », « • 200 g de farine ».
+_BULLET: Final = re.compile(r"^[-\u2013\u2014\u2022\u00b7*]\s*")
 
+# « cuillère », « cuiller », « cuil. » : les points se retirent avec ceux de « c. à s. ».
+_SPOON: Final = r"cuill?(?:[eè]?re?s?)?"
 _MASS: Final = re.compile(r"g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg", re.IGNORECASE)
 _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.IGNORECASE)
 _MEASURE: Final = re.compile(
     # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
-    r"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|cuill?[eè]?re?s?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
+    rf"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
     r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
@@ -92,8 +98,8 @@ _MARKED_WORD: Final = re.compile(r"\S+\((?:e?s|x)\)\s", re.IGNORECASE)
 # une unité.
 _ARTICLE: Final = re.compile(r"une?\s+", re.IGNORECASE)
 
-_TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]?s")
-_TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]?c")
+_TABLESPOON: Final = re.compile(rf"(?:c|{_SPOON})\s*[àa]\s*(?:s|soupe)|c[àa]?s")
+_TEASPOON: Final = re.compile(rf"(?:c|{_SPOON})\s*[àa]\s*(?:c|caf[ée])|c[àa]?c")
 _UNIT_SPELLINGS: Final = (
     (re.compile(r"gr|gramm?es?"), "g"),
     (re.compile(r"kilos?|kilogramm?es?"), "kg"),
@@ -155,7 +161,7 @@ _SPACES: Final = re.compile(r"\s+")
 
 
 def read_line(raw: str) -> ParsedLine:
-    text = _SPACES.sub(" ", raw).strip()
+    text = _BULLET.sub("", _SPACES.sub(" ", raw).strip())
     marked_first_word = _MARKED_WORD.match(text) is not None
     text = _PLURAL_MARK.sub("", text)
 
@@ -175,6 +181,7 @@ def read_line(raw: str) -> ParsedLine:
         elif unit is None:
             rest = _PIECES.sub("", rest)
         else:
+            quantity, rest = _with_fraction_after_unit(quantity, rest)
             rest = _without_repeated_unit(rest, unit)
     elif (article := _ARTICLE.match(text)) and (counted := _leading_unit(text[article.end() :]))[1]:
         quantity = Decimal(1)
@@ -209,6 +216,18 @@ def read_line(raw: str) -> ParsedLine:
         preparation=", ".join(preparations) or None,
         forms=_forms(text),
     )
+
+
+def _with_fraction_after_unit(quantity: Decimal, rest: str) -> tuple[Decimal, str]:
+    """« 1 boîte 1/2 de petits pois » : une boîte et demie. Seule une fraction sous un complète un nombre
+    entier ; autrement, la ligne reste telle qu'elle est écrite."""
+    fraction = _FRACTION_AFTER_UNIT.match(rest)
+    if fraction is None or quantity != quantity.to_integral_value():
+        return quantity, rest
+    part = _amount(fraction.group(1))
+    if part is None or part >= 1:
+        return quantity, rest
+    return quantity + part, rest[fraction.end() :]
 
 
 def _without_repeated_unit(rest: str, unit: str) -> str:

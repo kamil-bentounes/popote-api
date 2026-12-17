@@ -10,6 +10,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from _budget_etat import recoit
 from _budget_foyers import Foyers
 from _budget_http import Acteur
 from _budget_point import coussin, euros, novembre_a_48_euros_de_plus
@@ -129,6 +130,16 @@ async def test_les_refus_de_la_decision_sont_des_409(
         (duo.a, duo.place_lea),
     )
     assert refus(await foyer.sam.ecrit("PUT", DECISION, {"choice": choix}, **{"If-Match": '"v1"'})) == attendu
+
+
+async def test_le_point_qui_attend_un_virement_ne_se_decide_ni_ne_se_valide(
+    duo: Foyers, foyer: Foyer
+) -> None:
+    recoit(duo, 2, "2026-11-04", cents=0)
+    version = {"If-Match": '"v1"'}
+    decision = await foyer.sam.ecrit("PUT", DECISION, {"choice": "pay_more"}, **version)
+    assert refus(decision) == (409, "virement_manquant")
+    assert refus(await foyer.sam.ecrit("POST", VALIDATIONS, **version)) == (409, "virement_manquant")
 
 
 async def test_une_hausse_ne_se_retire_plus_une_fois_le_point_valide(foyer: Foyer) -> None:
