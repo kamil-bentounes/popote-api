@@ -563,6 +563,18 @@ def cards(fabrique: Fabrique, session: UUID) -> dict[int, str | None]:
     }
 
 
+def coming(fabrique: Fabrique, session: UUID) -> dict[int, tuple[list[str], list[str]]]:
+    """Les cartes d'avance de chaque cuisinier, et ce qu'il voit à faire chez l'autre (« Aider »)."""
+    states = {cook: read(fabrique, session, cook) for cook in (1, 2)}
+    return {
+        cook: (
+            [ahead["step_id"] for ahead in state["ahead"]],
+            [todo["step_id"] for todo in state["others_todo"]],
+        )
+        for cook, state in states.items()
+    }
+
+
 class TestTheCardsWithoutTheAppliance:
     """« Sans le four, le gratin attend » : aucune carte ne demande un appareil pris, ni ne le lance."""
 
@@ -573,6 +585,14 @@ class TestTheCardsWithoutTheAppliance:
         outage(fabrique, member, session, "four")
 
         assert cards(fabrique, session) == {1: "peel", 2: "garnish"}
+
+    def test_nor_comes_ahead_nor_is_offered_to_help(self, fabrique: Fabrique) -> None:
+        session, member = oven_to_light(fabrique)
+        assert coming(fabrique, session) == {1: (["peel"], ["garnish"]), 2: (["garnish"], ["peel"])}
+
+        outage(fabrique, member, session, "four")
+
+        assert coming(fabrique, session) == {1: ([], []), 2: ([], [])}
 
     def test_the_oven_withheld_is_not_lit_by_a_done_either(self, fabrique: Fabrique) -> None:
         session, member = oven_to_light(fabrique)

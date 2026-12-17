@@ -16,8 +16,7 @@
 -- donnée, l'écran des autres ne la montre plus, « Terminer quand même » s'offre quand plus rien ne peut se faire.
 --
 -- NUMÉRO : tranche 0890-0899. Les cartes d'avance et « à faire chez les autres » se calculent dans
---   `private.cuisiner_cuisine`, redéfinie en dernier par 0922 : la retouche hors de la tranche est une question
---   ouverte (copilot-pretes.log), elle n'est pas faite ici.
+--   `private.cuisiner_cuisine`, redéfinie en dernier par 0922 : 1110 les fait suivre.
 -- DROITS : `private.cuisiner_cartes_en_cours` inchangés (`create or replace` les garde) ;
 --   `private.cuisiner_attend_un_appareil` sans droit pour personne, comme les autres fonctions de `private`.
 -- COMPATIBLE avec l'appli en ligne : mêmes signatures, mêmes formes de réponse ; une carte de moins quand un
