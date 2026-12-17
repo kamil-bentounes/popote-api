@@ -345,6 +345,26 @@ async def test_plus_de_part_dit_pour_qui_et_rend_la_semaine(foyer: Foyer) -> Non
     assert foyer.cases() == cases
 
 
+async def test_la_seule_part_va_a_qui_elle_est_destinee_avant_un_autre_convive(foyer: Foyer) -> None:
+    """verif-banc T3-42 : la seule part, marquée pour l'un, n'est pas prise par le convive trié avant lui."""
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    avant, destinataire = sorted((foyer.sam, foyer.lea), key=str)
+    riz = foyer.part("Riz poulet", dans=3, pour=destinataire)
+    plan = {"kind": "portion", "dish_id": foyer.plat(riz)}
+    cases = foyer.cases()
+
+    refus = await foyer.change(
+        destinataire, changement(demain, convive(avant, plan), convive(destinataire, plan))
+    )
+
+    assert refus.status_code == 409
+    assert (refus.json()["code"], refus.json()["person_ids"]) == ("plus_de_part", [str(avant)])
+    assert foyer.cases() == cases
+    pour_elle = await foyer.change(destinataire, changement(demain, convive(destinataire, plan)))
+    assert pour_elle.status_code == 201
+    assert repas(pour_elle.json(), demain, destinataire)["plan"]["portion_id"] == str(riz)
+
+
 async def test_un_repas_note_ne_se_change_pas(foyer: Foyer) -> None:
     demain = foyer.aujourdhui() + timedelta(days=1)
     version = foyer.case(foyer.lea, demain, etat="mange")
