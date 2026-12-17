@@ -1683,7 +1683,9 @@ de case, ou une case prévue sans part, sans « je ne mange pas là » ni autre 
 avec celui de la saisie, triés par personne, jour et repas.
 
 Depuis 0989, un plat du stock (`stock_dish`) prend en dernier recours une part qu'une autre case prévue porte (D14) :
-une part libre passe d'abord, même dressée pour l'autre ou en attente de son devenir. Le repas qui la portait la perd et
+une part libre passe d'abord, même dressée pour l'autre ou en attente de son devenir. Depuis 0990, parmi les parts prévues,
+celle du repas le plus lointain se prend d'abord, et à repas égal celle du repas de qui mange, comme « En manger »
+(`selection_de_parts('eat')`, cas 58 de la spec Semaine). Le repas qui la portait la perd et
 l'autre membre en est averti (D21). Les repas quittés par la part de la saisie sont gardés dans
 `meal_entry.portion_meals` ; l'annulation (et `public.retire_une_ligne`) les verrouille et les lui rend comme ceux des
 parts mangées en plus.
