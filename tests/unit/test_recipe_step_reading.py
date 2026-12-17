@@ -1415,3 +1415,34 @@ def test_la_temperature_d_un_prechauffage_en_passant_va_au_four(reader: StepRead
 
     assert (browned.appliance, browned.temperature_c) == ("plaques", None)
     assert (baked.appliance, baked.temperature_c) == ("four", 150)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Préchauffez le four à 180°C (ou 160°C chaleur tournante) si vous n’avez pas de micro-ondes.",
+        "Préchauffe le four à 180 °C si tu n'as pas de micro-ondes.",
+        "Préchauffez le four à 180 °C, à défaut de micro-ondes.",
+    ],
+)
+def test_l_appareil_qui_manque_n_est_pas_celui_de_l_etape(reader: StepReader, text: str) -> None:
+    """« Si vous n'avez pas de micro-ondes » dit l'appareil qui manque : l'étape chauffe le four, à 180 °C
+    (Burrito, verif-monde-recettes, tour 7)."""
+    step = reader.read(text)
+
+    assert (step.appliance, step.temperature_c) == ("four", 180)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Au robot culinaire, réduire en purée lisse les pruneaux avec le sucre.",
+        "Réduisez en purée au robot ménager.",
+    ],
+)
+def test_reduire_en_puree_au_robot_est_mixer(reader: StepReader, text: str) -> None:
+    """« Réduire en purée » au robot culinaire (au Québec, le robot ménager) se mixe, à la main : ce n'est pas
+    réduire une sauce sur le feu (Prunetella, verif-monde-recettes, tour 7)."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.nature) == ("mixer", "blender", StepNature.HANDS)

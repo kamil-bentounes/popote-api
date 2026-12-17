@@ -103,9 +103,17 @@ class PointDuMois(Sortie):
     spent: Montant
     leftover: Montant
     shortfall: Montant
-    cushion: Montant = Field(description="Le coussin au centime.")
+    cushion: Montant = Field(
+        description="Le coussin au centime ; pas validé, il compte déjà `untaken_to_cushion`."
+    )
     set_aside: Montant = Field(
         description="Le reste mis de côté jusqu'à sa reprise, sa déduction ou sa décision."
+    )
+    untaken_to_cushion: Montant = Field(
+        description=(
+            "Ce qu'un « Le reprendre » accepté avant la fin du mois n'a pas repris : ce point le verse au"
+            " coussin (l'y a versé, une fois validé)."
+        )
     )
     decision: DecisionDuManque | None
     choices: ChoixDuManque

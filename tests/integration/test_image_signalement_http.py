@@ -297,6 +297,25 @@ class TestLire:
         assert sans_l_instance(pour_lea.json()) == sans_l_instance(pas_d_image.json())
         assert sans_l_instance(pour_lea.json()) == sans_l_instance(inconnu.json())
 
+    async def test_le_detail_dit_si_une_image_est_jointe_tant_qu_elle_est_la(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        session = fabrique.session(sam.id)
+        avec_image = range_un_signalement(fabrique, sam)
+        sans_image = range_un_signalement(fabrique, sam)
+        assert (await joint(client, session, avec_image, png())).status_code == 201
+
+        async def image_jointe(signalement: UUID) -> object:
+            detail = await client.get(f"{SIGNALEMENTS}/{signalement}", headers=cookie(session))
+            assert detail.status_code == 200
+            return detail.json()["has_image"]
+
+        assert await image_jointe(avec_image) is True
+        assert await image_jointe(sans_image) is False
+        # Réparé : l'image part avec le passage (0305), le détail ne la promet plus.
+        fabrique.admin.execute("update public.bug_report set state = 'fixed' where id = %s", (avec_image,))
+        assert await image_jointe(avec_image) is False
+
 
 class TestEffacement:
     @pytest.mark.parametrize("etat", ["fixed", "closed"])

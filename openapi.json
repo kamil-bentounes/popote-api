@@ -22585,7 +22585,7 @@
           },
           "cushion": {
             "$ref": "#/components/schemas/Montant",
-            "description": "Le coussin au centime."
+            "description": "Le coussin au centime ; pas validé, il compte déjà `untaken_to_cushion`."
           },
           "decision": {
             "anyOf": [
@@ -22673,6 +22673,10 @@
             "title": "To Sort Count",
             "type": "integer"
           },
+          "untaken_to_cushion": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce qu'un « Le reprendre » accepté avant la fin du mois n'a pas repris : ce point le verse au coussin (l'y a versé, une fois validé)."
+          },
           "validated_at": {
             "anyOf": [
               {
@@ -22721,6 +22725,7 @@
           "shortfall",
           "cushion",
           "set_aside",
+          "untaken_to_cushion",
           "decision",
           "choices"
         ],
@@ -32095,6 +32100,11 @@
             "title": "Error Refs",
             "type": "array"
           },
+          "has_image": {
+            "description": "Une image est jointe : `GET /me/bug-reports/{id}/image` la rend. Fausse une fois réparé ou clos.",
+            "title": "Has Image",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -32152,7 +32162,8 @@
           "state",
           "created_at",
           "state_at",
-          "messages"
+          "messages",
+          "has_image"
         ],
         "title": "Signalement",
         "type": "object"

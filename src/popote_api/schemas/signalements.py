@@ -64,6 +64,11 @@ class Signalement(Sortie):
     created_at: Instant
     state_at: Instant
     messages: list[MotDuSignalement] = Field(description="Les mots, du plus ancien au plus récent.")
+    has_image: bool = Field(
+        description=(
+            "Une image est jointe : `GET /me/bug-reports/{id}/image` la rend. Fausse une fois réparé ou clos."
+        )
+    )
 
 
 class CarteDeLAide(Sortie):

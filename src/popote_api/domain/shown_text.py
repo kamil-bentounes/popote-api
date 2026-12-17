@@ -9,3 +9,11 @@ from typing import Final
 HIDDEN_CHARACTER: Final = re.compile(
     "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u2060\u200b-\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff\ufeff]"
 )
+
+# Le liant U+200D entre deux emojis (la cuisinière, le drapeau arc-en-ciel) : il compose un seul dessin et
+# n'a rien de caché. Le nom du foyer le retire avant `HIDDEN_CHARACTER`, comme `public.nom_de_foyer` (0936) ;
+# entre deux lettres ou en bout de texte, il reste invisible et refusé. Avant lui, un emoji ou le sélecteur
+# U+FE0F (le cœur en feu) ; après, un emoji.
+EMOJI_JOINER: Final = re.compile(
+    "(?<=[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff])\u200d(?=[\u2190-\u2bff\U0001f000-\U0001faff])"
+)
