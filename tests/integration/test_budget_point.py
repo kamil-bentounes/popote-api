@@ -167,6 +167,29 @@ def test_une_charge_trimestrielle_compte_pour_sa_mensualite_pas_pour_son_debit(d
     assert point["fixed"] == {"planned": euros(106240), "counted": euros(106240)}
 
 
+def test_le_complement_d_un_poste_annuel_entre_dans_son_enveloppe_le_mois_de_l_echeance(duo: Foyers) -> None:
+    # Posé en octobre, dû en novembre : 100 € de mensualité et 1 100 € de complément versés avec novembre.
+    vacances = pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post",
+                    period="year", due_month=11)  # fmt: skip
+    courses = commence_avec_les_courses(duo)
+    passe_les_charges_fixes(duo)
+    operation(duo, -40000, "2026-11-12", genre="post", charge_id=courses)
+    operation(duo, -6621, "2026-11-20", genre="post", charge_id=vacances)
+    postes = etat(duo, duo.sam, "2026-11-25 12:00:00+01")["posts"]
+    en_cours = next(p for p in postes if p["label"] == "Vacances")
+    assert (en_cours["planned"], en_cours["over_by"]) == (euros(120000), None)
+    point = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H)
+    assert next(p for p in point["posts"] if p["label"] == "Vacances") == {
+        "charge_id": str(vacances),
+        "label": "Vacances",
+        "planned": euros(120000),
+        "spent": euros(6621),
+        "gap": euros(6621 - 120000),
+    }
+    # Le reste se dit à l'euro inférieur : 1 133 €.
+    assert resume(point) == (146240 + 120000, 146240 + 6621, 113300, 0)
+
+
 def test_avec_la_banque_une_charge_mensuelle_qui_n_est_pas_passee_ne_compte_pas(duo: Foyers) -> None:
     commence_avec_les_courses(duo)
     lecture(duo, banque(duo), LE_1ER_DECEMBRE_A_7_H)
