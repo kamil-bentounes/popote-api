@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from popote_api.domain.plan.model import Instance, Link, Placement, Plan, Step
-from popote_api.domain.plan.scaling import OVEN, PREHEAT, TEMPERATURE_GROUP_GAP
+from popote_api.domain.plan.scaling import OVEN, PREHEAT, TEMPERATURE_GROUP_GAP, oven_temperature
 from popote_api.domain.plan.validation import OVEN_CHANGE_DEGREES, OVEN_CHANGE_MINUTES
 from popote_api.domain.recipes.durations import StepNature
 
@@ -401,7 +401,7 @@ class _Generator:
             taken = sum(self._steps[p.step].places for p in overlapping if p.start <= instant < p.end)
             if taken + step.places > capacity:
                 return False
-        if step.appliance != OVEN or step.temperature is None:
+        if oven_temperature(step) is None:
             return True
         if any(self._temperature_gap(step, p) > TEMPERATURE_GROUP_GAP for p in overlapping):
             return False
@@ -453,10 +453,10 @@ class _Generator:
         return not (ends_between and starts_between)
 
     def _temperature_gap(self, step: Step, placement: Placement) -> int:
-        other = self._steps[placement.step].temperature
-        if step.temperature is None or other is None:
+        own, other = oven_temperature(step), oven_temperature(self._steps[placement.step])
+        if own is None or other is None:
             return 0
-        return abs(step.temperature - other)
+        return abs(own - other)
 
     def _dishes(self) -> list[Placement]:
         return [p for p in self._by_appliance[OVEN] if _is_dish(self._steps[p.step])]

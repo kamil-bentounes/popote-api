@@ -40,7 +40,7 @@ def test_the_fabricated_cases_stay_the_same() -> None:
     fingerprints = "".join(fingerprint(case.instance) for case in fabricated_cases())
     assert (
         hashlib.sha256(fingerprints.encode()).hexdigest()
-        == "b7ad25076fbe3a98fb85995061976c01a35fb27ac0542421c9d261418e6ea225"
+        == "7d14c7f63fbbc8a5932943bdb0e4b06dc5cf17e9c6bce9f25c2d7e6b2f456375"
     )
 
 

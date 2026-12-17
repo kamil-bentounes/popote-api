@@ -20,6 +20,7 @@ from popote_api.domain.recipes.durations import ScaleRule, StepNature, scaled_du
 # cas sur le conteneur d'essai peut relever (docs/plan-de-cuisine.md, « Le pire cas »).
 MAX_PLAN_STEPS: Final = 150
 OVEN: Final = "four"
+LIGHT_OVEN: Final = "light_oven"
 PREHEAT: Final = "preheat"
 PREHEAT_MINUTES: Final = 5
 # Deux plats dont les températures s'écartent de 10 °C au plus partagent le four et son préchauffage.
@@ -249,10 +250,18 @@ def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Depen
         recipes = tuple(sorted({recipe for dish in served for recipe in dish.recipes}))
         target = max(group)
         light, heat = f"oven:{target}:light", f"oven:{target}:heat"
-        steps.append(Step(light, recipes, "light_oven", StepNature.HANDS, _GESTURE_MINUTES, None, None, 0))
+        steps.append(Step(light, recipes, LIGHT_OVEN, StepNature.HANDS, _GESTURE_MINUTES, OVEN, target, 0))
         steps.append(Step(heat, recipes, PREHEAT, StepNature.ALONE, PREHEAT_MINUTES, OVEN, target, 0))
         links.append(Link(light, heat, LinkKind.LAUNCH, 0))
         dependencies.extend(Dependency(heat, dish.id) for dish in served)
+
+
+def oven_temperature(step: Step) -> int | None:
+    """La température à laquelle l'étape tient le four, nulle hors du four. Allumer le four dit sa température
+    sans encore le tenir : le geste se fait pendant la dernière minute du plat d'avant."""
+    if step.appliance != OVEN or step.label_code == LIGHT_OVEN:
+        return None
+    return step.temperature
 
 
 def _without_preheats(

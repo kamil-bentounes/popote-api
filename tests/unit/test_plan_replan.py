@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from _plan_recipes import ALONE, HANDS, curry, gratin, lasagna, step
+from _plan_recipes import ALONE, HANDS, bake, curry, gratin, lasagna, step
 from test_plan_computation import SESSION, inputs_of
 
 from popote_api.domain.plan.computation import ErrorCode, JobFailure, compute
@@ -207,6 +207,18 @@ def test_the_residual_never_merges_and_pins_only_the_steps_of_present_cooks() ->
     assert all(s.food is None and s.gesture is None and s.cut is None for s in instance.steps)
     assert instance.pins == (Pin("soup:1", 1),)
     assert {p.step: p.cook for p in previous.placements} == {s["id"]: s["cook"] for s in inputs["steps"]}
+
+
+def test_the_residual_leaves_the_order_of_the_oven_to_the_replan() -> None:
+    """Le plan posé fait attendre l'allumage du four pour le second plat après le premier, à une autre
+    température : le recalcul choisit de nouveau quel plat passe d'abord."""
+    posed = first_plan([(gratin(150), 2), bake("hachis", 220)])
+    lights = [planned for planned in posed["steps"] if planned["label_code"] == "light_oven"]
+    assert any(light["depends_on"] for light in lights)
+
+    instance, _ = residual(remaining_of(posed))
+
+    assert not [d for d in instance.dependencies if d.after in {light["id"] for light in lights}]
 
 
 def test_a_step_under_way_while_a_step_before_it_is_not_finished_is_an_invalid_input() -> None:

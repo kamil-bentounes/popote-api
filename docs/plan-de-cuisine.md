@@ -10,7 +10,9 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    entre comme un geste des mains, qui retient un cuisinier. Une étape du four sans température prend celle
    que sa recette a donnée au four plus tôt (« Enfournez » après « Préchauffez à 200 °C » cuit à 200 °C).
    L'étape « Préchauffez » elle-même ne cuit rien et personne ne la sort : le plan pose son propre
-   préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait.
+   préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait. « Allumer le four » porte le four
+   et la température de son préchauffage, pour la carte, sans tenir le four : le geste se fait pendant la
+   dernière minute du plat d'avant.
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt. Un préchauffage
    règle le four pour le premier plat qui commence après lui, à 10 °C près (`validate` le juge) : le
    générateur le pose avec le premier plat qui l'attend, au plus tard avant lui, pour qu'un plat d'une
@@ -23,6 +25,9 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
 5. Le meilleur plan donne enfin à un autre cuisinier, libre au même instant, chaque étape qui améliore ainsi
    le score, une après l'autre. Un essai change l'ordre des étapes, jamais le seul cuisinier d'une étape : le
    plan d'un seul cuisinier, quand il gagne, laisserait sinon l'autre sans rien faire.
+6. Le plan posé (`computation.posed`) fait attendre à chaque allumage du four les plats d'une autre
+   température cuits avant lui : la cuisine donne une carte dès que ce qu'elle attend est fini. Le recalcul
+   ne garde pas ces attentes et choisit de nouveau l'ordre du four.
 
 ## Ce que la recherche cherche
 

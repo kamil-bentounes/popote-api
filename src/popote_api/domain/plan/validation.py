@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Final
 
 from popote_api.domain.plan.model import Instance, LinkKind, Placement, Plan, Step
-from popote_api.domain.plan.scaling import OVEN, PREHEAT, TEMPERATURE_GROUP_GAP
+from popote_api.domain.plan.scaling import PREHEAT, TEMPERATURE_GROUP_GAP, oven_temperature
 from popote_api.domain.recipes.durations import StepNature
 
 # Entre deux plats voisins dont la température s'écarte de plus de 20 °C, le four change pendant 5 minutes.
@@ -136,9 +136,9 @@ def oven_violations(steps: dict[str, Step], placed: dict[str, Placement]) -> lis
     10 °C au plus de sa température. Seules comptent les étapes posées : la recherche exacte juge ainsi le
     four dès son dernier plat posé."""
     temperatures = {
-        step_id: step.temperature
+        step_id: temperature
         for step_id in placed
-        if (step := steps[step_id]).appliance == OVEN and step.temperature is not None
+        if (temperature := oven_temperature(steps[step_id])) is not None
     }
     heated = [placed[step_id] for step_id in temperatures]
 
