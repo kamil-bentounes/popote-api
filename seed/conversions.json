@@ -1081,6 +1081,13 @@
       "scaling": "lineaire_plafonne"
     },
     {
+      "verb": "sortir",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "trancher",
       "appliance_type": null,
       "base_minutes": 4,
