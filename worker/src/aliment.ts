@@ -415,6 +415,24 @@ export const SYNONYMES: Record<string, string> = {
   // « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
   'gingembre': 'gingembre racine crue',
   'tahini': 'tahin puree sesame',
+  /*
+   * Vérification finale du 17/12 : à score égal, le nom le plus court passait
+   * devant l'aliment nommé (le sucre roux, le beurre salé, le céleri-rave, la
+   * graine de coriandre, le magret, la pomme sèche) ; « pamplemousse » rendait
+   * le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas
+   * de poisson cru moyen : le cuit moyen tient compte des poissons gras comme
+   * des maigres, qu'une espèce choisie trahirait.
+   */
+  'sucre semoule': 'sucre blanc',
+  'beurre mou': 'beurre 82 mg doux',
+  'beurre pommade': 'beurre 82 mg doux',
+  'celeri': 'celeri branche',
+  'pamplemousse': 'pomelo',
+  'coriandre': 'coriandre fraiche',
+  'canard': 'canard viande peau',
+  'pomme': 'pomme pulpe',
+  'poisson': 'poisson cuit',
+  'fond de volaille': 'bouillon de volaille deshydrate reconstitue',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -619,7 +637,14 @@ export function rattacher(
      *    plus court d'abord, qui est le plus générique, puis l'alphabet.
      */
     if (meilleur && Math.abs(s - meilleurScore) < 1e-9) {
-      if (a.name.length < meilleur.name.length
+      // Une cible de synonyme qui écrit le nom entier d'un aliment le désigne :
+      // « coriandre fraiche » perd « fraiche », mot vide, et la graine, plus
+      // courte, passait devant.
+      const nommeA = parSynonyme && a._plie === canonique
+      const nommeMeilleur = parSynonyme && meilleur._plie === canonique
+      if (nommeA !== nommeMeilleur) {
+        if (nommeA) meilleur = a
+      } else if (a.name.length < meilleur.name.length
           || (a.name.length === meilleur.name.length && a.name < meilleur.name)) {
         meilleur = a
       }

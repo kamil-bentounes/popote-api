@@ -244,6 +244,7 @@ async def test_a_container_learned_by_the_household_is_no_longer_asked(
             "text": "Mélanger.",
             "nature": "hands",
             "minutes": 5,
+            "hands_minutes": None,
             "time_origin": "said",
             "appliance_type": None,
             "temperature_c": None,
