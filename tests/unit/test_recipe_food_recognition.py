@@ -889,7 +889,6 @@ def test_un_premier_sans_rival_qui_porte_les_mots_ecrits_est_sur(
     [
         "300 g de filet de saumon",  # sauvage et élevage se valent
         "10 g Harissa",  # préemballée
-        "2 pommes de terre non cuites",  # une purée
         "10 cl Crème allégée",  # « Crème dessert » : sa tête dit autre chose
         "1 sachet(s) Noix concassées",  # « concassées » n'est pas une simple description
     ],
@@ -930,3 +929,61 @@ def test_le_premier_choix_est_l_aliment_ecrit_pas_un_voisin_de_nom(
 
     assert found is not None
     assert found.candidates[0].name == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("200 g de couenne de porc", "Porc, poitrine, crue"),
+        ("5 tranches fines de jambon blanc", "Jambon cuit, supérieur"),
+        ("4 Œuf(s) plein air U Bleu-Blanc-Cœur", "Oeuf, cru"),
+        ("400 g Filet(s) de Poulet jaune NA U Bleu-Blanc-Cœur", "Poulet, filet, sans peau, cru"),
+        (
+            "200 g de crème liquide entière ( 30% de MG ) pour la mousse",
+            "Crème de lait, 30% MG, semi-épaisse, UHT",
+        ),
+        ("225 g (1 tasse) de beurre non salé, froid et coupé en dés", "Beurre à 82% MG, doux"),
+        (
+            "300 g (2 tasses) de farine tout usage non blanchie",
+            "Farine de blé tendre ou froment T55 (pour pains)",
+        ),
+        ("750 ml (3 tasses) de bouillon de poulet", "Bouillon de volaille, déshydraté reconstitué"),
+        ("100 g de sucre de canne blond", "Sucre roux"),
+        ("35 g (1/4 tasse) de sucre à glacer, et plus pour le service", "Sucre blanc"),
+        ("1 pièce(s) Demi-baguette", "Pain, baguette, courante"),
+        (
+            "1 gros formage de chèvre frais ou plusieurs petits",
+            "Fromage de chèvre frais, au lait cru (type palet ou crottin frais)",
+        ),
+        ("2 pêches", "Pêche, pulpe et peau, crue"),
+        ("2 pommes de terre non cuites", "Pomme de terre, sans peau, crue"),
+        ("2 citrons, le zeste râpé finement", "Citron, zeste, cru"),
+        ("15 g Noix de coco (râpée)", "Noix de coco, amande, sèche"),
+    ],
+)
+def test_le_premier_choix_est_l_aliment_que_la_ligne_ecrit(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification du 17/12, tour 7 : la marque, la destination, la préparation après une virgule, le mot nié
+    et la coquille ne nomment pas l'aliment ; à score égal, le fruit séché que la ligne ne demande pas passe
+    après le frais. CIQUAL n'a ni couenne ni sucre de canne : la poitrine qui la porte, le sucre roux."""
+    line = read_line(raw)
+    found = recognize(line.name, index, line.forms)
+
+    assert found is not None
+    assert found.candidates[0].name == expected
+
+
+def test_le_fruit_seche_ecrit_reste_le_premier_choix(index: FoodIndex) -> None:
+    line = read_line("100 g de pêches sèches")
+    found = recognize(line.name, index, line.forms)
+
+    assert found is not None
+    assert found.candidates[0].name == "Pêche, sèche"
+
+
+def test_le_sucre_de_canne_est_le_sucre_roux_sans_doute(index: FoodIndex) -> None:
+    """CIQUAL ne dit pas le sucre roux de canne : sans synonyme, il restait à confirmer."""
+    line = read_line("100 g de sucre de canne blond")
+    found = recognize(line.name, index, line.forms)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == ("Sucre roux", True)

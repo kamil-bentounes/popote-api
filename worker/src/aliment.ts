@@ -101,6 +101,10 @@ const TRANSFORMATIONS = [
  * noms perdaient ainsi une pénalité qui ne les visait pas.
  */
 const NIE = /(?<![^\s,(])(?:sans|non)\s+[^\s,()]+/gi
+/** Le mot nié ne nomme pas l'aliment : chercher « salé » dans « beurre non salé » choisissait le beurre salé. */
+const MOT_NIE = /\bnon \S+/g
+/** Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre. */
+const COQUILLES: Record<string, string> = { formage: 'fromage' }
 
 /**
  * Ce que CIQUAL ajoute pour dire « c'est l'état de base ».
@@ -449,6 +453,29 @@ export const SYNONYMES: Record<string, string> = {
   'puree de fraise': 'fraise crue',
   'baie rose': 'epice aliment moyen',
   'poivre vert': 'poivre noir poudre',
+  // Ajoutés au portage Python seuls : l'original les rattrape, la fixture de parité ne vérifiait que ses clés.
+  'jambon blanc': 'jambon cuit superieur',
+  'noix de beurre': 'beurre 82 mg doux',
+  'beurre de cacahuete': 'beurre de cacahuete pate d arachide',
+  'lait d amande': 'boisson a l amande nature non sucree non enrichie preemballee',
+  'lait d avoine': 'boisson a base d avoine nature preemballee',
+  'lait de riz': 'boisson au riz nature preemballee',
+  'lait de soja': 'boisson au soja nature non enrichie preemballee',
+  'pates sans gluten': 'pates seches sans gluten crues',
+  'saint jacques': 'coquille saint jacques noix crue',
+  'noix de saint jacques': 'coquille saint jacques noix crue',
+  // Vérification du 17/12, tour 7. CIQUAL n'a ni couenne ni sucre de canne : la poitrine, qui porte la
+  // couenne, et le sucre roux, qui est de canne. La farine tout usage de ricardo est la farine courante.
+  'couenne': 'porc poitrine crue',
+  'couenne de porc': 'porc poitrine crue',
+  'bouillon de poulet': 'bouillon de volaille deshydrate reconstitue',
+  'farine tout usage': 'farine de ble tendre froment t55',
+  'sucre de canne': 'sucre roux',
+  'sucre de canne blond': 'sucre roux',
+  'sucre a glacer': 'sucre blanc',
+  'baguette': 'pain baguette courante',
+  // Une recette pèse la noix de coco râpée, sèche ; à score égal, le frais passerait devant.
+  'noix de coco': 'noix de coco amande seche',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -623,7 +650,9 @@ export function rattacher(
    * une expression que le nettoyage casserait.
    */
   // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
-  const nom = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '')
+  const affirme = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '').replace(MOT_NIE, '')
+    .replace(/ +/g, ' ').trim()
+  const nom = affirme.split(' ').map(m => COQUILLES[m] ?? m).join(' ')
   const nettoye = mots(nom).join(' ')
   const canonique = SYNONYMES[nom] ?? synonymesParMots()[nettoye] ?? nom
   const recherche = mots(canonique)
@@ -632,6 +661,7 @@ export function rattacher(
   const etats = options.etats ?? []
   const demandePliee = [pliure(canonique), ...[...etats].sort().map(e => DEMANDE_PAR_ETAT[e] ?? '')].join(' ')
   const parSynonyme = canonique !== nom
+  const secNonDemande = !etats.includes('sec')
   let meilleur: AlimentIndexe | null = null
   let meilleurScore = 0
   let meilleurComplet = false
@@ -658,8 +688,14 @@ export function rattacher(
       // courte, passait devant.
       const nommeA = parSynonyme && a._plie === canonique
       const nommeMeilleur = parSynonyme && meilleur._plie === canonique
+      // Puis le frais passe devant le séché que la ligne ne demande pas : « 2 pêches » rendait « Pêche,
+      // sèche », plus courte.
+      const secA = secNonDemande && SEC.test(a._plie!)
+      const secMeilleur = secNonDemande && SEC.test(meilleur._plie!)
       if (nommeA !== nommeMeilleur) {
         if (nommeA) meilleur = a
+      } else if (secA !== secMeilleur) {
+        if (!secA) meilleur = a
       } else if (a.name.length < meilleur.name.length
           || (a.name.length === meilleur.name.length && a.name < meilleur.name)) {
         meilleur = a

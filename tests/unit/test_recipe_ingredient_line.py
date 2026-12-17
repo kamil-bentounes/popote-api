@@ -463,3 +463,46 @@ def test_une_briquette_est_une_unite() -> None:
     line = read_line("1 briquette de crème liquide")
 
     assert (line.quantity, line.unit, line.name) == (Decimal(1), "briquette", "crème liquide")
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("225 g (1 tasse) de beurre non salé, froid et coupé en dés", Decimal(225), "g", "beurre non salé"),
+        ("250 ml (1 tasse) d’eau, bouillante", Decimal(250), "ml", "eau"),
+        ("5 tranches fines de jambon blanc", Decimal(5), "tranche", "jambon blanc"),
+        ("1 c. à café rase de sel", Decimal(1), "c. à café", "sel"),
+        (
+            "200 g de crème liquide entière ( 30% de MG ) pour la mousse",
+            Decimal(200),
+            "g",
+            "crème liquide entière",
+        ),
+        ("4 Œuf(s) plein air U Bleu-Blanc-Cœur", Decimal(4), None, "Œuf"),
+        ("1 l Bouillon de légumes U", Decimal(1), "l", "Bouillon de légumes"),
+        ("1 pièce(s) Demi-baguette", Decimal("0.5"), None, "baguette"),
+        ("1 demi cuillère à café d'extrait de vanille", Decimal("0.5"), "c. à café", "extrait de vanille"),
+    ],
+)
+def test_le_nom_ne_garde_que_l_aliment(raw: str, quantity: Decimal, unit: str | None, name: str) -> None:
+    """Vérification du 17/12, tour 7 : la mesure entre parenthèses devant « de », l'adjectif de l'unité, ce
+    qui suit la première virgule, la destination (« pour la mousse ») et la marque du distributeur ne nomment
+    pas l'aliment ; une demi-baguette est une moitié de baguette."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"),
+    [
+        ("12 fines de claire", "fines de claire"),  # sans unité, « fines » est l'huître
+        ("250 g de beurre demi-sel", "beurre demi-sel"),
+        ("1 citron en U", "citron en U"),
+        ("Sel, poivre", "Sel"),
+        ("2 citrons, le zeste râpé", "citrons, le zeste"),
+        ("200 g de pâtes pour lardons", "pâtes pour lardons"),
+    ],
+)
+def test_le_nom_garde_ce_qui_le_nomme(raw: str, name: str) -> None:
+    assert read_line(raw).name == name

@@ -5,6 +5,7 @@
  * 27 % en compte, 16 % sans aucune quantité. Cette fonction rend cette structure
  * explicite ; la conversion en grammes vient ensuite (cascade de résolution).
  */
+import { MARQUE_DISTRIBUTEUR } from './partage/texte.ts'
 
 export type Forme = 'masse' | 'volume' | 'cuillere' | 'compte' | 'aucune' | 'section'
 
@@ -80,11 +81,23 @@ const MARQUE_DU_PLURIEL = /(?<=[\p{L}\d_])\((?:e?s|x)\)/giu
 const MOT_MARQUE = /^\S+\((?:e?s|x)\)\s/i
 /** « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids. */
 const PIECES = /^(?:pi[èe]ces?|unit[ée]s?)\s+/i
+/** « 1 pièce(s) Demi-baguette » est une moitié de baguette, « 1 demi cuillère à café » une demi-cuillère. */
+const DEMI = /^demi[-\s]+(?=[\p{L}\d_])/iu
 /** « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant une unité. */
 const ARTICLE = /^une?\s+/i
 /** « quelques brins de coriandre » ne dit pas combien de brins, mais le brin n'est pas l'aliment. */
 const QUELQUES = /^quelques\s+/i
-const PREPOSITION = /^\s*(?:de\s+|du\s+|des\s+|d['’]\s*)/i
+/** La mesure de ricardo s'écrit entre l'unité et « de » : « 225 g (1 tasse) de beurre ». */
+const PREPOSITION = /^\s*(?:\([^)]*\)\s*)?(?:de\s+|du\s+|des\s+|d['’]\s*)/i
+/** L'adjectif de l'unité, pas de l'aliment : « 5 tranches fines de jambon », « 1 c. à café rase de sel ». */
+const ADJECTIF_D_UNITE = /^(?:fines?|[ée]paisses?|rases?|bomb[ée]es?)\s+(?=(?:de|du|des)\s|d['’])/i
+/**
+ * Après une virgule, la ligne dit comment préparer l'aliment (« beurre non salé, froid et coupé en dés ») ; un
+ * article y nomme la partie qu'on en garde (« 2 citrons, le zeste râpé »), qui reste.
+ */
+const PRECISION = /,(?!\s*(?:le|la|les)\s|\s*l['’])/i
+/** La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse ». */
+const DESTINATION = /\s+pour\s+(?:(?:la|le|les)\s|l['’]).*$/i
 /** Ce qui suit « ou » est une autre façon de faire : « huile d'olive ou beurre » est de l'huile d'olive. */
 const AUTRE_FACON = /(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu
 
@@ -212,6 +225,11 @@ export function analyser(brut: string): LigneAnalysee {
     unite = lue
     if (lue === null) {
       reste = apres.replace(PIECES, '')
+      const demi = reste.match(DEMI)
+      if (demi && qte !== null) {
+        qte /= 2
+        ;[reste, unite] = uniteEnTete(reste.slice(demi[0].length))
+      }
     } else {
       const [complete, suite] = avecFractionApresUnite(qte, apres)
       qte = complete
@@ -230,6 +248,7 @@ export function analyser(brut: string): LigneAnalysee {
   // Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
   const pese = qte === 1 && unite !== null && CONTENANTS.has(unite) ? contenu(reste) : null
   if (pese) [qte, unite] = pese
+  if (unite !== null) reste = reste.replace(ADJECTIF_D_UNITE, '')
   // « de farine », « d'huile » : la préposition n'appartient pas au nom
   reste = reste.replace(PREPOSITION, '')
 
@@ -242,6 +261,9 @@ export function analyser(brut: string): LigneAnalysee {
     })
     .replace(/\([^)]*\)/g, '')       // « (ou 2 rouleaux de pâte) »
     .split(AUTRE_FACON)[0]
+    .split(PRECISION)[0]
+    .replace(MARQUE_DISTRIBUTEUR, '')
+    .replace(DESTINATION, '')
     .replace(/[,;]\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim()

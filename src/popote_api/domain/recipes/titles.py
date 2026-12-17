@@ -20,7 +20,7 @@ _BRAND: Final = (
 )
 # La marque du distributeur que jow.fr sème dans le plat (« Bouillon de légumes U façon ramen, oeufs U
 # Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage.
-_RETAILER_BRAND: Final = re.compile(r"(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|\Z)")
+RETAILER_BRAND: Final = re.compile(r"(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|\Z)")
 
 # La fiche dit déjà les parts : « | 4 portions » en fin n'est pas le plat.
 _SERVINGS_ENDING: Final = re.compile(
@@ -77,7 +77,7 @@ def _one_pass(title: str) -> str:
     title = _INSPIRED_ENDING.sub("", title)
     title = _RECIPE_ENDING.sub("", title)
     title = _RECIPE_PARENTHESIS.sub("", title)
-    title = _RETAILER_BRAND.sub("", title)
+    title = RETAILER_BRAND.sub("", title)
     title = _BRAND_ENDING.sub("", title)
     title = _SLOGAN_ENDING.sub("", title)
     title = _RECIPE_OPENING.sub("", title)

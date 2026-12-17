@@ -66,7 +66,7 @@ const CORPS = String.raw`(?:(?!\s-\s)[^:|–—,])*`
 const MARQUE = String.raw`(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow|digicook)`
 /** La marque du distributeur que jow.fr sème dans le plat (« Bouillon de légumes U façon ramen, oeufs U
     Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage. */
-const MARQUE_DISTRIBUTEUR = /(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|$)/g
+export const MARQUE_DISTRIBUTEUR = /(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|$)/g
 
 /** Le nombre de portions après un séparateur (« | 4 portions ») : la fiche dit déjà les parts. */
 const FIN_PORTIONS = new RegExp(`${SEPARATEUR}\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')

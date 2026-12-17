@@ -71,6 +71,13 @@ const LIGNES = [
   '400 g de lieu noir sans la peau', 'quelques brins de coriandre', '1 petit pot de crème',
   '1 briquette de crème liquide', '1 boite 1/2 de petit pois fin étuvé', '1 botte de petits oignons',
   '1 gros bouquet garni',
+  // Vérification du 17/12, tour 7 : le premier choix est l'aliment que la ligne écrit.
+  '200 g de couenne de porc', '5 tranches fines de jambon blanc', '4 Œuf(s) plein air U Bleu-Blanc-Cœur',
+  '400 g Filet(s) de Poulet jaune NA U Bleu-Blanc-Cœur', '200 g de crème liquide entière ( 30% de MG ) pour la mousse',
+  '225 g (1 tasse) de beurre non salé, froid et coupé en dés', '300 g (2 tasses) de farine tout usage non blanchie',
+  '750 ml (3 tasses) de bouillon de poulet', '100 g de sucre de canne blond',
+  '35 g (1/4 tasse) de sucre à glacer, et plus pour le service', '1 gros formage de chèvre frais ou plusieurs petits',
+  '2 pêches', '100 g de pêches sèches', '2 citrons, le zeste râpé finement', '15 g Noix de coco (râpée)',
 ]
 
 const attendus = [
