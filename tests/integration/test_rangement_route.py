@@ -305,6 +305,32 @@ class TestThePreview:
         ]
         assert pantry["uncountable"] == 0
 
+    @pytest.mark.parametrize(("state", "confidence"), [("to_confirm", None), (None, 0.5)])
+    async def test_a_food_guessed_without_certainty_is_not_taken_from_the_pantry(
+        self, application: httpx.AsyncClient, table: Table, state: str | None, confidence: float | None
+    ) -> None:
+        """Vérification monde Cuisiner : « 4 pavés de saumon », Saumon à confirmer, ne débite pas les 2
+        saumons du congélateur ; la liste ne les déduit pas non plus (0700)."""
+        sam = table.eater()
+        salmon = table.kitchen.food("saumon")
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(
+            recipe, 3, "4 pavés de saumon", food=salmon, quantity=4, confidence=confidence
+        )
+        table.fabrique.admin.execute(
+            "update public.recipe_ingredient set state = %s where recipe_id = %s and ordinal = 3",
+            (state, recipe),
+        )
+        session = table.to_store(recipe)
+        shelf(table, salmon, "2", "pièce")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry == {"items": [], "uncountable": 0}
+        assert response.status_code == 200, response.text
+        assert held(table, salmon) == 2
+
     @pytest.mark.parametrize("grams", [412, 768])
     async def test_a_volume_the_recipe_writes_is_what_the_pantry_loses(
         self, application: httpx.AsyncClient, table: Table, grams: int

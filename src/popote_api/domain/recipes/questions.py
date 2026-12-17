@@ -7,13 +7,10 @@ ligne reconnue : elle n'est jamais redemandée.
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
 from uuid import UUID
 
 from popote_api.domain.recipes.plausibility import CheckCode
-from popote_api.domain.recipes.quantity import LineState, container_of
-
-_UNSURE_FOOD: Final = frozenset({LineState.TO_CONFIRM, LineState.NOT_RECOGNIZED})
+from popote_api.domain.recipes.quantity import UNSURE_FOOD, LineState, container_of
 
 
 class ServingsOrigin(StrEnum):
@@ -72,7 +69,7 @@ def questions(draft: Draft) -> list[Question]:
         asked.append(Question(QuestionKind.SERVINGS))
     lines = draft.lines
     # Un mot que Popote ne reconnaît pas est l'aliment le moins sûr : il se demande comme un doute.
-    asked += [Question(QuestionKind.CONFIRM_FOOD, line.id) for line in lines if line.state in _UNSURE_FOOD]
+    asked += [Question(QuestionKind.CONFIRM_FOOD, line.id) for line in lines if line.state in UNSURE_FOOD]
     asked += [
         Question(_weight_kind(line.unit), line.id) for line in lines if line.state is LineState.HOW_MUCH
     ]
