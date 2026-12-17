@@ -416,7 +416,9 @@ async def test_jeter_une_part_choisit_la_perimee_avant_les_bonnes(frigo: Frigo) 
 
     assert reponse.status_code == 200
     version = frigo.valeur("select version from public.portion where id = %s", perimee)
-    assert reponse.json() == {"portions": [{"portion_id": str(perimee), "version": version}]}
+    assert reponse.json() == {
+        "portions": [{"portion_id": str(perimee), "version": version, "releases_meal": False}]
+    }
     assert reponse.headers["cache-control"] == "no-store"
 
 

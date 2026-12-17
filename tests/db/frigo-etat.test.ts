@@ -680,7 +680,7 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       await unePart({ due_on: '2026-11-19' })]
     const perimee = await unePart({ due_on: AUJOURDHUI })
     expect(await selection(PLAT_1, 'discard', 1)).toEqual({ portions: [
-      { portion_id: perimee, version: await versionDeLaPart(perimee) }] })
+      { portion_id: perimee, version: await versionDeLaPart(perimee), releases_meal: false }] })
     expect(ids(await selection(PLAT_1, 'discard', 2))).toEqual([perimee, bonnes[0]])
   }))
 
@@ -722,29 +722,53 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       expect(ids(await selection(PLAT_1, 'take_out', 2))).toEqual(libres)
     }))
 
-  it('« Jeter », « Congeler », « Il y en a moins », « Sortir » : à date égale, la part du repas le plus lointain avant celles des repas plus proches',
+  it('« Jeter », « Congeler », « Il y en a moins » : à date égale, la part du repas le plus lointain avant celles des repas plus proches',
     () => annule(async () => {
       // les identifiants vont à rebours : sans la règle, le départage par identifiant viderait le repas de ce soir
       const recette = await uneRecette(true)
-      // un repas par personne et par moment : la seconde série met les mêmes repas chez l'autre
-      const prevues = async (plat: string, location: 'frigo' | 'congelateur', due_on: string, serie: number,
-        [moi, autre]: string[]) => {
-        const part = (rang: number) => unePart({ plat, due_on, location, recette,
-          id: `00000000-0000-4000-8000-0000000000${serie}${rang}` })
-        const ceSoir = await part(1)
-        await uneCase(ceSoir, { day: AUJOURDHUI, personne: moi })
-        const demainSoir = await part(2)
-        await uneCase(demainSoir, { day: DEMAIN, personne: autre })
-        const mercrediMidi = await part(3)
-        await uneCase(mercrediMidi, { day: '2026-11-18', meal: 'dejeuner', personne: moi })
-        return [mercrediMidi, demainSoir, ceSoir]
-      }
-      const auFrigo = await prevues(PLAT_1, 'frigo', '2026-11-19', 1, [sam.userId, lea])
+      const part = (rang: number) => unePart({ due_on: '2026-11-19', recette,
+        id: `00000000-0000-4000-8000-00000000001${rang}` })
+      const ceSoir = await part(1)
+      await uneCase(ceSoir, { day: AUJOURDHUI })
+      const demainSoir = await part(2)
+      await uneCase(demainSoir, { day: DEMAIN, personne: lea })
+      const mercrediMidi = await part(3)
+      await uneCase(mercrediMidi, { day: '2026-11-18', meal: 'dejeuner' })
       for (const geste of ['discard', 'freeze', 'remove']) {
-        expect(ids(await selection(PLAT_1, geste, 3)), geste).toEqual(auFrigo)
+        expect(ids(await selection(PLAT_1, geste, 3)), geste).toEqual([mercrediMidi, demainSoir, ceSoir])
       }
-      const auCongelateur = await prevues(PLAT_2, 'congelateur', '2027-02-01', 2, [lea, sam.userId])
-      expect(ids(await selection(PLAT_2, 'take_out', 3))).toEqual(auCongelateur)
+    }))
+
+  it('« Sortir » : les libres, puis les parts des repas qu’elles tiendront, le plus proche d’abord, puis celles qui perdraient le leur, le plus lointain d’abord',
+    () => annule(async () => {
+      // Sortie ce dimanche, une part est à jeter mardi : elle garde un repas d'ici lundi soir et perd ceux d'après.
+      // Les identifiants vont à rebours de l'ordre attendu : seul l'ordre du serveur le donne.
+      const congelee = (rang: number) => unePart({ due_on: '2027-02-01', location: 'congelateur',
+        id: `00000000-0000-4000-8000-00000000000${rang}` })
+      const mercredi = await congelee(1)
+      await uneCase(mercredi, { day: '2026-11-18' })
+      const mardi = await congelee(2)
+      await uneCase(mardi, { day: '2026-11-17', meal: 'dejeuner' })
+      const demainSoir = await congelee(3)
+      await uneCase(demainSoir, { day: DEMAIN, personne: lea })
+      const demainMidi = await congelee(4)
+      await uneCase(demainMidi, { day: DEMAIN, meal: 'dejeuner' })
+      const libre = await congelee(5)
+      const choisies = (await selection(PLAT_1, 'take_out', 50))!.portions
+      expect(choisies.map((p: Etat) => [p.portion_id, p.releases_meal])).toEqual([
+        [libre, false], [demainMidi, false], [demainSoir, false], [mercredi, true], [mardi, true]])
+      expect(ids(await selection(PLAT_1, 'take_out', 2))).toEqual([libre, demainMidi])
+    }))
+
+  it('seule « Sortir » dit qu’une part perdrait son repas : les autres gestes disent eux-mêmes ce qu’ils vident',
+    () => annule(async () => {
+      const recette = await uneRecette(true)
+      const prevue = await unePart({ due_on: '2026-11-19', recette })
+      await uneCase(prevue, { day: '2026-11-18' })
+      for (const geste of ['eat', 'discard', 'freeze', 'correct', 'remove']) {
+        expect((await selection(PLAT_1, geste, 1))!.portions, geste)
+          .toEqual([{ portion_id: prevue, version: await versionDeLaPart(prevue), releases_meal: false }])
+      }
     }))
 
   it('« En manger » : deux parts prévues sur des repas qui finissent ensemble, celle de mon repas d’abord', () =>

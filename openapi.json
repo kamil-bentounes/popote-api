@@ -30347,6 +30347,11 @@
             "title": "Portion Id",
             "type": "string"
           },
+          "releases_meal": {
+            "description": "« Sortir » retirerait cette part du repas où elle est prévue : sortie, elle serait à jeter avant. Toujours faux pour les autres gestes, dont la fiche dit elle-même les repas qu'ils vident.",
+            "title": "Releases Meal",
+            "type": "boolean"
+          },
           "version": {
             "minimum": 1.0,
             "title": "Version",
@@ -30355,7 +30360,8 @@
         },
         "required": [
           "portion_id",
-          "version"
+          "version",
+          "releases_meal"
         ],
         "title": "SelectedPortion",
         "type": "object"
@@ -73855,7 +73861,7 @@
     },
     "/api/v1/dishes/{dish_id}/selections": {
       "get": {
-        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler », « Il y en a moins » et « Sortir » prennent les libres, puis le repas le plus lointain d'abord. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler » et « Il y en a moins » prennent les libres, puis le repas le plus lointain d'abord ; « Sortir », les libres, puis les parts des repas qu'elles tiendront une fois sorties, le plus proche d'abord, puis celles qui perdraient le leur (`releases_meal`). Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
         "operationId": "get_dish_selection",
         "parameters": [
           {

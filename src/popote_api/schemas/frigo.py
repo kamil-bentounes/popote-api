@@ -190,6 +190,11 @@ class DishDetail(Sortie):
 class SelectedPortion(Sortie):
     portion_id: UUID
     version: int = Field(ge=1)
+    releases_meal: bool = Field(
+        description="« Sortir » retirerait cette part du repas où elle est prévue : sortie, elle serait à "
+        "jeter avant. Toujours faux pour les autres gestes, dont la fiche dit elle-même les repas qu'ils "
+        "vident.",
+    )
 
 
 class Selection(Sortie):
