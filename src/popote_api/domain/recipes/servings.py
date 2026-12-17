@@ -1,8 +1,9 @@
 """Une recette à l'échelle des parts choisies (spec Cuisiner § 4.3, § 4.4) : pur.
 
 Le facteur, parts choisies sur parts écrites, multiplie les quantités ; les durées suivent la règle de
-leur étape. Les trois temps : « pour toi », la somme des étapes « tes gestes » et « à surveiller » ;
-« en tout », du premier geste à la fin de la dernière étape quand une seule personne cuisine.
+leur étape. Les trois temps : « pour toi », la somme des étapes « tes gestes » et « à surveiller », et des
+gestes faits avant une étape « sans toi » ; « en tout », du premier geste à la fin de la dernière étape
+quand une seule personne cuisine.
 
 Sans arc écrit, une étape attend celle d'avant ; un préchauffage n'est pas « celle d'avant » : on prépare
 pendant que l'appareil chauffe, et seule la première étape qui s'en sert l'attend.
@@ -36,6 +37,7 @@ class SheetStep:
     depends_on: tuple[int, ...]  # rangs ; vide : l'étape d'avant dans la recette
     verb: str | None  # celui du référentiel
     appliance: str | None
+    hands_minutes: Decimal | None  # les gestes d'une étape sans toi avant son attente, pour les parts écrites
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,19 +67,31 @@ def step_minutes(step: SheetStep, factor: Fraction) -> int | None:
     return scaled_duration(step.minutes, rule, Decimal(factor.numerator) / Decimal(factor.denominator))
 
 
+def hands_minutes(step: SheetStep, factor: Fraction) -> int | None:
+    """Les gestes d'une étape sans toi, à l'échelle comme ceux d'une étape « tes gestes »."""
+    if step.hands_minutes is None:
+        return None
+    return scaled_duration(
+        step.hands_minutes,
+        default_scale_rule(StepNature.HANDS),
+        Decimal(factor.numerator) / Decimal(factor.denominator),
+    )
+
+
 def recipe_times(steps: Sequence[SheetStep], factor: Fraction) -> Times:
     parents = _parents(steps)
     if not steps or any(step.nature is None for step in steps):
         return Times(for_you=None, in_all=None)
     known = {step.rank: scaled for step in steps if (scaled := step_minutes(step, factor)) is not None}
+    hands = {step.rank: scaled for step in steps if (scaled := hands_minutes(step, factor)) is not None}
     gestures = [step.rank for step in steps if step.nature in _OCCUPYING_THE_COOK]
-    # Sans étape qui prenne le cuisinier, « 0 min pour toi » ne se croit pas : la liste aussi le tait (0721).
+    # Sans rien qui prenne le cuisinier, « 0 min pour toi » ne se croit pas : la liste aussi le tait (0721).
     for_you = (
-        sum(known[rank] for rank in gestures)
-        if gestures and all(rank in known for rank in gestures)
+        sum(known[rank] for rank in gestures) + sum(hands.values())
+        if (gestures or hands) and all(rank in known for rank in gestures)
         else None
     )
-    in_all = _cooked_alone(steps, parents, known) if len(known) == len(steps) else None
+    in_all = _cooked_alone(steps, parents, known, hands) if len(known) == len(steps) else None
     return Times(for_you=for_you, in_all=in_all)
 
 
@@ -102,11 +116,15 @@ def _parents(steps: Sequence[SheetStep]) -> dict[int, tuple[int, ...]]:
 
 
 def _cooked_alone(
-    steps: Sequence[SheetStep], parents: dict[int, tuple[int, ...]], minutes: dict[int, int]
+    steps: Sequence[SheetStep],
+    parents: dict[int, tuple[int, ...]],
+    minutes: dict[int, int],
+    hands: dict[int, int],
 ) -> int | None:
     """La fin de la dernière étape quand une seule personne cuisine : elle prend, parmi les étapes dont
     tout ce qu'elles attendent est placé, celle qui peut commencer le plus tôt, puis la première de la
-    recette ; ce qui cuit sans elle ne l'occupe pas. `None` si les dépendances forment un cycle."""
+    recette ; ce qui cuit sans elle ne l'occupe pas, les gestes faits avant si. `None` si les dépendances
+    forment un cycle."""
     order = {step.rank: position for position, step in enumerate(steps)}
     occupying = {step.rank for step in steps if step.nature in _OCCUPYING_THE_COOK}
     ends: dict[int, int] = {}
@@ -117,12 +135,14 @@ def _cooked_alone(
             if rank in ends or any(parent not in ends for parent in ranks):
                 continue
             ready = max((ends[parent] for parent in ranks), default=0)
-            start = max(ready, cook_free) if rank in occupying else ready
+            start = max(ready, cook_free) if rank in occupying or rank in hands else ready
             candidates.append((start, order[rank], rank))
         if not candidates:
             return None
         start, _, rank = min(candidates)
-        ends[rank] = start + minutes[rank]
+        ends[rank] = start + hands.get(rank, 0) + minutes[rank]
         if rank in occupying:
             cook_free = ends[rank]
+        elif rank in hands:
+            cook_free = start + hands[rank]
     return max(ends.values())

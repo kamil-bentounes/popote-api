@@ -248,7 +248,9 @@ async def test_un_autre_foyer_lit_son_frigo_et_rien_du_mien(frigo: Frigo) -> Non
 
 async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes(frigo: Frigo) -> None:
     recette = recette_en_photo(frigo)
-    prevue, libre = frigo.parts(LASAGNES, 2, recette=recette)
+    # La part prévue a le plus petit identifiant : à date égale, la fiche doit la ranger après la libre
+    # parce qu'elle est prévue, et non selon les identifiants tirés au hasard.
+    prevue, libre = sorted(frigo.parts(LASAGNES, 2, recette=recette))
     demain = frigo.jour_de_la_base() + timedelta(days=1)
     frigo.fabrique.admin.execute(
         "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
@@ -306,8 +308,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
         "person_id": str(frigo.sam),
         "slot_version": frigo.valeur("select version from public.meal_slot where portion_id = %s", prevue),
     }
-    attendues = sorted([part(prevue, repas), part(libre, None)], key=lambda p: (p["due_on"], p["portion_id"]))
-    assert corps["portions"] == attendues
+    assert corps["portions"] == [part(libre, None), part(prevue, repas)]
     assert reponse.headers["cache-control"] == "no-store"
 
 

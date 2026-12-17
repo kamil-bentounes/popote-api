@@ -37,7 +37,7 @@ Ligne = tuple[object, ...]
 
 SECTIONS_DU_FOYER = [f"foyer.{table}" for table in HOUSEHOLD_TABLES]
 # Ce que la section d'une table ajoute ou retire aux colonnes que la personne lit dans l'appli.
-AJOUTS = {"nutrition_target": {"effective_on"}}
+AJOUTS = {"nutrition_target": {"effective_on"}, "household": {"members"}}
 OPERATION_CACHEE = "Historique de Sam"
 # `hands_free_device` : une session de connexion, peut-être celle de l'autre membre.
 MASQUEES = {"foyer_ami": {"jeton"}, "cook_session": {"hands_free_device"}}
@@ -383,6 +383,26 @@ async def test_sam_recoit_les_repas_et_les_objectifs_de_lea_et_rien_de_personnel
         "select jeton::text from public.foyer_ami where invite_par = %s", (monde.sam.foyer_id,)
     ).fetchone()
     assert jeton is not None and jeton[0] not in texte
+
+
+async def test_le_foyer_dit_a_qui_sont_les_repas_et_les_objectifs(
+    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde
+) -> None:
+    # Les repas et les objectifs de Léa ne portent que son identifiant : le foyer dit à qui il est, par le
+    # prénom et la couleur que l'appli montre ; rien de plus de son profil.
+    membres = fabrique.admin.execute(
+        "select id::text, display_name, color_slot from public.user_profile where household_id = %s"
+        " order by created_at, id",
+        (monde.sam.foyer_id,),
+    ).fetchall()
+    assert {membre[0] for membre in membres} == {str(monde.sam.id), str(monde.lea.id)}
+    assert all(membre[2] is not None for membre in membres)
+
+    foyer = await section_entiere(client, fabrique.session(monde.sam.id), "foyer.household")
+
+    assert [ligne["members"] for ligne in foyer] == [
+        [{"id": id_, "display_name": prenom, "color_slot": couleur} for id_, prenom, couleur in membres]
+    ]
 
 
 def textes_d_ailleurs() -> list[str]:

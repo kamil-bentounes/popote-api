@@ -62,7 +62,10 @@ l'est toutes les semaines. Remplis par l'ingestion, voir [`ingestion.md`](ingest
 `recipe_step.gesture_min` (0092, `numeric`, `>= 0`) : les minutes de gestes que l'étape
 conjugue, quel que soit le verbe retenu ; `NULL` = non mesuré, l'étape compte comme avant.
 `tg_recipe_agrege` compte, par étape, le plus grand de sa durée et de ses gestes (active ou
-bloquante), ou ses gestes seuls (passive). `recipe.image_url` (0092, `https://`, 2 048
+bloquante), ou ses gestes seuls (passive). Le monde Cuisiner ne le lit pas : il lit `hands_min` (1190,
+`numeric`, `> 0`), les gestes qu'une étape « sans toi » écrit avant son attente (« Coupez…, enfournez
+40 min ») ; `duration_min` y reste l'attente seule, et `hands_min` est nulle sans gestes et pour toute
+autre nature (`recipe_step_hands_min_passif`). `recipe.image_url` (0092, `https://`, 2 048
 caractères au plus) : la photo du site, en lien, écrite par le rôle de service seul
 (`tg_recipe_photo`). La source qui la pilote (`source_url`, `source_name`) est figée de
 même sur les recettes du catalogue (`tg_recipe_source`) : le crawler de photos se fie à
@@ -93,8 +96,8 @@ titre et le texte d'une ligne passés par `nom_cherchable` (`nom_comparable`, li
 recalcule à chaque écriture ; la recherche de la liste les lit au lieu de recalculer chaque
 ligne. Changer `nom_cherchable` ou `nom_comparable` demande de les recalculer.
 `recipe.for_you_min` (0721, `> 0`) : le temps « pour toi » de la fiche à la recette écrite
-(spec Cuisiner § 4.3) — la somme des étapes `actif` et `bloquant`, chacune arrondie à la
-minute, au moins une ; `NULL` sans étape, avec une étape sans nature, une étape qui prend
+(spec Cuisiner § 4.3) — la somme des étapes `actif` et `bloquant` et des gestes `hands_min` (1190),
+chacun arrondi à la minute, au moins une ; `NULL` sans étape, avec une étape sans nature, une étape qui prend
 le cuisinier sans durée, ou aucune qui le prenne. `tg_recipe_agrege` la tient
 (`private.temps_pour_toi`) ; la liste la lit pour la tuile, « Rapide » et l'ordre.
 `active_time_min` garde la règle de l'ancienne appli (0092) : l'ancien front la lit, et
@@ -103,7 +106,8 @@ le cuisinier sans durée, ou aucune qui le prenne. `tg_recipe_agrege` la tient
 (spec Cuisiner § 4.3, `_cooked_alone` de `domain/recipes/servings.py`) — la fin de la
 dernière étape quand une seule personne cuisine, chaque étape arrondie à la minute (une au
 moins), dans l'ordre de ses arcs (sans arc, après la précédente ; 0942 : un préchauffage n'est
-pas « la précédente », seule la première étape qui se sert de son appareil l'attend) ; `NULL` sans étape, avec
+pas « la précédente », seule la première étape qui se sert de son appareil l'attend ; 1190 : une
+étape « sans toi » commence par ses gestes `hands_min`, que rien ne fait pendant) ; `NULL` sans étape, avec
 une étape sans nature ou sans durée, ou des arcs en boucle. `tg_recipe_agrege` et
 `recipe_step_dependency_version` la tiennent (`private.temps_en_tout`) ; le menu proposé la
 lit pour son filtre de temps et « Prête en N min ».
@@ -437,7 +441,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `cuisiner_entrees_du_menu(session)` | 0401, 0621, 0662, 0720, 0723 (`ready`, le temps en tout : `in_all_min`, à défaut le temps total écrit ; `minutes` lit d'abord `for_you_min`), 0894, 0982 (le placard d'une recette ne garde que ce qui reste une fois servies les sessions que la liste sert avant celle-ci : `private.cuisiner_reste_au_placard`), `security definer`, `authenticated`, lecture. Les entrées du classement d'un menu (`domain/menu_proposal.py`) : la cible, l'époque, les membres, les cuisiniers et les appareils disponibles de la dernière session passée par « prête » (`appliances` nul sans elle ou sans appareil : aucun filtre, A18), les objectifs moyens du foyer, ses allergies (nulles tant qu'elles ne sont pas connues), ses goûts (`tastes`, 0621 : `private.gouts_du_foyer`), les recettes visibles, avec des parts et sans « Plus jamais », planifiables ou retenues par la session (0720 : `plannable` dit lesquelles le classement peut proposer ; une recette retenue à la main reste au menu sans être proposée) (aliments, ingrédient principal, placard, dernière cuisine, `doubtful`, aligné sur les aliments, vrai pour une ligne dont l'aliment reconnu n'est pas sûr (`private.aliment_sur`, 0662) et qui ne garantit donc aucune allergie, et `flesh` : pour un foyer végétarien, de la viande ou du poisson dans le titre, un aliment ou le texte d'une ligne, `private.aliment_avec_chair` ; `false` sinon) et leurs aliments. Avant la cuisine seulement (`session_etat_incompatible`). |
 | `private.cuisiner_cibles_du_menu(household)` | 0401, lecture. Les moyennes des derniers objectifs du jour des membres (`kcal`, `protein_g`), jamais par personne. |
 | `cuisiner_propose_un_menu(session, epoch, menu)` | 0401, `security definer`, `authenticated`. Garde une heure le menu `[{recipe_id, servings}]` (1 à 8 recettes distinctes, 1 à 20 parts) sous l'empreinte qu'elle calcule et l'époque lue ; la session ne change pas. Depuis 0402, sous le verrou de la session, puis des travaux : met en file le calcul de son temps (`cook_job` `preview`, `menu_hash`, l'époque), ou reprend celui du même menu à la même époque en file, en cours ou fini ; remplace un autre `preview` en file de la session ; efface ceux finis depuis plus d'une heure. Rend `{status, hash, preview: {id, state, minutes, to_start}}`, `preview` nul pour une époque dépassée. |
-| `cuisiner_menu_a_planifier(household, menu)` | 0402, `security invoker`, `authenticated`, lecture. Le menu `[{recipe_id, servings}]`, dans l'ordre donné, sous la forme que lit le calcul : chaque recette avec ses parts écrites, ses étapes (nature, minutes, règle, appareil, dépendances, `household_minutes` du foyer ; depuis 0784, leur texte) et, depuis 0784, `foods` (l'identifiant et le nom de chaque aliment de ses lignes), pour que le calcul lise l'aliment et la coupe qu'une étape écrit. Une recette d'un autre foyer se lit nulle, même sous `security definer`. `cuisiner_entrees_de_la_session` s'en sert. |
+| `cuisiner_menu_a_planifier(household, menu)` | 0402, `security invoker`, `authenticated`, lecture. Le menu `[{recipe_id, servings}]`, dans l'ordre donné, sous la forme que lit le calcul : chaque recette avec ses parts écrites, ses étapes (nature, minutes, règle, appareil, dépendances, `household_minutes` du foyer ; depuis 0784, leur texte ; depuis 1191, `hands_minutes`, les gestes d'avant l'attente d'une étape sans toi) et, depuis 0784, `foods` (l'identifiant et le nom de chaque aliment de ses lignes), pour que le calcul lise l'aliment et la coupe qu'une étape écrit. Une recette d'un autre foyer se lit nulle, même sous `security definer`. `cuisiner_entrees_de_la_session` s'en sert. |
 | `private.cuisiner_entrees_d_un_apercu(session, menu_hash)` | 0402, lecture, pour `cuisiner_lit_les_entrees`. Les entrées d'un `preview` : le menu proposé, les cuisiniers présents et les appareils disponibles de la session si elle a son équipage ; sinon tous les cuisiniers et les appareils disponibles de la dernière session passée par « prête » ; sinon un cuisinier par membre et tout le catalogue à sa capacité. Nul quand la proposition est partie. |
 | `cuisiner_valide_un_menu(op, session, menu_hash)` | 0401, 0720, `security definer`, `authenticated`. « Ça me va » : sous le verrou de la session, puis des recettes en `for key share`, relit la proposition (même époque, pas expirée) et revérifie chaque recette (planifiable, ou retenue par la session : 0720) ; retire les recettes hors du menu, retient les autres avec leurs parts et `op`, pose `menu_validated_at`, efface les propositions et suit `cuisiner_menu_change`. `menu_perime` sinon ; `replay` pour un `op` déjà retenu. |
 | `cuisiner_valide_le_menu_retenu(session, version)` | 0720, `security definer`, `authenticated`. « On passe aux courses » d'un menu choisi à la main (« Je choisis », spec Cuisiner § 6.3), à la cible ou sous elle : sous le verrou de la session et sa version (`version_perimee` avec `version`), pose `menu_validated_at` sur les recettes retenues telles quelles et `last_activity_at`, puis `cuisiner_recalcule_l_etat` (`shopping`, ou `ready` si rien n'est à acheter) ; un menu déjà validé ne s'écrit pas une seconde fois. `menu_vide` sans recette retenue, `session_etat_incompatible` (avec `state`) hors de `menu`, `shopping` et `ready`, `session_introuvable`, `parametre_invalide`. |
@@ -517,13 +521,13 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_cle_d_un_libelle(label)` | 0376, exécutable par aucun rôle de l'application. `label:` et le nom sans accent ni casse, œ → oe, chaque suite d'autres signes devenue un tiret, 80 caractères au plus ; un nom sans lettre ni chiffre prend `x-` et une empreinte. |
 | `cuisiner_ouvre_un_brouillon(draft, source_kind)` | 0262, `security definer`, `authenticated`. Prend le bail d'une lecture (90 s). Rend `ouvert` (identifiant neuf, ou lecture reprise après un échec, un bail passé ou l'échéance : contenu vidé, version suivante), `en_cours` (dans son bail), `deja_lu` (avec l'état et la version), `identifiant_pris` (une autre source, ou l'identifiant d'une autre personne : la même réponse), `parametre_invalide` ou `aucun_foyer`. Une correction ne s'ouvre pas ici. |
 | `cuisiner_ecrit_un_brouillon(draft, version, state, content)` | 0262, `security definer`, `authenticated`. Écrit le contenu à la version lue : une lecture finit `ready` ou `failed`, un brouillon lu se réécrit `ready`. Rend `ok` (la version suivante), `version_perimee` ou `transition_refusee` (avec l'état et la version courants), `brouillon_introuvable` (inconnu, échu ou d'une autre personne), `parametre_invalide` ou `aucun_foyer`. Verrouille la ligne. |
-| `cuisiner_garde_une_recette(draft, version, recipe)` | 0268, `security definer`, `authenticated`. Écrit d'un bloc la recette que l'API a construite d'un brouillon lu : `recipe` privée du foyer (`generee` pour une invention, `manuelle` sinon), ses lignes, ses étapes, les arcs `defaut` qui les enchaînent dans l'ordre et ses valeurs par part si elles sont connues ; puis le brouillon passe `kept`, avec sa recette, et son échéance à 24 h au plus. Rend `ok` (la recette et la version suivante), `deja_gardee` (la recette déjà gardée, quelle que soit la version : un second appui), `version_perimee` ou `transition_refusee` (avec l'état et la version courants ; une correction ne se garde pas ici), `brouillon_introuvable`, `parametre_invalide` ou `aucun_foyer`. Verrouille la ligne du brouillon. |
+| `cuisiner_garde_une_recette(draft, version, recipe)` | 0268, 1190 (les gestes `hands_minutes` d'une étape sans toi), `security definer`, `authenticated`. Écrit d'un bloc la recette que l'API a construite d'un brouillon lu : `recipe` privée du foyer (`generee` pour une invention, `manuelle` sinon), ses lignes, ses étapes, les arcs `defaut` qui les enchaînent dans l'ordre et ses valeurs par part si elles sont connues ; puis le brouillon passe `kept`, avec sa recette, et son échéance à 24 h au plus. Rend `ok` (la recette et la version suivante), `deja_gardee` (la recette déjà gardée, quelle que soit la version : un second appui), `version_perimee` ou `transition_refusee` (avec l'état et la version courants ; une correction ne se garde pas ici), `brouillon_introuvable`, `parametre_invalide` ou `aucun_foyer`. Verrouille la ligne du brouillon. |
 | `cuisiner_allergies_du_foyer()` | 0500, `stable`, `security definer`, `authenticated`. Les allergènes que le foyer de l'appelant a dits (l'union, dans l'ordre du règlement) et s'ils sont connus, lus par `private.allergies_du_foyer` et `private.allergies_connues` : `{status: ok, known, allergens}` ou `aucun_foyer`. Lue par l'invention d'une recette. |
 | `cuisiner_ouvre_une_invention(draft, scope)` | 0501, `security definer`, `authenticated`. L'ouverture d'un brouillon (`cuisiner_ouvre_un_brouillon`, source `invented`) qui retient le périmètre (`fridge`, `plus3`, `free`) ; rouvert, le brouillon oublie son dernier ajustement. Mêmes statuts, plus `parametre_invalide`. |
 | `cuisiner_ajuste_une_invention(draft, version, adjustment, content)` | 0501, `security definer`, `authenticated`. Remplace le contenu d'une invention lue à `version`, sous le verrou de la ligne. Statuts : `ok` (la version), `deja_ajuste` (le même ajustement, avant tout autre contrôle : la réponse perdue se rejoue), `brouillon_introuvable` (inconnu, échu, d'une autre personne ou d'un autre foyer), `pas_une_invention`, `transition_refusee`, `version_perimee`, `parametre_invalide`, `aucun_foyer`. Remplacée par `cuisiner_ajuste_un_brouillon` (0504), retirée une version plus tard. |
 | `cuisiner_ajuste_un_brouillon(draft, version, adjustment, content, changes)` | 0504, `security definer`, `authenticated`. La même écriture pour tout brouillon prêt (lu, écrit, corrigé ou inventé), qui garde aussi ce que l'ajustement a changé (`adjusted_changes`) pour le rejeu. Statuts : `ok`, `deja_ajuste`, `brouillon_introuvable`, `transition_refusee`, `version_perimee`, `parametre_invalide`, `aucun_foyer`. |
 | `cuisiner_ouvre_une_correction(draft, recipe, version, content)` | 0502, `security definer`, `authenticated`. Ouvre le brouillon d'une correction, prérempli par l'API de la recette lue à `version`. Statuts : `ouvert`, `deja_ouvert` (le même brouillon pour la même recette), `identifiant_pris`, `recette_introuvable` (inconnue ou d'un autre foyer), `version_perimee`, `deja_remplacee` (la copie du foyer), `parametre_invalide`, `aucun_foyer`. |
-| `cuisiner_garde_une_correction(draft, version, recipe)` | 0502, `security definer`, `authenticated`. La forme de `cuisiner_garde_une_recette`, plus l'identifiant de chaque ligne et de chaque étape : met à jour en place une recette du foyer (`corrigee`) ou crée la copie du foyer d'une recette du catalogue (`ok`). Refus : `recette_modifiee`, `recette_en_cuisine`, `deja_remplacee`, `deja_gardee`, `version_perimee`, `transition_refusee`, `brouillon_introuvable`, `parametre_invalide`, `aucun_foyer`. |
+| `cuisiner_garde_une_correction(draft, version, recipe)` | 0502, 1190 (de même), `security definer`, `authenticated`. La forme de `cuisiner_garde_une_recette`, plus l'identifiant de chaque ligne et de chaque étape : met à jour en place une recette du foyer (`corrigee`) ou crée la copie du foyer d'une recette du catalogue (`ok`). Refus : `recette_modifiee`, `recette_en_cuisine`, `deja_remplacee`, `deja_gardee`, `version_perimee`, `transition_refusee`, `brouillon_introuvable`, `parametre_invalide`, `aucun_foyer`. |
 | `private.cuisiner_purge_les_brouillons()` | 0262. Efface les brouillons échus par lots de 1000 et rend leur nombre ; `pg_cron` chaque nuit. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_purge_la_cuisine()` | 0385. Efface par lots, `for update skip locked`, les gestes (`created_at`) et les minuteurs (`ends_at`) de plus de 90 jours, puis les sessions `stored`, `stopped` ou `cancelled` dont `greatest(last_activity_at, ended_at)` a plus de 2 ans ; rend `{gestures, timers, sessions}` et les écrit au journal. `pg_cron` chaque nuit. Exécutable par aucun rôle de l'application. |
 | `cuisiner_apprend_un_contenant(food, container, grams)` · `cuisiner_dit_le_poids_d_une_piece(food, grams)` · `cuisiner_choisit_un_aliment(term, food)` | 0266, `security definer`, `authenticated`. Posent pour le foyer de l'appelant le poids d'un contenant (`household_container_weight`), le poids d'une pièce (`household_declared_weight`) ou l'aliment d'un mot (`household_term_food`, le mot rendu sous sa forme rangée) ; redire une valeur la corrige. Rendent `ok`, `aliment_introuvable`, `parametre_invalide` (une contrainte de la table refuse la ligne) ou `aucun_foyer`. |
@@ -1517,17 +1521,18 @@ Retour arrière : en tête de la migration.
 
 `private.plats_pour_un_repas(p_household, p_person, p_day, p_meal, p_now)` rend la liste « Un autre plat » de la feuille
 d'un repas (spec § 5.2), sans rien écrire ; fermée à tout rôle. Un plat par entrée s'il a une part libre (absente de
-`private.parts_reservees`), vivante et encore bonne ce jour-là (`due_on` après le jour du repas) ; `portions` les compte.
-La part choisie (`portion_id`) l'est comme au placement : une part congelée sur un repas d'aujourd'hui en dernier recours,
-puis celle de la personne, de personne, de l'autre, puis sortie, au frigo, au congélateur, puis la plus pressée (au
-congélateur, la plus anciennement congelée), puis l'identifiant. Pour elle : `dish` (nom court de son libellé, photo de sa
-recette), `place`, `urgency` (`private.urgence_de_la_part`), `due_on`, `take_out_on` (la veille du repas pour une part
-congelée, nul sinon) et `still_frozen` (une part congelée sur un repas d'aujourd'hui). Ordre : le frigo d'abord, puis la
-part la plus pressée, puis le nom. `public.plats_pour_un_repas(p_day, p_meal, p_person)` en est la porte (`security
-definer`, `authenticated` **seul**, bornée à `auth.uid()` et à son foyer, à l'heure de `public.maintenant()`, `p_meal` en
-code de l'API, `p_person` nul pour soi) ; statut rendu : `ok` (`choices`), `aucun_foyer`, `introuvable` (une personne
-d'un autre foyer ou inconnue), `cible_impossible` (un repas passé, au-delà d'aujourd'hui + 6, ni midi ni soir). Retour
-arrière : en tête de la migration.
+`private.parts_reservees`), vivante et encore bonne ce jour-là (`due_on` après le jour du repas) ; `portions` les
+compte. La part choisie (`portion_id`) l'est comme au placement : une part congelée sur un repas d'aujourd'hui en
+dernier recours, puis sortie, au frigo, au congélateur (le frigo d'abord, même la part de l'autre : 0908), puis celle de
+la personne, de personne, de l'autre, puis la plus pressée (au congélateur, la plus anciennement congelée), puis
+l'identifiant. Pour elle : `dish` (nom court de son libellé, photo de sa recette), `place`, `urgency`
+(`private.urgence_de_la_part`), `due_on`, `take_out_on` (la veille du repas pour une part congelée, nul sinon) et
+`still_frozen` (une part congelée sur un repas d'aujourd'hui). Ordre : le frigo d'abord, puis la part la plus pressée,
+puis le nom. `public.plats_pour_un_repas(p_day, p_meal, p_person)` en est la porte (`security definer`, `authenticated`
+**seul**, bornée à `auth.uid()` et à son foyer, à l'heure de `public.maintenant()`, `p_meal` en code de l'API,
+`p_person` nul pour soi) ; statut rendu : `ok` (`choices`), `aucun_foyer`, `introuvable` (une personne d'un autre foyer
+ou inconnue), `cible_impossible` (un repas passé, au-delà d'aujourd'hui + 6, ni midi ni soir). Retour arrière : en tête
+de la migration.
 
 ## Changer un repas (migration 0281, Semaine et Frigo W12b)
 
@@ -1536,13 +1541,14 @@ envoyé, ou rien (`security definer`, `authenticated` **seul**, borné à `auth.
 `public.maintenant()`, `p_meal` en code de l'API). `p_persons` : `[{person_id, slot_version, plan}]`, `plan` parmi
 `portion` (`dish_id`, `portion_id` facultatif), `other` (`label`), `away`, `empty` ; `private.convives_du_repas(jsonb)`
 (fermée) les lit. L'opération (`week_operation`, sorte `meal_change`) est la trace du rejeu, comme au placement (0279).
-Les verrous suivent l'ordre de 0272 : repas des convives, parts, cases, chaque fois triés. Une version qui n'est plus celle
-de la case refuse tout (`semaine_changee`) ; un repas noté, `repas_note`. Chaque convive d'un plat reçoit une part distincte,
-du foyer, libre (`private.parts_reservees`, hors cases visées), vivante, bonne le jour du repas : la sienne d'abord, puis
-comme à `plats_pour_un_repas` (0280) ; sinon `plus_de_part`, ou `trop_tard` (`due_on`) s'il n'y a que des parts qui ne
-seront plus bonnes ce jour-là. La case reste `prevu`, créée ou réécrite à sa version, jamais supprimée ; ses extras
-planifiés sont remplacés par le libellé d'« Autre chose ». Statut rendu, jamais une exception ; les refus `semaine_changee`,
-`repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la migration.
+Les verrous suivent l'ordre de 0272 : repas des convives, parts, cases, chaque fois triés. Une version qui n'est plus
+celle de la case refuse tout (`semaine_changee`) ; un repas noté, `repas_note`. Chaque convive d'un plat reçoit une part
+distincte, du foyer, libre (`private.parts_reservees`, hors cases visées), vivante, bonne le jour du repas : la sienne
+d'abord, puis comme à `plats_pour_un_repas` (0280, 0908), la part destinée à un convive pas encore servi en dernier
+(0864, 0908) ; sinon `plus_de_part`, ou `trop_tard` (`due_on`) s'il n'y a que des parts qui ne seront plus bonnes ce
+jour-là. La case reste `prevu`, créée ou réécrite à sa version, jamais supprimée ; ses extras planifiés sont remplacés
+par le libellé d'« Autre chose ». Statut rendu, jamais une exception ; les refus `semaine_changee`, `repas_note` et
+`plus_de_part` portent la semaine relue. Retour arrière : en tête de la migration.
 
 ## Déplacer un repas (migration 0282, Semaine et Frigo W12c)
 

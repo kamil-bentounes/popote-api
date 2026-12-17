@@ -28,6 +28,7 @@ def step(
     scale_rule: ScaleRule | None = None,
     verb: str | None = None,
     appliance: str | None = None,
+    hands: int | None = None,
 ) -> SheetStep:
     return SheetStep(
         rank=rank,
@@ -37,6 +38,7 @@ def step(
         depends_on=depends_on,
         verb=verb,
         appliance=appliance,
+        hands_minutes=None if hands is None else Decimal(hands),
     )
 
 
@@ -143,6 +145,27 @@ def test_a_recipe_where_everything_cooks_alone_has_no_time_for_you() -> None:
     # Aucune étape ne prend le cuisinier : « 0 min pour toi » ne se croit pas, comme dans la liste (0721).
     steps = [step(1, ALONE, 60), step(2, ALONE, 12)]
     assert recipe_times(steps, Fraction(1)) == Times(for_you=None, in_all=72)
+
+
+def test_the_gestures_before_a_step_left_alone_are_for_you_and_come_before_the_wait() -> None:
+    """« Coupez, mettez au plat, enfournez 40 min » : 6 min pour toi, puis 40 sans toi (verif-banc)."""
+    gratin = [step(1, ALONE, 40, appliance="four", hands=6)]
+
+    assert recipe_times(gratin, Fraction(1)) == Times(for_you=6, in_all=46)
+    assert recipe_times(gratin, Fraction(2)) == Times(for_you=12, in_all=52)
+
+
+def test_the_cook_is_free_once_the_gestures_of_a_step_left_alone_are_done() -> None:
+    steps = [
+        step(1, HANDS, 4),
+        step(2, ALONE, 20, depends_on=(1,), hands=6),  # gestes de 4 à 10, au four jusqu'à 30
+        step(3, HANDS, 10, depends_on=(1,)),  # pendant la cuisson, de 10 à 20
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=20, in_all=30)
+
+
+def test_the_gestures_of_a_step_whose_wait_is_unknown_are_still_for_you() -> None:
+    assert recipe_times([step(1, ALONE, None, hands=6)], Fraction(1)) == Times(for_you=6, in_all=None)
 
 
 def test_a_dependency_cycle_hides_in_all() -> None:

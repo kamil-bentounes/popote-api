@@ -4,7 +4,18 @@ from dataclasses import replace
 from random import Random
 
 import pytest
-from _plan_recipes import ALONE, HANDS, bake, curry, gratin, lasagna, menus, step, two_pots
+from _plan_recipes import (
+    ALONE,
+    HANDS,
+    bake,
+    curry,
+    gratin,
+    lasagna,
+    menus,
+    menus_with_gestures_before_waits,
+    step,
+    two_pots,
+)
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -372,6 +383,19 @@ def test_every_plan_the_generator_returns_is_valid(
     if plan is not None:
         assert validate(plan) == []
         assert generate(instance, priority) == plan
+
+
+@settings(max_examples=200, derandomize=True, deadline=None)
+@given(menus_with_gestures_before_waits(), st.integers(1, 3), st.integers(0, 1))
+def test_every_plan_with_gestures_before_a_wait_is_valid(
+    menu: list[tuple[Recipe, int]], cook_count: int, spare_places: int
+) -> None:
+    """Les gestes d'avant une attente lancent l'attente sans écart, comme le geste qui enfourne."""
+    draft = retain(menu, cooks=tuple(range(cook_count)), appliances={})
+    instance = replace(draft, appliances=kitchen_for(draft, spare_places))
+    plan = generate(instance, in_menu_order(instance))
+    if plan is not None:
+        assert validate(plan) == []
 
 
 @settings(max_examples=100, derandomize=True, deadline=None)

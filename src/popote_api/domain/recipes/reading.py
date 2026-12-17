@@ -174,6 +174,7 @@ class ReadRecipeStep:
     appliance: str | None  # un code de `appliance_catalog`
     temperature_c: int | None
     cooks: CookedFood | None
+    hands_minutes: int | None  # les gestes d'une étape sans toi, avant son attente
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,7 +457,7 @@ def _recipe_step(text: str, read: ReadStep, reader: StepReader) -> ReadRecipeSte
             return None
         # Un geste que le référentiel ne connaît pas (« Monter les blancs en neige ») reste une étape, aux
         # mains comme un tel geste dont la durée est écrite ; le brouillon demandera sa durée.
-        return ReadRecipeStep(text, None, StepNature.HANDS, None, None, None, read.temperature_c, None)
+        return ReadRecipeStep(text, None, StepNature.HANDS, None, None, None, read.temperature_c, None, None)
     cooks = _cooks(text) if read.appliance in _HEATING else None
     minutes = None if read.minutes is None else rounded_minutes(read.minutes)
     # Une durée estimée ne se met pas elle-même « à vérifier » : elle tient la cuisson minimale de ce qu'elle
@@ -472,6 +473,7 @@ def _recipe_step(text: str, read: ReadStep, reader: StepReader) -> ReadRecipeSte
         appliance=read.appliance,
         temperature_c=read.temperature_c,
         cooks=cooks,
+        hands_minutes=None if read.hands_minutes is None else rounded_minutes(read.hands_minutes),
     )
 
 

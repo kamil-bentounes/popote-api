@@ -406,10 +406,10 @@ describe('0341 · les entrées d’une session', () => {
           steps: [
             { rank: 1, load_type: 'actif', minutes: 5, scale_rule: null, appliance: null, temperature: null,
               chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null,
-              text: 'Couper' },
+              hands_minutes: null, text: 'Couper' },
             { rank: 2, load_type: 'passif', minutes: null, scale_rule: null, appliance: 'four', temperature: null,
               chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null,
-              text: 'Cuire' },
+              hands_minutes: null, text: 'Cuire' },
           ],
         },
       }],
