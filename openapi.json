@@ -11931,7 +11931,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le plat, quand il n'y en a qu'un."
+            "description": "Le plat, quand il n'y en a qu'un et qu'aucune part à jeter n'est d'un autre plat."
           },
           "state": {
             "description": "« À jeter » passe avant « à sortir ».",
