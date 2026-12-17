@@ -76,3 +76,35 @@ def test_le_brouillon_rend_le_ticket_que_la_personne_corrige() -> None:
 
     assert draft.receipt() == read
     assert DraftContent.model_validate(draft.model_dump(mode="json")) == draft
+
+
+def test_le_poids_le_nombre_et_les_mentions_imprimes_n_empechent_pas_de_reconnaitre_l_aliment() -> None:
+    eggplant = IndexedFood(uuid4(), "Aubergine, crue", None)
+    egg = IndexedFood(uuid4(), "Oeuf, cru", None)
+    oil = IndexedFood(uuid4(), "Huile d'olive vierge extra", None)
+    butter = IndexedFood(uuid4(), "Beurre à 82% MG, doux", None)
+    skimmed = IndexedFood(uuid4(), "Lait écrémé, UHT", None)
+    half_skimmed = IndexedFood(uuid4(), "Lait demi-écrémé, UHT", None)
+    index = FoodIndex([eggplant, egg, oil, butter, skimmed, half_skimmed])
+    printed = [
+        "AUBERGINE VRAC",
+        "OEUFS PLEIN AIR X6",
+        "HUILE OLIVE V.E. 1L",
+        "BEURRE DOUX 250G",
+        "LAIT 1/2 ECREME 6X1L",
+    ]
+    expected = [eggplant, egg, oil, butter, half_skimmed]
+    on_the_list = frozenset(f"food:{food.id}" for food in expected)
+
+    draft = draft_of(receipt(*(line(label, 100) for label in printed), total_cents=500), index, on_the_list)
+
+    assert [item.label for item in draft.lines] == printed
+    assert [(item.food_id, item.line_key, item.needs_check) for item in draft.lines] == [
+        (food.id, f"food:{food.id}", False) for food in expected
+    ]
+
+
+def test_un_libelle_fait_seulement_d_un_poids_reste_a_verifier() -> None:
+    draft = draft_of(receipt(line("1KG", 240), total_cents=240), INDEX, ON_THE_LIST)
+
+    assert (draft.lines[0].label, draft.lines[0].food_id, draft.lines[0].needs_check) == ("1KG", None, True)
