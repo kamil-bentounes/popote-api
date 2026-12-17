@@ -750,3 +750,155 @@ def test_prevoir_un_geste_reste_une_etape(reader: StepReader) -> None:
     assert not reader.says_no_gesture(
         "Prévoyez de préparer la pâte la veille. Placez le beurre dans une casserole et faites-le fondre."
     )
+
+
+# ── Les fiches relues au tour 4 (verif-monde-recettes, 17/12) ────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        ("Cuire 1/2 heure le pain.", Decimal(30)),
+        ("Laisser reposer une demi-heure puis servir. Cuire 1/2 heure le pain.", Decimal(60)),
+        (
+            "Turbiner environ 20 minutes et mettre 1/2 heure au congélateur pour faire de belles quenelles.",
+            Decimal(50),
+        ),
+        ("Laissez lever 3/4 d'heure.", Decimal(45)),
+        ("Faites cuire ½ heure.", Decimal(30)),
+        ("Laissez reposer 1/2 h.", Decimal(30)),
+    ],
+)
+def test_une_fraction_d_heure_en_vaut_la_fraction(reader: StepReader, text: str, minutes: Decimal) -> None:
+    """« 1/2 heure » se lisait « 2 heures » : le sorbet comptait 140 minutes au lieu de 50."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin) == (minutes, TimeOrigin.WRITTEN)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        ("Mixer les pois chiches avec le tahin puis réfrigérer 1 heure.", Decimal(60)),
+        (
+            "Ajouter ensuite l’œuf, l'arôme d'amandes amères et malaxer jusqu'à formation d'une boule de "
+            "pâte. Emballer dans un film étirable et réfrigérer 1 heure.",
+            Decimal(60),
+        ),
+        (
+            "Pendant ce temps, fouetter la ricotta puis l'incorporer très délicatement à la purée de "
+            "framboises refroidie, à l'aide d'une maryse. Verser la préparation sur fond de tarte, puis "
+            "réfrigérer 2 heures.",
+            Decimal(120),
+        ),
+        ("Mariner 2 heures au frais.", Decimal(120)),
+        (
+            "Enrobez la viande de ce mélange et laissez mariner 1 heure. Dans une cocotte, faites dorer la "
+            "viande sur toutes ses faces dans l'huile d'olive. Couvrez et laissez mijoter 30 minutes, en "
+            "retournant la viande plusieurs fois et en ajoutant quelques cuillères d'eau si le jus "
+            "caramélise trop vite.",
+            Decimal(90),
+        ),
+        (
+            "Lorsque le potiron est tendre, retirez-le du panier vapeur et laissez-le s’égoutter quelques "
+            "minutes dans une passoire pour éliminer l’excédent d’humidité. Transférez-le dans un saladier, "
+            "puis écrasez-le à la fourchette ou au presse-purée.",
+            Decimal(5),
+        ),
+    ],
+    ids=["refrigerer", "bavarois-pate", "bavarois-creme", "mariner", "filet-mignon", "egoutter"],
+)
+def test_le_froid_la_marinade_ou_l_egouttage_attendent_sans_laisser_ni_toi(
+    reader: StepReader, text: str, minutes: Decimal
+) -> None:
+    """« réfrigérer 1 heure » ou « mariner » attendent comme « laisser reposer » : le houmous comptait une
+    heure de gestes, le bavarois trois. Une marinade d'une heure pèse plus que la demi-heure de mijotage qui
+    la suit : l'étape attend, elle ne compte pas une heure et demie à surveiller."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.nature) == (minutes, StepNature.ALONE)
+
+
+def test_le_mixeur_ne_reste_pas_pris_pendant_l_heure_au_frais(reader: StepReader) -> None:
+    step = reader.read("Mixer les pois chiches avec le tahin puis réfrigérer 1 heure.")
+
+    assert (step.verb, step.appliance) == ("réfrigérer", None)
+
+
+def test_un_geste_minute_apres_une_courte_attente_reste_a_toi(reader: StepReader) -> None:
+    """L'attente ne l'emporte que si elle dure au moins autant que les gestes écrits avec elle."""
+    step = reader.read("Laissez reposer 5 minutes, puis pétrissez la pâte 10 minutes.")
+
+    assert (step.minutes, step.nature) == (Decimal(15), StepNature.HANDS)
+
+
+def test_ce_qui_sort_du_four_ne_le_prend_pas(reader: StepReader) -> None:
+    """Le flan qui sort du four refroidit douze heures au frais : le four n'est pas pris douze heures."""
+    flan = reader.read(
+        "Sortez le flan du four et posez le moule sur une grille. Laissez-le tiédir à température ambiante, "
+        "sans dépasser 2 heures avant sa mise au réfrigérateur. Placez-le ensuite au frais pendant au moins "
+        "12 heures pour que la crème prenne."
+    )
+
+    assert (flan.appliance, flan.minutes, flan.nature) == (None, Decimal(720), StepNature.ALONE)
+    assert reader.read("Retirez le plat du four et laissez reposer 10 minutes.").appliance is None
+    assert reader.read("Remettez le plat au four 10 minutes.").appliance == "four"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Faire fondre les oignons et l'ail dans l'huile ou le beurre.",
+        "Faites fondre l'échalote émincée dans le beurre.",
+        "- Faire chauffer deux cuillères d'huile dans le wok et y rajouter l'oignon, l'ail, le curry et le "
+        "piment",
+    ],
+    ids=["oignons", "echalote", "wok"],
+)
+def test_des_legumes_qui_fondent_ou_ce_qu_on_ajoute_a_la_poele_se_surveillent(
+    reader: StepReader, text: str
+) -> None:
+    """Des oignons qui fondent se remuent, comme ce qu'on jette dans le wok chaud : ni l'un ni l'autre ne
+    cuit sans toi (velouté, wok)."""
+    assert reader.read(text).nature is StepNature.WATCH
+
+
+def test_du_beurre_qui_fond_ou_de_l_huile_qui_chauffe_se_font_sans_toi(reader: StepReader) -> None:
+    assert reader.read("Faites fondre le beurre dans une casserole.").nature is StepNature.ALONE
+    assert reader.read("Faites chauffer l'huile dans une poêle.").nature is StepNature.ALONE
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        (
+            "Dans un autre récipient, délayez la crème de marron avec la cuillère de blanc en neige.",
+            "mélanger",
+        ),
+        (
+            "Dans un plat, tapissez de biscuits à la cuillère humidifiés avec un peu de lait parfumé d’une "
+            "goutte d’Armagnac.",
+            "garnir",
+        ),
+        ("On refait la manip encore 2 fois dont une juste avant de servir.", "recommencer"),
+    ],
+)
+def test_les_gestes_du_tiramisu_et_du_granite_ont_leur_duree(
+    reader: StepReader, text: str, verb: str
+) -> None:
+    """Une seule étape sans minutes et la fiche du tiramisu se tait, ni « pour toi » ni « en tout »."""
+    step = reader.read(text)
+
+    assert (step.verb, step.nature, step.time_origin) == (verb, StepNature.HANDS, TimeOrigin.ESTIMATED)
+
+
+def test_replacer_au_congelateur_attend(reader: StepReader) -> None:
+    step = reader.read("Replacer au congélateur.")
+
+    assert (step.is_action, step.verb, step.nature) == (True, "mettre", StepNature.ALONE)
+
+
+def test_une_duree_ecrite_qui_ne_compte_pas_se_voit(reader: StepReader) -> None:
+    """« Au bout de 2h » écrit une durée, que l'étape ne dure pas : la relecture du catalogue le sait."""
+    assert reader.writes_a_duration("Au bout de 2h gratter le mélange.")
+    assert not reader.writes_a_duration("Gratter le mélange.")

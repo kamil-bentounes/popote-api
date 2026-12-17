@@ -206,6 +206,29 @@ class TestStepReading:
         assert reading is not None
         assert (reading.duration_min, reading.duration_source) == (Decimal(5), "declaree")
 
+    def test_a_duration_the_text_writes_but_does_not_last_is_estimated_again(
+        self, references: script.References
+    ) -> None:
+        """« Au bout de 2h gratter » : l'ancienne lecture comptait deux heures à gratter le granité, la
+        lecture d'aujourd'hui n'y lit qu'un geste (verif-monde-recettes, tour 4)."""
+        step = legacy_step(
+            "Au bout de 2h, versez le mélange.",
+            verb=None,
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(120),
+            duration_source="declaree",
+        )
+
+        reading = references.step_reading(step, None)
+
+        assert reading is not None
+        assert (reading.verb, reading.duration_min, reading.duration_source) == (
+            "verser",
+            Decimal(1),
+            "defaut",
+        )
+
     def test_a_duration_written_per_crepe_counts_every_crepe(self, references: script.References) -> None:
         step = legacy_step("Cuire ainsi toutes les crêpes à feu doux. Compter 2 minutes par crêpe.")
 

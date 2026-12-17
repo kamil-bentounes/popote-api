@@ -233,8 +233,10 @@ class References:
         timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
         written = read.time_origin is TimeOrigin.WRITTEN
         # Une durée écrite relue l'emporte sur l'ancienne (« au bout des 25 minutes… mixez 40 secondes ») ;
-        # une estimation ne remplace pas une durée écrite.
-        if timed and (written or source != "declaree"):
+        # une estimation ne remplace pas une durée écrite, sauf celle que le texte date sans que l'étape la
+        # dure (« au bout de 2h gratter ») : l'ancienne lecture l'avait prise pour la durée.
+        misread = source == "declaree" and self.steps.writes_a_duration(step["text"])
+        if timed and (written or source != "declaree" or misread):
             minutes = read.minutes
             source = "declaree" if written else "defaut"
         return StepReading(
