@@ -9974,6 +9974,14 @@
           "fixed": {
             "$ref": "#/components/schemas/ChargesFixes"
           },
+          "late_transfers": {
+            "description": "Les virements des mois passés ni arrivés ni annoncés (`late`, `partly_received`), du plus ancien mois au plus récent, le mien d'abord : ils restent dus et ne s'ajoutent pas au virement suivant.",
+            "items": {
+              "$ref": "#/components/schemas/Virement"
+            },
+            "title": "Late Transfers",
+            "type": "array"
+          },
           "leftover": {
             "$ref": "#/components/schemas/Reste"
           },
@@ -10131,6 +10139,7 @@
           "bubble",
           "to_finish",
           "transfers",
+          "late_transfers",
           "next_transfers",
           "transfers_focus",
           "calendar",
@@ -22505,6 +22514,14 @@
           "leftover": {
             "$ref": "#/components/schemas/Montant"
           },
+          "missing_transfers": {
+            "description": "Les virements du mois pas arrivés (sans banque : ni arrivés ni annoncés), le mien d'abord. Tant qu'il en manque un, le point attend : il ne se décide ni ne se valide (`409 virement_manquant`).",
+            "items": {
+              "$ref": "#/components/schemas/VirementQuiManque"
+            },
+            "title": "Missing Transfers",
+            "type": "array"
+          },
           "month": {
             "description": "Un mois civil, `YYYY-MM`.",
             "pattern": "^\\d{4}-\\d{2}$",
@@ -22586,6 +22603,7 @@
           "figures_read_at",
           "figures_outdated",
           "to_sort_count",
+          "missing_transfers",
           "posts",
           "fixed",
           "other",
@@ -36089,6 +36107,23 @@
           "amount"
         ],
         "title": "VirementPrevu",
+        "type": "object"
+      },
+      "VirementQuiManque": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce qui manque du virement : son montant moins ce qui en est reçu."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          }
+        },
+        "required": [
+          "person",
+          "amount"
+        ],
+        "title": "VirementQuiManque",
         "type": "object"
       },
       "VirementRange": {
@@ -53535,7 +53570,7 @@
     },
     "/api/v1/budget/reviews/{month}/decision": {
       "put": {
-        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide`. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
+        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide` ; un virement du mois pas arrivé : `409 virement_manquant`, le point attend. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
         "operationId": "update_budget_review_decision",
         "parameters": [
           {
@@ -53916,7 +53951,7 @@
     },
     "/api/v1/budget/reviews/{month}/validations": {
       "post": {
-        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
+        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. Tant qu'un virement du mois n'est pas arrivé, le point attend (`409 virement_manquant`) : son reste ne compte que l'argent arrivé. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
         "operationId": "create_budget_review_validation",
         "parameters": [
           {

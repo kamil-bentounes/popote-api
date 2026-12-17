@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from _budget_etat import recoit
 from _budget_foyers import Foyers, appelle_a
 from _budget_mois import admin_a, prepare, transferts
 from _budget_point import (
@@ -23,6 +24,7 @@ from _budget_point import (
     coussin,
     euros,
     lecture,
+    les_virements_arrivent,
     lit,
     novembre_a_48_euros_de_plus,
     operation,
@@ -76,6 +78,24 @@ def tires(duo: Foyers) -> list[tuple[Any, ...]]:
 def ajustements(duo: Foyers, mois: str) -> list[int]:
     """L'ajustement du virement de chaque place (Sam puis Léa)."""
     return [ligne[3] for ligne in transferts(duo, mois)]
+
+
+# ── Le virement qui manque ────────────────────────────────────────────────────────────────────────────
+
+
+def test_le_point_attend_le_virement_qui_manque_pour_decider_et_valider(duo: Foyers) -> None:
+    courses = commence_avec_les_courses(duo)
+    passe_les_charges_fixes(duo)
+    operation(duo, -44800, "2026-11-07", genre="post", charge_id=courses)
+    recoit(duo, 1, "2026-11-02")
+
+    assert decide(duo, "pay_more") == {"status": "virement_manquant"}
+    assert valide(duo, 1) == {"status": "virement_manquant"}
+    assert tires(duo) == []
+
+    recoit(duo, 2, "2026-11-04")
+    assert decide(duo, "pay_more")["version"] == 2
+    assert valide(duo, 2) == {"status": "ok", "replayed": False}
 
 
 # ── « Verser plus » ───────────────────────────────────────────────────────────────────────────────────
@@ -235,6 +255,7 @@ def test_une_version_perimee_est_refusee_et_le_meme_choix_ne_change_rien(duo: Fo
 
 def test_sans_manque_il_n_y_a_rien_a_decider(duo: Foyers) -> None:
     commence_avec_les_courses(duo)
+    les_virements_arrivent(duo)
     passe_les_charges_fixes(duo)
     assert decide(duo, "pay_more") == {"status": "pas_de_manque"}
     assert decide(duo, "cover_from_cushion") == {"status": "pas_de_manque"}

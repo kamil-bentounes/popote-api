@@ -68,6 +68,11 @@ class DecisionDuManque(Sortie):
     proposal_state: Literal["open", "accepted", "refused", "withdrawn"] | None
 
 
+class VirementQuiManque(Sortie):
+    person: PersonneNommee
+    amount: Montant = Field(description="Ce qui manque du virement : son montant moins ce qui en est reçu.")
+
+
 class PointDuMois(Sortie):
     month: Mois
     version: int = Field(description='À rendre en `If-Match: "v<version>"` pour décider ou valider.')
@@ -81,6 +86,13 @@ class PointDuMois(Sortie):
         description="Pas validé, et le joint n'a pas été lu depuis la fin du mois : « Actualiser »."
     )
     to_sort_count: int = Field(description="Les opérations du foyer encore à ranger, jusqu'à la fin du mois.")
+    missing_transfers: list[VirementQuiManque] = Field(
+        description=(
+            "Les virements du mois pas arrivés (sans banque : ni arrivés ni annoncés), le mien d'abord."
+            " Tant qu'il en manque un, le point attend : il ne se décide ni ne se valide (`409"
+            " virement_manquant`)."
+        )
+    )
     posts: list[PosteDuPoint]
     fixed: ChargesFixesDuPoint
     other: Montant = Field(description="Les autres dépenses à deux, nettes.")

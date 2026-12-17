@@ -5,9 +5,10 @@ Novembre : 1 462,40 € prévus (le vecteur et 400 € de courses) ; le point es
 
 from datetime import date, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
-from _budget_etat import etat
+from _budget_etat import annonce, etat, recoit
 from _budget_foyers import Foyers, pose
 from _budget_mois import admin_a, ouvre, prepare
 from _budget_point import (
@@ -24,6 +25,7 @@ from _budget_point import (
     coussin,
     euros,
     lecture,
+    les_virements_arrivent,
     lit,
     operation,
     passe_les_charges_fixes,
@@ -367,6 +369,7 @@ def test_un_point_valide_est_fait_et_l_operation_arrivee_apres_compte_dans_le_mo
 
 def test_deux_mois_a_boucler(duo: Foyers) -> None:
     commence_avec_les_courses(duo)
+    les_virements_arrivent(duo)
     with admin_a(duo, "2026-12-01 08:00:00+01") as curseur:
         curseur.execute(
             "select private.budget_ouvre_le_mois(%s, %s, %s)", (duo.a, DECEMBRE, "2026-12-01 08:00:00+01")
@@ -392,3 +395,33 @@ def test_le_point_dit_la_decision_prise_et_par_qui(duo: Foyers) -> None:
     assert (decision["choice"], decision["amount"]["amount_cents"], decision["decided_by"]["is_me"]) == (
         "cover_from_cushion", 4800, False)  # fmt: skip
     assert (decision["proposal_id"], decision["proposal_state"]) == (None, None)
+
+
+# ── Le virement qui manque (spec § 4 : le point attend qu'il arrive) ────────────────────────────────
+
+
+def manquants(duo: Foyers, personne: UUID) -> list[tuple[bool, dict[str, Any]]]:
+    """Les virements de novembre qui manquent au point, lu par `personne` : (le sien, ce qui manque)."""
+    point = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H, personne)
+    return [(manque["person"]["is_me"], manque["amount"]) for manque in point["missing_transfers"]]
+
+
+def test_avec_la_banque_le_point_dit_ce_qui_manque_de_chaque_virement_pas_recu(duo: Foyers) -> None:
+    commence_avec_les_courses(duo)
+    joint = banque(duo)
+    lecture(duo, joint, LE_1ER_DECEMBRE_A_7_H)
+    recoit(duo, 1, "2026-11-02")
+    annonce(duo, 2)
+    recoit(duo, 2, "2026-11-04", cents=20000)
+
+    assert manquants(duo, duo.lea) == [(True, euros(31200))]
+    assert manquants(duo, duo.sam) == [(False, euros(31200))]
+    recoit(duo, 2, "2026-11-04")
+    assert manquants(duo, duo.lea) == []
+
+
+def test_sans_banque_un_virement_annonce_tient_lieu_de_recu_au_point(duo: Foyers) -> None:
+    commence_avec_les_courses(duo)
+    annonce(duo, 2)
+
+    assert manquants(duo, duo.sam) == [(True, euros(95100))]

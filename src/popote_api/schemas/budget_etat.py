@@ -468,6 +468,13 @@ class EtatDuBudget(Sortie):
     transfers: list[Virement] = Field(
         description="Les virements du mois, le mien d'abord ; vide avant leur début."
     )
+    late_transfers: list[Virement] = Field(
+        description=(
+            "Les virements des mois passés ni arrivés ni annoncés (`late`, `partly_received`), du plus"
+            " ancien mois au plus récent, le mien d'abord : ils restent dus et ne s'ajoutent pas au virement"
+            " suivant."
+        )
+    )
     next_transfers: list[Virement] = Field(description="Ceux du mois suivant : une prévision jusqu'au 29.")
     transfers_focus: Literal["current", "next"] = Field(description="Dès le 29 : `next`.")
     calendar: Calendrier
