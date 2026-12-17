@@ -82,6 +82,11 @@
       "grams": 125
     },
     {
+      "unit_label": "briquette",
+      "ciqual_subgroup": null,
+      "grams": 200
+    },
+    {
       "unit_label": "bol",
       "ciqual_subgroup": null,
       "grams": 350
@@ -1254,7 +1259,9 @@
       "^pr[ée]vo(?:ir|yez)\\s+(?:un|une|des|[0-9]+)\\b",
       "^pour [0-9]+ (?:verrines?|verres?|personnes?|parts?|portions?)\\b[^,;:]*$",
       "^veille[rz] [àa] bien respecter les quantit[ée]s",
-      "^(?:pendant [^,]*,\\s*)?laisse[rz]? [àa] d[ée]couvert\\W*$"
+      "^(?:pendant [^,]*,\\s*)?laisse[rz]? [àa] d[ée]couvert\\W*$",
+      "^[^.!?]*\\bse conserv(?:e|ent)\\b",
+      "^d[ée]licieu(?:x|se)s?\\b"
     ]
   },
   "verbe_alias": {

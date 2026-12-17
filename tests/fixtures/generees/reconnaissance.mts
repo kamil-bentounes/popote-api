@@ -67,6 +67,10 @@ const LIGNES = [
   '1 c. à soupe Zeste(s)s de citron(s)', '50 g de beurre mou en dés', '10 g Harissa', '1 sachet(s) Noix concassées',
   '10 cl Crème allégée', '1 cuillère à soupe de poivre vert frais', '1 pièce(s) Demi-baguette',
   "Une poignée d'amandes effilées", '300 g Filet(s) de sole',
+  '2 tran. Jambon cru', '1/4 gou. Ail', '1 pinc. Paprika', '4 oeufs moyens extra frais', '6 œufs de plein air',
+  '400 g de lieu noir sans la peau', 'quelques brins de coriandre', '1 petit pot de crème',
+  '1 briquette de crème liquide', '1 boite 1/2 de petit pois fin étuvé', '1 botte de petits oignons',
+  '1 gros bouquet garni',
 ]
 
 const attendus = [

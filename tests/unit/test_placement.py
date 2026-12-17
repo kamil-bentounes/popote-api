@@ -261,6 +261,26 @@ def test_un_plat_entame_se_finit_sauf_si_une_date_l_interdit() -> None:
     }
 
 
+def test_un_plat_entame_ne_fait_pas_sortir_le_congelateur_quand_le_frigo_ne_tiendra_pas() -> None:
+    """verif-parcours (l.730) : le poulet entamé n'a plus, pour Léa, que ses parts congelées ; son gâteau du
+    frigo, à manger avant la fin des repas, passe d'abord (règle 2), et une part de moins se perd."""
+    parts = [
+        *portions("poulet", 3, "fridge", day(5), for_person_id=SAM),
+        *portions("poulet", 2, "fridge", day(5), for_person_id=LEA),
+        *portions("poulet", 2, "freezer", date(2027, 1, 18), for_person_id=LEA),
+        *portions("gâteau", 1, "fridge", day(5), for_person_id=SAM),
+        *portions("gâteau", 5, "fridge", day(5), for_person_id=LEA),
+    ]
+    lunches = [
+        MealToFill(day=day(offset), meal="lunch", person_id=SAM, slot_version=0) for offset in range(1, 5)
+    ]
+    placement = run(parts, lunches + dinners(1, 4, LEA))
+    lea = [a.portion.dish_name for a in placement.assignments if a.meal.person_id == LEA]
+    assert lea == ["poulet", "poulet", "gâteau", "gâteau"]
+    assert all(a.portion.state == "fridge" for a in placement.assignments)
+    assert placement.wont_last == ((dish_id("gâteau"), 3, day(5), "no"),)
+
+
 def test_ce_qui_ne_tiendra_pas_est_dit_avec_sa_congelabilite() -> None:
     parts = [
         *portions("lasagnes", 2, "fridge", day(3), freezable="yes"),

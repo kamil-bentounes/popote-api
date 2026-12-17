@@ -502,7 +502,7 @@
  {
   "ecrit": "muscade",
   "code": "11048",
-  "confiance": 0.667
+  "confiance": 1
  },
  {
   "ecrit": "persil",
@@ -1150,6 +1150,56 @@
   "confiance": 1
  },
  {
+  "ecrit": "bicarbonate de sodium",
+  "code": "11507",
+  "confiance": 1
+ },
+ {
+  "ecrit": "filet de sole",
+  "code": "26058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bourguignon",
+  "code": "6231",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "boeuf a braiser",
+  "code": "6231",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "beurre de noisette",
+  "code": "15004",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pate d olive",
+  "code": "11043",
+  "confiance": 1
+ },
+ {
+  "ecrit": "graine de courge",
+  "code": "15028",
+  "confiance": 1
+ },
+ {
+  "ecrit": "puree de fraise",
+  "code": "13014",
+  "confiance": 1
+ },
+ {
+  "ecrit": "baie rose",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "poivre vert",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1468,6 +1518,51 @@
   "ecrit": "poisson cuit",
   "code": "26140",
   "confiance": 1
+ },
+ {
+  "ecrit": "noix de muscade",
+  "code": "11048",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bicarbonate de soude",
+  "code": "11507",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sole crue",
+  "code": "26058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "boeuf pot au feu",
+  "code": "6231",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "noisette",
+  "code": "15004",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tapenade",
+  "code": "11043",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cucurbitacees graine",
+  "code": "15028",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fraise crue",
+  "code": "13014",
+  "confiance": 1
+ },
+ {
+  "ecrit": "epice aliment moyen",
+  "code": "11081",
+  "confiance": 0.904
  },
  {
   "ligne": "100 g Pois chiches (cuits)",
@@ -1866,8 +1961,8 @@
  },
  {
   "ligne": "1 cuillère à soupe de poivre vert frais",
-  "code": "8201",
-  "confiance": 0.56
+  "code": "11015",
+  "confiance": 1
  },
  {
   "ligne": "1 pièce(s) Demi-baguette",
@@ -1882,6 +1977,66 @@
  {
   "ligne": "300 g Filet(s) de sole",
   "code": "26058",
-  "confiance": 0.667
+  "confiance": 1
+ },
+ {
+  "ligne": "2 tran. Jambon cru",
+  "code": "28800",
+  "confiance": 1
+ },
+ {
+  "ligne": "1/4 gou. Ail",
+  "code": "11000",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 pinc. Paprika",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ligne": "4 oeufs moyens extra frais",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ligne": "6 œufs de plein air",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ligne": "400 g de lieu noir sans la peau",
+  "code": "26134",
+  "confiance": 1
+ },
+ {
+  "ligne": "quelques brins de coriandre",
+  "code": "11094",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 petit pot de crème",
+  "code": "19415",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 briquette de crème liquide",
+  "code": "19415",
+  "confiance": 0.957
+ },
+ {
+  "ligne": "1 boite 1/2 de petit pois fin étuvé",
+  "code": "20036",
+  "confiance": 0.675
+ },
+ {
+  "ligne": "1 botte de petits oignons",
+  "code": "20034",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 gros bouquet garni",
+  "code": "11080",
+  "confiance": 1
  }
 ]

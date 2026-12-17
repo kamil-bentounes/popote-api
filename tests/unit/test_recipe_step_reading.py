@@ -131,6 +131,16 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         None,
         StepNature.HANDS,
     ),
+    # La plaque qu'on enfourne est celle du four, pas les plaques de cuisson.
+    "Enfourner la plaque.": (
+        True,
+        "enfourner",
+        "four",
+        Decimal(25),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.ALONE,
+    ),
 }
 
 
@@ -1313,3 +1323,95 @@ def test_un_geste_qui_prendrait_toute_l_attente_la_laisse_entiere(reader: StepRe
     step = reader.read("Pétrissez 10 min et enfournez.")
 
     assert (step.nature, step.minutes, step.hands_minutes) == (StepNature.ALONE, Decimal(10), None)
+
+
+def test_au_bout_d_une_attente_sans_virgule_le_geste_qui_suit_la_porte(reader: StepReader) -> None:
+    """« Au bout de 2h gratter… afin de mélanger » : le granité se gratte, cinq minutes, après ses deux heures
+    au congélateur ; le geste lu était « mélanger », le but du grattage (verif-monde-recettes, tour 6)."""
+    _, scraped = reader.read_in_order(
+        (
+            "Mélanger tout et placer dans un récipient style plat à gratin. Placer au congélateur.",
+            "Au bout de 2h gratter le mélange à l' aide d' une fourchette afin de créer de grosse paillettes "
+            "givrées et de mélanger le gelé avec le pas encore gelé.",
+        )
+    )
+
+    assert (scraped.verb, scraped.nature, scraped.minutes, scraped.hands_minutes) == (
+        "gratter",
+        StepNature.ALONE,
+        Decimal(120),
+        Decimal(5),
+    )
+
+
+def test_des_heures_avant_de_servir_qu_une_etape_suivante_ecrit_ne_comptent_qu_une_fois(
+    reader: StepReader,
+) -> None:
+    """La bûche se démoule six heures avant d'être servie, puis passe ces six heures au frais : l'attente est
+    celle de l'étape qui suit, la bûche les comptait deux fois (verif-monde-recettes, tour 6)."""
+    unmoulded, chilled = reader.read_in_order(
+        (
+            "6 heures avant de servir la bûche, démoulez-la sur un plat de service.",
+            "Réservez au frais pendant au moins 6 heures.",
+        )
+    )
+
+    assert (unmoulded.verb, unmoulded.nature, unmoulded.time_origin) == (
+        "démouler",
+        StepNature.HANDS,
+        TimeOrigin.ESTIMATED,
+    )
+    assert (chilled.nature, chilled.minutes) == (StepNature.ALONE, Decimal(360))
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Le bouillon de ramen restant se conserve 3 jours au réfrigérateur. Réchauffé avec de nouveaux oeufs "
+        "pochés et des légumes pour potage, c'est un deuxième repas complet en 10 minutes.",
+        "Délicieux sur du pain grillé. Se conserve 2 semaines au réfrigérateur.",
+        "Se conservent 3 jours dans une boîte hermétique.",
+    ],
+    ids=["conservation", "suggestion", "pluriel"],
+)
+def test_une_note_de_conservation_ou_de_service_n_est_pas_une_etape(reader: StepReader, note: str) -> None:
+    """Ces notes gonflaient « en tout » d'une heure sans toi (verif-monde-recettes, tour 6)."""
+    assert reader.says_no_gesture(note)
+
+
+def test_un_geste_suivi_d_une_note_de_conservation_reste_une_etape(reader: StepReader) -> None:
+    assert not reader.says_no_gesture("Versez dans des bocaux stérilisés. La confiture se conserve 1 an.")
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        ("Disposez les croûtons sur une plaque recouverte de papier sulfurisé.", "disposer"),
+        ("Recouvrez une plaque de cuisson avec du papier cuisson.", "couvrir"),
+        ("Etaler 1 disque de pâte sur une plaque ou dans un moule.", "étaler"),
+    ],
+)
+def test_la_plaque_du_four_n_est_pas_les_plaques_de_cuisson(reader: StepReader, text: str, verb: str) -> None:
+    """La plaque garnie de papier sulfurisé va au four : elle ne prend pas les feux (verif-monde-recettes,
+    tour 6)."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance) == (verb, None)
+
+
+def test_la_plaque_a_induction_est_bien_sur_le_feu(reader: StepReader) -> None:
+    assert reader.read("Faites chauffer l'huile sur la plaque à induction.").appliance == "plaques"
+
+
+def test_la_temperature_d_un_prechauffage_en_passant_va_au_four(reader: StepReader) -> None:
+    """« Faites revenir… dans une casserole. Préchauffez le four à 150 °C » : les 150 °C sont ceux du four de
+    l'étape qui l'occupe, pas des plaques (Cassoulet, verif-monde-recettes, tour 6)."""
+    browned, baked = reader.read_in_order(
+        (
+            "Faites revenir la poitrine de porc dans une casserole chaude. Préchauffez le four à 150°C.",
+            "Enfournez pour 3 heures.",
+        )
+    )
+
+    assert (browned.appliance, browned.temperature_c) == ("plaques", None)
+    assert (baked.appliance, baked.temperature_c) == ("four", 150)

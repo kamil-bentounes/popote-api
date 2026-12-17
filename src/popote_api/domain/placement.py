@@ -3,12 +3,12 @@
 Repas par repas, dans l'ordre du temps : d'abord les parts que la date force (après ce repas, plus aucun ne
 pourra les prendre : une seule suffit à servir un convive) ; puis le même plat pour les convives qui restent
 quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé se finit avant d'en entamer un
-autre. Les parts sorties d'abord, puis le frigo, puis le congélateur ; à chacun de ces lieux, chaque convive
-reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de l'autre : celle-ci
-seulement à défaut, même au prix du plat commun (la règle 3 passe avant la règle 4). Le convive qui a le
-moins de parts à lui pour ses repas restants se sert le premier, sans prendre à l'autre, à la même table, la
-part dressée pour lui. Ce qui ne rentre pas reste libre ; ce qui ne
-tiendra pas avant sa date est dit.
+autre, sauf s'il faut aller chercher sa part plus loin qu'un autre plat. Les parts sorties d'abord, puis le
+frigo, puis le congélateur ; à chacun de ces lieux, chaque convive reçoit d'abord une part dressée pour lui,
+puis une part pour personne, puis celle de l'autre : celle-ci seulement à défaut, même au prix du plat commun
+(la règle 3 passe avant la règle 4). Le convive qui a le moins de parts à lui pour ses repas restants se sert
+le premier, sans prendre à l'autre, à la même table, la part dressée pour lui. Ce qui ne rentre pas reste
+libre ; ce qui ne tiendra pas avant sa date est dit.
 
 Les faits arrivent déjà filtrés : aucune part à jeter, aucun repas passé, seulement les repas vides à remplir.
 Une préférence (le même plat pour tous, le plat entamé) peut laisser un repas de plus vide qu'un appariement
@@ -189,16 +189,23 @@ class _Placer:
         return not (portion.state == "freezer" and day == self._today)
 
     def _choose_dish(self, day: date, guests: list[MealToFill], *, others: bool = True) -> UUID | None:
-        """Un plat qui sert tous les `guests` : le plat entamé s'il en est, sinon le plus pressé.
+        """Un plat qui sert tous les `guests` depuis le lieu le plus proche possible (règle 2) : parmi
+        ceux-là, le plat entamé s'il en est, sinon le plus pressé.
 
-        Sans `others`, aucun n'y reçoit la part de l'autre.
+        Le plat entamé ne fait donc pas sortir une part du congélateur quand un autre plat sert la table
+        depuis le frigo : sa part congelée attend, celle du frigo ne tiendrait peut-être pas. Sans `others`,
+        aucun n'y reçoit la part de l'autre.
         """
         dishes = dict.fromkeys(p.dish_id for p in _ordered(self._free) if self._placeable(p, day))
-        candidates = [
-            dish for dish in dishes if len(self._pick(guests, _of_dish(dish), others=others)) == len(guests)
-        ]
-        if not candidates:
+        farthest_state: dict[UUID, int] = {}
+        for dish in dishes:
+            picks = self._pick(guests, _of_dish(dish), others=others)
+            if len(picks) == len(guests):
+                farthest_state[dish] = max(_STATE_RANK[portion.state] for _, portion in picks)
+        if not farthest_state:
             return None
+        nearest = min(farthest_state.values())
+        candidates = [dish for dish, rank in farthest_state.items() if rank == nearest]
         return self._started_dish if self._started_dish in candidates else candidates[0]
 
     def _pick(

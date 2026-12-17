@@ -353,6 +353,29 @@ class TestKitchen:
         }
         assert {str(card["ingredients"]) for card in cards if card["label_code"]} == {"[]"}
 
+    async def test_a_food_the_session_does_without_is_not_asked_by_its_cards(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, food: dict[str, Any]
+    ) -> None:
+        """« On fait sans » les oignons aux courses (spec § 9.4 : chaque recette le note) : l'émincé ne les
+        demande plus, le reste de la recette garde ses lignes."""
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        recipe, _ = soup_with_its_ingredients(fabrique, household_of(fabrique, session), food, "Soupe")
+        fabrique.admin.execute(
+            "insert into public.cook_need_override (session_id, food_id, mode) values (%s, %s, 'without')",
+            (session, food["id"]),
+        )
+        headers = await started_alone(application, fabrique, [(recipe, 3)], session)
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        cards = [response.json()["current"], *response.json()["ahead"]]
+        backs = {card["text"]: card["ingredients"] for card in cards if card["label_code"] is None}
+        assert backs == {
+            "Soupe : émince les oignons": [line(recipe, "Sel", None, None)],
+            "Soupe : mélange": [line(recipe, "50 cl de bouillon", 0.75, "l")],
+        }
+
     async def test_a_quantity_is_scaled_exactly_then_rounded_to_the_hundredth(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:

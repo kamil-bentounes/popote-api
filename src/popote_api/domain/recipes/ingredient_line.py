@@ -82,11 +82,16 @@ _MEASURE: Final = re.compile(
     rf"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
     r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
+    r"|briquettes?"
+    # jow abrège : « 2 tran. Jambon cru », « 1/4 gou. Ail », « 1/10 bou. Menthe », « 1 pinc. Paprika ».
+    r"|(?:tran|gou|bou|pinc)\."
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
     r"|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux",
     re.IGNORECASE,
 )
 _MAX_UNIT_WORDS: Final = 4
+# « 1 petit pot de crème », « 1 grosse poignée d'épinards » : la taille précise l'unité sans la cacher.
+_SIZE: Final = re.compile(r"petite?s?|gros|grosses?|grande?s?", re.IGNORECASE)
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien,
@@ -99,6 +104,8 @@ _MARKED_WORD: Final = re.compile(r"\S+\((?:e?s|x)\)\s", re.IGNORECASE)
 # « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant
 # une unité.
 _ARTICLE: Final = re.compile(r"une?\s+", re.IGNORECASE)
+# « quelques brins de coriandre » ne dit pas combien de brins, mais le brin n'est pas l'aliment.
+_SOME: Final = re.compile(r"quelques\s+", re.IGNORECASE)
 
 _TABLESPOON: Final = re.compile(rf"(?:c|{_SPOON})\s*[àa]\s*(?:s|soupe)|c[àa]?s")
 _TEASPOON: Final = re.compile(rf"(?:c|{_SPOON})\s*[àa]\s*(?:c|caf[ée])|c[àa]?c")
@@ -108,7 +115,10 @@ _UNIT_SPELLINGS: Final = (
     (re.compile(r"litres?"), "l"),
     (re.compile(r"centilitres?"), "cl"),
     (re.compile(r"millilitres?"), "ml"),
-    (re.compile(r"pinc[ée]e?s?"), "pincée"),
+    (re.compile(r"pinc(?:[ée]e?s?)?"), "pincée"),
+    (re.compile(r"tran"), "tranche"),
+    (re.compile(r"gou"), "gousse"),
+    (re.compile(r"bou"), "bouquet"),
     (re.compile(r"poign[ée]e?s?"), "poignée"),
     (re.compile(r"bo[îi]tes?"), "boîte"),
     (re.compile(r"bocal|bocaux"), "bocal"),
@@ -125,7 +135,10 @@ _PREPARATION: Final = re.compile(
     r"\b((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
     r"|coup[ée]e?s?(?:\s+en\s+\w+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
     r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
-    r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))\b",
+    r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)"
+    r"|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)"
+    # Le calibre et l'élevage : « 4 oeufs moyens extra frais », « 6 œufs de plein air ».
+    r"|moyen(?:ne)?s?|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air))\b",
     re.IGNORECASE,
 )
 # CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment.
@@ -192,6 +205,8 @@ def read_line(raw: str) -> ParsedLine:
     elif marked_first_word:
         # « pincée(s) Sel » : une unité sans nombre ne dit pas combien, mais elle n'est pas l'aliment.
         rest = _leading_unit(text)[0]
+    elif (some := _SOME.match(text)) and (uncounted := _leading_unit(text[some.end() :]))[1]:
+        rest = uncounted[0]
     elif trailing := _trailing_quantity(text):
         quantity, unit, rest = trailing
     # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
@@ -294,13 +309,14 @@ def _ratio(numerator: str, denominator: str) -> Decimal | None:
 
 def _leading_unit(rest: str) -> tuple[str, str | None]:
     """L'unité connue en tête du reste, la plus longue d'abord : « c. à soupe » avant « c »."""
-    if _NAMED_WITH_A_UNIT.match(rest.lstrip()):
-        return rest, None
     words = rest.split()
-    for count in range(min(_MAX_UNIT_WORDS, len(words)), 0, -1):
-        candidate = " ".join(words[:count]).rstrip(",;")
+    sized = 1 if len(words) > 1 and _SIZE.fullmatch(words[0]) else 0
+    if _NAMED_WITH_A_UNIT.match(" ".join(words[sized:])):
+        return rest, None
+    for count in range(min(_MAX_UNIT_WORDS, len(words) - sized), 0, -1):
+        candidate = " ".join(words[sized : sized + count]).rstrip(",;")
         if _MASS.fullmatch(candidate) or _VOLUME.fullmatch(candidate) or _MEASURE.fullmatch(candidate):
-            return " ".join(words[count:]), _normalized_unit(candidate)
+            return " ".join(words[sized + count :]), _normalized_unit(candidate)
     return rest, None
 
 

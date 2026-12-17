@@ -234,14 +234,17 @@ class References:
         if read.verb is None and read.nature is not StepNature.ALONE:
             return self._unknown_gesture(step)
         minutes, source = step["duration_min"], step["duration_source"]
-        timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
+        # Un geste de quelques secondes compte une minute, comme au brouillon : il n'en garde pas moins sa
+        # durée relue (« au bout de ces 3 heures, découvrez » ne dure pas trois heures).
+        read_minutes = max(read.minutes, Decimal(1)) if read.minutes else None
+        timed = read_minutes is not None and read_minutes <= STEP_MINUTES_MAX
         written = read.time_origin is TimeOrigin.WRITTEN
         # Une durée écrite relue l'emporte sur l'ancienne (« au bout des 25 minutes… mixez 40 secondes ») ;
         # une estimation ne remplace pas une durée écrite, sauf celle que le texte date sans que l'étape la
         # dure (« au bout de 2h gratter ») : l'ancienne lecture l'avait prise pour la durée.
         misread = source == "declaree" and self.steps.writes_a_duration(step["text"])
         if timed and (written or source != "declaree" or misread):
-            minutes = read.minutes
+            minutes = read_minutes
             source = "declaree" if written else "defaut"
         return StepReading(
             verb=read.verb,
