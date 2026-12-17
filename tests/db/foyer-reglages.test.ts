@@ -162,6 +162,59 @@ describe('le nom du foyer : sa version et le nom de l’ancienne appli', () => {
   })
 })
 
+describe('le nom d’un foyer créé par l’ancienne appli (migration 1100)', () => {
+  const migration = readFileSync('supabase/migrations/1100_le_nom_de_l_ancienne_appli_devient_le_nom_choisi.sql', 'utf8')
+
+  async function insere(name: string, customName: string | null = null): Promise<string> {
+    const { rows } = await proprietaire.query(
+      'insert into public.household (name, custom_name) values ($1, $2) returning id', [name, customName])
+    return rows[0].id
+  }
+
+  async function nomEnBase(id: string): Promise<Nom> {
+    const { rows } = await proprietaire.query(
+      'select name, custom_name, name_version from public.household where id = $1', [id])
+    return rows[0]
+  }
+
+  it('reporte dans `custom_name` le nom tapé, sans toucher au défaut, à un nom invalide ni à un nom choisi', async () => {
+    await proprietaire.query('begin')
+    try {
+      const tape = await insere('Chez nous')
+      const avecEspaces = await insere('  Les Popotes  ')
+      const parDefaut = await insere('Mon foyer')
+      const avecLien = await insere('Voir www.x.fr')
+      const choisi = await insere('Chez nous', 'Chez nous')
+      const avant = await nomEnBase(choisi)
+
+      await proprietaire.query(migration)
+
+      expect(await nomEnBase(tape)).toEqual({ name: 'Chez nous', custom_name: 'Chez nous', name_version: 2 })
+      expect(await nomEnBase(avecEspaces))
+        .toEqual({ name: 'Les Popotes', custom_name: 'Les Popotes', name_version: 2 })
+      expect(await nomEnBase(parDefaut)).toEqual({ name: 'Mon foyer', custom_name: null, name_version: 1 })
+      expect(await nomEnBase(avecLien)).toEqual({ name: 'Voir www.x.fr', custom_name: null, name_version: 1 })
+      expect(await nomEnBase(choisi)).toEqual(avant)
+    } finally {
+      await proprietaire.query('rollback')
+    }
+  })
+
+  it('est idempotente : une seconde passe ne change rien', async () => {
+    await proprietaire.query('begin')
+    try {
+      const tape = await insere('Chez nous')
+      await proprietaire.query(migration)
+      const apres = await nomEnBase(tape)
+
+      await proprietaire.query(migration)
+      expect(await nomEnBase(tape)).toEqual(apres)
+    } finally {
+      await proprietaire.query('rollback')
+    }
+  })
+})
+
 describe('renomme_le_foyer', () => {
   it('renomme et rend la version neuve ; un second renommage avec la même version est périmé', async () => {
     const { sam, lea, householdId } = await foyer('renomme')
