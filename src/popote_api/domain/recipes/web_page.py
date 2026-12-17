@@ -55,6 +55,11 @@ SERVINGS_PATTERNS = (
     re.compile(r"pour\s+([0-9]+)", re.IGNORECASE),
     re.compile(r"([0-9]+)"),
 )
+# Le HTML que des sites laissent dans une étape (HelloFresh : `<ul><li>…</li></ul>`) : un bloc finit une
+# ligne, donc une étape, et les autres balises (`<strong>`) s'ôtent.
+STEP_BLOCK_TAG = re.compile(r"</?(?:br|dd|div|dt|h[1-6]|li|ol|p|tr|ul)\b[^<>]*>", re.IGNORECASE)
+STEP_TAG = re.compile(r"</?[a-z][a-z0-9]*\b[^<>]*>", re.IGNORECASE)
+SPACES = re.compile(r"[^\S\n]+")
 LINE_BREAKS = re.compile(r"\r?\n+")
 NUMBERED_STEP = re.compile(r"(?=(?:^|\s)(?:Étape|Etape)\s*[0-9]+)", re.IGNORECASE)
 STEP_PREFIX = re.compile(r"^\s*(?:Étape|Etape)\s*[0-9]+\s*[:.\u2013-]?\s*", re.IGNORECASE)
@@ -282,9 +287,10 @@ def _split_steps(text: str | None) -> Iterator[str]:
     """Le texte arrive décodé : le décoder encore ferait deux passes de plus à un `HowToStep` qu'à une chaîne.
 
     Une chaîne qui porte toute la recette se coupe aux lignes ou aux étapes numérotées, jamais au point
-    (« 180 °C. »)."""
+    (« 180 °C. »). Ses balises d'abord : un élément de liste ou un paragraphe est une ligne."""
     if not text:
         return
+    text = SPACES.sub(" ", STEP_TAG.sub("", STEP_BLOCK_TAG.sub("\n", text)))
     pieces = LINE_BREAKS.split(text) if "\n" in text else NUMBERED_STEP.split(text)
     for piece in pieces:
         step = STEP_PREFIX.sub("", piece).strip()

@@ -245,8 +245,8 @@ class Scene:
         """Une recette du foyer écrite par l'ancienne appli, ou du catalogue (sans foyer) ; une ligne."""
         row = self.fabrique.admin.execute(
             "insert into public.recipe (title, origin, owner_household_id, yield_servings, visibility,"
-            " source_url, source_name, license_note)"
-            " values (%s, %s, %s, 4, 'privee', %s, %s, %s) returning id",
+            " source_url, source_name, license_note, plannable)"
+            " values (%s, %s, %s, 4, 'privee', %s, %s, %s, true) returning id",
             (
                 title,
                 "importee" if catalogue else "manuelle",

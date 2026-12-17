@@ -110,14 +110,25 @@ function texte(v: unknown): string | null {
   return null
 }
 
+/** Une balise qui finit une ligne de texte : un élément de liste, un paragraphe, un saut de ligne. */
+const BALISE_DE_BLOC = /<\/?(?:br|dd|div|dt|h[1-6]|li|ol|p|tr|ul)\b[^<>]*>/gi
+const BALISE = /<\/?[a-z][a-z0-9]*\b[^<>]*>/gi
+
+/** Le HTML que des sites laissent dans une étape (HelloFresh : `<ul><li>…</li></ul>`) : un bloc devient une
+    ligne, donc une étape, et les autres balises (`<strong>`) s'ôtent. */
+function sansBalises(s: string): string {
+  return s.replace(BALISE_DE_BLOC, '\n').replace(BALISE, '').replace(/[^\S\n]+/g, ' ')
+}
+
 /** `recipeInstructions` : chaîne, liste de chaînes, HowToStep, HowToSection. */
 export function etapes(v: unknown): string[] {
   const sorties: string[] = []
-  // `s` est DÉJÀ décodé : `texte()` décode ce qu'il rend, et `visite` décode les
+  // `brut` est DÉJÀ décodé : `texte()` décode ce qu'il rend, et `visite` décode les
   // chaînes qu'il reçoit. Décoder ici aussi ferait deux passes de plus sur un
   // `HowToStep` que sur une chaîne simple.
-  const pousse = (s: string | null) => {
-    if (!s) return
+  const pousse = (brut: string | null) => {
+    if (!brut) return
+    const s = sansBalises(brut)
     // Une seule chaîne contenant toute la recette : on la découpe aux phrases
     // numérotées ou aux retours à la ligne, jamais au point (« 180 °C. »).
     const morceaux = s.includes('\n')
