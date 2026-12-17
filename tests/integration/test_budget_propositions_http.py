@@ -14,8 +14,8 @@ ACCORD = "/api/v1/budget/acceptances"
 ETAT = "/api/v1/me/budget"
 
 
-async def budget_pose_et_accepte(monde: Monde) -> None:
-    """Sam 2 600 €, Léa 1 400 €, Loyer 900 € et Électricité 162,40 € : posé par Sam, accepté par Léa."""
+async def budget_pose_par_sam(monde: Monde) -> int:
+    """Sam 2 600 €, Léa 1 400 €, Loyer 900 € et Électricité 162,40 € : posé par Sam, pas encore accepté."""
     for place, montant in ((await monde.sam.ma_place(), 260000), (await monde.sam.sa_place(), 140000)):
         reponse = await monde.sam.ecrit(
             "PUT", f"{SEATS}/{place}/income", revenu(montant), **si_match(await monde.sam.brouillon())
@@ -29,6 +29,11 @@ async def budget_pose_et_accepte(monde: Monde) -> None:
     ).status_code == 200
     version = (await monde.sam.brouillon())["plan_version"]
     assert (await monde.sam.ecrit("POST", VALIDATIONS, {"plan_version": version})).status_code == 201
+    return int(version)
+
+
+async def budget_pose_et_accepte(monde: Monde) -> None:
+    version = await budget_pose_par_sam(monde)
     assert (await monde.lea.ecrit("POST", ACCORD, {"plan_version": version})).status_code == 201
 
 
@@ -184,6 +189,20 @@ async def test_lea_lit_le_non_de_sam_dans_sa_bulle_jusqu_a_l_avoir_vu(monde: Mon
     assert (vu.status_code, vu.json()) == (201, {"state": "refused"})
     assert (await monde.lea.ecrit("POST", f"{base}/acknowledgements")).status_code == 200
     assert (await bulle(monde.lea))["situation"] != "proposal_refused"
+
+
+async def test_lea_lit_le_non_de_sam_avant_sa_part_qu_elle_n_a_pas_encore_confirmee(monde: Monde) -> None:
+    # Le « non » se lit une fois, puis la part à confirmer revient : passée avant, elle le cachait.
+    await budget_pose_par_sam(monde)
+    assert (await bulle(monde.lea))["situation"] == "share_to_confirm"
+    proposition = await lea_passe_a_zero(monde)
+    base = f"/api/v1/budget/proposals/{proposition['id']}"
+    assert (await monde.sam.ecrit("POST", f"{base}/answers", {"answer": "refuse"})).status_code == 201
+
+    refus = await bulle(monde.lea)
+    assert (refus["situation"], refus["proposal_id"]) == ("proposal_refused", proposition["id"])
+    assert (await monde.lea.ecrit("POST", f"{base}/acknowledgements")).status_code == 201
+    assert (await bulle(monde.lea))["situation"] == "share_to_confirm"
 
 
 async def test_le_refus_se_tait_des_qu_une_autre_proposition_suit(monde: Monde) -> None:
