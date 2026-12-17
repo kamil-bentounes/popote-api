@@ -64,12 +64,18 @@ class Table:
         )
         return recipe
 
-    def to_store(self, *recipes: UUID, dropped: Sequence[UUID] = ()) -> UUID:
-        """Une session finie : chaque recette cuite pour 4, sauf celles de `dropped`, laissées tomber."""
+    def to_store(self, *recipes: UUID, dropped: Sequence[UUID] = (), without: Sequence[UUID] = ()) -> UUID:
+        """Une session finie : chaque recette cuite pour 4, sauf celles de `dropped`, laissées tomber ; les
+        aliments de `without`, dits « On fait sans » aux courses."""
         session = ready_session(self.fabrique, self.household)
         for position, recipe in enumerate((*recipes, *dropped)):
             add_to_menu(self.fabrique, session, recipe, servings=4, position=position)
         admin = self.fabrique.admin
+        for food in without:
+            admin.execute(
+                "insert into public.cook_need_override (session_id, food_id, mode) values (%s, %s, %s)",
+                (session, food, "without"),
+            )
         admin.execute(
             "update public.cook_session set state = 'cooking', started_at = now() where id = %s", (session,)
         )
