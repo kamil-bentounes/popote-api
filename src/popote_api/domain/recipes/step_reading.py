@@ -51,9 +51,11 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - ce qui sort du four ne le prend pas (« sortez le flan du four… au frais 12 heures ») ; sortir un plat laisse
   le geste au verbe qui le suit en tête de proposition (« les sortir du air-fryer et les servir ») et ne donne
   pas d'appareil à l'étape ;
-- l'autre choix n'est pas l'ustensile du geste (« sur feu doux ou au micro-ondes ») ; « à feu doux » ou « sur
-  le feu » disent les plaques, pas « une plaque », qui va au four ; le four préchauffé en passant ne prend
-  l'étape que si elle n'écrit pas d'autre appareil, et sa température va à l'étape qui l'occupe ;
+- l'autre choix n'est pas l'ustensile du geste (« sur feu doux ou au micro-ondes »), ni l'appareil qui manque
+  (« si vous n'avez pas de micro-ondes », « à défaut de ») ; le robot culinaire, ou ménager, est le mixeur ;
+  « à feu doux » ou « sur le feu » disent les plaques, pas « une plaque », qui va au four ; le four
+  préchauffé en passant ne prend l'étape que si elle n'écrit pas d'autre appareil, et sa température va à
+  l'étape qui l'occupe ;
 - des oignons qui fondent, ou ce qu'on ajoute dans la poêle ou le wok chauds, se surveillent ;
 - une vitesse, le sens inverse ou le Varoma disent le robot cuiseur sans qu'il soit nommé ;
 - lue dans sa recette (`read_in_order`), « cuire » sans ustensile écrit, dans le four qu'une étape a
@@ -107,7 +109,8 @@ _WRITTEN_APPLIANCES: Final = tuple(
         (r"\bmicro[-\s]?ondes?\b", "micro_ondes"),
         (r"\b(?:autocuiseur|cocotte[-\s]minute|cookeo)\b|\bsous\s+pression\b", "autocuiseur"),
         (r"\b(?:thermomix|robot\s+cuiseur|companion)\b", "robot_cuiseur"),
-        (r"\b(?:blender|mixeur|mixer\s+plongeant)\b", "blender"),
+        # Le robot culinaire, ou ménager, hache et mixe sans chauffer.
+        (r"\b(?:blender|mixeur|mixer\s+plongeant|robot\s+(?:culinaire|menager))\b", "blender"),
         (r"\b(?:batteur|fouet\s+electrique|robot\s+pat)", "batteur"),
         # Une recette pour robot cuiseur ne le nomme pas à chaque étape, elle donne ses réglages. Un blender
         # ou un batteur a aussi des vitesses : nommés, ils passent avant.
@@ -242,6 +245,10 @@ _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerate
 _OUT_OF_THE_OVEN: Final = re.compile(r"\b(?:du|hors\s+du)\s+four\b")
 # « Faites fondre sur feu doux ou au micro-ondes » : l'autre choix n'est pas l'ustensile du geste.
 _OTHER_CHOICE: Final = re.compile(r"\bou\s+(?:au|aux|a|dans|en|sur)\b[^.;:!?,]*")
+# « Si vous n'avez pas de micro-ondes » dit l'appareil qui manque, pas celui du geste.
+_MISSING_APPLIANCE: Final = re.compile(
+    r"\b(?:si\s+(?:vous\s+n\W?\s*avez|tu\s+n\W?\s*as)\s+pas|a\s+defaut|faute)\s+(?:de|du|des|d\W)[^.;:!?,]*"
+)
 # Des oignons qui fondent se remuent, à la différence du beurre ou du chocolat.
 _MELTING: Final = "faire fondre"
 _SWEATED: Final = re.compile(r"\b(?:oignons?|echalotes?|ail|poireaux?|legumes?)\b")
@@ -698,7 +705,8 @@ def _clauses_blanked(heads: _Heads, folded: str, canonical: str) -> str:
 
 
 def _written_appliance(folded: str) -> str | None:
-    return next((appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(folded)), None)
+    present = _blank(_MISSING_APPLIANCE, folded)
+    return next((appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(present)), None)
 
 
 def _blank(pattern: re.Pattern[str], text: str) -> str:

@@ -23,7 +23,13 @@ garde aussi à part les gestes écrits avant son attente (« coupez…, enfourne
 connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu reste
 telle quelle, sauf la durée qui lui manque : une minute estimée, comme un geste court, car une seule étape
 sans minutes tait le temps de toute la recette. Une étape qu'un foyer a changée, ou dont la durée a été dite
-par une personne ou lue par un autre lecteur, reste telle quelle.
+par une personne ou lue par un autre lecteur, reste telle quelle. La température suit l'appareil : celle que
+l'étape écrit est relue, et celle d'un appareil que la lecture retire part avec lui (« Plaques, 200 °C »).
+
+Une phrase sans geste qu'une ingestion d'avant a gardée comme une étape (« *Consultez nos astuces… », « Bon
+appétit ! ») quitte la recette, comme l'ingestion d'aujourd'hui l'écarte : les étapes qui restent sont
+renumérotées et ce qui attendait la note attend ce qu'elle attendait. Elle reste tant qu'une session vivante
+tient la recette (son plan désigne les étapes par leur rang), ou si la recette n'aurait plus aucune étape.
 
 Avec `--recette` (autant de fois qu'il le faut), seules les recettes du catalogue nommées sont relues :
 `npm run ingest` relit ainsi celles qu'il vient d'écrire, pour que liste et fiche disent les mêmes valeurs.
@@ -106,7 +112,7 @@ select i.id, i.recipe_id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.
 """
 STEPS: Final[LiteralString] = """
 select s.id, s.recipe_id, s.text, s.verb, s.load_type, s.appliance_type, s.duration_min, s.duration_source,
-       s.hands_min, s.edited_by_household_id
+       s.hands_min, s.temperature_c, s.temperature_source, s.edited_by_household_id
   from public.recipe_step s
  where s.recipe_id = any(%s)
  order by s.recipe_id, s.ordinal
@@ -135,9 +141,39 @@ update public.recipe_ingredient
 UPDATE_STEP: Final[LiteralString] = """
 update public.recipe_step
    set verb = %(verb)s, load_type = %(load_type)s, appliance_type = %(appliance_type)s,
-       duration_min = %(duration_min)s, duration_source = %(duration_source)s, hands_min = %(hands_min)s
+       duration_min = %(duration_min)s, duration_source = %(duration_source)s, hands_min = %(hands_min)s,
+       temperature_c = %(temperature_c)s, temperature_source = %(temperature_source)s
  where id = %(id)s
 """
+# Les recettes qu'une session vivante tient : son plan désigne chaque étape par son rang.
+HELD: Final[LiteralString] = """
+select distinct c.recipe_id
+  from public.cook_session_recipe c
+  join public.cook_session s on s.id = c.session_id
+ where c.recipe_id = any(%s) and s.state in ('menu', 'shopping', 'ready', 'cooking', 'paused', 'to_store')
+"""
+# Ce qui attendait la note attend désormais ce qu'elle attendait.
+BRIDGE_DROPPED_STEP: Final[LiteralString] = """
+insert into public.recipe_step_dependency (before_id, after_id)
+select into_note.before_id, out_of_note.after_id
+  from public.recipe_step_dependency into_note
+  join public.recipe_step_dependency out_of_note on out_of_note.before_id = into_note.after_id
+ where into_note.after_id = %s
+on conflict do nothing
+"""
+DROP_STEP: Final[LiteralString] = "delete from public.recipe_step where id = %s"
+# `(recipe_id, ordinal)` est unique et non différable : les rangs passent d'abord en négatif (comme 0502).
+RENUMBER_STEPS: Final[tuple[LiteralString, ...]] = (
+    """
+update public.recipe_step s
+   set ordinal = -ranked.rank
+  from (select id, row_number() over (order by ordinal) as rank
+          from public.recipe_step
+         where recipe_id = %(recipe)s) ranked
+ where s.id = ranked.id
+""",
+    "update public.recipe_step set ordinal = -ordinal where recipe_id = %(recipe)s",
+)
 WRITE_NUTRITION: Final[LiteralString] = """
 insert into public.recipe_nutrition
   (recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g, kcal_margin, protein_g_margin, coverage)
@@ -172,6 +208,8 @@ class StepReading:
     duration_min: Decimal | None
     duration_source: str | None
     hands_min: Decimal | None
+    temperature_c: int | None
+    temperature_source: str | None
 
 
 STEP_COLUMNS: Final = tuple(field.name for field in fields(StepReading))
@@ -185,6 +223,8 @@ class RecipePlan:
     changed_foods: int
     kept_steps: int  # celles qui ne se relisent pas
     changed_steps: Mapping[UUID, StepReading]
+    dropped_steps: tuple[UUID, ...]  # les notes gardées comme des étapes, qui s'en vont
+    held_steps: int  # les notes qui restent, une session tenant la recette
     nutrition: nutrition.StoredValues | None
     nutrition_changes: bool
 
@@ -246,6 +286,7 @@ class References:
         if timed and (written or source != "declaree" or misread):
             minutes = read_minutes
             source = "declaree" if written else "defaut"
+        temperature, temperature_source = _temperature(step, read)
         return StepReading(
             verb=read.verb,
             load_type=load_type_of(read.nature),
@@ -255,6 +296,8 @@ class References:
             hands_min=read.hands_minutes
             if read.hands_minutes is not None and read.hands_minutes <= STEP_MINUTES_MAX
             else None,
+            temperature_c=temperature,
+            temperature_source=temperature_source,
         )
 
     def _unknown_gesture(self, step: Mapping[str, Any]) -> StepReading | None:
@@ -270,6 +313,17 @@ class References:
             duration_min=UNKNOWN_GESTURE_MINUTES,
             duration_source="defaut",
             hands_min=step["hands_min"],
+            temperature_c=step["temperature_c"],
+            temperature_source=step["temperature_source"],
+        )
+
+    def _is_note(self, step: Mapping[str, Any]) -> bool:
+        """Une phrase sans geste (« *Consultez nos astuces », « Bon appétit ! ») qu'une ingestion d'avant a
+        gardée comme une étape, et que personne n'a changée ni dite."""
+        return (
+            step["edited_by_household_id"] is None
+            and step["duration_source"] in REREAD_STEP_SOURCES
+            and self.steps.says_no_gesture(step["text"])
         )
 
     def _grams(
@@ -295,7 +349,10 @@ class References:
         lines: Sequence[Mapping[str, Any]],
         steps: Sequence[Mapping[str, Any]],
         stored_nutrition: nutrition.StoredValues | None,
+        held: bool = False,
     ) -> RecipePlan:
+        """Ce que la relecture changerait dans la recette ; `held`, une session vivante la tient : ses étapes
+        gardent leur rang."""
         kept = changed_foods = 0
         changed: dict[UUID, Reading] = {}
         after: list[Mapping[str, Any]] = []
@@ -312,11 +369,17 @@ class References:
                     "grams_reference": reading.grams,
                 }
             after.append(line)
+        notes = [step["id"] for step in steps if self._is_note(step)]
+        # Une recette sans aucune étape ne se lirait plus : ses notes restent.
+        if len(notes) == len(steps):
+            notes = []
+        dropped = () if held else tuple(notes)
         kept_steps = 0
         changed_steps: dict[UUID, StepReading] = {}
         # Les étapes arrivent dans l'ordre de la recette : chacune se lit après celles qui la précèdent.
-        readings = self.steps.read_in_order([step["text"] for step in steps], servings)
-        for step, read in zip(steps, readings, strict=True):
+        remaining = [step for step in steps if step["id"] not in dropped]
+        readings = self.steps.read_in_order([step["text"] for step in remaining], servings)
+        for step, read in zip(remaining, readings, strict=True):
             step_reading = self.step_reading(step, read)
             if step_reading is None:
                 kept_steps += 1
@@ -330,6 +393,8 @@ class References:
             changed_foods,
             kept_steps,
             changed_steps,
+            dropped,
+            len(notes) if held else 0,
             values,
             stored_nutrition != values,
         )
@@ -351,6 +416,17 @@ class References:
                 }
             )
         return nutrition.stored(serving_values([weight_of(row) for row in rows], rows, servings))
+
+
+def _temperature(step: Mapping[str, Any], read: ReadStep) -> tuple[int | None, str | None]:
+    """La température relue : celle que l'étape écrit ; sinon la sienne, si la lecture lui laisse son appareil
+    ou qu'un autre lecteur l'a dite. Celle d'un autre appareil part avec lui (« Plaques, 200 °C »)."""
+    stored = step["temperature_c"], step["temperature_source"]
+    if step["temperature_source"] not in REREAD_STEP_SOURCES:
+        return stored
+    if read.temperature_c is not None:
+        return read.temperature_c, "declaree"
+    return stored if read.appliance == step["appliance_type"] else (None, None)
 
 
 def _same(line: Mapping[str, Any], reading: Reading) -> bool:
@@ -450,6 +526,7 @@ def _batch(
         row.pop("recipe_id"): nutrition.StoredValues(**row)
         for row in connection.execute(STORED_NUTRITION, (present,)).fetchall()
     }
+    held = {row["recipe_id"] for row in connection.execute(HELD, (present,)).fetchall()}
     for recipe in recipes:
         plan = references.plan(
             recipe["id"],
@@ -457,6 +534,7 @@ def _batch(
             lines[recipe["id"]],
             steps[recipe["id"]],
             stored.get(recipe["id"]),
+            held=recipe["id"] in held,
         )
         report += _counted(len(lines[recipe["id"]]), len(steps[recipe["id"]]), plan)
         if write:
@@ -478,7 +556,9 @@ def _counted(lines: int, steps: int, plan: RecipePlan) -> Counter[str]:
             "steps": steps,
             "steps_kept": plan.kept_steps,
             "steps_changed": len(plan.changed_steps),
-            "recipes_changed": int(bool(plan.changed_lines or plan.changed_steps)),
+            "steps_dropped": len(plan.dropped_steps),
+            "steps_held": plan.held_steps,
+            "recipes_changed": int(bool(plan.changed_lines or plan.changed_steps or plan.dropped_steps)),
             "nutrition_written": int(plan.nutrition_changes and plan.nutrition is not None),
             "nutrition_removed": int(plan.nutrition_changes and plan.nutrition is None),
         }
@@ -497,6 +577,12 @@ def _apply(connection: psycopg.Connection[dict[str, Any]], plan: RecipePlan) -> 
                 "grams": reading.grams,
             },
         )
+    for step_id in plan.dropped_steps:
+        connection.execute(BRIDGE_DROPPED_STEP, (step_id,))
+        connection.execute(DROP_STEP, (step_id,))
+    if plan.dropped_steps:
+        for statement in RENUMBER_STEPS:
+            connection.execute(statement, {"recipe": plan.recipe_id})
     for step_id, step_reading in plan.changed_steps.items():
         connection.execute(UPDATE_STEP, {"id": step_id, **asdict(step_reading)})
     if not plan.nutrition_changes:
@@ -545,7 +631,9 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     )
     print(
         f"Étapes lues : {report['steps']} ; gardées telles quelles (verbe inconnu, changées ou dites) :"
-        f" {report['steps_kept']} ; relues autrement : {report['steps_changed']}."
+        f" {report['steps_kept']} ; relues autrement : {report['steps_changed']} ;"
+        f" notes retirées : {report['steps_dropped']} ; notes gardées, une session tenant la recette :"
+        f" {report['steps_held']}."
     )
     print(
         f"Valeurs par part écrites : {report['nutrition_written']} ;"
