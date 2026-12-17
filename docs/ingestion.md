@@ -269,8 +269,8 @@ sont écrits en tête du module, et les étapes du jeu qu'ils changent sont
 nommées dans `_DEVIATIONS` (`tests/unit/test_recipe_step_reading.py`) avec la
 lecture de l'API. Toucher à l'une, c'est régénérer le jeu et corriger l'autre,
 ou écrire l'écart. Ce que la lecture d'une étape écarte faute de verbe connu, la
-recette le garde (`reading._step`) : un geste inconnu (« Montez les blancs en
-neige », « Servir aussitôt ») reste une étape aux mains dont le brouillon
+recette le garde (`reading._step`) : un geste inconnu (« Flambez au
+cognac », « Abricotez la tarte ») reste une étape aux mains dont le brouillon
 demande la durée ; seuls un texte vide, un intertitre (« Pour la garniture : »)
 ou une phrase de `non_action_pattern` ne sont pas des étapes.
 

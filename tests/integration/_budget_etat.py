@@ -91,16 +91,16 @@ def banque(
     }  # fmt: skip
 
 
-def recoit(duo: Foyers, slot: int, le: str, *, cents: int | None = None) -> None:
-    """Le virement de la place est reçu à la date dite (pour `cents` si c'est en partie)."""
+def recoit(duo: Foyers, slot: int, le: str, *, cents: int | None = None, mois: str = "2026-11-01") -> None:
+    """Le virement du mois de la place est reçu à la date dite (pour `cents` si c'est en partie)."""
     with admin_a(duo, VENDREDI_13) as curseur:
         curseur.execute("select private.budget_autorise('reception', true)")
         curseur.execute(
             "update public.budget_transfer t set received_cents = coalesce(%s, t.amount_cents),"
             " received_on = case when %s::bigint is null then %s::date end"
             " from public.budget_seat s where s.id = t.seat_id and s.slot = %s and t.household_id = %s"
-            " and t.month = '2026-11-01'",
-            (cents, cents, le, slot, duo.a),
+            " and t.month = %s",
+            (cents, cents, le, slot, duo.a, mois),
         )
 
 

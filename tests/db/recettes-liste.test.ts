@@ -1,7 +1,8 @@
 /**
  * Ce que la migration 0331 doit tenir : `cuisiner_recettes`, la liste des recettes par dix (spec § 7.1), sous la RLS
- * de l'appelant. Le catalogue partagé est grand et bouge sous les autres bancs : chaque cas isole ses recettes par un
- * mot de recherche qui n'appartient qu'à lui, ou par le filtre `mine` d'un foyer neuf.
+ * de l'appelant ; 0944 n'y montre du catalogue que les recettes planifiables. Le catalogue partagé est grand et bouge
+ * sous les autres bancs : chaque cas isole ses recettes par un mot de recherche qui n'appartient qu'à lui, ou par le
+ * filtre `mine` d'un foyer neuf.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -16,6 +17,7 @@ type Row = {
 type Ingredient = { food?: string | null; text?: string; qty?: number; unit?: string; grams?: number; state?: string }
 type Recipe = {
   title: string; owner?: string | null; time?: number | null; freezable?: boolean | null; visibility?: string
+  plannable?: boolean
   nutrition?: { kcal: number; protein: number; margin?: number }; ingredients?: Ingredient[]
 }
 
@@ -32,10 +34,10 @@ const token = () => `zq${Math.random().toString(36).slice(2, 10).replace(/\d/g, 
 async function addRecipe(spec: Recipe) {
   const { rows } = await owner.query(
     `insert into public.recipe (title, origin, owner_household_id, yield_servings, for_you_min, freezable,
-                                visibility, source_url)
-     values ($1, $2, $3, 4, $4, $5, $6, $7) returning id`,
+                                visibility, source_url, plannable)
+     values ($1, $2, $3, 4, $4, $5, $6, $7, $8) returning id`,
     [spec.title, spec.owner ? 'manuelle' : 'importee', spec.owner ?? null, spec.time ?? null, spec.freezable ?? null,
-      spec.visibility ?? 'privee', spec.owner ? null : `https://exemple.test/${token()}`])
+      spec.visibility ?? 'privee', spec.owner ? null : `https://exemple.test/${token()}`, spec.plannable ?? true])
   const id = rows[0].id as string
   recipes.push(id)
   for (const [ordinal, line] of (spec.ingredients ?? []).entries())
@@ -167,6 +169,15 @@ describe('ce que le foyer voit', () => {
     expect(rows.find(row => row.id === catalogue)).toMatchObject({ own: false, origin: 'importee' })
   })
 
+  it('une recette du catalogue que l’ingestion ne sait pas planifier ne paraît pas ; celle du foyer, si', async () => {
+    const word = token()
+    await addRecipe({ title: `Brochettes ${word}`, plannable: false })
+    const ours = await addRecipe({ title: `Nôtre ${word}`, owner: cook.householdId, plannable: false })
+
+    expect((await list(cook, { query: word })).map(row => row.id)).toEqual([ours])
+    expect(await list(neighbour, { query: word })).toEqual([])
+  })
+
   it('une recette du catalogue remplacée par la copie du foyer ne paraît que par sa copie', async () => {
     const word = token()
     const catalogue = await addRecipe({ title: `Remplacée ${word}` })
@@ -253,6 +264,25 @@ describe('la recherche', () => {
       expect((await list(cook, { query: `choco ${word}` })).map(row => row.id)).toEqual([mousse])
       expect((await list(cook, { query: `uf ${word}` })).map(row => row.id)).toEqual([])
       expect((await list(cook, { query: `bourguignon ${word}` })).map(row => row.id)).toEqual([beef])
+    })
+
+  it('« st » se lit « saint » et « ste » « sainte », et l’inverse en mot entier ; « st » reste un début de mot',
+    async () => {
+      const word = token()
+      const scallops = await addRecipe({ title: `Noix de Saint-Jacques ${word}` })
+      const soup = await addRecipe({ title: `Velouté de st-jacques ${word}` })
+      const tart = await addRecipe({ title: `Tarte au sainte-maure ${word}` })
+      const steak = await addRecipe({ title: `Steak frites ${word}` })
+      const found = async (query: string) =>
+        new Set((await list(cook, { query: `${query} ${word}` })).map(row => row.id))
+
+      expect(await found('st jacques')).toEqual(new Set([scallops, soup]))
+      expect(await found('St. Jacques')).toEqual(new Set([scallops, soup]))
+      expect(await found('saint jacques')).toEqual(new Set([scallops, soup]))
+      expect(await found('ste maure')).toEqual(new Set([tart]))
+      expect(await found('sainte maure')).toEqual(new Set([tart]))
+      expect(await found('st')).toEqual(new Set([scallops, soup, tart, steak]))
+      expect((await list(cook, { query: `st jacques ${word}` }))[0].sort_key).toMatchObject({ relevance: 3 })
     })
 
   it('suit chaque ingrédient ajouté, réécrit ou retiré ; ce qu’elle lit, un foyer ne l’écrit pas', async () => {

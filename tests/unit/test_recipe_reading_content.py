@@ -32,6 +32,7 @@ LINE = ReadLine(
 )
 STEP = ReadRecipeStep(
     text="Cuire le poulet 25 minutes au four à 200 °C.",
+    verb="cuire",
     nature=StepNature.ALONE,
     minutes=25,
     time_origin=TimeOrigin.WRITTEN,
@@ -72,7 +73,12 @@ def test_une_lecture_s_ecrit_entiere_dans_le_brouillon() -> None:
         25,
         TimeOrigin.WRITTEN,
     )
-    assert (step.appliance_type, step.temperature_c, step.cooks) == ("four", 200, CookedFood.POULTRY)
+    assert (step.verb, step.appliance_type, step.temperature_c, step.cooks) == (
+        "cuire",
+        "four",
+        200,
+        CookedFood.POULTRY,
+    )
     assert line.id != step.id
     assert DraftContent.model_validate(content.model_dump(mode="json")) == content
 

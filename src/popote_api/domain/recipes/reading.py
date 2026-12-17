@@ -37,7 +37,7 @@ from popote_api.domain.recipes.food_recognition import (
 from popote_api.domain.recipes.ingredient_line import LineShape, ParsedLine, read_line
 from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
-from popote_api.domain.recipes.step_reading import StepReader
+from popote_api.domain.recipes.step_reading import ReadStep, StepReader
 from popote_api.domain.recipes.web_page import WebRecipe
 
 # Au-delà, une ligne collée est un paragraphe : ses phrases sont des segments, pour qu'une étape ou un
@@ -167,6 +167,7 @@ class ReadLine:
 @dataclass(frozen=True, slots=True)
 class ReadRecipeStep:
     text: str
+    verb: str | None  # celui du référentiel
     nature: StepNature | None
     minutes: int | None
     time_origin: TimeOrigin | None
@@ -290,20 +291,20 @@ def read_recipe(
         for rank, line in enumerate(read_ingredient(text, foods, learned) for text in written.lines)
         if line is not None
     }
-    read_steps = {
+    recipe_steps = {
         rank: step
-        for rank, step in enumerate(read_step(text, steps, written.servings) for text in written.steps)
+        for rank, step in enumerate(read_steps(written.steps, steps, written.servings))
         if step is not None
     }
-    if not lines and not read_steps:
+    if not lines and not recipe_steps:
         return Failure.ILLEGIBLE
     return Reading(
         title=written.title,
         servings=written.servings,
         servings_origin=ServingsOrigin.WRITTEN if written.servings_written else ServingsOrigin.ASSUMED,
         lines=tuple(lines.values()),
-        steps=tuple(read_steps.values()),
-        parts=_read_parts(written.parts, list(lines), list(read_steps)),
+        steps=tuple(recipe_steps.values()),
+        parts=_read_parts(written.parts, list(lines), list(recipe_steps)),
     )
 
 
@@ -437,16 +438,25 @@ def _recognition(
     return recognize(parsed.name, foods, parsed.forms)
 
 
-def read_step(text: str, reader: StepReader, servings: int | None) -> ReadRecipeStep | None:
-    """L'étape que dit `text`, ou `None` pour un titre ou une phrase sans geste (« Bon appétit ! ») ;
-    `servings` compte les crêpes d'une durée écrite par crêpe."""
-    read = reader.read(text, servings)
+def read_steps(
+    texts: Sequence[str], reader: StepReader, servings: int | None
+) -> tuple[ReadRecipeStep | None, ...]:
+    """Les étapes d'une recette, chacune lue après celles qui la précèdent (`StepReader.read_in_order`) :
+    `None` pour un titre ou une phrase sans geste (« Bon appétit ! ») ; `servings` compte les crêpes d'une
+    durée écrite par crêpe."""
+    return tuple(
+        _recipe_step(text, read, reader)
+        for text, read in zip(texts, reader.read_in_order(texts, servings), strict=True)
+    )
+
+
+def _recipe_step(text: str, read: ReadStep, reader: StepReader) -> ReadRecipeStep | None:
     if not read.is_action:
         if reader.says_no_gesture(text) or _HEADING.search(text):
             return None
         # Un geste que le référentiel ne connaît pas (« Monter les blancs en neige ») reste une étape, aux
         # mains comme un tel geste dont la durée est écrite ; le brouillon demandera sa durée.
-        return ReadRecipeStep(text, StepNature.HANDS, None, None, None, read.temperature_c, None)
+        return ReadRecipeStep(text, None, StepNature.HANDS, None, None, None, read.temperature_c, None)
     cooks = _cooks(text) if read.appliance in _HEATING else None
     minutes = None if read.minutes is None else rounded_minutes(read.minutes)
     # Une durée estimée ne se met pas elle-même « à vérifier » : elle tient la cuisson minimale de ce qu'elle
@@ -455,6 +465,7 @@ def read_step(text: str, reader: StepReader, servings: int | None) -> ReadRecipe
         minutes = max(minutes, int(MINIMUM_COOKING_MINUTES[cooks]))
     return ReadRecipeStep(
         text=text,
+        verb=read.verb,
         nature=read.nature,
         minutes=minutes,
         time_origin=read.time_origin,

@@ -178,14 +178,14 @@ describe('les étapes retenues', () => {
         'Pour la pâte :',
         'Former un puits dans la farine.',
         'Y déposer les oeufs entiers et mélanger.',
-        'Parfumer de rhum.',
+        'Flamber au rhum.',
         'Bon appétit !',
       ],
     }), CTX)
     expect(r.etapes.map(e => e.text)).toEqual([
       'Former un puits dans la farine.',
       'Y déposer les oeufs entiers et mélanger.',
-      'Parfumer de rhum.',
+      'Flamber au rhum.',
     ])
     expect(r.etapes.map(e => e.ordinal)).toEqual([1, 2, 3])
     expect(r.dependances).toEqual([[1, 2], [2, 3]])

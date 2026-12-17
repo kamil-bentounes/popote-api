@@ -3051,7 +3051,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"
@@ -5358,6 +5358,20 @@
             "minimum": 1.0,
             "title": "Color Slot",
             "type": "integer"
+          },
+          "expected_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur du membre que l'écran a lue : si elle a changé depuis, rien n'est écrit.",
+            "title": "Expected Color Slot"
           }
         },
         "required": [
@@ -5367,7 +5381,7 @@
         "type": "object"
       },
       "ColorTaken": {
-        "description": "Le `409 couleur_prise` : l'autre membre a cette couleur ; la grille du foyer est dans `colors`.",
+        "description": "Le `409` d'une couleur, avec la grille du foyer dans `colors`.\n\n`couleur_prise` : l'autre membre l'a ; `couleur_changee` : la couleur lue a changé depuis.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -7788,6 +7802,20 @@
               }
             ]
           },
+          "effective_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois du virement où « Verser plus » s'ajoute ; nul tant que l'autre n'a pas accepté.",
+            "title": "Effective Month"
+          },
           "proposal_id": {
             "anyOf": [
               {
@@ -7824,7 +7852,8 @@
           "amount",
           "decided_by",
           "proposal_id",
-          "proposal_state"
+          "proposal_state",
+          "effective_month"
         ],
         "title": "DecisionDuManque",
         "type": "object"
@@ -8219,7 +8248,7 @@
             "$ref": "#/components/schemas/DishSummary"
           },
           "portions": {
-            "description": "Ses parts vivantes, les plus pressées d'abord.",
+            "description": "Ses parts vivantes, les plus pressées d'abord ; à date égale, les libres, puis les prévues dans l'ordre de leur repas.",
             "items": {
               "$ref": "#/components/schemas/DishPortion"
             },
@@ -9974,6 +10003,14 @@
           "fixed": {
             "$ref": "#/components/schemas/ChargesFixes"
           },
+          "late_transfers": {
+            "description": "Les virements des mois passés pas arrivés (`late`, `partly_received` et, avec la banque, `announced` ; sans banque, l'annonce tient lieu de reçu), du plus ancien mois au plus récent, le mien d'abord : ils restent dus et ne s'ajoutent pas au virement suivant.",
+            "items": {
+              "$ref": "#/components/schemas/Virement"
+            },
+            "title": "Late Transfers",
+            "type": "array"
+          },
           "leftover": {
             "$ref": "#/components/schemas/Reste"
           },
@@ -10131,6 +10168,7 @@
           "bubble",
           "to_finish",
           "transfers",
+          "late_transfers",
           "next_transfers",
           "transfers_focus",
           "calendar",
@@ -11931,7 +11969,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le plat, quand il n'y en a qu'un."
+            "description": "Le plat, quand il n'y en a qu'un et qu'aucune part à jeter n'est d'un autre plat."
           },
           "state": {
             "description": "« À jeter » passe avant « à sortir ».",
@@ -13984,6 +14022,20 @@
             "title": "Expires At",
             "type": "string"
           },
+          "host_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de qui invite, de 1 à 6 ; `null` sans hôte (compte effacé).",
+            "title": "Host Color Slot"
+          },
           "host_first_name": {
             "anyOf": [
               {
@@ -14016,6 +14068,7 @@
         },
         "required": [
           "host_first_name",
+          "host_color_slot",
           "invited_first_name",
           "expires_at",
           "needs_mail_code"
@@ -15078,6 +15131,31 @@
         "title": "LineCorrection",
         "type": "object"
       },
+      "LineFood": {
+        "properties": {
+          "everyday_name": {
+            "description": "Le nom que dit la liste de courses, « Beurre » pour « Beurre à 82% MG, doux » : la cuisine dit l'aliment ainsi.",
+            "title": "Everyday Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "everyday_name"
+        ],
+        "title": "LineFood",
+        "type": "object"
+      },
       "LinePurpose": {
         "properties": {
           "manual": {
@@ -15228,7 +15306,7 @@
                 "type": "null"
               }
             ],
-            "description": "La part mangée qui revient au frigo, à son état d'avant ; nulle sinon."
+            "description": "La part mangée qui revient au frigo, à son état d'avant (sortie si elle venait du congélateur) ; nulle sinon."
           }
         },
         "required": [
@@ -18864,11 +18942,12 @@
         "additionalProperties": false,
         "properties": {
           "choice": {
-            "description": "`replace` : un remplaçant ; `later` : « Je repasserai » ; `without` : « On fait sans ».",
+            "description": "`replace` : un remplaçant ; `later` : « Je repasserai » ; `without` : « On fait sans » ; `without_anyway` : « Non, je le fais sans », la recette gardée sans l'ingrédient qui compte.",
             "enum": [
               "replace",
               "later",
-              "without"
+              "without",
+              "without_anyway"
             ],
             "title": "Choice",
             "type": "string"
@@ -19631,6 +19710,18 @@
             "description": "Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon.",
             "title": "Display Name"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom d'un cuisinier sans compte, pour tout le foyer ; nul pour un membre.",
+            "title": "Name"
+          },
           "person_id": {
             "anyOf": [
               {
@@ -19649,6 +19740,7 @@
           "cook_id",
           "person_id",
           "display_name",
+          "name",
           "current"
         ],
         "title": "OtherCook",
@@ -22505,6 +22597,14 @@
           "leftover": {
             "$ref": "#/components/schemas/Montant"
           },
+          "missing_transfers": {
+            "description": "Les virements du mois pas arrivés (sans banque : ni arrivés ni annoncés), le mien d'abord. Tant qu'il en manque un, le point attend : il ne se décide ni ne se valide (`409 virement_manquant`).",
+            "items": {
+              "$ref": "#/components/schemas/VirementQuiManque"
+            },
+            "title": "Missing Transfers",
+            "type": "array"
+          },
           "month": {
             "description": "Un mois civil, `YYYY-MM`.",
             "pattern": "^\\d{4}-\\d{2}$",
@@ -22586,6 +22686,7 @@
           "figures_read_at",
           "figures_outdated",
           "to_sort_count",
+          "missing_transfers",
           "posts",
           "fixed",
           "other",
@@ -23183,6 +23284,20 @@
             "title": "Charge Id",
             "type": "string"
           },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois de la prochaine échéance d'un poste qui ne tombe pas chaque mois ; nul sinon.",
+            "title": "Due Month"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -23198,10 +23313,12 @@
             ]
           },
           "planned": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "L'enveloppe : la mensualité ; pour un poste qui ne tombe pas chaque mois, ce que le joint a réuni pour lui depuis l'échéance d'avant, et son montant entier le mois de l'échéance."
           },
           "spent": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce mois-ci ; pour un poste qui ne tombe pas chaque mois, depuis l'échéance d'avant."
           }
         },
         "required": [
@@ -23209,7 +23326,8 @@
           "label",
           "spent",
           "planned",
-          "over_by"
+          "over_by",
+          "due_month"
         ],
         "title": "Poste",
         "type": "object"
@@ -23220,6 +23338,20 @@
             "format": "uuid",
             "title": "Charge Id",
             "type": "string"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour un poste qui ne tombe pas chaque mois, sa prochaine échéance. Avant ce mois-là, sa mensualité est mise de côté (prévu et dépensé valent la mensualité) ; ce mois-là, le prévu est le montant entier et le dépensé tout ce qui en est sorti depuis l'échéance d'avant. Nul sinon.",
+            "title": "Due Month"
           },
           "gap": {
             "$ref": "#/components/schemas/Montant",
@@ -23243,7 +23375,8 @@
           "label",
           "planned",
           "spent",
-          "gap"
+          "gap",
+          "due_month"
         ],
         "title": "PosteDuPoint",
         "type": "object"
@@ -28012,9 +28145,16 @@
             ],
             "title": "Choice",
             "type": "string"
+          },
+          "id": {
+            "description": "La proposition refusée : celle que la bulle de son auteur désigne (`proposal_refused`) tant qu'il ne l'a pas lue.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           }
         },
         "required": [
+          "id",
           "by",
           "choice"
         ],
@@ -29332,10 +29472,21 @@
             "title": "Dish Id",
             "type": "string"
           },
+          "due_on": {
+            "description": "Le dernier jour où elle se mange.",
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
           "portion_id": {
             "format": "uuid",
             "title": "Portion Id",
             "type": "string"
+          },
+          "taken_out": {
+            "description": "Elle est sortie (décongelée, au frigo) : une part du congélateur ne revient jamais au congélateur.",
+            "title": "Taken Out",
+            "type": "boolean"
           },
           "version": {
             "minimum": 1.0,
@@ -29346,7 +29497,9 @@
         "required": [
           "portion_id",
           "dish_id",
-          "version"
+          "version",
+          "taken_out",
+          "due_on"
         ],
         "title": "RestoredPortion",
         "type": "object"
@@ -31474,7 +31627,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"
@@ -31644,6 +31797,14 @@
             "title": "Name",
             "type": "string"
           },
+          "needed": {
+            "description": "Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi.",
+            "items": {
+              "$ref": "#/components/schemas/Quantity-Output"
+            },
+            "title": "Needed",
+            "type": "array"
+          },
           "needs": {
             "description": "Les sessions que la ligne retient encore ; une session qu'elle couvre déjà (cochée, au placard, « Je les ai déjà », « Je repasserai ») n'y est plus.",
             "items": {
@@ -31709,6 +31870,7 @@
           "checked_by",
           "added_by",
           "needs",
+          "needed",
           "for",
           "recurring",
           "last_price_age_days",
@@ -36057,6 +36219,23 @@
           "amount"
         ],
         "title": "VirementPrevu",
+        "type": "object"
+      },
+      "VirementQuiManque": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce qui manque du virement : son montant moins ce qui en est reçu."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          }
+        },
+        "required": [
+          "person",
+          "amount"
+        ],
+        "title": "VirementQuiManque",
         "type": "object"
       },
       "VirementRange": {
@@ -53503,7 +53682,7 @@
     },
     "/api/v1/budget/reviews/{month}/decision": {
       "put": {
-        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide`. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
+        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide` ; un virement du mois pas arrivé : `409 virement_manquant`, le point attend. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
         "operationId": "update_budget_review_decision",
         "parameters": [
           {
@@ -53884,7 +54063,7 @@
     },
     "/api/v1/budget/reviews/{month}/validations": {
       "post": {
-        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
+        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. Tant qu'un virement du mois n'est pas arrivé, le point attend (`409 virement_manquant`) : son reste ne compte que l'argent arrivé. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
         "operationId": "create_budget_review_validation",
         "parameters": [
           {
@@ -58861,7 +59040,7 @@
     },
     "/api/v1/cooking-sessions/{id}/appliance-returns": {
       "post": {
-        "description": "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau l'utiliser, et se refait. Un appareil déjà là rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
+        "description": "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau l'utiliser, et se refait ; une étape qui se fait seule et n'attendait plus que lui part, avec son minuteur. Un appareil déjà là rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_appliance_return",
         "parameters": [
           {
@@ -73604,7 +73783,7 @@
     },
     "/api/v1/dishes/{dish_id}/selections": {
       "get": {
-        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler », « Il y en a moins » et « Sortir » prennent les libres, puis le repas le plus lointain d'abord. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
         "operationId": "get_dish_selection",
         "parameters": [
           {
@@ -78974,7 +79153,7 @@
     },
     "/api/v1/household/members/{member_id}/color": {
       "put": {
-        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
+        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Avec `expected_color_slot`, la couleur lue : si elle a changé depuis, `409 couleur_changee` avec la grille, rien n'est écrit. Reprendre la même couleur ne change rien, même lue avant. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
         "operationId": "set_household_member_color",
         "parameters": [
           {
@@ -79118,7 +79297,7 @@
                 }
               }
             },
-            "description": "La couleur est à l'autre membre (`colors`).",
+            "description": "La couleur est à l'autre membre, ou a changé depuis sa lecture (`colors`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -80657,7 +80836,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms, la couleur de l'hôte et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {
@@ -114506,7 +114685,7 @@
     },
     "/api/v1/shopping-lines/{line_key}/not-found": {
       "post": {
-        "description": "Pour les sessions que la ligne ne couvre pas encore. `replace` propose un aliment voisin (le même sous une autre présentation : surgelé, nature, bio, autant qu'il en fallait ; ou sec pour cuit, au rendement de cuisson : 200 g de riz cru pour 500 g de riz cuit, si la recette le pèse), qui respecte les allergies du foyer quand elles sont connues, et son régime végétarien ; il n'écrit rien. `later` (« Je repasserai ») marque la ligne « à reprendre » : la session ne devient pas prête. `without` (« On fait sans ») : un ingrédient qui compte (poids inconnu, ou au moins 5 % du poids du plat) rend `remove_recipe` et ces recettes, sans rien écrire ; un ingrédient mineur quitte la liste et la recette le note ; un article ajouté à la main est retiré. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). `later` redit, ou `without` sur une ligne qui n'est plus sur la liste : `200` `already_done`, quelle que soit la version ; une version périmée ou une ligne qui n'est plus à acheter : `409 ligne_changee` avec la liste à jour.",
+        "description": "Pour les sessions que la ligne ne couvre pas encore. `replace` propose un aliment voisin (le même sous une autre présentation : surgelé, nature, bio, autant qu'il en fallait ; ou sec pour cuit, au rendement de cuisson : 200 g de riz cru pour 500 g de riz cuit, si la recette le pèse), qui respecte les allergies du foyer quand elles sont connues, et son régime végétarien ; il n'écrit rien. `later` (« Je repasserai ») marque la ligne « à reprendre » : la session ne devient pas prête. `without` (« On fait sans ») : un ingrédient qui compte (poids inconnu, ou au moins 5 % du poids du plat) rend `remove_recipe` et ces recettes, sans rien écrire ; un ingrédient mineur quitte la liste et la recette le note ; un article ajouté à la main est retiré. `without_anyway` (« Non, je le fais sans », après `remove_recipe`) : la ligne quitte la liste et chaque recette le note, quel que soit son poids, pour les sessions qu'elle retient et celles qui l'ont gardée pour plus tard ; sans aucune, `409 pas_une_recette`. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). `later` redit, ou `without` / `without_anyway` sur une ligne qui n'est plus sur la liste : `200` `already_done`, quelle que soit la version ; une version périmée ou une ligne qui n'est plus à acheter : `409 ligne_changee` avec la liste à jour.",
         "operationId": "report_shopping_line_not_found",
         "parameters": [
           {

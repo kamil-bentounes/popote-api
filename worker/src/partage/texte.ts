@@ -65,6 +65,11 @@ const CORPS = String.raw`(?:(?!\s-\s)[^:|–—,])*`
 /** Une marque SEULE après le séparateur : un appareil ou un site, pas un plat. */
 const MARQUE = String.raw`(?:cookeo|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)`
 
+/** Le nombre de portions après un séparateur (« | 4 portions ») : la fiche dit déjà les parts. */
+const FIN_PORTIONS = new RegExp(`${SEPARATEUR}\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')
+/** « Recette inspirée de… » collé au plat sans séparateur (HelloFresh). Avant `FIN_RECETTE` : sinon, ce
+    « recette » ferait couper le titre dès sa première virgule. */
+const FIN_INSPIREE = new RegExp(`\\s+recettes?\\s+inspir${CORPS}$`, 'i')
 const FIN_RECETTE = new RegExp(`${SEPARATEUR}${CORPS}\\brecettes?\\b${CORPS}$`, 'i')
 const PARENTHESE_RECETTE = /\s*\([^()]*\brecettes?\b[^()]*\)\s*$/i
 const FIN_MARQUE = new RegExp(`${SEPARATEUR}${MARQUE}\\s*$`, 'i')
@@ -83,9 +88,11 @@ const FIN_PSEUDONYME = /(\))\s+d(?:e\s+|['’])\p{Ll}[\p{Ll}-]*$/u
     dans le vide si une règle future se mettait à en ajouter. */
 const PASSES_MAX = 10
 
-/** Les étapes 2 à 8, une fois. */
+/** Les étapes 2 à 10, une fois. */
 function nettoyeUnePasse(t: string): string {
   return t
+    .replace(FIN_PORTIONS, '')
+    .replace(FIN_INSPIREE, '')
     .replace(FIN_RECETTE, '')
     .replace(PARENTHESE_RECETTE, '')
     .replace(FIN_MARQUE, '')
@@ -100,7 +107,8 @@ function nettoyeUnePasse(t: string): string {
 /**
  * Le titre, sans ce que le site y a ajouté pour les moteurs de recherche.
  *
- * Dans l'ordre : les entités ; une fin introduite par un séparateur et qui
+ * Dans l'ordre : les entités ; un nombre de portions en fin (« | 4 portions ») ;
+ * « Recette inspirée de… » en fin ; une fin introduite par un séparateur et qui
  * contient « recette » (« : la meilleure recette », « - Recette Ptitchef ») ; une
  * parenthèse finale qui en contient ; une marque seule en fin (« - Cookeo ») ; un slogan en fin
  * (« : la gourmandise caramélisée… ») ; « Recette de… » en tête, ou « La meilleure recette de… » ; un

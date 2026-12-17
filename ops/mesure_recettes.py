@@ -85,12 +85,12 @@ LOAD: Final[tuple[LiteralString, ...]] = (
     """,
     """
     insert into public.recipe (id, owner_household_id, origin, visibility, title, yield_servings,
-                               servings_origin, freezable, active_time_min)
+                               servings_origin, freezable, active_time_min, plannable)
     select md5(%(graine)s || ':recette:' || n)::uuid, case when n < 100 then %(foyer)s::uuid end,
            case when n < 100 then 'manuelle' else 'importee' end,
            case when n < 100 then 'privee' else 'publique' end,
            case when n < 100 then 'Plat ' || n else %(catalogue)s || ' ' || %(graine)s || ' ' || n end,
-           4, 'written', n %% 3 = 0, 8 * (2 + n %% 7)
+           4, 'written', n %% 3 = 0, 8 * (2 + n %% 7), true
       from generate_series(0, 1425) as n
     """,
     """
