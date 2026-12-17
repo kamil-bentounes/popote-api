@@ -124,6 +124,37 @@ describe("la quantité d'un ingrédient, à l'échelle des parts retenues", () =
     const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }])
     expect(await needsOf(session)).toEqual([{ food_id: leek, amount: 150, unit: 'g' }])
   }))
+
+  // Spec § 9.1 : la liste réunit ce que demandent les sessions. Sans aliment, le besoin est celui de la ligne de
+  // recette, comme une ligne à confirmer (0700) ; l'état écrit ou, sans état, l'aliment absent la disent pas reconnue.
+  it.each([['not_recognized'], [null]])('un ingrédient pas reconnu (état %s) demande ce que la recette écrit',
+    state => rolledBack(async () => {
+      const recipe = await addRecipe(owner, sam.householdId,
+        [{ food: null, qty: 50, unit: 'cl', text: '50 cl de béchamel', state }])
+      const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 8 }])
+      const { rows } = await owner.query('select id from public.recipe_ingredient where recipe_id = $1', [recipe])
+      expect(await needsOf(session)).toEqual([{ food_id: rows[0].id, amount: 100, unit: 'cl' }])
+    })())
+
+  // « 12 feuilles de lasagnes », lues « Lasagnes ou cannelloni à la viande », pesaient 6 g : 0,5 g la feuille, celle
+  // d'une herbe. Sans aliment sûr, ces grammes ne valent rien ; le compte que la recette écrit, si. Une cuillère ne
+  // s'achète pas : ses grammes, par la densité, restent.
+  it('un aliment pas sûr compte ce que la recette écrit avant ses grammes, sauf en cuillères', rolledBack(async () => {
+    const dish = await addFood(owner, 'Lasagnes ou cannelloni à la viande (bolognaise)')
+    const recipe = await addRecipe(owner, sam.householdId, [
+      { food: dish, qty: 12, unit: 'feuille', grams: 6, state: 'to_confirm', text: '12 feuilles de lasagnes' },
+      { food: dish, qty: 2, unit: 'c. à soupe', grams: 30, state: 'to_confirm', text: '2 c. à soupe de sauce' },
+      { food: dish, grams: 300, state: 'to_confirm', text: 'des lasagnes' },
+    ])
+    const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 8 }])
+    const needs = (await needsOf(session)).map(({ amount, unit }) => ({ amount, unit }))
+    expect(needs).toHaveLength(3)
+    expect(needs).toEqual(expect.arrayContaining([
+      { amount: 24, unit: 'piece' },
+      { amount: 60, unit: 'g' },
+      { amount: 600, unit: 'g' },
+    ]))
+  }))
 })
 
 describe('ce qui ne demande rien', () => {
@@ -134,7 +165,10 @@ describe('ce qui ne demande rien', () => {
     ['une épice sans quantité', ({ salt }) => ({ food: salt })],
     ['un aliment sans quantité', ({ leek }) => ({ food: leek })],
     ['un aliment noté sans quantité', ({ leek }) => ({ food: leek, qty: 2, state: 'no_quantity' })],
-    ['un ingrédient pas reconnu', () => ({ food: null, qty: 200, unit: 'g', grams: 200 })],
+    // Une pincée est un assaisonnement, que l'aliment soit sûr ou non (`domain/recipes/quantity.py`).
+    ['une pincée d’un aliment à confirmer', ({ leek }) => ({ food: leek, qty: 1, unit: 'pincée', state: 'to_confirm' })],
+    ['une pincée pas reconnue', () => ({ food: null, qty: 1, unit: 'pincée', state: 'not_recognized' })],
+    ['un ingrédient pas reconnu sans quantité', () => ({ food: null, state: 'not_recognized' })],
   ])('%s', (_, line) => rolledBack(async () => {
     const foods = { salt: await addFood(owner, 'Sel', 'sels'), leek: await addFood(owner, 'Poireau') }
     const recipe = await addRecipe(owner, sam.householdId, [line(foods)])
