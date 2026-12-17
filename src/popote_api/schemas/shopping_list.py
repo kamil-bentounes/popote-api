@@ -1,7 +1,7 @@
 """La liste de courses telle que l'écran la lit, et les gestes sur une ligne (spec Cuisiner § 9.2, § 13)."""
 
 from datetime import datetime
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Final, Literal, Self, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, Field, model_validator
@@ -22,12 +22,16 @@ Aisle = Literal[
     "hygiene",
     "other",
 ]
-ListUnit = Literal["g", "cl", "piece"]
+# Les mesures de la liste, puis les contenants sans poids connu qu'elle compte tels quels
+# (`private.cuisiner_contenants()`, 1171).
+ListUnit = Literal["g", "cl", "piece", "pot", "boîte", "conserve", "sachet", "paquet", "bouteille", "bocal"]
 LINE_KEY_PATTERN: Final = (
     r"^(food:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|label:[a-z0-9-]{1,80})$"
 )
-# Au-delà, une faute de frappe : 100 kg, 100 l, mille pièces (les mêmes bornes en base, 0374).
-TAKEN_LIMITS: Final[dict[str, int]] = {"g": 100_000, "cl": 10_000, "piece": 1_000}
+# Au-delà, une faute de frappe : 100 kg, 100 l, mille pièces ou contenants (les mêmes bornes en base, 0374).
+TAKEN_LIMITS: Final[dict[str, int]] = {
+    unit: {"g": 100_000, "cl": 10_000}.get(unit, 1_000) for unit in get_args(ListUnit)
+}
 ITEM_NAME_MAX_LENGTH: Final = 80
 
 
@@ -69,7 +73,9 @@ class ShoppingLine(Sortie):
     state: Literal["to_buy", "to_resume", "partly", "checked", "at_home"] = Field(
         description="`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence."
     )
-    to_buy: list[Quantity] = Field(description="Ce qui reste à acheter, en g, cl puis pièces ; vide : rien.")
+    to_buy: list[Quantity] = Field(
+        description="Ce qui reste à acheter, en g, cl, pièces puis contenants ; vide : rien."
+    )
     taken: list[Quantity] | None = Field(
         description="La quantité prise en cochant ; nulle sans coche qui compte."
     )
@@ -162,8 +168,9 @@ class TakenChange(Entree):
     taken: list[TakenQuantity] = Field(
         max_length=2,
         description="Ce que la personne a pris, tel qu'elle l'avait sous les yeux : une ou deux quantités "
-        "d'unités distinctes (« Courgettes 300 g + 2 »), au plus 100 000 g, 10 000 cl, 1 000 pièces ; "
-        "vide pour une ligne qui ne dit pas combien acheter. Pour une ligne `partly`, le reste `to_buy`.",
+        "d'unités distinctes (« Courgettes 300 g + 2 »), au plus 100 000 g, 10 000 cl, 1 000 pièces ou "
+        "contenants ; vide pour une ligne qui ne dit pas combien acheter. Pour une ligne `partly`, le reste "
+        "`to_buy`.",
     )
 
     @model_validator(mode="after")

@@ -582,6 +582,29 @@ async def test_sam_checks_the_sopalin_he_added_without_saying_how_much(
     assert (line["state"], line["taken"]) == ("checked", [])
 
 
+async def test_boxes_are_added_read_and_checked_in_boxes(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    boxes = [{"amount": 3.0, "unit": "boîte"}]
+    added = await application.post(
+        ADD_URL,
+        json={"id": str(uuid4()), "name": "Thon", "quantity": boxes[0]},
+        headers=sam.headers | _once(),
+    )
+    assert added.status_code == 201, added.text
+    _, line = _lines((await application.get(URL, headers=sam.headers)).json())["label:thon"]
+    assert line["to_buy"] == boxes
+
+    response = await application.put(
+        _taken_url("label:thon"), json={"taken": boxes}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
+    )
+
+    assert response.status_code == 200, response.text
+    _, line = _lines(response.json()["shopping_list"])["label:thon"]
+    assert (line["state"], line["taken"]) == ("checked", boxes)
+
+
 async def test_taking_nothing_of_a_line_that_says_how_much_answers_409_with_the_list(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -637,6 +660,8 @@ async def test_a_gesture_needs_the_version_read(
         [{"amount": 100_001, "unit": "g"}],
         [{"amount": 10_001, "unit": "cl"}],
         [{"amount": 1_001, "unit": "piece"}],
+        [{"amount": 1_001, "unit": "boîte"}],
+        [{"amount": 1, "unit": "boîtes"}],
         [{"amount": 1, "unit": "kg"}],
         [{"amount": "300", "unit": "g"}],
         [{"amount": 300, "unit": "g", "note": "bio"}],

@@ -118,6 +118,14 @@ describe('ajouter un article (§ 9.3)', () => {
     ])
   }))
 
+  it('une quantité dite en contenant se garde dans son contenant', rolledBack(async () => {
+    expect(await add('Thon du banc', { amount: 3, unit: 'boîte' })).toMatchObject({ status: 'ok' })
+    expect(await lineOf('label:thon-du-banc')).toMatchObject({ to_buy: { boîte: 3 } })
+    expect(await storedLines()).toEqual([
+      { line_key: 'label:thon-du-banc', label: 'Thon du banc', detached: true, amount: 3, unit: 'boîte', version: 1 },
+    ])
+  }))
+
   it('le rayon est deviné : article courant, puis aliment, sinon « Autre »', rolledBack(async () => {
     await addFood(owner, 'Zorbaflette, crue', 'légumes', VEGETABLES)
     await add('Piles')

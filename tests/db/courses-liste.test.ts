@@ -211,6 +211,8 @@ describe('les unités', () => {
     ['des litres contre des centilitres', 50, 'cl', 1, 'l', {}, { cl: 100 }],
     ['des œufs sans unité contre des œufs comptés', 6, null, 4, 'u', { piece: 2 }, { piece: 4 }],
     ['des œufs comptés contre des œufs sans unité', 6, 'u', 4, null, { piece: 2 }, { piece: 4 }],
+    ['des boîtes écrites au pluriel contre des boîtes', 4, 'boîte', 3, 'Boîtes', { boîte: 1 }, { boîte: 3 }],
+    ['des bocaux contre un bocal', 1, 'bocal', 2, 'bocaux', {}, { bocal: 2 }],
   ])('le placard se lit dans les unités de la liste : %s', (_, qty, unit, held, heldUnit, toBuy, atHome) =>
     rolledBack(async () => {
       const food = await addFood(owner, 'Un aliment')

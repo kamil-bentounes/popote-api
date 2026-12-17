@@ -186,6 +186,28 @@ describe('cocher une ligne (§ 9.2)', () => {
       .toEqual([{ amount: 300, unit: 'g' }, { amount: 2, unit: 'piece' }])
   }))
 
+  // « Pois chiche 4 » se cochait en « 4 u » : un placard en pièces, que ni la liste ni le rangement ne comptaient (1171).
+  it('des boîtes se cochent en boîtes, entrent au placard en boîtes, et en sortent décochées', rolledBack(async () => {
+    const chickpeas = await addFood(owner, 'Pois chiche, appertisé, égoutté', 'légumineuses cuites')
+    await menu([{ food: chickpeas, qty: 4, unit: 'boîte' }])
+    const key = foodKey(chickpeas)
+    expect(await lineOf(key)).toMatchObject({ state: 'to_buy', to_buy: { boîte: 4 } })
+
+    expect(await checkAs(sam.userId, key, [{ amount: 4, unit: 'boîte' }], 0)).toMatchObject({ status: 'ok' })
+    expect(await lineOf(key)).toMatchObject({ state: 'checked', to_buy: {}, taken: [{ amount: 4, unit: 'boîte' }] })
+    expect((await stockOf(key)).map(({ quantity, unit, location }) => ({ quantity, unit, location })))
+      .toEqual([{ quantity: 4, unit: 'boîte', location: 'placard' }])
+
+    await owner.query(`select set_config('request.jwt.claims', $1, true)`,
+      [JSON.stringify({ sub: sam.userId, role: 'authenticated' })])
+    await owner.query('set local role authenticated')
+    const { rows } = await owner.query('select public.cuisiner_decoche($1, 1) as result', [key])
+    await owner.query('reset role')
+    expect(rows[0].result).toMatchObject({ status: 'ok', removed: [{ amount: 4, unit: 'boîte' }], kept: [] })
+    expect(await stockOf(key)).toEqual([])
+    expect(await lineOf(key)).toMatchObject({ state: 'to_buy', to_buy: { boîte: 4 } })
+  }))
+
   it('l’article se range selon son rayon ; l’entretien et l’hygiène n’entrent pas au placard', rolledBack(async () => {
     const peas = await addFood(owner, 'Petits pois surgelés', 'légumes')
     const steak = await addFood(owner, 'Steak', 'viandes crues')
@@ -291,7 +313,8 @@ describe('cocher une ligne (§ 9.2)', () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
     await menu([{ food: rice, qty: 300, unit: 'g' }])
     for (const taken of [[{ amount: 0, unit: 'g' }], [{ amount: -1, unit: 'g' }], [{ amount: 100_001, unit: 'g' }],
-      [{ amount: 10_001, unit: 'cl' }], [{ amount: 1_001, unit: 'piece' }], [{ amount: 1, unit: 'kg' }],
+      [{ amount: 10_001, unit: 'cl' }], [{ amount: 1_001, unit: 'piece' }], [{ amount: 1_001, unit: 'boîte' }],
+      [{ amount: 1, unit: 'kg' }], [{ amount: 1, unit: 'boîtes' }],
       [{ amount: '300', unit: 'g' }], [{ amount: 300 }], [{ amount: 300, unit: 'g', note: 'x' }],
       [{ amount: 300, unit: 'g' }, { amount: 1, unit: 'g' }],
       [{ amount: 1, unit: 'g' }, { amount: 1, unit: 'cl' }, { amount: 1, unit: 'piece' }], {}, '"riz"', null])

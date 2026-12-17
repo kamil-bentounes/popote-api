@@ -138,7 +138,7 @@ def test_les_vecteurs_couvrent_la_spec_et_les_criteres() -> None:
     [
         Need("A", 1, "rice", Fraction(0), "g"),
         Need("A", 1, "rice", Fraction(-5), "g"),
-        Need("A", 1, "rice", Fraction(1), "pot"),
+        Need("A", 1, "rice", Fraction(1), "kg"),
         Need("A", -1, "rice", Fraction(1), "g"),
     ],
 )
@@ -164,7 +164,7 @@ def test_deux_sessions_ne_partagent_pas_un_rang() -> None:
 
 
 FOODS = ("rice", "onion", "milk", "zucchini")
-UNITS = ("g", "cl", "piece")
+UNITS = ("g", "cl", "piece", "pot")
 
 
 def _draw(rng: random.Random) -> tuple[list[Need], list[PantryItem], dict[str, Fraction]]:
@@ -184,7 +184,7 @@ def _draw(rng: random.Random) -> tuple[list[Need], list[PantryItem], dict[str, F
         PantryItem(
             rng.choice(FOODS),
             None if rng.random() < 0.1 else Fraction(rng.randint(1, 900)),
-            rng.choice((*UNITS, "pot")),
+            rng.choice((*UNITS, "boîte")),
         )
         for _ in range(rng.randint(0, 5))
     ]

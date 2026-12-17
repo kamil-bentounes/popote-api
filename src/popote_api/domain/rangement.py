@@ -54,6 +54,8 @@ _MEASURE_WORDS: Final[Mapping[str, str]] = {
     "decilitre": "dl",
     "litre": "l",
 }
+# Les graphies du Frigo d'un contenant que lit une recette (la base les lit de même, 1171).
+_CONTAINER_SPELLINGS: Final[Mapping[str, str]] = {"boite": "boîte", "bocaux": "bocal"}
 VOLUME_UNITS: Final = frozenset({"ml", "cl", "dl", "l"})
 _GRAM: Final = Decimal(1)
 
@@ -295,13 +297,13 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
 def comparable_unit(written: str | None) -> str | None:
     """Une unité écrite librement au Frigo, ou lue d'une recette, sous la forme qui se compare : en
     minuscules, au singulier, une mesure par son symbole ; `None` pour une pièce (« pièces », « unité »,
-    « u » ou rien). La base compare de même (`private.cuisiner_unite_comparable`, 0920)."""
+    « u » ou rien). La base compare de même (`private.cuisiner_unite_comparable`, 0920, 1171)."""
     unit = (written or "").strip().lower().removesuffix(".")
     if len(unit) > 2 and unit.endswith("s") and unit[-2] not in " .":
         unit = unit[:-1]
     if unit in _PIECE_WORDS:
         return None
-    return _MEASURE_WORDS.get(unit, unit)
+    return _MEASURE_WORDS.get(unit) or _CONTAINER_SPELLINGS.get(unit, unit)
 
 
 def _measure(written: str | None) -> tuple[Measure, str | None]:
