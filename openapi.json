@@ -6857,12 +6857,12 @@
       "Counts": {
         "properties": {
           "done": {
-            "description": "Les lignes cochées.",
+            "description": "Les lignes cochées de cette liste.",
             "title": "Done",
             "type": "integer"
           },
           "total": {
-            "description": "Les lignes des rayons, cochées comprises.",
+            "description": "Les lignes de cette liste dans les rayons, cochées comprises ; une coche gardée un jour après que sa session est rangée n'en est plus.",
             "title": "Total",
             "type": "integer"
           }
@@ -9011,7 +9011,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -27952,7 +27958,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -31983,7 +31995,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le rayon de la dernière coche d'une autre personne, si elle a moins d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
+            "description": "Le rayon de la dernière coche d'une autre personne sur cette liste, si elle a moins d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
           }
         },
         "required": [
@@ -32700,7 +32712,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },

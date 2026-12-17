@@ -111,8 +111,11 @@ class AisleLines(Sortie):
 
 
 class Counts(Sortie):
-    done: int = Field(description="Les lignes cochées.")
-    total: int = Field(description="Les lignes des rayons, cochées comprises.")
+    done: int = Field(description="Les lignes cochées de cette liste.")
+    total: int = Field(
+        description="Les lignes de cette liste dans les rayons, cochées comprises ; une coche gardée "
+        "un jour après que sa session est rangée n'en est plus."
+    )
 
 
 class CheckingPerson(Sortie):
@@ -147,8 +150,8 @@ class ShoppingList(Sortie):
         description="Le nom de chaque personne qui a ajouté une ligne à la main."
     )
     last_aisle_of_other: LastAisleOfOther | None = Field(
-        description="Le rayon de la dernière coche d'une autre personne, si elle a moins d'un quart "
-        "d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
+        description="Le rayon de la dernière coche d'une autre personne sur cette liste, si elle a moins "
+        "d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
     )
 
 

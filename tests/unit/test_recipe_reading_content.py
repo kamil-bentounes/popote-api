@@ -124,8 +124,15 @@ def test_les_gestes_d_une_etape_sans_toi_s_ecrivent_dans_le_brouillon_dans_ses_b
     assert (endless.hands_minutes, endless.minutes) == (None, 25)
 
 
-def test_un_appareil_que_le_brouillon_ne_nomme_pas_n_est_pas_garde() -> None:
+def test_un_appareil_du_catalogue_est_garde() -> None:
     content = _content(replace(READING, steps=(replace(STEP, appliance="micro_ondes"),)))
+
+    [step] = content.steps
+    assert (step.appliance_type, step.cooks) == ("micro_ondes", CookedFood.POULTRY)
+
+
+def test_un_appareil_hors_du_catalogue_n_est_pas_garde() -> None:
+    content = _content(replace(READING, steps=(replace(STEP, appliance="barbecue"),)))
 
     [step] = content.steps
     assert (step.appliance_type, step.cooks) == (None, CookedFood.POULTRY)

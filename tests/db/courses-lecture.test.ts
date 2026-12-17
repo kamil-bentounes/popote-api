@@ -2,7 +2,8 @@
  * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
  * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
- * le rayon de l'autre tant que son cochage a moins d'un quart d'heure. Chaque cas joue dans une transaction annulée :
+ * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160, les compteurs et ce rayon
+ * laissent les coches gardées d'une session rangée. Chaque cas joue dans une transaction annulée :
  * le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -300,6 +301,66 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
       aisle: 'cleaning' })
     expect(await readAs(sam.userId)).toMatchObject({ aisles: [], checked_by: {}, last_aisle_of_other: null })
   }))
+
+  it('les coches gardées d’une session rangée restent en bas, hors des compteurs et sans dire où est l’autre',
+    rolledBack(async () => {
+      const zucchini = await addFood(owner, 'Courgette', 'légumes')
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const ratatouille = await addRecipe(owner, sam.householdId, [{ food: zucchini, qty: 2 }])
+      const stored = await addSession(owner, sam.householdId, 'stored', [{ recipe: ratatouille, servings: 4 }],
+        hoursAgo(1))
+      await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, minutesAgo(5)])
+      await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
+        at: minutesAgo(10) })
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }]), servings: 4 }],
+        minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
+        ['produce', [['Courgette', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
+      expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
+    }))
+
+  it('une ligne ajoutée à la main ou gardée par « Je repasserai », cochée, compte et dit où est l’autre',
+    rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const milk = await addFood(owner, 'Lait', 'laits')
+      await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
+      await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea, at: minutesAgo(5),
+        aisle: 'cleaning' })
+      await owner.query(
+        `insert into public.shopping_line (household_id, line_key, food_id, label, taken, checked_by, checked_at,
+                                           detached)
+         values ($1, $2, $3, 'Lait', '[{"amount": 1, "unit": "piece"}]', $4, $5, true)`,
+        [sam.householdId, `food:${milk}`, milk, lea, minutesAgo(8)])
+
+      expect(await readAs(sam.userId)).toMatchObject({
+        counts: { done: 2, total: 3 },
+        last_aisle_of_other: { person_id: lea, aisle: 'cleaning' },
+      })
+    }))
+
+  it('une coche que la session encore ouverte ne demande plus reste comptée, et dit où est l’autre',
+    rolledBack(async () => {
+      const zucchini = await addFood(owner, 'Courgette', 'légumes')
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const ratatouille = await addRecipe(owner, sam.householdId, [{ food: zucchini, qty: 2 }])
+      const plainRice = await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }])
+      const session = await addSession(owner, sam.householdId, 'shopping',
+        [{ recipe: ratatouille, servings: 4 }, { recipe: plainRice, servings: 4 }], hoursAgo(1))
+      await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
+        at: minutesAgo(5) })
+      await owner.query(
+        'update public.cook_session_recipe set dropped_at = $3 where session_id = $1 and recipe_id = $2',
+        [session, ratatouille, minutesAgo(1)])
+
+      expect(await readAs(sam.userId)).toMatchObject({
+        counts: { done: 1, total: 2 },
+        last_aisle_of_other: { person_id: lea, aisle: 'produce' },
+      })
+    }))
 
   it('une ligne ajoutée à la main le dit ; sans aliment, elle n’entre pas dans l’estimation', rolledBack(async () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
