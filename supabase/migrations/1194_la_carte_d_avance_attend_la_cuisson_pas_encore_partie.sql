@@ -7,8 +7,10 @@
 -- se fait seule et part à la fin du préchauffage, n'en avait pas encore.
 --
 -- `private.cuisiner_cuisine` rend dans `ahead.not_before` l'heure la plus tôt de ce que la carte attend : la fin d'un
--- minuteur en cours, ou, pour une étape qui se fera seule, la fin la plus tôt de ce qu'elle attend (maintenant si
--- c'est une carte du cuisinier, sans heure) plus sa durée. Le reste du corps est celui de 1120.
+-- minuteur en cours, ou, pour une étape qui se fera seule, la fin la plus tôt de ce qu'elle attend plus sa durée.
+-- Seuls les minuteurs donnent une heure : une étape qui n'attend que des cartes du cuisinier n'en a pas, et l'heure
+-- ne part jamais de la lecture, pour que deux lectures de la même cuisine gardent le même ETag. Le reste du corps
+-- est celui de 1120.
 --
 -- NUMÉRO : tranche 1190-1199.
 -- DROITS : inchangés (`create or replace` les garde ; la fonction est dans `private`, sans droit pour personne).
@@ -47,7 +49,7 @@ $p$],
 $p$,
    $p$      v_on_the_way := v_on_the_way || v_current_step;
     end if;
-    -- L'heure la plus tôt où finit chaque étape qui finira sans le cuisinier : d'abord celles au minuteur.
+    -- L'heure la plus tôt où finit chaque étape qui finira sans le cuisinier, d'après les minuteurs en cours.
     select coalesce(jsonb_object_agg(running.step_id, running.ends_at), '{}')
       into v_ends
       from (select t.step_id, max(t.ends_at) as ends_at
@@ -57,8 +59,7 @@ $p$,
 $p$],
   [$p$        v_on_the_way := v_on_the_way || v_started_alone;
 $p$,
-   $p$        select v_ends || jsonb_object_agg(st.step_id,
-                                          greatest(p_now, freed.ends_at) + make_interval(mins => st.duration_min))
+   $p$        select v_ends || jsonb_object_agg(st.step_id, freed.ends_at + make_interval(mins => st.duration_min))
           into v_ends
           from public.cook_step_state st
          cross join lateral (select max((v_ends ->> d.step_id)::timestamptz) as ends_at

@@ -309,8 +309,8 @@ class TestTheCardsAhead:
         assert kitchen_state["current"]["step_id"] == "mix"
         assert [(card["step_id"], card["not_before"]) for card in kitchen_state["ahead"]] == [
             ("take_out", iso(preheated_at + timedelta(minutes=10))),
-            ("serve", iso(NOW + timedelta(minutes=10))),
-        ], "au plus tôt : la fin du préchauffage, ou maintenant pour ce qui attend la carte, plus la cuisson"
+            ("serve", None),
+        ], "au plus tôt : la fin du préchauffage plus la cuisson ; sans heure derrière une carte du cuisinier"
 
     def test_a_card_ahead_waiting_for_another_cook_s_step_is_not_given(self, fabrique: Fabrique) -> None:
         # Sans réseau, l'écran prend la première carte d'avance : celle qui attend l'étape de Léa, pas faite,
