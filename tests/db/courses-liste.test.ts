@@ -219,6 +219,27 @@ describe('les unités', () => {
       expect(await lineOf(food)).toMatchObject({ to_buy: toBuy, at_home: atHome, at_home_unknown: false })
     })())
 
+  // Vérification du 17/12 : « 2 c. à soupe d'huile d'olive » donnaient « Huile d'olive 150 g » sur la liste.
+  it("une huile écrite en cuillères s'achète en centilitres, que sa bouteille au placard couvre",
+    rolledBack(async () => {
+      const oil = await addFood(owner, "Huile d'olive vierge extra", 'huiles et graisses végétales')
+      const recipe = await addRecipe(owner, sam.householdId, [{ food: oil, qty: 2, unit: 'c. à soupe', grams: 150 }])
+      await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }], hoursAgo(1))
+      expect(await lineOf(oil)).toMatchObject({ to_buy: { cl: 20 }, at_home: {} })
+      await stock(oil, 75, 'cl')
+      expect(await lineOf(oil)).toMatchObject({ to_buy: {}, at_home: { cl: 75 } })
+    }))
+
+  it.each<[string, string, string]>([
+    ['une graisse solide', 'Huile ou graisse de coco (coprah), raffinée', 'huiles et graisses végétales'],
+    ["un aliment d'un autre sous-groupe", 'Beurre à 82% MG, doux', 'beurres'],
+  ])('%s écrite en cuillères reste en grammes', (_, name, subgroup) => rolledBack(async () => {
+    const fat = await addFood(owner, name, subgroup)
+    const recipe = await addRecipe(owner, sam.householdId, [{ food: fat, qty: 2, unit: 'c. à soupe', grams: 30 }])
+    await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }], hoursAgo(1))
+    expect(await lineOf(fat)).toMatchObject({ to_buy: { g: 50 } })
+  })())
+
   it.each<[string, number | null, string | null]>([
     ['un pot', 1, 'pot'],
     ['une quantité inconnue', null, 'g'],
