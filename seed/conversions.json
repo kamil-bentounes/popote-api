@@ -77,6 +77,11 @@
       "grams": 200
     },
     {
+      "unit_label": "flûte",
+      "ciqual_subgroup": null,
+      "grams": 125
+    },
+    {
       "unit_label": "bol",
       "ciqual_subgroup": null,
       "grams": 350
