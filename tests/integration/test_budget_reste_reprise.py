@@ -37,6 +37,9 @@ RESTE = "select public.budget_reste_courant()"
 ETIQUETTE = "select public.budget_etiquette_une_operation(%s, %s, %s, %s, %s)"
 CHOIX = "select public.budget_choix_d_etiquette(%s)"
 VALIDE = "select public.budget_valide_les_operations(%s::jsonb)"
+LIT_LE_POINT = "select public.budget_lit_le_point(%s)"
+DECIDE_LE_MANQUE = "select public.budget_decide_le_manque(%s, %s, %s)"
+VALIDE_LE_POINT = "select public.budget_valide_le_point(%s, %s)"
 LE_2_DECEMBRE = "2026-12-02 10:00:00+01"
 LE_3_DECEMBRE = "2026-12-03 10:00:00+01"
 LE_4_DECEMBRE = "2026-12-04 10:00:00+01"
@@ -98,13 +101,26 @@ def statuts(duo: Foyers) -> list[tuple[Any, ...]]:
     ).fetchall()
 
 
-def decembre_valide(duo: Foyers, centimes: int = 100, instant: str = LE_1ER_JANVIER_A_12_H) -> None:
-    """Décembre ouvert, janvier préparé le 29, puis le point de décembre validé par Léa."""
+def decembre(duo: Foyers, centimes: int) -> None:
+    """Décembre ouvert, janvier préparé le 29, et un reste de `centimes` (un manque s'il est négatif)."""
     ouvre(duo, DECEMBRE, LE_1ER_DECEMBRE_A_0_H)
     prepare(duo, JANVIER, LE_29_DECEMBRE)
     un_mois_avec_un_reste(duo, centimes, DECEMBRE)
-    point = appelle_a(duo.lea, instant, "select public.budget_valide_le_point(%s, 1)", DECEMBRE)
+
+
+def decembre_valide(duo: Foyers, centimes: int = 100, instant: str = LE_1ER_JANVIER_A_12_H) -> None:
+    """`decembre`, puis le point de décembre validé par Léa."""
+    decembre(duo, centimes)
+    point = appelle_a(duo.lea, instant, VALIDE_LE_POINT, DECEMBRE, 1)
     assert point["status"] == "ok"
+
+
+def coussin_du_foyer(duo: Foyers) -> int:
+    lu = duo.admin.execute(
+        "select coalesce(sum(delta_cents), 0) from public.budget_cushion where household_id = %s", (duo.a,)
+    ).fetchone()
+    assert lu is not None
+    return int(lu[0])
 
 
 def regle(duo: Foyers) -> str | None:
@@ -293,6 +309,42 @@ def test_corriger_une_reprise_apres_le_point_suivant_verse_la_part_au_coussin(du
     assert au_coussin(duo) == [("2026-12", 2100), ("2026-12", 100), ("2027-01", 3900)]
     assert parts(duo)[0] == (1, 3900, 0, None, None)
     assert etiquette(duo, op, instant=LE_2_JANVIER)["status"] == "etiquette_hors_liste"
+
+
+def test_au_point_suivant_le_coussin_compte_deja_la_part_non_reprise_et_couvre_le_manque(duo: Foyers) -> None:
+    novembre_repris(duo)
+    etiquette(duo, debit(duo, 3900))
+    decembre(duo, -2000)
+    avant = coussin_du_foyer(duo)
+    assert avant < 2000 <= avant + 2100
+    point = appelle_a(duo.lea, LE_1ER_JANVIER_A_12_H, LIT_LE_POINT, DECEMBRE)
+    assert (point["cushion"], point["untaken_to_cushion"], point["set_aside"]) == (
+        euros(avant + 2100), euros(2100), euros(0))  # fmt: skip
+    assert point["choices"]["cover_from_cushion"] is True
+
+    decide = appelle_a(duo.lea, LE_1ER_JANVIER_A_12_H, DECIDE_LE_MANQUE, DECEMBRE, "cover_from_cushion", 1)
+    assert decide["status"] == "ok"
+    assert appelle_a(duo.lea, LE_1ER_JANVIER_A_12_H, VALIDE_LE_POINT, DECEMBRE, 2)["status"] == "ok"
+    assert duo.admin.execute(
+        "select kind, delta_cents from public.budget_cushion where household_id = %s and month = %s"
+        " and kind in ('leftover', 'drawn') order by created_at, delta_cents desc",
+        (duo.a, DECEMBRE),
+    ).fetchall() == [("leftover", 2100), ("drawn", -2000)]
+    point = appelle_a(duo.lea, LE_2_JANVIER, LIT_LE_POINT, DECEMBRE)
+    assert (point["cushion"], point["untaken_to_cushion"]) == (euros(coussin_du_foyer(duo)), euros(2100))
+
+
+def test_un_reprendre_accepte_apres_la_fin_du_mois_ne_compte_pas_au_coussin_du_point(duo: Foyers) -> None:
+    commence_avec_les_courses(duo)
+    un_mois_avec_un_reste(duo, 6000)
+    appelle_a(duo.sam, LE_1ER_DECEMBRE_A_12_H, VALIDE_LE_POINT, NOVEMBRE, 1)
+    reste = appelle_a(duo.sam, LE_2_DECEMBRE, RESTE)["leftover"]
+    proposee = appelle_a(duo.sam, LE_2_DECEMBRE, PROPOSE, reste["id"], "take", False, reste["version"])
+    decembre(duo, -2000)
+    appelle_a(duo.lea, LE_1ER_JANVIER_A_10_H, REPOND, proposee["proposal_id"], "accept")
+    point = appelle_a(duo.lea, LE_1ER_JANVIER_A_12_H, LIT_LE_POINT, DECEMBRE)
+    assert (point["cushion"], point["untaken_to_cushion"], point["set_aside"]) == (
+        euros(coussin_du_foyer(duo)), euros(0), euros(6000))  # fmt: skip
 
 
 # ── Changer la règle ──────────────────────────────────────────────────────────────────────────────────

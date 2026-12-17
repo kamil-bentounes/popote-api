@@ -504,6 +504,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_parts_du_reste_du_mois(public.budget_month, bigint)": set(),
     "private.budget_reste_en_json(public.budget_leftover, uuid)": set(),
     "private.budget_ouvre_le_reste(uuid, date, bigint, timestamp with time zone)": set(),
+    "private.budget_parts_non_reprises(uuid, date)": set(),
     "public.budget_reste_courant()": {"authenticated"},
     "private.budget_garde_la_part()": set(),
     "private.budget_decide_le_reste(uuid, text, boolean, timestamp with time zone)": set(),
