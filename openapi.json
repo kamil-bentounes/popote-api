@@ -32074,6 +32074,11 @@
             "title": "Error Refs",
             "type": "array"
           },
+          "has_image": {
+            "description": "Une image est jointe : `GET /me/bug-reports/{id}/image` la rend. Fausse une fois réparé ou clos.",
+            "title": "Has Image",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -32131,7 +32136,8 @@
           "state",
           "created_at",
           "state_at",
-          "messages"
+          "messages",
+          "has_image"
         ],
         "title": "Signalement",
         "type": "object"

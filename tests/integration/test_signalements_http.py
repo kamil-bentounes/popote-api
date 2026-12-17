@@ -161,7 +161,7 @@ class TestCreation:
         detail = (await client.get(f"{SIGNALEMENTS}/{envoi['id']}", headers=cookie(session))).json()
         assert set(detail) == {
             "id", "text", "screen", "app_version", "error_refs", "device_os", "device_browser", "state",
-            "created_at", "state_at", "messages",
+            "created_at", "state_at", "messages", "has_image",
         }  # fmt: skip
 
     async def test_le_html_et_une_consigne_ressortent_tels_quels_sans_aucun_appel_sortant(
