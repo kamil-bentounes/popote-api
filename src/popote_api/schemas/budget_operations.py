@@ -74,6 +74,12 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
+    chosen: bool = Field(
+        description=(
+            "La personne a choisi l'étiquette elle-même : une charge fixe choisie ne se dit pas « charge du "
+            "mois », que Popote réserve à celle qu'elle a reconnue au montant et au libellé."
+        )
+    )
     question: QuestionDOperation | None = Field(
         description=(
             "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "

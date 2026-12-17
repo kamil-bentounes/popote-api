@@ -19248,6 +19248,11 @@
             "title": "Bank Label",
             "type": "string"
           },
+          "chosen": {
+            "description": "La personne a choisi l'étiquette elle-même : une charge fixe choisie ne se dit pas « charge du mois », que Popote réserve à celle qu'elle a reconnue au montant et au libellé.",
+            "title": "Chosen",
+            "type": "boolean"
+          },
           "counted_month": {
             "anyOf": [
               {
@@ -19391,6 +19396,7 @@
           "label",
           "status",
           "estimated",
+          "chosen",
           "question",
           "validated_at",
           "validated_by",
