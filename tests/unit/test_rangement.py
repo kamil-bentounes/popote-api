@@ -21,6 +21,7 @@ from popote_api.domain.rangement import (
     comparable_unit,
     cooked_on_allowed,
     debits,
+    freeze_allowed,
     freezer_until,
     fridge_until,
     last_freezer_day,
@@ -55,6 +56,14 @@ class TestTheDates:
     )
     def test_cooked_on_is_today_or_up_to_three_days_back(self, cooked_on: date, allowed: bool) -> None:
         assert cooked_on_allowed(cooked_on, today=SUNDAY) is allowed
+
+    @pytest.mark.parametrize(
+        ("cooked_on", "allowed"),
+        [(SUNDAY, True), (date(2026, 12, 11), True), (date(2026, 12, 10), False)],
+    )
+    def test_freezing_is_offered_up_to_two_days_after_cooking(self, cooked_on: date, allowed: bool) -> None:
+        """Spec Semaine et Frigo § 4.2 : « Congeler n'est offert que jusqu'au jour de cuisson + 2 jours »."""
+        assert freeze_allowed(cooked_on, today=SUNDAY) is allowed
 
     def test_cooked_on_sunday_is_eaten_before_thursday_or_frozen_three_months(self) -> None:
         assert fridge_until(SUNDAY) == date(2026, 12, 17)

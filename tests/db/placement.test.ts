@@ -164,7 +164,7 @@ describe('les parts', () => {
     expect(partDe(f, sortie.id)).toMatchObject({ state: 'taken_out', for_person_id: null, freezable: 'no' })
   })
 
-  it('dit si une part du frigo se congèle (critère 45)', async () => {
+  it('dit si une part du frigo se congèle, ou s\'il est trop tard (critère 45)', async () => {
     let oui = '', non = '', tard = ''
     const f = (await faits(async () => {
       oui = (await unePart({ due_on: '2026-11-18', recette: await uneRecette(true) })).id
@@ -172,7 +172,7 @@ describe('les parts', () => {
       tard = (await unePart({ label: 'Curry', due_on: '2026-11-17', cooked_on: '2026-11-12',
         recette: await uneRecette(true) })).id
     }))!
-    expect([partDe(f, oui).freezable, partDe(f, non).freezable, partDe(f, tard).freezable]).toEqual(['yes', 'no', 'no'])
+    expect([partDe(f, oui).freezable, partDe(f, non).freezable, partDe(f, tard).freezable]).toEqual(['yes', 'no', 'too_late'])
   })
 
   it("n'entre jamais une part à jeter, réservée, mangée, jetée ou d'un autre foyer", async () => {

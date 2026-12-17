@@ -88,7 +88,9 @@ class PortionsThatWontLast(Sortie):
     count: int = Field(ge=1)
     due_on: date = Field(description="À manger avant ce jour.")
     freezable: Freezability = Field(
-        description="« Congèle-les » n'est offert que hors `no` ; `check` : à vérifier sur la recette."
+        description="« Congèle-les » n'est offert que pour `yes` et `check` (à vérifier sur la recette) ; "
+        "`no` : la recette ne se congèle pas, ou la part est sortie du congélateur ; `too_late` : cuite il "
+        "y a plus de deux jours, trop tard pour la congeler."
     )
 
 
