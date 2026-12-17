@@ -985,6 +985,15 @@ def test_le_fruit_seche_ecrit_reste_le_premier_choix(index: FoodIndex) -> None:
     assert found.candidates[0].name == "Pêche, sèche"
 
 
+def test_un_nom_du_referentiel_ecrit_en_entier_garde_ses_mots_nies(index: FoodIndex) -> None:
+    """Le remplacement proposé par l'IA écrit le nom CIQUAL, sans l'état d'une ligne : « non salées » y
+    départage les pâtes cuites des crues."""
+    found = recognize("Pâtes sèches standard, cuites, non salées", index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Pâtes sèches standard, cuites, non salées"
+
+
 def test_le_sucre_de_canne_est_le_sucre_roux_sans_doute(index: FoodIndex) -> None:
     """CIQUAL ne dit pas le sucre roux de canne : sans synonyme, il restait à confirmer."""
     line = read_line("100 g de sucre de canne blond")

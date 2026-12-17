@@ -415,8 +415,10 @@ class FoodIndex:
     def __init__(self, foods: Iterable[IndexedFood]) -> None:
         by_word: dict[str, list[_Entry]] = {}
         phrases = {_tokens(written) for written in (*SYNONYMS, *_WHOLE_NAMES)}
+        names: set[str] = set()
         for food in foods:
             entry = _entry(food)
+            names.add(_fold(food.name))
             for word in entry.head_set:
                 by_word.setdefault(word, []).append(entry)
             head = re.split("[,(]", food.name, maxsplit=1)[0]
@@ -424,8 +426,12 @@ class FoodIndex:
         self._by_word: Mapping[str, tuple[_Entry, ...]] = {
             word: tuple(found) for word, found in by_word.items()
         }
+        self._names = frozenset(names)
         self._phrases = frozenset(phrases - {()})
         self._longest_phrase = max(map(len, self._phrases), default=0)
+
+    def names(self, folded: str) -> bool:
+        return folded in self._names
 
     def sharing_a_word(self, words: Iterable[str]) -> set[_Entry]:
         return {entry for word in words for entry in self._by_word.get(word, ())}
@@ -444,12 +450,19 @@ def _fold(text: str) -> str:
     return _SPACES.sub(" ", _NOT_FOLDED.sub(" ", bare)).strip()
 
 
+def _without_negations_nor_typos(folded: str) -> str:
+    affirmed = _SPACES.sub(" ", _NEGATED_WORD.sub("", folded)).strip()
+    return " ".join(_TYPOS.get(word, word) for word in affirmed.split(" "))
+
+
 def recognize(
     written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
 ) -> Recognition | None:
     """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
-    affirmed = _SPACES.sub(" ", _NEGATED_WORD.sub("", _MEAT_OF.sub("", _fold(written)))).strip()
-    name = " ".join(_TYPOS.get(word, word) for word in affirmed.split(" "))
+    folded = _MEAT_OF.sub("", _fold(written))
+    # Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
+    # y départage les pâtes cuites des crues.
+    name = folded if index.names(folded) else _without_negations_nor_typos(folded)
     # Le synonyme se cherche aussi sur la forme nettoyée : « de la farine » est « farine ».
     canonical = SYNONYMS.get(name) or _synonyms_by_words().get(" ".join(_words(name))) or name
     searched = _words(canonical)

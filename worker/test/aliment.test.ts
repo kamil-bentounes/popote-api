@@ -295,6 +295,10 @@ describe('le premier choix est l’aliment que la ligne écrit', () => {
     expect(lu('100 g de pêches sèches')).toBe('Pêche, sèche')
   })
 
+  it('garde les mots niés d’un nom du référentiel écrit en entier', () => {
+    expect(nom('Pâtes sèches standard, cuites, non salées')).toBe('Pâtes sèches standard, cuites, non salées')
+  })
+
   it('rend le sucre de canne sûr sur le sucre roux, que CIQUAL ne dit pas de canne', () => {
     const lue = analyser('100 g de sucre de canne blond')
     expect(rattacher(lue.aliment, index, { etats: lue.etats })).toMatchObject({ nom: 'Sucre roux', score: 1 })

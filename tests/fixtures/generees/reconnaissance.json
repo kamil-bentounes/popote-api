@@ -1411,8 +1411,8 @@
  },
  {
   "ecrit": "pates seches standard cuites non salees",
-  "code": "9810",
-  "confiance": 1
+  "code": "9811",
+  "confiance": 0.918
  },
  {
   "ecrit": "sucre blanc",
@@ -1677,7 +1677,7 @@
  {
   "ecrit": "boisson a l amande nature non sucree non enrichie preemballee",
   "code": "18107",
-  "confiance": 1
+  "confiance": 0.96
  },
  {
   "ecrit": "boisson a base d avoine nature preemballee",

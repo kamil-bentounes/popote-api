@@ -639,6 +639,11 @@ function score(
 /** Le seuil sous lequel on refuse de rattacher. Réglé sur le corpus, voir la mesure. */
 export const SEUIL = 0.34
 
+function sansNegationNiCoquille(plie: string): string {
+  const affirme = plie.replace(MOT_NIE, '').replace(/ +/g, ' ').trim()
+  return affirme.split(' ').map(m => COQUILLES[m] ?? m).join(' ')
+}
+
 export function rattacher(
   nomRecette: string,
   index: AlimentIndexe[],
@@ -653,9 +658,10 @@ export function rattacher(
    * une expression que le nettoyage casserait.
    */
   // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
-  const affirme = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '').replace(MOT_NIE, '')
-    .replace(/ +/g, ' ').trim()
-  const nom = affirme.split(' ').map(m => COQUILLES[m] ?? m).join(' ')
+  const plie = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '')
+  // Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
+  // y départage les pâtes cuites des crues.
+  const nom = index.some(a => a._plie === plie) ? plie : sansNegationNiCoquille(plie)
   const nettoye = mots(nom).join(' ')
   const canonique = SYNONYMES[nom] ?? synonymesParMots()[nettoye] ?? nom
   const recherche = mots(canonique)
