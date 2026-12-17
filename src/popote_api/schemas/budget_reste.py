@@ -35,8 +35,8 @@ RegleDuReste = Literal["ask", "take", "cushion", "deduct"]
 class RefusDuReste(Sortie):
     id: UUID = Field(
         description=(
-            "La proposition refusée : celle que la bulle de son auteur désigne (`proposal_refused`) tant qu'il"
-            " ne l'a pas lue."
+            "La proposition refusée : celle que la bulle de son auteur désigne (`proposal_refused`)"
+            " tant qu'il ne l'a pas lue."
         )
     )
     by: PersonneNommee = Field(description="Qui a dit non.")
