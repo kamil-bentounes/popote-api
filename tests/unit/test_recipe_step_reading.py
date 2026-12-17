@@ -647,7 +647,8 @@ def test_un_aliment_cuit_ou_un_appareil_en_passant_ne_fait_pas_le_geste(
             "cuire",
         ),
         (
-            "Laissez-le tiédir à température ambiante. Placez-le ensuite au frais pendant au moins 12 heures.",
+            "Laissez-le tiédir à température ambiante. "
+            "Placez-le ensuite au frais pendant au moins 12 heures.",
             "refroidir",
         ),
         (
