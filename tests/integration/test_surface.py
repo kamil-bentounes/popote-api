@@ -1258,9 +1258,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.apprend_le_rayon(uuid, text, integer)": set(),
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
-    # 0751 (les noms de la liste, le rayon d'un cochage) : internes à la liste et à son déclencheur.
+    # 0751 (les noms de la liste, le rayon d'un cochage ; le nom d'une ligne avec ou sans son unité, 0981) :
+    # internes à la liste et à son déclencheur.
     "private.cuisiner_nom_d_un_aliment(text)": set(),
-    "private.cuisiner_nom_d_une_ligne(text)": set(),
+    "private.cuisiner_nom_d_une_ligne(text, boolean)": set(),
     "private.cuisiner_forme_d_un_nom(text)": set(),
     "private.cuisiner_garde_le_rayon_du_cochage()": set(),
     # 0782 : les mots dits, que `ia_lit_aliment` (invoker) compare à la tête du nom d'un aliment.

@@ -322,8 +322,9 @@ describe('0344 · la bulle', () => {
     await pantry(egg)
     await pantry(butter)
 
-    // La liste du foyer : la farine des deux sessions en une ligne, le lait du menu ; l'œuf et le beurre sont au placard.
-    expect((await read()).bubble).toEqual({ situation: 'shopping', session_id: shopping.id, to_buy: 2 })
+    // La liste du foyer : la farine des deux sessions en une ligne, le lait du menu, et « un ingrédient » sans aliment reconnu, que
+    // la liste achète aussi (§ 9.1) ; l'œuf et le beurre sont au placard.
+    expect((await read()).bubble).toEqual({ situation: 'shopping', session_id: shopping.id, to_buy: 3 })
   })
 
   it('préfère une session prête aux courses', async () => {
