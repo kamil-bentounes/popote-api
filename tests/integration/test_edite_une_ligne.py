@@ -437,6 +437,7 @@ async def test_retirer_la_part_mangee_dont_la_date_est_passee_demande_si_elle_es
         str(foyer.un("select dish_id from public.portion where id = %s", (gratin,))),
     )
     assert restituee["version"] >= 2
+    assert (restituee["taken_out"], restituee["due_on"]) == (False, foyer.aujourdhui.isoformat())
     assert foyer.annulee(entree)
 
 

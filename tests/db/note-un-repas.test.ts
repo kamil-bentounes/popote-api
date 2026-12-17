@@ -657,6 +657,24 @@ describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à
       expect(await saisies(sam)).toMatchObject([{ kind: 'meal', portion_id: pourLea }])
     })
 
+  it('toutes ses parts prévues : celle du repas le plus lointain se prend d’abord, la mienne à repas égal, comme « En manger » (cas 58)',
+    async () => {
+      const { sam, lea } = await foyer('stock-repas-lointain')
+      const demain = await part(sam, { label: CHILI, expire: '2027-03-12T12:00:00+01:00' })
+      const samediDeLea = await part(sam, { label: CHILI, expire: '2027-03-14T12:00:00+01:00' })
+      const samediAMoi = await part(sam, { label: CHILI, expire: '2027-03-15T12:00:00+01:00' })
+      await repas(sam, DEMAIN, 'diner', 'prevu', demain)
+      await repas(lea, '2027-03-13', 'diner', 'prevu', samediDeLea)
+      await repas(sam, '2027-03-13', 'diner', 'prevu', samediAMoi)
+
+      const choisies = []
+      for (const [jour, meal] of [[AUJOURDHUI, 'diner'], [HIER, 'diner'], [HIER, 'dejeuner']]) {
+        await note(sam, { jour, meal, items: duStock() })
+        choisies.push((await saisies(sam)).at(-1)!.portion_id)
+      }
+      expect(choisies).toEqual([samediAMoi, samediDeLea, demain])
+    })
+
   it('le plat est celui de l’écran : même recette, même libellé, même lieu, même état', async () => {
     const { sam } = await foyer('stock-groupe')
     const { data: recette, error } = await db.from('recipe').insert({
