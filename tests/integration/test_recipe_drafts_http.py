@@ -961,6 +961,41 @@ async def test_a_kept_step_keeps_the_gestures_before_its_wait(
     assert sheet.json()["times"] == {"for_you": 11, "in_all": 41}
 
 
+async def test_a_step_on_another_appliance_of_the_catalogue_keeps_it_from_its_text_to_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    """« Au micro-ondes », « au blender » : l'appareil lu ne se perd plus à l'enregistrement, et le plan sait
+    l'éteindre (verif-monde-cuisine, 17/12)."""
+    sam = _member(fabrique)
+    chocolate = foods.add("Chocolat noir")
+    draft, melted, mixed = uuid4(), uuid4(), uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    content = {
+        "title": "Fondant",
+        "servings": 4,
+        "ingredients": [
+            {"id": str(uuid4()), "text": "200 g de chocolat", "quantity": 200, "unit": "g",
+             "food_id": str(chocolate)},
+        ],
+        "steps": [
+            {"id": str(melted), "text": "Faire fondre le chocolat 2 minutes au micro-ondes."},
+            {"id": str(mixed), "text": "Mixer 1 minute au blender."},
+        ],
+    }  # fmt: skip
+
+    written = await _put(application, sam, draft, content, 2)
+    shown = await _get(application, sam, draft)
+    kept = await keeper.keep(sam, draft, shown["version"])
+
+    assert written.status_code == 200, written.text
+    assert [step["appliance_type"] for step in shown["steps"]] == ["micro_ondes", "blender"]
+    assert kept.status_code == 201, kept.text
+    assert fabrique.admin.execute(
+        "select array_agg(appliance_type order by ordinal) from public.recipe_step where recipe_id = %s",
+        (kept.json()["recipe_id"],),
+    ).fetchone() == (["micro_ondes", "blender"],)
+
+
 async def test_keeping_twice_gives_one_recipe(
     application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
 ) -> None:

@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Final, Literal, Self, cast, get_args
 from uuid import UUID
 
 from pydantic import Field
@@ -14,17 +14,17 @@ PROVENANCE = (
     "`catalogue` : du catalogue partagé ; `added` : ajoutée par le foyer ; `invented` : inventée pour "
     "le foyer."
 )
-Appliance = Literal["four", "plaques"]
+# Les codes de `appliance_catalog` : ceux qu'on allume ou qu'on éteint au plan.
+Appliance = Literal[
+    "four", "plaques", "air_fryer", "micro_ondes", "robot_cuiseur", "autocuiseur", "blender", "batteur"
+]
+APPLIANCES: Final = frozenset(get_args(Appliance))
 
 
 def named_appliance(code: str | None) -> Appliance | None:
-    """Une recette ne nomme que le four et les plaques ; un autre appareil (blender, autocuiseur…) reste dans
-    le texte de son étape."""
-    match code:
-        case "four" | "plaques":
-            return code
-        case _:
-            return None
+    """Une recette nomme les appareils du catalogue ; un autre code, venu de l'ancienne appli, reste dans le
+    texte de son étape."""
+    return cast(Appliance, code) if code in APPLIANCES else None
 
 
 class RecipeItem(Sortie):

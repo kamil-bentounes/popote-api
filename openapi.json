@@ -9011,7 +9011,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -27945,7 +27951,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -32686,7 +32698,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
