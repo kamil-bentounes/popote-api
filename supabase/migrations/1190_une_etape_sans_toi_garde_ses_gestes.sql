@@ -99,7 +99,9 @@ begin
      where s.recipe_id = p_recipe
   )
   select array_agg(greatest(1, round(s.duration_min))::int order by s.position),
-         array_agg(coalesce(greatest(1, round(s.hands_min))::int, 0) order by s.position),
+         -- `greatest` ignore un nul : sans le `case`, chaque étape aurait une minute de gestes.
+         array_agg(case when s.hands_min is null then 0 else greatest(1, round(s.hands_min))::int end
+                   order by s.position),
          array_agg(s.load_type in ('actif', 'bloquant') order by s.position),
          array_agg((select jsonb_agg(b.position order by b.position)
                       from public.recipe_step_dependency d
