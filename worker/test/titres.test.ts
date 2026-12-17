@@ -40,6 +40,11 @@ describe('les titres réels', () => {
     expect(titrePropre('Poulet : sauce moutarde')).toBe('Poulet : sauce moutarde')
   })
 
+  it('ôte la marque du robot que jow.fr colle au plat', () => {
+    expect(titrePropre('Soupe de lentilles & patates douces - CookExpert')).toBe('Soupe de lentilles & patates douces')
+    expect(titrePropre('Risotto aux champignons - Cook Expert')).toBe('Risotto aux champignons')
+  })
+
   it('ôte « Recette express de… » et ses semblables en tête', () => {
     expect(titrePropre('Recette express de tartiflette au reblochon (cuisson des pommes de terre au micro-ondes)'))
       .toBe('Tartiflette au reblochon (cuisson des pommes de terre au micro-ondes)')

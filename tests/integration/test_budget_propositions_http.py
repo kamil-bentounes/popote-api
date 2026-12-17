@@ -205,6 +205,24 @@ async def test_lea_lit_le_non_de_sam_avant_sa_part_qu_elle_n_a_pas_encore_confir
     assert (await bulle(monde.lea))["situation"] == "share_to_confirm"
 
 
+async def test_le_changement_de_sam_se_lit_avant_la_part_que_lea_n_a_pas_confirmee(monde: Monde) -> None:
+    # Son « D'accord » seul est refusé tant que la proposition est ouverte : la bulle et la tuile la montrent
+    # donc, puisque l'accepter vaut « D'accord » (§ 12.1), plutôt que la part à confirmer.
+    await budget_pose_par_sam(monde)
+    partage = await monde.sam.ecrit("PUT", PARTAGE, {"rule": "half"}, **si_match(await monde.sam.brouillon()))
+    assert partage.status_code == 200
+    proposition = (await monde.lea.lit(COURANTE)).json()["proposal"]
+
+    etat = (await monde.lea.lit(ETAT)).json()
+    assert etat["bubble"]["situation"] == "plan_change_to_answer"
+    assert etat["tile"] == {"state": "share_to_confirm", "reason": "change"}
+    reponse = await monde.lea.ecrit(
+        "POST", f"/api/v1/budget/proposals/{proposition['id']}/answers", {"answer": "accept"}
+    )
+    assert reponse.status_code == 201
+    assert (await bulle(monde.lea))["situation"] not in {"share_to_confirm", "plan_change_to_answer"}
+
+
 async def test_le_refus_se_tait_des_qu_une_autre_proposition_suit(monde: Monde) -> None:
     await budget_pose_et_accepte(monde)
     refusee = await lea_passe_a_zero(monde)
