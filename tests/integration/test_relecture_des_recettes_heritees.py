@@ -257,3 +257,83 @@ def test_a_named_recipe_missing_from_the_catalogue_fails_the_command(
     assert script.main(argv, {script.VARIABLE: DSN_ADMIN}) == 1
 
     assert "absentes du catalogue : 1" in capsys.readouterr().out
+
+
+@pytest.fixture
+def with_a_note(admin: Connection, legacy: Legacy) -> tuple[UUID, UUID]:
+    """La note de jow gardée comme deuxième étape, entre celle du fixture et une dernière, et reliée."""
+    note, served = (
+        admin.execute(
+            "insert into public.recipe_step (recipe_id, ordinal, text) values (%s, %s, %s) returning id",
+            (legacy.recipe, ordinal, text),
+        ).fetchone()["id"]  # type: ignore[index]
+        for ordinal, text in [
+            (2, "*Consultez nos astuces pour réussir cette étape."),
+            (3, "Parsemez de persil haché."),
+        ]
+    )
+    admin.execute(
+        "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s), (%s, %s)",
+        (legacy.misread, note, note, served),
+    )
+    return note, served
+
+
+def _steps(admin: Connection, recipe: UUID) -> list[tuple[int, str]]:
+    rows = admin.execute(
+        "select ordinal, text from public.recipe_step where recipe_id = %s order by ordinal", (recipe,)
+    ).fetchall()
+    return [(row["ordinal"], row["text"]) for row in rows]
+
+
+def test_a_note_kept_as_a_step_leaves_the_recipe_and_its_arcs_are_bridged(
+    admin: Connection, legacy: Legacy, with_a_note: tuple[UUID, UUID]
+) -> None:
+    """La note de jow était une étape numérotée, sans minutes : la carte taisait son temps (l.771-772)."""
+    _, served = with_a_note
+
+    report = script.reread_batch(admin, script.load_references(admin), [legacy.recipe], write=True)
+
+    assert _steps(admin, legacy.recipe) == [
+        (1, "Versez le tout dans un plat à gratin."),
+        (2, "Parsemez de persil haché."),
+    ]
+    arcs = admin.execute(
+        "select before_id, after_id from public.recipe_step_dependency where before_id = %s",
+        (legacy.misread,),
+    ).fetchall()
+    assert arcs == [{"before_id": legacy.misread, "after_id": served}]
+    card = admin.execute(
+        "select for_you_min, in_all_min from public.recipe where id = %s", (legacy.recipe,)
+    ).fetchone()
+    assert card is not None and card["for_you_min"] is not None and card["in_all_min"] is not None
+    assert report["steps_dropped"] == 1
+    assert _guards_enabled(admin)
+
+
+def test_a_note_stays_while_a_session_holds_the_recipe(
+    admin: Connection, legacy: Legacy, with_a_note: tuple[UUID, UUID]
+) -> None:
+    """Le plan d'une session désigne chaque étape par son rang : renuméroter égarerait la cuisine."""
+    household, session = uuid4(), uuid4()
+    admin.execute("insert into public.household (id, name) values (%s, 'Relecture')", (household,))
+    try:
+        admin.execute(
+            "insert into public.cook_session (id, household_id, target_servings, created_on)"
+            " values (%s, %s, 2, current_date)",
+            (session, household),
+        )
+        admin.execute(
+            "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+            " values (%s, %s, 'Houmous hérité', 2, 1)",
+            (session, legacy.recipe),
+        )
+        before = _steps(admin, legacy.recipe)
+
+        report = script.reread_batch(admin, script.load_references(admin), [legacy.recipe], write=True)
+
+        assert _steps(admin, legacy.recipe) == before
+        assert (report["steps_dropped"], report["steps_held"]) == (0, 1)
+    finally:
+        admin.execute("delete from public.cook_session where id = %s", (session,))
+        admin.execute("delete from public.household where id = %s", (household,))
