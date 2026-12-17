@@ -1690,6 +1690,10 @@ l'autre membre en est averti (D21). Les repas quittés par la part de la saisie 
 `meal_entry.portion_meals` ; l'annulation (et `public.retire_une_ligne`) les verrouille et les lui rend comme ceux des
 parts mangées en plus.
 
+Depuis 0991, `public.retire_une_ligne` dit de la part revenue (`restored_portion`) si elle est sortie (`taken_out` :
+`decongelee`, ce qu'est toujours une part venue du congélateur) et sa date (`due_on`) : l'écran ne dit plus qu'elle
+revient où elle était.
+
 ## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
 
 Remplacé par 0459, puis retiré par 0460 (plus bas) : ces deux fonctions, leurs tables et le déclencheur
