@@ -84853,7 +84853,7 @@
     },
     "/api/v1/me/catch-up": {
       "get": {
-        "description": "Une carte par repas passé et pas noté des 7 derniers jours, du plus ancien au plus récent, sans les jours marqués « je ne note pas » ni les cartes passées par « je ne sais plus ». Chaque carte dit ce qui était prévu, et la part d'origine même partie depuis. `for_person_id` (soi par défaut) : un membre du foyer ; une autre personne, `404`.",
+        "description": "Une carte par repas passé et pas noté des 7 derniers jours, du plus ancien au plus récent, sans les jours marqués « je ne note pas » ni les cartes passées par « je ne sais plus ». Chaque carte dit ce qui était prévu, et la part d'origine même partie depuis. `for_person_id` (soi par défaut) : un membre du foyer ; une autre personne, `404`. `day` et `meal`, ensemble : la carte de ce seul repas s'il est encore à noter, même passé par « je ne sais plus » (le détail du jour le note encore), ou aucune ; un seul des deux, `422`.",
         "operationId": "get_catch_up",
         "parameters": [
           {
@@ -84873,6 +84873,47 @@
               ],
               "description": "Le membre dont on lit les cartes ; la personne connectée par défaut.",
               "title": "For Person Id"
+            }
+          },
+          {
+            "description": "Le jour du seul repas à lire (Paris), avec `meal`.",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Le jour du seul repas à lire (Paris), avec `meal`.",
+              "title": "Day"
+            }
+          },
+          {
+            "description": "Le seul repas à lire, avec `day`.",
+            "in": "query",
+            "name": "meal",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "lunch",
+                    "dinner"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Le seul repas à lire, avec `day`.",
+              "title": "Meal"
             }
           },
           {
@@ -85064,7 +85105,7 @@
                 }
               }
             },
-            "description": "Validation Error",
+            "description": "Données invalides",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

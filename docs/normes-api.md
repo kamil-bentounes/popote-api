@@ -555,7 +555,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   qui note. `Location` : `/api/v1/members/{person_id}/meal-entries/{id}`. Un membre d'un autre foyer ou inconnu : le même
   `404 introuvable`, sans `today`.
 - **Rattraper un repas** (plan Semaine et Frigo, W13, `api/rattrapage.py`) : `GET /api/v1/me/catch-up?for_person_id=`
-  (les cartes d'un membre du foyer, soi par défaut, `public.repas_a_rattraper_de`, 0287 ; `ETag` fort, `304`) et
+  (les cartes d'un membre du foyer, soi par défaut, `public.repas_a_rattraper_de`, 0287 ; `ETag` fort, `304` ; avec
+  `day` et `meal`, ensemble, la carte de ce seul repas, même passé par « je ne sais plus », 0887) et
   `POST /api/v1/catch-up-answers`, `Idempotency-Key` obligatoire, `{id, person_id, day, meal, slot_version, answer}`
   (`eaten_planned`, `nothing`, `skip`) : `201 {outcome: done, day_complete, week_patch}` ; le même `id` renvoyé : `200`
   `already_done` ; pris par un autre contenu ou une autre personne : `409 identifiant_deja_utilise`. Les `409`

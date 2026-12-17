@@ -1248,10 +1248,12 @@ rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
 
 ## Rattraper un repas (migration 0287, plan Semaine et Frigo W13, MS7b)
 
-`public.repas_a_rattraper_de(p_person)` rend les cartes de rattrapage d'un membre du foyer (soi par défaut ; une autre
+`public.repas_a_rattraper_de(p_person, p_day, p_meal)` rend les cartes de rattrapage d'un membre du foyer (soi par défaut ; une autre
 personne : `introuvable`) : les repas de `private.repas_a_rattraper` (0273), du plus ancien au plus récent, chacun avec ce
 qui était prévu (`kind` : `planned_portion`, `planned_other`, `away`, `empty`), le plat et la part d'origine (`to_discard`,
-`still_there`). `public.rattrape_un_repas(p_op, p_person, p_day, p_meal, p_slot_version, p_answer)` répond à une carte, pour
+`still_there`). Avec `p_day` et `p_meal` (0887, donnés ensemble), la carte de ce seul repas s'il est encore à noter, même
+passé par « je ne sais plus » (les bornes des cartes : 7 jours, l'arrivée, le jour marqué), ou aucune : le détail du jour
+le note encore. `public.rattrape_un_repas(p_op, p_person, p_day, p_meal, p_slot_version, p_answer)` répond à une carte, pour
 soi ou un membre du foyer, à la version lue de la case : `eaten_planned` écrit par `private.ecrit_un_repas` (0286) la part
 d'origine si elle est encore là, même à jeter (B2), sinon une part libre et bonne du même plat posée sur la case, sinon
 `plus_de_part` ; `nothing` écrit une saisie `nothing` et saute la case, la part bonne du frigo attendant son devenir
