@@ -18,7 +18,7 @@ from typing import Final
 
 from popote_api.domain.plan.fusion import merge, merge_candidates
 from popote_api.domain.plan.model import Instance, Placement, Plan, Step, precedences
-from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP
+from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP, oven_temperature
 from popote_api.domain.plan.validation import Rule, cookings_without_exit, oven_violations, validate
 from popote_api.domain.recipes.durations import StepNature
 
@@ -218,11 +218,12 @@ class _Grid:
             taken = sum(self._steps[p.step].places for p in sharing if p.start <= instant < p.end)
             if taken + step.places > capacity:
                 return False
-        if step.appliance != OVEN or step.temperature is None:
+        temperature = oven_temperature(step)
+        if temperature is None:
             return True
         return all(
-            (other := self._steps[p.step].temperature) is None
-            or abs(other - step.temperature) <= TEMPERATURE_GROUP_GAP
+            (other := oven_temperature(self._steps[p.step])) is None
+            or abs(other - temperature) <= TEMPERATURE_GROUP_GAP
             for p in sharing
         )
 
