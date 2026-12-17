@@ -185,6 +185,8 @@ describe('la température', () => {
     ['Four à 210 degrés.', 210],
     ['Préchauffez à th. 6.', 180],
     ['Thermostat 7.', 210],
+    ['Faire cuire tout cela un peu plus de 30 mn au four 225 °.', 225],
+    ['45 min au four à chaleur tournante à 180°. Tester sa fermeté.', 180],
   ])('lit celle de « %s »', (texte, attendu) => {
     const e = a(texte)
     expect(e.temperatureC).toBe(attendu)
@@ -193,6 +195,8 @@ describe('la température', () => {
 
   it('ne rend rien quand il n’y en a pas', () => {
     expect(a('Émincez les oignons.').temperatureC).toBeNull()
+    expect(a('Enfournez à 350 °F.').temperatureC).toBeNull()
+    expect(a('Versez 25 cl de lait.').temperatureC).toBeNull()
   })
 })
 
@@ -515,6 +519,15 @@ describe('les gestes d’une étape (R6)', () => {
 
   it('lit les gestes de plusieurs mots', () => {
     expect(g('Séparez les blancs des jaunes.')).toBe(2)
+  })
+
+  it('ne relit pas le mot d’un geste plus long comme un autre geste', () => {
+    // « séparer » et « monter » sont des gestes, mais pas ici :
+    // les blancs se séparent en deux minutes, et la pâte lève seule.
+    expect(g('Séparez les blancs des jaunes, puis séparez la pâte en deux.')).toBe(3)
+    expect(g('Laissez monter la pâte 1 h.')).toBeNull()
+    expect(g('Dorer à l’œuf.')).toBe(g('Dorer à l\'œuf.'))
+    expect(g('Dorer à l’œuf.')).not.toBeNull()
   })
 
   it('met les gestes à l’échelle des grammes écrits', () => {
