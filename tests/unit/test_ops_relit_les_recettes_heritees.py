@@ -57,6 +57,8 @@ DURATIONS = [
     DurationRow("verser", None, Decimal(1), StepNature.HANDS, scales_with_weight=False),
     DurationRow("gratiner", "four", Decimal(8), StepNature.ALONE, scales_with_weight=False),
     DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+    DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
+    DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
 ]
 RECIPE = uuid4()
 
@@ -96,6 +98,12 @@ def legacy_step(text: str, **columns: Any) -> dict[str, Any]:
         "duration_source": "defaut",
         "edited_by_household_id": None,
     } | columns
+
+
+def _reread(
+    references: script.References, step: dict[str, Any], servings: int | None
+) -> script.StepReading | None:
+    return references.step_reading(step, references.steps.read(step["text"], servings))
 
 
 def applied(line: dict[str, Any], reading: script.Reading) -> dict[str, Any]:
@@ -167,7 +175,7 @@ class TestStepReading:
     ) -> None:
         step = legacy_step("Versez le tout dans un plat à gratin. Tassez.")
 
-        assert references.step_reading(step, None) == script.StepReading(
+        assert _reread(references, step, None) == script.StepReading(
             verb="verser",
             load_type="actif",
             appliance_type=None,
@@ -178,7 +186,7 @@ class TestStepReading:
     def test_a_written_duration_replaces_an_estimated_one(self, references: script.References) -> None:
         step = legacy_step("Faites cuire 10 minutes.", verb="faire revenir", load_type="bloquant")
 
-        reading = references.step_reading(step, None)
+        reading = _reread(references, step, None)
 
         assert reading is not None
         assert (reading.duration_min, reading.duration_source) == (Decimal(10), "declaree")
@@ -186,7 +194,7 @@ class TestStepReading:
     def test_a_duration_the_recipe_wrote_stays(self, references: script.References) -> None:
         step = legacy_step("Versez dans le plat.", duration_min=Decimal(3), duration_source="declaree")
 
-        reading = references.step_reading(step, None)
+        reading = _reread(references, step, None)
 
         assert reading is not None
         assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree")
@@ -201,15 +209,38 @@ class TestStepReading:
             duration_source="declaree",
         )
 
-        reading = references.step_reading(step, None)
+        reading = _reread(references, step, None)
 
         assert reading is not None
         assert (reading.duration_min, reading.duration_source) == (Decimal(5), "declaree")
 
+    def test_a_duration_the_text_writes_but_does_not_last_is_estimated_again(
+        self, references: script.References
+    ) -> None:
+        """« Au bout de 2h gratter » : l'ancienne lecture comptait deux heures à gratter le granité, la
+        lecture d'aujourd'hui n'y lit qu'un geste (verif-monde-recettes, tour 4)."""
+        step = legacy_step(
+            "Au bout de 2h, versez le mélange.",
+            verb=None,
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(120),
+            duration_source="declaree",
+        )
+
+        reading = _reread(references, step, None)
+
+        assert reading is not None
+        assert (reading.verb, reading.duration_min, reading.duration_source) == (
+            "verser",
+            Decimal(1),
+            "defaut",
+        )
+
     def test_a_duration_written_per_crepe_counts_every_crepe(self, references: script.References) -> None:
         step = legacy_step("Cuire ainsi toutes les crêpes à feu doux. Compter 2 minutes par crêpe.")
 
-        reading = references.step_reading(step, 15)
+        reading = _reread(references, step, 15)
 
         assert reading is not None
         assert (reading.duration_min, reading.duration_source) == (Decimal(30), "declaree")
@@ -227,7 +258,7 @@ class TestStepReading:
             duration_source="declaree",
         )
 
-        assert references.step_reading(step, None) == script.StepReading(
+        assert _reread(references, step, None) == script.StepReading(
             verb=None,
             load_type="passif",
             appliance_type=None,
@@ -257,7 +288,7 @@ class TestStepReading:
     def test_a_step_today_s_reader_does_not_know_or_a_person_settled_is_kept(
         self, references: script.References, columns: dict[str, Any]
     ) -> None:
-        assert references.step_reading(legacy_step("Versez dans le plat.") | columns, None) is None
+        assert _reread(references, legacy_step("Versez dans le plat.") | columns, None) is None
 
 
 class TestPlan:
@@ -316,6 +347,29 @@ class TestPlan:
 
         assert list(plan.changed_steps) == [misread["id"]]
         assert plan.kept_steps == 1
+
+    def test_each_step_is_read_after_the_ones_before(self, references: script.References) -> None:
+        """« Cuire 45 minutes » après « Préchauffer le four » cuit au four, pas sur les plaques (l.560)."""
+        preheat = legacy_step("Préchauffer le four à 180 °C.", verb="préchauffer", duration_min=Decimal(12))
+        bake = legacy_step(
+            "Cuire 45 minutes.",
+            verb="cuire",
+            appliance_type="plaques",
+            duration_min=Decimal(45),
+            duration_source="declaree",
+        )
+
+        plan = references.plan(RECIPE, None, [], [preheat, bake], None)
+
+        assert plan.changed_steps == {
+            bake["id"]: script.StepReading(
+                verb="enfourner",
+                load_type="passif",
+                appliance_type="four",
+                duration_min=Decimal(45),
+                duration_source="declaree",
+            )
+        }
 
     def test_a_second_pass_on_the_steps_changes_nothing(self, references: script.References) -> None:
         step = legacy_step("Versez le tout dans un plat à gratin. Tassez.")

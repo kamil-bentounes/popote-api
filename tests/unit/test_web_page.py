@@ -287,6 +287,26 @@ def test_une_chaine_unique_ne_se_coupe_pas_au_point() -> None:
     )
 
 
+def test_une_etape_ecrite_en_html_rend_un_element_de_liste_par_etape_sans_balise() -> None:
+    hellofresh = {
+        "@type": "HowToStep",
+        "text": "<ul>\n<li>Ciselez l’<strong>échalote</strong>.</li>\n"
+        "<li>Faites-y revenir l’<strong>échalote </strong>3-5 min en remuant. </li>\n</ul>",
+    }
+    assert steps([hellofresh]) == ("Ciselez l’échalote.", "Faites-y revenir l’échalote 3-5 min en remuant.")
+
+
+def test_les_balises_echappees_d_une_etape_s_otent_comme_les_autres() -> None:
+    assert steps(["&lt;p&gt;Émincez.&lt;br/&gt;Enfournez à 180&deg;C.&lt;/p&gt;"]) == (
+        "Émincez.",
+        "Enfournez à 180°C.",
+    )
+
+
+def test_un_chevron_qui_n_ouvre_pas_de_balise_reste_dans_l_etape() -> None:
+    assert steps(["Cuire < 5 min, puis servir."]) == ("Cuire < 5 min, puis servir.",)
+
+
 def test_une_liste_de_chaines() -> None:
     assert steps(["Émincez.", "Enfournez."]) == ("Émincez.", "Enfournez.")
 

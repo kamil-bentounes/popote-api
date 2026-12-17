@@ -29,6 +29,8 @@ const TITRES = [
   'Gâteau (sans gluten) de Savoie', 'Soupe de carottes', 'Tarte au citron (de grand-mère) d’alice',
   'Poulet, riz et petits pois - Recette facile', 'Lasagnes | Recette | Marmiton', 'Risotto - Thermomix',
   'Hachis parmentier (recette facile)', 'Saint-Jacques poêlées', 'Poulet a la crème', 'Tarte a l’oignon.',
+  'Camembert coulant, granola & chutney incandescent Recette inspirée de Méga-Camérupt | 4 portions',
+  'Tarte aux pommes | 6 personnes', 'Pizza | 4 fromages', 'Salade 4 portions de légumes',
   'Recette', 'ab : la recette', '  Pot-au-feu   traditionnel  ',
 ]
 
