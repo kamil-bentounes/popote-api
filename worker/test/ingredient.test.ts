@@ -28,6 +28,12 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('1 c. à soupe de levure').unite).toBe('c. à soupe')
   })
 
+  it('lit les cuillères abrégées sans accent (HelloFresh, « cs » et « cc »)', () => {
+    expect(a('3 cs Huile d\'olive')).toMatchObject({ qte: 3, unite: 'c. à soupe', aliment: 'Huile d\'olive' })
+    expect(a('2 cs de tahini')).toMatchObject({ qte: 2, unite: 'c. à soupe', aliment: 'tahini' })
+    expect(a('1 cc Sucre')).toMatchObject({ qte: 1, unite: 'c. à café', aliment: 'Sucre' })
+  })
+
   it('lit un compte sans unité', () => {
     expect(a('3 œufs')).toMatchObject({ qte: 3, unite: null, aliment: 'œufs', forme: 'compte' })
     expect(a('2 gousses d\'ail')).toMatchObject({ qte: 2, unite: 'gousse', forme: 'cuillere' })
@@ -104,6 +110,8 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('1 dose(s) Safran')).toMatchObject({ qte: 1, unite: 'dose', aliment: 'Safran' })
     expect(a('1 botte(s) Persil')).toMatchObject({ qte: 1, unite: 'botte', aliment: 'Persil' })
     expect(a('3 pièces de poireau')).toMatchObject({ qte: 3, unite: null, aliment: 'poireau' })
+    expect(a('1 unité Oignon')).toMatchObject({ qte: 1, unite: null, aliment: 'Oignon', forme: 'compte' })
+    expect(a('2 unités de citron vert')).toMatchObject({ qte: 2, unite: null, aliment: 'citron vert' })
   })
 
   it('ne prend ni une unité sans nombre pour l’aliment, ni « un peu » pour une quantité', () => {
@@ -123,5 +131,9 @@ describe('analyse des lignes d\'ingrédients', () => {
   it('garde ce qui précède « ou » et retire « moulu » du nom', () => {
     expect(a("1 cuillère d'huile d'olive ou beurre").aliment).toBe("huile d'olive")
     expect(a('1 c. à café Cannelle moulue')).toMatchObject({ aliment: 'Cannelle', preparation: 'moulue' })
+  })
+
+  it('retire « battu » du nom', () => {
+    expect(a('2 oeufs battus')).toMatchObject({ qte: 2, aliment: 'oeufs', preparation: 'battus' })
   })
 })

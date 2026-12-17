@@ -1,6 +1,6 @@
 """Les cent libellés les plus fréquents des recettes héritées, relus à la main (mesure du 14/12/2026 sur
 l'essai) : chacun rend l'aliment qu'une personne y lirait, et `None` dit qu'aucun ne doit passer pour sûr
-(deux aliments sur une ligne, un intertitre). Un aliment juste mais douteux reste à confirmer : seul l'aliment
+(un intertitre). Un aliment juste mais douteux reste à confirmer : seul l'aliment
 est vérifié ici, la confiance l'est par `test_recipe_food_recognition`."""
 
 import json
@@ -44,10 +44,11 @@ def index() -> FoodIndex:
         ("0,5 sachet levure chimique", "Levure chimique ou Poudre à lever"),
         ("1 c. à soupe Crème fraîche", "Crème de lait, 30% MG, épaisse, rayon frais"),
         ("1 oignon", "Oignon, cru"),
-        ("Sel, Poivre", None),
+        # Deux assaisonnements : le premier dit l'état de la ligne, aucun ne se pèse (vérification du 17/12).
+        ("Sel, Poivre", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
         ("25 cl Crème liquide", "Crème de lait, 30% MG, semi-épaisse, UHT"),
         ("Préparation", None),
-        ("Sel et poivre", None),
+        ("Sel et poivre", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
         ("sucre glace", "Sucre blanc"),
         ("1 pincée de sel fin", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
         ("1/2 gou. Ail", "Ail, cru"),
@@ -82,8 +83,8 @@ def index() -> FoodIndex:
         ("150 g Farine de blé", "Farine de blé tendre ou froment T65"),
         ("1 pincée herbes de provence", "Herbes de Provence, séchées"),
         ("2 feuille Laurier", "Laurier, feuille"),
-        ("70 g Riz", "Riz blanc, cuit, non salé"),
-        ("3 poignées Salade (Mélange)", "Salade sucrine, crue"),
+        ("70 g Riz", "Riz blanc, cru"),
+        ("3 poignées Salade (Mélange)", "Salade verte, crue, sans assaisonnement"),
         ("Sauce soja", "Sauce soja, préemballée"),
         ("1/2 sachet de levure", "Levure chimique ou Poudre à lever"),
         ("1/4   Avocat", "Avocat, pulpe, cru"),

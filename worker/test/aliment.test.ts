@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SYNONYMES, indexer, rattacher, SEUIL, type AlimentIndexe } from '../src/aliment'
+import { analyser } from '../src/ingredient'
 
 let index: AlimentIndexe[]
 beforeAll(() => {
@@ -139,6 +140,39 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(rattacher('farine blanche', index)?.nom).toBe('Farine de blé tendre ou froment T55 (pour pains)')
     expect(rattacher('crème liquide entière', index)?.nom).toBe('Crème de lait, 30% MG, semi-épaisse, UHT')
     expect(rattacher('courge butternut', index)?.nom).toBe('Courge doubeurre (butternut), pulpe, crue')
+  })
+
+  // Vérification du 17/12/2026 sur 42 recettes du catalogue : ces lignes restaient à confirmer, ou à côté.
+  it('reconnaît sûrement les aliments courants, tels que les recettes les écrivent', () => {
+    const sur = (ligne: string) => {
+      const lue = analyser(ligne)
+      const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+      return trouve && trouve.score >= 0.8 ? trouve.nom : null
+    }
+    expect(sur('85 g Riz')).toBe('Riz blanc, cru')
+    expect(sur('150 g de riz (cuit)')).toBe('Riz blanc, cuit, non salé')
+    expect(sur('80 g de farine T55')).toBe('Farine de blé tendre ou froment T55 (pour pains)')
+    expect(sur('125 g de mozzarella')).toBe('Mozzarella au lait de vache')
+    expect(sur('100 g Lard fumé')).toBe('Lardon fumé, cru')
+    expect(sur('ciboulette')).toBe('Ciboule ou Ciboulette, fraîche')
+    expect(sur('2 oeufs battus')).toBe('Oeuf, cru')
+    expect(sur('Viande hachée au bœuf')).toBe('Boeuf, steak haché 15% MG, cru')
+    expect(sur("Jaune d'œuf(s)")).toBe("Oeuf, jaune (jaune d'oeuf), cru")
+    expect(sur('2 pièce(s) Deux oignons')).toBe('Oignon, cru')
+    expect(sur('1 pièce(s) Gousse(s) de vanille')).toBe('Vanille, gousse')
+    expect(sur('2 cs de tahini')).toBe('Tahin ou Purée de sésame')
+  })
+
+  it('lit « sel et poivre » comme un assaisonnement', () => {
+    expect(rattacher('Sel et poivre', index)).toMatchObject({ nom: expect.stringMatching(/^Sel blanc/), score: 1 })
+    expect(rattacher('Poivre et sel', index)).toMatchObject({ nom: 'Poivre noir, poudre', score: 1 })
+  })
+
+  it('choisit d’abord l’aliment que la recette veut dire', () => {
+    expect(nom('Chair de tomates')).toBe('Tomate, pulpe, appertisée')
+    expect(nom('Salade en sachet')).toBe('Salade verte, crue, sans assaisonnement')
+    expect(nom(analyser('75 g de gingembre frais').aliment)).toBe('Gingembre, racine crue')
+    expect(nom('gingembre en poudre')).toBe('Gingembre, poudre')
   })
 })
 

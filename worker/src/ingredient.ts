@@ -56,7 +56,7 @@ const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
 const CUILLERE = new RegExp(
   // « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
   '^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|cuill?[eè]?re?s?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?' +
-  '|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
+  '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
   '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
   // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
   '|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux)$', 'i')
@@ -71,8 +71,8 @@ const CONTENU = /\(\s*(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s()]+)\s*\)/gi
  */
 const MARQUE_DU_PLURIEL = /(?<=[\p{L}\d_])\((?:e?s|x)\)/giu
 const MOT_MARQUE = /^\S+\((?:e?s|x)\)\s/i
-/** « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids. */
-const PIECES = /^pi[èe]ces?\s+/i
+/** « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids. */
+const PIECES = /^(?:pi[èe]ces?|unit[ée]s?)\s+/i
 /** « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant une unité. */
 const ARTICLE = /^une?\s+/i
 const PREPOSITION = /^\s*(?:de\s+|du\s+|des\s+|d['’]\s*)/i
@@ -84,8 +84,8 @@ function normaliseUnite(u: string): string {
   const t = u.toLowerCase().replace(/\./g, '').trim()
   // Les points ayant été retirés, « c. à s. » est devenu « c à s » et
   // « c. à soupe » est devenu « c à soupe » : les deux doivent passer.
-  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)$|^c[àa]s$/.test(t)) return 'c. à soupe'
-  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])$|^c[àa]c$/.test(t)) return 'c. à café'
+  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)$|^c[àa]?s$/.test(t)) return 'c. à soupe'
+  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])$|^c[àa]?c$/.test(t)) return 'c. à café'
   if (/^(gr|gramm?es?)$/.test(t)) return 'g'
   if (/^(kilos?|kilogramm?es?)$/.test(t)) return 'kg'
   if (/^(litres?)$/.test(t)) return 'l'
@@ -134,7 +134,7 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 /** Précisions de préparation à retirer du nom de l'aliment. */
 // `\b` ne connaît que l'ASCII : « haché » s'y couperait en « hach » et « é ».
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondu?e?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondu?e?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
 
 /** CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment. */
 const PARTIE_DU_NOM: [RegExp, RegExp][] = [
