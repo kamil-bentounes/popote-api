@@ -16,6 +16,13 @@ _SEPARATOR: Final = r"\s*(?:[:|\u2013\u2014,]|\s-)\s*"
 _BODY: Final = r"(?:(?!\s-\s)[^:|\u2013\u2014,])*"
 _BRAND: Final = r"(?:cookeo|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)"
 
+# La fiche dit déjà les parts : « | 4 portions » en fin n'est pas le plat.
+_SERVINGS_ENDING: Final = re.compile(
+    rf"{_SEPARATOR}[0-9]+\s*(?:portions?|personnes?|parts?)\s*\Z", re.IGNORECASE
+)
+# « Recette inspirée de… » collé au plat sans séparateur (HelloFresh) ; avant `_RECIPE_ENDING`, que ce
+# « recette » ferait couper dès la première virgule du titre.
+_INSPIRED_ENDING: Final = re.compile(rf"\s+recettes?\s+inspir{_BODY}\Z", re.IGNORECASE)
 _RECIPE_ENDING: Final = re.compile(rf"{_SEPARATOR}{_BODY}\brecettes?\b{_BODY}\Z", re.IGNORECASE)
 _RECIPE_PARENTHESIS: Final = re.compile(r"\s*\([^()]*\brecettes?\b[^()]*\)\s*\Z", re.IGNORECASE)
 _BRAND_ENDING: Final = re.compile(rf"{_SEPARATOR}{_BRAND}\s*\Z", re.IGNORECASE)
@@ -41,7 +48,8 @@ _MAX_PASSES: Final = 10
 
 
 def clean_title(written: str) -> str:
-    """Dans l'ordre, rejoué jusqu'à ce que le titre ne bouge plus : une fin qui contient « recette »
+    """Dans l'ordre, rejoué jusqu'à ce que le titre ne bouge plus : un nombre de portions en fin
+    (« | 4 portions ») ; « Recette inspirée de… » en fin ; une fin qui contient « recette »
     (« : la meilleure recette ») ; une parenthèse finale qui en contient ; une marque seule en fin
     (« - Cookeo ») ; un slogan en fin (« : la gourmandise caramélisée… ») ; « Recette de… » en tête ; un
     pseudonyme après une parenthèse ; l'accent que le clavier a perdu (« a l' » → « à l' »). Puis la
@@ -59,6 +67,8 @@ def clean_title(written: str) -> str:
 
 
 def _one_pass(title: str) -> str:
+    title = _SERVINGS_ENDING.sub("", title)
+    title = _INSPIRED_ENDING.sub("", title)
     title = _RECIPE_ENDING.sub("", title)
     title = _RECIPE_PARENTHESIS.sub("", title)
     title = _BRAND_ENDING.sub("", title)

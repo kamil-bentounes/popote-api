@@ -62,7 +62,7 @@ from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
-from popote_api.domain.recipes.reading import ReadLine, read_ingredient, read_step
+from popote_api.domain.recipes.reading import ReadLine, ReadRecipeStep, read_ingredient, read_steps
 from popote_api.domain.recipes.step_reading import StepReader
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
@@ -478,23 +478,24 @@ async def _steps_read(cursor: Curseur, read: DraftContent, content: DraftContent
 
 
 def with_written_steps_read(read: DraftContent, content: DraftContent, reader: StepReader) -> DraftContent:
-    """Une étape neuve ou réécrite se lit comme une étape d'un texte : « laisser reposer 30 minutes » dit sa
-    durée. Ce que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu
-    suit le texte, qui a pu changer."""
+    """Une étape neuve ou réécrite se lit comme une étape d'un texte, à sa place dans la recette :
+    « laisser reposer 30 minutes » dit sa durée, « cuire 45 minutes » après un préchauffage cuit au four. Ce
+    que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu suit le
+    texte, qui a pu changer."""
     before = {step.id: step for step in read.steps}
     written = _written_steps(read, content)
+    readings = read_steps([step.text for step in content.steps], reader, content.servings)
     steps = [
-        _read_by_hand(before.get(step.id), step, reader, content.servings) if step.id in written else step
-        for step in content.steps
+        _read_by_hand(before.get(step.id), step, reading) if step.id in written else step
+        for step, reading in zip(content.steps, readings, strict=True)
     ]
     return content.model_copy(update={"steps": steps})
 
 
-def _read_by_hand(
-    before: StoredStep | None, step: StoredStep, reader: StepReader, servings: int | None
-) -> StoredStep:
-    if (read := read_step(step.text, reader, servings)) is None:
-        return step
+def _read_by_hand(before: StoredStep | None, step: StoredStep, read: ReadRecipeStep | None) -> StoredStep:
+    if read is None:
+        # Sans geste, l'étape n'a plus de verbe : l'ancien dirait un préchauffage qu'elle ne fait plus.
+        return step.model_copy(update={"verb": None})
     text = stored_step(read, step.id)
     taken = {
         field: said
@@ -511,6 +512,7 @@ def _read_by_hand(
         update=taken
         | {
             "scale_rule": step.scale_rule if taken.get("nature", step.nature) == step.nature else None,
+            "verb": text.verb,
             "cooks": text.cooks,
             "verified": step.verified
             and _CHECKED_FIELDS.isdisjoint(
@@ -617,6 +619,7 @@ def _edited_step(read: StoredStep | None, edit: StepEdit) -> StoredStep:
         scale_rule=read.scale_rule if read.nature == edit.nature else None,
         appliance_type=edit.appliance_type,
         temperature_c=edit.temperature_c,
+        verb=read.verb,
         cooks=read.cooks,
         verified=read.verified and same_checked,
     )
@@ -754,6 +757,7 @@ def recipe_to_keep(
                 "id": str(step.id),
                 "rank": rank,
                 "text": step.text,
+                "verb": step.verb,
                 "load_type": load_type_of(step.nature),
                 "minutes": step.minutes,
                 "time_origin": step.time_origin,

@@ -174,6 +174,18 @@ def test_prendre_sur_le_coussin_se_decide_sans_proposition_et_se_tire_a_la_valid
     assert point["decision"]["choice"] == "cover_from_cushion"
 
 
+def test_le_coussin_perd_le_manque_au_centime_pas_a_l_euro(duo: Foyers) -> None:
+    courses = novembre_a_48_euros_de_plus(duo)
+    operation(duo, -51, "2026-11-28", genre="post", charge_id=courses)
+    coussin(duo, 5000)
+    assert lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H)["shortfall"] == euros(4900)
+    decide(duo, "cover_from_cushion")
+
+    assert valide(duo, 2) == {"status": "ok", "replayed": False}
+    assert tires(duo) == [("2026-11", -4851)]
+    assert lit(duo, NOVEMBRE, LE_2_DECEMBRE)["cushion"] == euros(5000 + ARRONDI_DE_NOVEMBRE - 4851)
+
+
 @pytest.mark.parametrize("dans_le_coussin", [0, 4799 - ARRONDI_DE_NOVEMBRE])
 def test_le_coussin_qui_ne_couvre_pas_est_refuse(duo: Foyers, dans_le_coussin: int) -> None:
     novembre_a_48_euros_de_plus(duo)

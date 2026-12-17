@@ -87,12 +87,12 @@
  {
   "ecrit": "jaunes d’œufs",
   "code": "22002",
-  "confiance": 0.747
+  "confiance": 0.837
  },
  {
   "ecrit": "blanc d'oeuf",
   "code": "22001",
-  "confiance": 0.747
+  "confiance": 0.837
  },
  {
   "ecrit": "lait",
@@ -162,7 +162,7 @@
  {
   "ecrit": "mozzarella",
   "code": "19590",
-  "confiance": 0.472
+  "confiance": 1
  },
  {
   "ecrit": "feta",
@@ -176,8 +176,8 @@
  },
  {
   "ecrit": "riz",
-  "code": "9104",
-  "confiance": 0.787
+  "code": "9100",
+  "confiance": 1
  },
  {
   "ecrit": "riz basmati",
@@ -537,7 +537,7 @@
  {
   "ecrit": "ciboulette",
   "code": "11003",
-  "confiance": 0.667
+  "confiance": 1
  },
  {
   "ecrit": "eau",
@@ -1045,6 +1045,76 @@
   "confiance": 1
  },
  {
+  "ecrit": "farine t45",
+  "code": "9440",
+  "confiance": 1
+ },
+ {
+  "ecrit": "farine t55",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lard fume",
+  "code": "28720",
+  "confiance": 1
+ },
+ {
+  "ecrit": "jaune d oeuf",
+  "code": "22002",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "blanc d oeuf",
+  "code": "22001",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "viande hachee de boeuf",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "gousse de vanille",
+  "code": "11057",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel et poivre",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre et sel",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chair de tomate",
+  "code": "20169",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "salade",
+  "code": "25604",
+  "confiance": 1
+ },
+ {
+  "ecrit": "salade en sachet",
+  "code": "25604",
+  "confiance": 1
+ },
+ {
+  "ecrit": "gingembre",
+  "code": "11074",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "tahini",
+  "code": "15203",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1140,9 +1210,9 @@
   "confiance": 1
  },
  {
-  "ecrit": "riz blanc cuit non sale",
-  "code": "9104",
-  "confiance": 0.787
+  "ecrit": "riz blanc",
+  "code": "9100",
+  "confiance": 1
  },
  {
   "ecrit": "pates seches standard crues",
@@ -1285,6 +1355,61 @@
   "confiance": 1
  },
  {
+  "ecrit": "farine de ble tendre froment t45",
+  "code": "9440",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mozzarella au lait de vache",
+  "code": "19590",
+  "confiance": 1
+ },
+ {
+  "ecrit": "ciboule ciboulette fraiche",
+  "code": "11003",
+  "confiance": 1
+ },
+ {
+  "ecrit": "oeuf jaune cru",
+  "code": "22002",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "oeuf blanc cru",
+  "code": "22001",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "vanille gousse",
+  "code": "11057",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre noir poudre",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomate pulpe appertisee",
+  "code": "20169",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "salade verte crue",
+  "code": "25604",
+  "confiance": 1
+ },
+ {
+  "ecrit": "gingembre racine crue",
+  "code": "11074",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "tahin puree sesame",
+  "code": "15203",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -1332,7 +1457,7 @@
  {
   "ligne": "70 g de riz (cru)",
   "code": "9100",
-  "confiance": 0.771
+  "confiance": 1
  },
  {
   "ligne": "1 c. à café de levure sèche active",
@@ -1512,6 +1637,96 @@
  {
   "ligne": "1 c. à soupe de cacao",
   "code": "18100",
+  "confiance": 1
+ },
+ {
+  "ligne": "85 g Riz",
+  "code": "9100",
+  "confiance": 1
+ },
+ {
+  "ligne": "150 g de riz (cuit)",
+  "code": "9104",
+  "confiance": 1
+ },
+ {
+  "ligne": "80 g de farine T55",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
+  "ligne": "125 g de mozzarella",
+  "code": "19590",
+  "confiance": 1
+ },
+ {
+  "ligne": "100 g Lard fumé",
+  "code": "28720",
+  "confiance": 1
+ },
+ {
+  "ligne": "ciboulette",
+  "code": "11003",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 oeufs battus",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ligne": "Viande hachée au bœuf",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "Jaune d'œuf(s)",
+  "code": "22002",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "2 pièce(s) Deux oignons",
+  "code": "20034",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 pièce(s) Gousse(s) de vanille",
+  "code": "11057",
+  "confiance": 1
+ },
+ {
+  "ligne": "Sel et poivre",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ligne": "Poivre et sel",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 paquet(s) Chair de tomates",
+  "code": "20169",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "1 sachet(s) Salade en sachet",
+  "code": "25604",
+  "confiance": 1
+ },
+ {
+  "ligne": "75 g de gingembre frais",
+  "code": "11074",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "1 c. à café de gingembre en poudre",
+  "code": "11006",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 cs de tahini",
+  "code": "15203",
   "confiance": 1
  }
 ]

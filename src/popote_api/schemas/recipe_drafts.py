@@ -33,6 +33,7 @@ from popote_api.schemas.recipes import Appliance, IngredientFood, ServingValues,
 TITLE_MAX: Final = 120
 LINE_MAX: Final = 200
 STEP_TEXT_MAX: Final = 600
+VERB_MAX: Final = 60
 INGREDIENTS_MAX: Final = 60
 STEPS_MAX: Final = 40
 PARTS_MAX: Final = 3
@@ -110,6 +111,12 @@ class StoredIngredient(Entree):
 class StoredStep(Entree):
     id: UUID
     text: str = Field(min_length=1, max_length=STEP_TEXT_MAX, pattern=TEXT)
+    verb: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=VERB_MAX,
+        description="Le geste lu, un verbe du référentiel : la fiche y reconnaît un préchauffage.",
+    )
     nature: StepNature | None = None
     minutes: Minutes | None = None
     time_origin: TimeOrigin | None = None
