@@ -1464,7 +1464,9 @@ et à son foyer, nulle sans l'un ou l'autre, l'instant de `public.maintenant()` 
   `private.repas_effectifs` : `state`, `version`, `needs_noting`, `plan`, `set_by`, `skipped`) et ses cartes : les membres
   qui mangent le même plat avec la même étiquette font une carte (`from_other` : ceux dont la part a été dressée pour un
   autre). Étiquette : `eaten`, sinon pour une part congelée `to_take_out` (la veille) ou `still_frozen` (aujourd'hui),
-  sinon `eat_today` (dernier jour, repas d'aujourd'hui pas passé), sinon `taken_out` (sortie).
+  sinon `eat_today` (dernier jour, repas d'aujourd'hui pas passé), sinon `taken_out` (sortie). Un repas mangé « autre
+  chose » prend le nom de son premier extra : le prévu d'abord, puis le plus ancien, puis, dans une même saisie, le
+  premier dit (`meal_entry_line.item_index`, 1192 ; `jour_detail` de même).
 - `fresh` : les parts vivantes, pas à jeter, créées depuis `placement_state.answered_at` (toutes sans réponse), réservées
   ou non ; `cursor` est l'instant de la plus récente, brut (la route le rend opaque).
 - `bubble` : la première qui s'applique de `part_taken` (mes avis non lus dont le repas est encore vide, avec une part
