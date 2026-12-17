@@ -294,7 +294,20 @@ def test_ce_qui_ne_tiendra_pas_est_dit_avec_sa_congelabilite() -> None:
     assert set(placement.wont_last) == {
         (dish_id("lasagnes"), 2, day(3), "yes"),
         (dish_id("gratin"), 1, day(3), "check"),
-        (dish_id("curry"), 1, day(2), "no"),
+        (dish_id("curry"), 1, day(2), "taken_out"),
+    }
+
+
+def test_une_part_sortie_dit_qu_elle_est_sortie_meme_d_un_plat_qui_se_congele() -> None:
+    """verif-monde-semaine (l.782) : la part de gâteau sortie aujourd'hui ne se recongèle pas parce qu'elle est sortie,
+    pas parce que le plat ne se congèle pas ; une part du frigo d'un plat qui ne se congèle pas reste « no »."""
+    parts = [
+        *portions("gâteau", 1, "taken_out", day(2), freezable="yes"),
+        *portions("gratin", 1, "fridge", day(2), freezable="no"),
+    ]
+    assert set(run(parts, []).wont_last) == {
+        (dish_id("gâteau"), 1, day(2), "taken_out"),
+        (dish_id("gratin"), 1, day(2), "no"),
     }
 
 

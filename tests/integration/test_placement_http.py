@@ -404,6 +404,25 @@ async def test_trop_tard_pour_congeler_ne_se_dit_pas_ne_se_congele_pas(foyer: Fo
     }
 
 
+async def test_une_part_sortie_ne_se_dit_pas_d_un_plat_qui_ne_se_congele_pas(foyer: Foyer) -> None:
+    """verif-monde-semaine (l.782) : la part de gâteau sortie aujourd'hui, d'un plat qui a encore des parts au
+    congélateur, ne se recongèle pas parce qu'elle est sortie : `taken_out`, jamais `no`."""
+    for personne in (foyer.sam, foyer.lea):
+        await foyer.regle(personne, reglage(lunch=False, dinner=False))
+    gateau = foyer.fabrique.recette(foyer.foyer, titre="Gâteau d'anniversaire")
+    foyer.fabrique.admin.execute("update public.recipe set freezable = true where id = %s", (gateau,))
+    [sortie] = foyer.parts("Gâteau d'anniversaire", 1, dans=2, recette=gateau)
+    foyer.fabrique.admin.execute(
+        "update public.portion set state = 'decongelee',"
+        " taken_out_on = private.jour_de_paris(public.maintenant()) where id = %s",
+        (sortie,),
+    )
+
+    corps = (await foyer.propose(foyer.sam)).json()
+
+    assert [w["freezable"] for w in corps["wont_last"]] == ["taken_out"]
+
+
 async def test_un_plat_demande_ne_place_que_ses_parts_et_ne_repond_pas_aux_neuves(foyer: Foyer) -> None:
     await soirs_seuls(foyer, foyer.sam, foyer.lea)
     lasagnes = foyer.parts("Lasagnes aux légumes", 2, dans=3)
