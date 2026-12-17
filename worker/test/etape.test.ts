@@ -418,6 +418,14 @@ describe('les radicaux courts', () => {
       expect(a(texte).verbe, texte).toBe(attendu)
     }
   })
+
+  it('reconnaissent « sortir » sans prendre une sortie pour un geste', () => {
+    // « sortir » se conjugue sans « iss » : le radical « sorti » ne lisait ni
+    // « sortez » ni « sortir », et attrapait « à la sortie du four ».
+    expect(a('Sortez les brioches du four.').verbe).toBe('sortir')
+    expect(a('Les sortir du moule.').verbe).toBe('sortir')
+    expect(a('Dorez à la sortie du four.').verbe).not.toBe('sortir')
+  })
 })
 
 describe('les verbes de cuisson', () => {
