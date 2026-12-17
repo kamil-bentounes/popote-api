@@ -72,7 +72,7 @@
       "name": "critere_46_une_ligne_je_repasserai_survit_a_la_session",
       "source": "critère 46",
       "needs": [],
-      "extras": [["nutmeg", 5, "g"]],
+      "extras": [["nutmeg", 50, "g"]],
       "expected": {"lines": {"nutmeg": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
     },
     {
@@ -341,7 +341,7 @@
       "source": "§ 9.5",
       "needs": [["A", 1, "nutmeg", 5, "g"]],
       "overrides": [["A", "nutmeg", "kept"]],
-      "extras": [["nutmeg", 5, "g"]],
+      "extras": [["nutmeg", 50, "g"]],
       "expected": {"lines": {"nutmeg": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
     },
     {
@@ -366,6 +366,20 @@
       "needs": [],
       "extras": [["paper_towel", null, null]],
       "expected": {"lines": {"paper_towel": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_article_ajoute_avec_sa_quantite_s_achete_comme_il_est_dit",
+      "source": "§ 9.3",
+      "needs": [],
+      "extras": [["cream", 25, "cl"], ["cheese", 120, "g"]],
+      "expected": {"lines": {"cream": {"to_buy": {"cl": 25}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}, "cheese": {"to_buy": {"g": 120}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "ce_qui_manque_s_arrondit_et_la_quantite_dite_s_y_ajoute_telle_quelle",
+      "source": "§ 9.3",
+      "needs": [["A", 1, "cream", 12, "cl"]],
+      "extras": [["cream", 25, "cl"]],
+      "expected": {"lines": {"cream": {"to_buy": {"cl": 45}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
     },
     {
       "name": "sans_besoin_ni_ligne_le_placard_ne_fait_aucune_ligne",

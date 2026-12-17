@@ -221,6 +221,27 @@ describe('les unités', () => {
       expect(await lineOf(food)).toMatchObject({ to_buy: toBuy, at_home: atHome, at_home_unknown: false })
     })())
 
+  // Vérification du 17/12 : « 2 c. à soupe d'huile d'olive » donnaient « Huile d'olive 150 g » sur la liste.
+  it("une huile écrite en cuillères s'achète en centilitres, que sa bouteille au placard couvre",
+    rolledBack(async () => {
+      const oil = await addFood(owner, "Huile d'olive vierge extra", 'huiles et graisses végétales')
+      const recipe = await addRecipe(owner, sam.householdId, [{ food: oil, qty: 2, unit: 'c. à soupe', grams: 150 }])
+      await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }], hoursAgo(1))
+      expect(await lineOf(oil)).toMatchObject({ to_buy: { cl: 20 }, at_home: {} })
+      await stock(oil, 75, 'cl')
+      expect(await lineOf(oil)).toMatchObject({ to_buy: {}, at_home: { cl: 75 } })
+    }))
+
+  it.each<[string, string, string]>([
+    ['une graisse solide', 'Huile ou graisse de coco (coprah), raffinée', 'huiles et graisses végétales'],
+    ["un aliment d'un autre sous-groupe", 'Beurre à 82% MG, doux', 'beurres'],
+  ])('%s écrite en cuillères reste en grammes', (_, name, subgroup) => rolledBack(async () => {
+    const fat = await addFood(owner, name, subgroup)
+    const recipe = await addRecipe(owner, sam.householdId, [{ food: fat, qty: 2, unit: 'c. à soupe', grams: 30 }])
+    await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }], hoursAgo(1))
+    expect(await lineOf(fat)).toMatchObject({ to_buy: { g: 50 } })
+  })())
+
   it.each<[string, number | null, string | null]>([
     ['un pot', 1, 'pot'],
     ['une quantité inconnue', null, 'g'],
@@ -354,7 +375,9 @@ describe('les lignes cochées (T19)', () => {
 
 // Vérification finale du 16/12/2026 : la liste disait « Oeuf », « Levure chimique ou Poudre à lever », « Beurre à
 // 82% MG ». Un nom d'un mot et son synonyme d'un mot (« Citron ou Lime ») ne gardent que le premier ; une
-// alternative qui ne change qu'un mot (« Riz thaï ou basmati ») ne dit pas le même aliment, elle reste.
+// alternative qui ne change qu'un mot (« Riz thaï ou basmati ») ne dit pas le même aliment, elle reste. Un nom
+// d'un mot suivi d'un nom à complément (« Tahin ou Purée de sésame ») est son synonyme ; un nom suivi d'un
+// qualificatif (« Crêpe ou Galette complète ») ne l'est peut-être pas, il reste.
 describe('le nom de tous les jours d’un aliment', () => {
   it.each([
     ['Courgette, pulpe et peau, crue', 'Courgette'],
@@ -367,17 +390,29 @@ describe('le nom de tous les jours d’un aliment', () => {
     ['Beurre à 82% MG, doux', 'Beurre'],
     ['Lait à 1,2% de matière grasse, UHT', 'Lait'],
     ['Matière grasse mélangée (végétale et laitière) à 50-63% MG', 'Matière grasse mélangée'],
-    ['Farine de blé tendre ou froment T55 (pour pains)', 'Farine de blé tendre ou froment'],
+    ['Farine de blé tendre ou froment T55 (pour pains)', 'Farine'],
     ['Crêpe ou Galette complète (oeuf, jambon, fromage), préemballée', 'Crêpe ou Galette complète'],
     ['Riz thaï ou basmati, cru', 'Riz thaï ou basmati'],
     ['Huile ou graisse de coco (coprah), raffinée', 'Huile ou graisse de coco'],
-    ['Chocolat noir à moins de 70% de cacao, en tablette', 'Chocolat noir à moins de 70% de cacao'],
+    ['Chocolat noir à moins de 70% de cacao, à croquer, tablette', 'Chocolat noir'],
+    ['Chocolat noir à 40% de cacao minimum, à pâtisser, tablette', 'Chocolat noir'],
+    ['Chocolat noir à 70% cacao minimum, extra, dégustation, tablette', 'Chocolat noir'],
     // Vérification du 17/12 : des mots de la table que le magasin ne dit pas.
     ['Pâtes sèches standard, crues', 'Pâtes sèches'],
     ['Crème de lait, 30% MG, épaisse, rayon frais', 'Crème'],
     ['Crème de lait, 15 à 20% MG, légère, fluide, rayon frais, bio', 'Crème bio'],
     ['Crème de lait ou spécialité à base de crème légère, teneur en matière grasse inconnue',
       'Crème de lait ou spécialité à base de crème légère'],
+    // Vérification du 17/12, menu de 40 parts : « Chocolat noir à moins de 70% de cacao », « Tahin ou Purée de
+    // sésame », « Farine de blé tendre ou froment », « Sucre blanc », « Huile d'olive vierge extra ».
+    ['Farine de blé tendre ou froment avec levure incorporée', 'Farine avec levure incorporée'],
+    ['Sucre blanc', 'Sucre'],
+    ['Sucre roux', 'Sucre roux'],
+    ["Huile d'olive vierge extra", "Huile d'olive"],
+    ['Tahin ou Purée de sésame', 'Tahin'],
+    ['Tapioca ou Perles du Japon, cru', 'Tapioca'],
+    ['Taboulé ou Salade de couscous au poulet, préemballé', 'Taboulé au poulet'],
+    ['Crêpe ou Galette fourrée béchamel jambon, préemballée', 'Crêpe ou Galette fourrée béchamel jambon'],
     ['(sans nom)', '(sans nom)'],
     // Ce qui se dit en l'achetant reste (0884) : la ligne remplacée par la table des voisins change de nom.
     ['Oignon, surgelé, cru', 'Oignon surgelé'],

@@ -1,4 +1,4 @@
-"""L'oracle de la liste de courses du foyer (spec Cuisiner § 9.1, § 9.2, § 9.5, § 12.4).
+"""L'oracle de la liste de courses du foyer (spec Cuisiner § 9.1 à § 9.3, § 9.5, § 12.4).
 
 Écrit depuis la spec, sans SQL et sans rien importer de `popote_api` : la liste vit dans la base
 (`private.cuisiner_liste`) et cet oracle ne sert qu'à la juger. Les quantités sont des `Fraction` dans les
@@ -131,8 +131,11 @@ def _line(
         at_home[item.unit] += item.amount
         stock[dimension] += _convert(item.amount, item.unit, display[dimension], weight)
 
+    # Ce qui manque aux sessions s'arrondit à ce qui s'achète ; une ligne détachée s'achète
+    # comme elle est dite (§ 9.3).
     short: set[str] = set()
     missing: dict[str, Fraction] = defaultdict(Fraction)
+    said: dict[str, Fraction] = defaultdict(Fraction)
     for dimension, unit in display.items():
         demand: dict[tuple[int, str], Fraction] = defaultdict(Fraction)
         for need in open_needs:
@@ -145,7 +148,7 @@ def _line(
             if served < amount:
                 short.add(session)
                 missing[unit] += amount - served
-        missing[unit] += sum(
+        said[unit] += sum(
             (
                 _convert(amount, from_unit, unit, weight)
                 for amount, from_unit in counted_extras
@@ -155,9 +158,9 @@ def _line(
         )
 
     to_buy = {
-        unit: Fraction(math.ceil(amount / STEPS[unit]) * STEPS[unit])
-        for unit, amount in missing.items()
-        if amount > 0
+        unit: math.ceil(missing[unit] / STEPS[unit]) * STEPS[unit] + said[unit]
+        for unit in display.values()
+        if missing[unit] + said[unit] > 0
     }
     if taken:
         state = "partly" if to_buy else "checked"

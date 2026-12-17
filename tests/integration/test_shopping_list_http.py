@@ -840,6 +840,24 @@ async def test_an_added_item_keeps_its_quantity_and_its_words(
     )
 
 
+@pytest.mark.parametrize(
+    ("name", "quantity"),
+    [("Crème fraîche épaisse", {"amount": 25, "unit": "cl"}), ("Comté", {"amount": 120, "unit": "g"})],
+)
+async def test_an_added_item_is_bought_as_much_as_said_not_rounded_like_a_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, name: str, quantity: dict[str, Any]
+) -> None:
+    sam = _member(fabrique)
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": name, "quantity": quantity}, headers=sam.headers | _once()
+    )
+
+    assert response.status_code == 201, response.text
+    _, line = _lines((await application.get(URL, headers=sam.headers)).json())[response.json()["line_key"]]
+    assert line["to_buy"] == [quantity]
+
+
 async def test_adding_sent_twice_adds_once(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
     sam = _member(fabrique)
     body = {"id": str(uuid4()), "name": "Bidule du banc"}
