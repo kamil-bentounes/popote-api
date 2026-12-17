@@ -8,15 +8,18 @@
 -- change pas : un `name` écrit par l'ancienne appli devient le nom choisi s'il en a la forme, et reste tel
 -- quel sinon.
 --
--- Rattrapage : un foyer sans nom choisi dont la version a bougé a vu son dernier changement effacer le nom ; si
--- son `name` a la forme d'un nom choisi, c'est le nom effacé (un `name` valide écrit par l'ancienne appli serait
--- devenu le nom choisi). Le déclencheur est coupé le temps de cette écriture, qu'il prendrait sinon pour un
--- nom écrit par l'ancienne appli.
+-- Rattrapage, idempotent : un foyer sans nom choisi dont la version a bougé a vu son dernier changement effacer
+-- le nom ; si son `name` a la forme d'un nom choisi, c'est le nom effacé (un `name` valide écrit par l'ancienne
+-- appli serait devenu le nom choisi). Un foyer sans nom choisi dont la version n'a jamais bougé a été nommé à
+-- sa création par l'ancienne appli, que 0303 n'a pas reporté : ce nom, s'il en a la forme et n'est pas celui
+-- par défaut, devient le nom choisi, qu'on voit et qu'on peut changer. Le déclencheur est coupé le temps de
+-- ces écritures, qu'il prendrait sinon pour un nom écrit par l'ancienne appli ; la version suit le nom choisi
+-- reporté, comme le ferait le déclencheur.
 --
 -- COMPATIBLE avec l'appli en ligne : elle lit « Mon foyer » au lieu du nom effacé ; ce qu'elle écrit suit 0303.
 --
 -- RETOUR ARRIÈRE : redéfinir private.tg_household_version() avec le corps de 0303 (les noms effacés oubliés ne
--- reviennent pas).
+-- reviennent pas ; les noms reportés restent le nom choisi, qu'on peut effacer).
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
@@ -51,4 +54,12 @@ update public.household h
    and h.name_version > 1
    and h.name <> 'Mon foyer'
    and pg_catalog.pg_input_is_valid(h.name, 'public.nom_de_foyer');
+update public.household h
+   set custom_name = pg_catalog.btrim(h.name),
+       name = pg_catalog.btrim(h.name),
+       name_version = h.name_version + 1
+ where h.custom_name is null
+   and h.name_version = 1
+   and pg_catalog.btrim(h.name) <> 'Mon foyer'
+   and pg_catalog.pg_input_is_valid(pg_catalog.btrim(h.name), 'public.nom_de_foyer');
 alter table public.household enable trigger household_version;
