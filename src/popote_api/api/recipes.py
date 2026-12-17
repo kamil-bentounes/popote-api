@@ -135,7 +135,7 @@ select i.ordinal, i.raw_text, i.qty, i.unit, i.state, i.grams_reference, i.confi
  order by i.ordinal
 """
 STEPS: Final[LiteralString] = """
-select s.ordinal, s.text, s.load_type, s.duration_min, s.duration_source, s.time_origin, s.scale_rule,
+select s.ordinal, s.text, s.verb, s.load_type, s.duration_min, s.duration_source, s.time_origin, s.scale_rule,
        s.appliance_type, s.temperature_c, s.needs_check,
        h.minutes as household_minutes, h.origin as household_origin, h.learned_from,
        array(select b.ordinal
@@ -337,6 +337,8 @@ def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
         minutes=row["duration_min"] if row["household_minutes"] is None else row["household_minutes"],
         scale_rule=None if row["scale_rule"] is None else ScaleRule(row["scale_rule"]),
         depends_on=tuple(row["depends_on"]),
+        verb=row["verb"],
+        appliance=row["appliance_type"],
     )
 
 

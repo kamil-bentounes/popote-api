@@ -400,6 +400,10 @@ def test_le_titre_et_la_licence_absents() -> None:
     assert (found.title, found.license) == (None, None)
 
 
+def test_le_titre_perd_ce_que_le_site_y_a_colle() -> None:
+    assert recipe(name="Quiche lorraine maison : la meilleure recette").title == "Quiche lorraine maison"
+
+
 def test_les_entites_sont_decodees_a_l_extraction() -> None:
     found = recipe(
         name="Fish &amp; chips",

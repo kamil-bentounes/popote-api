@@ -26,6 +26,8 @@ def step(
     minutes: int | None,
     depends_on: tuple[int, ...] = (),
     scale_rule: ScaleRule | None = None,
+    verb: str | None = None,
+    appliance: str | None = None,
 ) -> SheetStep:
     return SheetStep(
         rank=rank,
@@ -33,7 +35,17 @@ def step(
         minutes=None if minutes is None else Decimal(minutes),
         scale_rule=scale_rule,
         depends_on=depends_on,
+        verb=verb,
+        appliance=appliance,
     )
+
+
+def preheat(rank: int, minutes: int, depends_on: tuple[int, ...] = ()) -> SheetStep:
+    return step(rank, ALONE, minutes, depends_on, verb="préchauffer", appliance="four")
+
+
+def bake(rank: int, minutes: int) -> SheetStep:
+    return step(rank, ALONE, minutes, verb="cuire", appliance="four")
 
 
 def test_six_servings_of_a_recipe_written_for_four_multiply_quantities_by_one_and_a_half() -> None:
@@ -146,3 +158,40 @@ def test_a_recipe_without_steps_has_no_times() -> None:
 def test_a_dependency_on_a_step_outside_the_recipe_is_a_programming_error(minutes: int | None) -> None:
     with pytest.raises(ValueError, match="rank 9"):
         recipe_times([step(1, HANDS, minutes, depends_on=(9,))], Fraction(1))
+
+
+def test_the_gestures_written_after_a_preheat_are_done_while_the_oven_heats() -> None:
+    # Quiche lorraine : le four chauffe pendant qu'on prépare l'appareil, la cuisson attend les deux.
+    steps = [preheat(1, 12), step(2, HANDS, 10), step(3, HANDS, 7), bake(4, 48)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=17, in_all=65)
+
+
+def test_the_first_step_using_the_preheated_oven_waits_until_it_is_hot() -> None:
+    steps = [preheat(1, 15), step(2, HANDS, 5), bake(3, 30)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=5, in_all=45)
+
+
+def test_a_preheat_written_mid_recipe_waits_for_the_step_before_it_only() -> None:
+    # Le four s'allume après l'émincé ; le mélange se fait pendant qu'il chauffe.
+    steps = [step(1, HANDS, 10), preheat(2, 12), step(3, HANDS, 5), bake(4, 20)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=15, in_all=42)
+
+
+def test_a_preheat_no_step_uses_does_not_hold_up_the_recipe() -> None:
+    steps = [preheat(1, 12), step(2, HANDS, 5), step(3, ALONE, 30, verb="cuire", appliance="plaques")]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=5, in_all=35)
+
+
+def test_the_dependencies_of_a_step_prevail_over_the_preheat_rule() -> None:
+    steps = [preheat(1, 12), step(2, HANDS, 5, depends_on=(1,)), bake(3, 20)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=5, in_all=37)
+
+
+def test_heating_an_appliance_with_another_verb_still_holds_up_what_follows() -> None:
+    # « Faire chauffer le lait » se verse ensuite : seule l'attente du four se passe à préparer.
+    steps = [
+        step(1, ALONE, 3, verb="faire chauffer", appliance="poele"),
+        step(2, HANDS, 2),
+        step(3, WATCH, 5, verb="faire revenir", appliance="poele"),
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=7, in_all=10)

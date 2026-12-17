@@ -604,6 +604,25 @@ def test_ce_que_cuit_une_etape_est_le_plus_exigeant_de_ce_qu_elle_nomme() -> Non
     assert [step.cooks for step in reading.steps] == [CookedFood.POULTRY, CookedFood.FISH, None]
 
 
+def test_une_duree_estimee_respecte_la_cuisson_minimale_de_ce_que_l_etape_cuit() -> None:
+    # « Faire rissoler les lardons » estimé 6 min, puis « à vérifier » : Popote doutait de son propre chiffre.
+    reading = read_recipe(
+        _written(steps=("Dorer les lardons à la poêle.", "Dorer les lardons 3 minutes à la poêle.")),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    estimated, written = reading.steps
+    assert (estimated.minutes, estimated.time_origin, estimated.cooks) == (
+        10,
+        TimeOrigin.ESTIMATED,
+        CookedFood.PORK,
+    )
+    assert (written.minutes, written.time_origin) == (3, TimeOrigin.WRITTEN)
+
+
 def test_une_recette_sans_ingredient_ni_etape_est_illisible() -> None:
     reading = read_recipe(
         _written(lines=("Pour la pâte :",), steps=("Bon appétit !",)), FOODS, STEPS, NOTHING_LEARNED

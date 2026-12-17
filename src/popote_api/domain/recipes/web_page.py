@@ -19,6 +19,7 @@ from itertools import chain, islice
 from typing import NoReturn
 from urllib.parse import quote, urljoin, urlsplit
 
+from popote_api.domain.recipes.titles import clean_title
 from popote_api.infra.link_reading import LinkRefused, Page, check_address
 
 type JsonObject = dict[str, object]
@@ -225,9 +226,10 @@ def _first_recipe(blocks: list[object], url: str) -> tuple[WebRecipe, object] | 
         ingredients = _ingredients(_first_present(candidate, "recipeIngredient", "ingredients"))
         # Un titre seul n'est pas une recette : mieux vaut lire le texte de la page.
         if steps and ingredients:
+            title = _text(candidate.get("name"))
             recipe = WebRecipe(
                 url=url,
-                title=_text(candidate.get("name")),
+                title=None if title is None else clean_title(title),
                 source_name=(urlsplit(url).hostname or "").removeprefix("www."),
                 servings=_servings(candidate.get("recipeYield")),
                 total_minutes=_minutes(candidate.get("totalTime")),
