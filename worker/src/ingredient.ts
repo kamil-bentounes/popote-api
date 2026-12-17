@@ -144,7 +144,7 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 /** Précisions de préparation à retirer du nom de l'aliment. */
 // `\b` ne connaît que l'ASCII : « haché » s'y couperait en « hach » et « é ».
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondu?e?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
 
 /** CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment. */
 const PARTIE_DU_NOM: [RegExp, RegExp][] = [

@@ -1016,7 +1016,7 @@
  },
  {
   "ecrit": "bouquet garni",
-  "code": "11070",
+  "code": "11080",
   "confiance": 1
  },
  {
@@ -1365,8 +1365,8 @@
   "confiance": 1
  },
  {
-  "ecrit": "thym frais",
-  "code": "11070",
+  "ecrit": "herbes aromatiques fraiches aliment moyen",
+  "code": "11080",
   "confiance": 1
  },
  {
@@ -1616,7 +1616,7 @@
  },
  {
   "ligne": "1 Bouquet garni",
-  "code": "11070",
+  "code": "11080",
   "confiance": 1
  },
  {

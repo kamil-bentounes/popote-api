@@ -155,4 +155,10 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('• 200 g de farine')).toMatchObject({ qte: 200, unite: 'g', aliment: 'farine' })
     expect(a('-2 verres à shot de sirop de figue')).toMatchObject({ qte: 2, unite: 'verre' })
   })
+
+  // « fondu » retiré du nom emportait aussi « fond » : « Fond de volaille » se lisait « de volaille ».
+  it('retire « fondu » du nom, mais garde un fond', () => {
+    expect(a('50 g de beurre fondu')).toMatchObject({ aliment: 'beurre', preparation: 'fondu' })
+    expect(a('10 cl Fond de volaille')).toMatchObject({ aliment: 'Fond de volaille', preparation: null })
+  })
 })

@@ -381,8 +381,8 @@ export const SYNONYMES: Record<string, string> = {
   'sucre glace': 'sucre blanc',
   'chevre frais': 'fromage de chevre frais lait pasteurise ou cru',
   'sauce mayonnaise': 'mayonnaise preemballee',
-  // Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
-  'bouquet garni': 'thym frais',
+  // Le référentiel n'a pas de bouquet garni : des herbes fraîches, pas le seul thym.
+  'bouquet garni': 'herbes aromatiques fraiches aliment moyen',
   // Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
   'coeur de celeri': 'celeri branche',
   // Sans précision, la forme de tous les jours : pas le pain de mie au son, ni l'épi de maïs cuit.
