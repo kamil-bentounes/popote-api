@@ -43,7 +43,9 @@ class ModelOption(Sortie):
     id: str = Field(description=LINK_DESCRIPTION)
     label: str = Field(description="Le fournisseur et le modèle, à montrer tels quels.")
     where: str = Field(description="Où il tourne (« États-Unis », « n’importe quel pays »).")
-    kept: str = Field(description="Ce que le fournisseur garde des données, ou en fait.")
+    kept: str = Field(description="Ce que le fournisseur garde des données, et combien de temps.")
+    may_train: bool = Field(description="Vrai quand il peut s'en servir pour entraîner ses modèles.")
+    human_review: bool = Field(description="Vrai quand une personne peut les relire.")
     cost_hint_month: Montant | None = Field(
         description="Un mois d'usage fort de la tâche servi par ce modèle, au centime supérieur ; absent "
         "quand la tâche n'a pas d'estimation."
@@ -101,7 +103,7 @@ class ChosenPreset(Entree):
 class DataService(Sortie):
     name: str
     location: str = Field(description="Où il tourne.")
-    kept: str = Field(description="Ce qu'il garde des données, ou en fait.")
+    kept: str = Field(description="Ce qu'il garde des données, et combien de temps.")
     may_train: bool = Field(description="Vrai quand il peut s'en servir pour entraîner ses modèles.")
     human_review: bool = Field(description="Vrai quand une personne peut les relire.")
     used_for: list[str] = Field(description="Les tâches de l'assistant qui peuvent lui envoyer des données.")

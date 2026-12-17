@@ -113,6 +113,8 @@ def _settings(config: LlmConfig, reading: reglage.HouseholdReading) -> ModelSett
                         label=option.label,
                         where=option.location,
                         kept=option.keeps,
+                        may_train=option.trains,
+                        human_review=option.human_review,
                         cost_hint_month=None
                         if option.month_microusd is None
                         else _euros(option.month_microusd, usd_per_eur),

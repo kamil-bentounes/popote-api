@@ -93,6 +93,19 @@ def test_une_option_dit_son_fournisseur_ou_il_tourne_ce_qu_il_garde_et_son_nivea
     assert (fort.reduced, gratuit.reduced) == (False, True)
 
 
+def test_une_option_dit_si_son_fournisseur_entraine_et_si_une_personne_relit() -> None:
+    config = configuration({"repondre_outils": {GRATUIT: "reduit", FORT: "equivalent"}})
+
+    fort, gratuit = options(config, "repondre_outils")
+
+    assert (fort.trains, fort.human_review, gratuit.trains, gratuit.human_review) == (
+        False,
+        False,
+        True,
+        True,
+    )
+
+
 def test_une_variante_privee_d_une_capacite_de_la_tache_se_propose_en_mode_reduit() -> None:
     config = configuration(tous_admis("repondre_directe"))
 
