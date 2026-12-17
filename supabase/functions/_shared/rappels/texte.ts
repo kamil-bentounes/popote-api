@@ -16,15 +16,11 @@ export const majuscule = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t
 const minuscule = (t: string) => (t ? t[0].toLowerCase() + t.slice(1) : t)
 
 /**
- * « Lasagnes au saumon-poireaux » → « Lasagnes saumon-poireaux ». COPIE de `nomCourt` (src/lib/frigo.ts) : le
- * bundle d'une fonction ne contient que son dossier, il ne peut pas importer le front.
+ * « Pizza vietnamienne protéinée » → « Pizza vietnamienne » ; « Tarte aux pommes » garde sa préposition. Même règle
+ * que `private.nom_court` (0897) : le bundle d'une fonction ne contient que son dossier, il ne peut pas lire la base.
  */
 export function nomCourt(label: string): string {
-  const court = label.trim()
-    .replace(/\s+(?:au|aux|à la|à l[’'])\s+/i, ' ')
-    .replace(/\s+prot[ée]in[ée]e?s?$/i, '')
-    .replace(/\s{2,}/g, ' ')
-  return court || label.trim()
+  return sansProteinee(label).replace(/\s{2,}/g, ' ')
 }
 
 /**

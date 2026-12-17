@@ -177,7 +177,7 @@ describe('P1 : « pas là » et « Resto » comptent comme prévus (A-5, A-6)', 
       await uneCase(DEMAIN, 'diner', { personne: noe, portion: autre.id })
       expect((await aujourdhui()).worlds.week.next).toEqual([
         { day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Curry de pois chiches' },
-        { day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: 'Lasagnes légumes' },
+        { day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: 'Lasagnes aux légumes' },
       ])
     }))
 

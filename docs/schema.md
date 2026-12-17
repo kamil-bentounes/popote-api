@@ -1405,7 +1405,7 @@ règles en remplaçant sa fonction (`create or replace`, même signature), jamai
 | Fonction | Ce qu'elle rend |
 |---|---|
 | `repas_de_l_api(p_meal)`, `repas_de_la_base(p_meal)` | La seule conversion SQL des repas : `dejeuner` ↔ `lunch`, `diner` ↔ `dinner` ; nul pour le petit-déjeuner, la collation ou un code inconnu. |
-| `nom_court(p_label)` | Le nom court d'un plat, la règle `nomCourt` de l'ancienne appli à l'identique (« Lasagnes aux légumes » → « Lasagnes légumes »). |
+| `nom_court(p_label)` | Le nom court d'un plat : sans le « protéinée » final ni les espaces en trop, préposition gardée (« Pizza vietnamienne protéinée » → « Pizza vietnamienne », « Tarte aux pommes » reste ; 0897). Les mails de rappel en ont une copie (`_shared/rappels/texte.ts`). |
 | `seuils_du_frigo()` | Retirée en 0460. Les seuils **provisoires** (C5) : sortir 24 h avant le repas, jeter une part décongelée dès son échéance. Aucune autre fonction ne les écrit. |
 | `parts_du_frigo(p_household, p_now, p_day)` | Retirée en 0460. Les parts au frigo et au congélateur du foyer : le plat (la recette, ou le libellé sans recette), à jeter ou non, le premier repas prévu qui demande de la sortir. |
 | `etat_monde_semaine(…)` | `upcoming` et les deux prochains repas prévus du foyer avec barquette, strictement après celui du moment (`day`, `meal` de l'API, `short_name`) ; à deux plats pour un repas, celui que le plus de personnes mangent, puis le libellé ; sinon `nothing_planned`. |

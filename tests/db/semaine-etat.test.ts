@@ -238,7 +238,7 @@ describe('les cases : l’état et le plan de chaque repas', () => {
       await uneCase(part.id, { day: DEMAIN, personne: lea, set_by: sam.userId })
     }))!
     expect(caseDe(e, DEMAIN, 'dinner', lea)).toEqual({ person_id: lea, version: 1, state: 'planned', needs_noting: false,
-      plan: { kind: 'portion', dish: { dish_id: part!.dish_id, short_name: 'Lasagnes légumes', image_id: recetteEnPhoto },
+      plan: { kind: 'portion', dish: { dish_id: part!.dish_id, short_name: 'Lasagnes aux légumes', image_id: recetteEnPhoto },
         portion_id: part!.id, for_person_id: lea, label: 'Lasagnes aux légumes' },
       set_by: sam.userId, skipped: false })
   })
@@ -735,9 +735,9 @@ describe('la bulle', () => {
           created_at: '2026-11-15T12:00:00Z' })
         avis = await unAvis(mangee.dish_id)
       }))!
-      expect(e.bubble).toEqual({ kind: 'part_taken', taker_first_name: 'Léa', dish_short_name: 'Gratin courgettes',
+      expect(e.bubble).toEqual({ kind: 'part_taken', taker_first_name: 'Léa', dish_short_name: 'Gratin aux courgettes',
         lost_meals: [{ day: DEMAIN, meal: 'dinner' }], ids: [avis],
-        replacement: { dish_id: remplacante!.dish_id, short_name: 'Gratin courgettes', portion_id: remplacante!.id,
+        replacement: { dish_id: remplacante!.dish_id, short_name: 'Gratin aux courgettes', portion_id: remplacante!.id,
           portion_version: remplacante!.version } })
     })
 
@@ -809,7 +809,7 @@ describe('la bulle', () => {
           created_at: '2026-11-15T10:00:00Z', plat: mangee.dish_id })
         await unAvis(mangee.dish_id)
       }))!
-      expect(e.bubble).toMatchObject({ kind: 'part_taken', dish_short_name: 'Gratin courgettes' })
+      expect(e.bubble).toMatchObject({ kind: 'part_taken', dish_short_name: 'Gratin aux courgettes' })
     })
 
     it('celui qui a mangé a quitté le foyer : pas de prénom', async () => {

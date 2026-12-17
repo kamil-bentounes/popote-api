@@ -157,7 +157,7 @@ async def test_les_cartes_disent_ce_qui_etait_prevu_du_plus_ancien_au_plus_recen
         "meal": "dinner",
         "slot_version": version,
         "kind": "planned_portion",
-        "dish": {"dish_id": foyer.plat(lasagnes), "short_name": "Lasagnes légumes", "image_id": None},
+        "dish": {"dish_id": foyer.plat(lasagnes), "short_name": "Lasagnes aux légumes", "image_id": None},
         "portion": {
             "portion_id": str(lasagnes),
             "version": carte(reponse, avant_hier)["portion"]["version"],
