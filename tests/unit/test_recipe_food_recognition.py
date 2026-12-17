@@ -251,6 +251,18 @@ def test_un_mot_ecrit_que_l_aliment_ne_porte_pas_laisse_un_doute(
         ("2 Feuille(s) Laurier", "Laurier, feuille"),
         ("1 cuillère d'huile d'olive ou beurre", "Huile d'olive vierge extra"),
         ("1 c. à café Cannelle moulue", "Cannelle, poudre"),
+        # Vérification finale du 17/12 : des aliments bien trouvés, mais à confirmer.
+        ("2 tran. Jambon cru", "Jambon cru"),
+        ("1/4 gou. Ail", "Ail, cru"),
+        ("1/10 bou. Menthe", "Menthe, fraîche"),
+        ("1 pinc. Paprika", "Paprika"),
+        ("Filet de sole", "Sole, crue"),
+        ("400 g de lieu noir sans la peau", "Lieu noir, cru"),
+        ("4 oeufs moyens extra frais", "Oeuf, cru"),
+        ("Œuf plein air", "Oeuf, cru"),
+        ("1 pincée de muscade", "Noix de muscade"),
+        ("1 c. à café de bicarbonate de sodium", "Bicarbonate de soude"),
+        ("quelques brins de coriandre", "Coriandre, fraiche"),
     ],
 )
 def test_reconnait_sans_doute_l_aliment_d_une_ligne_du_catalogue(
@@ -875,7 +887,7 @@ def test_un_premier_sans_rival_qui_porte_les_mots_ecrits_est_sur(
 @pytest.mark.parametrize(
     "raw",
     [
-        "300 g Filet(s) de sole",  # crue et frite se valent
+        "300 g de filet de saumon",  # sauvage et élevage se valent
         "10 g Harissa",  # préemballée
         "2 pommes de terre non cuites",  # une purée
         "10 cl Crème allégée",  # « Crème dessert » : sa tête dit autre chose
@@ -889,3 +901,32 @@ def test_un_premier_qu_un_autre_vaut_ou_qui_dit_autre_chose_reste_a_confirmer(
 
     assert found is not None
     assert found.confidence < SURE_CONFIDENCE
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("600 g de bourguignon", "Boeuf, à bourguignon ou pot-au-feu, cru"),
+        ("800 g de boeuf à braiser", "Boeuf, à bourguignon ou pot-au-feu, cru"),
+        ("30 g de beurre de noisettes", "Noisette"),
+        ("1 boite 1/2 de petit pois fin étuvé", "Petits pois, appertisés, égouttés"),
+        ("1 botte de petits oignons", "Oignon, cru"),
+        ("1 briquette de crème liquide", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("1 petit pot de crème", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("1 c. à soupe de pâte d'olive", "Tapenade"),
+        ("Graines de courge", "Cucurbitacées, graine"),
+        ("100 g de purée de fraise", "Fraise, crue"),
+        ("Baie rose", "Epice (aliment moyen)"),
+        ("1 c. à café de poivre vert", "Poivre noir, poudre"),
+    ],
+)
+def test_le_premier_choix_est_l_aliment_ecrit_pas_un_voisin_de_nom(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    """Vérification finale du 17/12 : « bourguignon » rendait le plat, « petits oignons » les petits pois,
+    « pâte d'olive » un pâté, « baie rose » un vin rosé."""
+    line = read_line(raw)
+    found = recognize(line.name, index, line.forms)
+
+    assert found is not None
+    assert found.candidates[0].name == expected

@@ -403,3 +403,63 @@ def test_la_puce_d_une_liste_n_est_pas_lue(raw: str, quantity: Decimal, unit: st
     line = read_line(raw)
 
     assert (line.raw, line.quantity, line.unit, line.name) == (raw, quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("2 tran. Jambon cru", Decimal(2), "tranche", "Jambon cru"),
+        ("1/4 gou. Ail", Decimal("0.25"), "gousse", "Ail"),
+        ("1/10 bou. Menthe", Decimal("0.1"), "bouquet", "Menthe"),
+        ("1 pinc. Paprika", Decimal(1), "pincée", "Paprika"),
+    ],
+)
+def test_lit_les_unites_abregees_de_jow(raw: str, quantity: Decimal, unit: str, name: str) -> None:
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "unit", "name"),
+    [
+        ("1 petit pot de crème", "pot", "crème"),
+        ("1 grosse poignée d'épinards", "poignée", "épinards"),
+        ("2 gros oignons", None, "gros oignons"),
+        ("1 gros bouquet garni", None, "gros bouquet garni"),
+    ],
+)
+def test_la_taille_ecrite_devant_l_unite_ne_la_cache_pas(raw: str, unit: str | None, name: str) -> None:
+    line = read_line(raw)
+
+    assert (line.unit, line.name) == (unit, name)
+
+
+def test_quelques_devant_une_unite_ne_compte_rien_et_l_unite_n_est_pas_l_aliment() -> None:
+    line = read_line("quelques brins de coriandre")
+
+    assert (line.quantity, line.unit, line.name, line.shape) == (None, None, "coriandre", LineShape.NONE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name", "preparation"),
+    [
+        ("400 g de lieu noir sans la peau", "lieu noir", "sans la peau"),
+        ("2 pavés de saumon sans peau", "pavés de saumon", "sans peau"),
+        ("300 g de cabillaud sans arêtes", "cabillaud", "sans arêtes"),
+        ("4 oeufs moyens extra frais", "oeufs", "moyens, extra frais"),
+        ("6 œufs de plein air", "œufs", "de plein air"),
+    ],
+)
+def test_le_calibre_l_elevage_et_sans_la_peau_sont_des_preparations(
+    raw: str, name: str, preparation: str
+) -> None:
+    line = read_line(raw)
+
+    assert (line.name, line.preparation) == (name, preparation)
+
+
+def test_une_briquette_est_une_unite() -> None:
+    line = read_line("1 briquette de crème liquide")
+
+    assert (line.quantity, line.unit, line.name) == (Decimal(1), "briquette", "crème liquide")

@@ -161,4 +161,34 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('50 g de beurre fondu')).toMatchObject({ aliment: 'beurre', preparation: 'fondu' })
     expect(a('10 cl Fond de volaille')).toMatchObject({ aliment: 'Fond de volaille', preparation: null })
   })
+
+  it('lit les unités abrégées de jow', () => {
+    expect(a('2 tran. Jambon cru')).toMatchObject({ qte: 2, unite: 'tranche', aliment: 'Jambon cru' })
+    expect(a('1/4 gou. Ail')).toMatchObject({ qte: 0.25, unite: 'gousse', aliment: 'Ail' })
+    expect(a('1/10 bou. Menthe')).toMatchObject({ qte: 0.1, unite: 'bouquet', aliment: 'Menthe' })
+    expect(a('1 pinc. Paprika')).toMatchObject({ qte: 1, unite: 'pincée', aliment: 'Paprika' })
+  })
+
+  it('ne laisse pas la taille écrite devant l’unité la cacher', () => {
+    expect(a('1 petit pot de crème')).toMatchObject({ unite: 'pot', aliment: 'crème' })
+    expect(a('1 grosse poignée d\'épinards')).toMatchObject({ unite: 'poignée', aliment: 'épinards' })
+    expect(a('2 gros oignons')).toMatchObject({ unite: null, aliment: 'gros oignons' })
+    expect(a('1 gros bouquet garni')).toMatchObject({ unite: null, aliment: 'gros bouquet garni' })
+  })
+
+  it('ne compte rien après « quelques », mais l’unité n’est pas l’aliment', () => {
+    expect(a('quelques brins de coriandre')).toMatchObject({ qte: null, unite: null, aliment: 'coriandre', forme: 'aucune' })
+  })
+
+  it('retire du nom le calibre, l’élevage et « sans la peau »', () => {
+    expect(a('400 g de lieu noir sans la peau')).toMatchObject({ aliment: 'lieu noir', preparation: 'sans la peau' })
+    expect(a('2 pavés de saumon sans peau')).toMatchObject({ aliment: 'pavés de saumon', preparation: 'sans peau' })
+    expect(a('300 g de cabillaud sans arêtes')).toMatchObject({ aliment: 'cabillaud', preparation: 'sans arêtes' })
+    expect(a('4 oeufs moyens extra frais')).toMatchObject({ aliment: 'oeufs', preparation: 'moyens, extra frais' })
+    expect(a('6 œufs de plein air')).toMatchObject({ aliment: 'œufs', preparation: 'de plein air' })
+  })
+
+  it('lit une briquette comme une unité', () => {
+    expect(a('1 briquette de crème liquide')).toMatchObject({ qte: 1, unite: 'briquette', aliment: 'crème liquide' })
+  })
 })

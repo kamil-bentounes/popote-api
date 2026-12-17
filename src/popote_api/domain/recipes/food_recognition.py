@@ -37,6 +37,8 @@ _STOP_WORDS: Final = frozenset(
         "de", "du", "des", "la", "le", "les", "un", "une", "a", "au", "aux", "en", "et", "ou", "pour",
         "avec", "sans", "bio", "frais", "fraiche", "nature", "environ", "peu", "quelques", "quelque",
         "petit", "petite", "gros", "grosse", "grand",
+        # Au pluriel aussi : « petits oignons » rendait les petits pois, dont « petits » était la tête.
+        "petits", "petites", "grosses", "grande", "grands", "grandes",
         # HelloFresh redit le nombre en lettres, « 2 pièce(s) Deux oignons » : « deux » ne nomme rien.
         "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "dix", "douze",
     }
@@ -293,6 +295,21 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "pomme": "pomme pulpe",
     "poisson": "poisson cuit",
     "fond de volaille": "bouillon de volaille deshydrate reconstitue",
+    # Vérification finale du 17/12 : le nom courant que CIQUAL écrit autrement (la muscade, le bicarbonate, le
+    # bœuf à braiser), ou un voisin de nom pris pour l'aliment (« bourguignon » rendait le plat, « pâte
+    # d'olive » un pâté, « baie rose » un vin rosé). CIQUAL n'a ni baie rose ni poivre vert : l'épice moyenne
+    # et le poivre noir ; ni beurre de noisette : la noisette, qu'il est.
+    "muscade": "noix de muscade",
+    "bicarbonate de sodium": "bicarbonate de soude",
+    "filet de sole": "sole crue",
+    "bourguignon": "boeuf pot au feu",
+    "boeuf a braiser": "boeuf pot au feu",
+    "beurre de noisette": "noisette",
+    "pate d olive": "tapenade",
+    "graine de courge": "cucurbitacees graine",
+    "puree de fraise": "fraise crue",
+    "baie rose": "epice aliment moyen",
+    "poivre vert": "poivre noir poudre",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
