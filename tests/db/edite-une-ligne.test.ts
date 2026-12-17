@@ -135,8 +135,8 @@ async function unePart(label: string, { dueOn = '2026-11-23', location = 'frigo'
 }
 
 async function laPart(part: Part) {
-  const { rows: [p] } = await c.query('select location, state, version, dish_id from public.portion where id = $1',
-    [part.id])
+  const { rows: [p] } = await c.query(
+    'select location, state, version, dish_id, due_on::text as due_on from public.portion where id = $1', [part.id])
   return p as R
 }
 
@@ -428,7 +428,8 @@ describe('retirer une ligne', () => {
       const part = await laPart(gratin)
       expect(part.state).toBe('au_frais')
       expect(r).toMatchObject({ status: 'ok', removed: 'entry', ask_discarded: false,
-        restored_portion: { portion_id: gratin.id, dish_id: part.dish_id, version: part.version } })
+        restored_portion: { portion_id: gratin.id, dish_id: part.dish_id, version: part.version, taken_out: false,
+          due_on: part.due_on } })
       expect(await laSaisie(entree)).toMatchObject({ cancelled_at: expect.any(Date) })
       expect((await jour(sam.userId, HIER)).blocks.lunch.meal).toMatchObject({ state: 'planned' })
     }))
@@ -495,9 +496,11 @@ describe('retirer une ligne', () => {
 
       const r = await retire(curryLigne, 1, { at: '2026-11-24T10:00:00+01:00' })
 
+      // L'écran dit qu'elle reste sortie, et jusqu'à quand, plutôt qu'« elle revient où elle était ».
+      const part = await laPart(curry)
+      expect(part).toMatchObject({ location: 'frigo', state: 'decongelee' })
       expect(r).toMatchObject({ status: 'ok', removed: 'line', ask_discarded: true,
-        restored_portion: { portion_id: curry.id } })
-      expect(await laPart(curry)).toMatchObject({ location: 'frigo', state: 'decongelee' })
+        restored_portion: { portion_id: curry.id, taken_out: true, due_on: part.due_on } })
     }))
 
   it('sous un dessert noté après : saisie_non_derniere, rien ne change', () => dans(async () => {

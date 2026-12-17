@@ -22,13 +22,14 @@ from _budget_etat import (
 )
 from _budget_foyers import Foyers, appelle, appelle_a, change_l_etat
 from _budget_mois import NOVEMBRE_15, NOVEMBRE_20, admin_a, ouvre, pose_et_accepte, pose_le_budget, prepare
-from _budget_point import NOVEMBRE, valide
 from _fabrique import Fabrique
 
 pytestmark = pytest.mark.integration
 
 LE_3_NOVEMBRE = "2026-11-03 10:00:00+01"
 LE_6_NOVEMBRE = "2026-11-06 10:00:00+01"
+LE_3_DECEMBRE = "2026-12-03 10:00:00+01"
+ANNONCE = "select public.budget_annonce_le_virement(%s, %s)"
 COUVERT = "both_received_covered"
 
 
@@ -128,6 +129,33 @@ def test_un_virement_recu_en_partie_demande_ce_qui_manque_jusqu_a_son_annonce(du
     annonce(duo, 1)
     bulle = etat(duo, duo.sam, LE_6_NOVEMBRE)["bubble"]
     assert (bulle["situation"], montant(bulle["amount"])) == ("transfer_announced", 39100)
+
+
+def test_sans_banque_un_virement_annonce_tient_lieu_de_recu(duo: Foyers) -> None:
+    # Spec § 4 et critère 19 : sans banque, « reçu » n'existe pas, « C'est fait » en tient lieu.
+    commence_en_novembre(duo)
+    annonce(duo, 2)
+    lea = etat(duo, duo.lea, LE_6_NOVEMBRE)
+    bulle = lea["bubble"]
+    assert (bulle["situation"], montant(bulle["amount"])) == ("transfer_received_other_pending", 37200)
+    assert lea["to_finish"]["note"] == "missing_other_transfer"
+    sam = etat(duo, duo.sam, LE_6_NOVEMBRE)
+    assert (sam["bubble"]["situation"], sam["bubble"]["other_already_paid"]) == ("transfer_due", True)
+    assert (sam["to_finish"]["note"], sam["month_paid"]) == ("other_paid_missing_mine", False)
+    assert [t["state"] for t in sam["transfers"]] == ["late", "announced"]
+
+    annonce(duo, 1)
+    sam = etat(duo, duo.sam, LE_6_NOVEMBRE)
+    assert sam["bubble"]["situation"] == "all_sorted"
+    assert (sam["to_finish"]["note"], sam["month_paid"]) == (None, True)
+
+
+def test_avec_la_banque_un_virement_annonce_attend_d_etre_lu(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    annonce(duo, 2)
+    lea = etat(duo, duo.lea, LE_6_NOVEMBRE, banque=banque(37930))
+    assert lea["bubble"]["situation"] == "transfer_announced"
+    assert (lea["to_finish"]["note"], lea["month_paid"]) == ("awaiting_both_transfers", False)
 
 
 def test_le_mois_est_paye_quand_les_deux_sont_recus(duo: Foyers) -> None:
@@ -431,10 +459,62 @@ def test_un_virement_de_novembre_non_verse_reste_en_retard_en_decembre(duo: Foye
     commence_en_novembre(duo)
     prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
     ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
-    # Le point de novembre, dû, passe avant le virement ; validé, le virement en retard revient.
-    assert etat(duo, duo.sam, "2026-12-03 10:00:00+01")["bubble"]["situation"] == "month_review"
-    valide(duo, NOVEMBRE)
-    b1 = etat(duo, duo.sam, "2026-12-03 10:00:00+01")
+    # Le point de novembre, dû, attend ses virements : la bulle dit d'abord le retard ; les lignes le gardent.
+    b1 = etat(duo, duo.sam, LE_3_DECEMBRE)
+    assert b1["review"]["state"] == "due"
     assert (b1["bubble"]["situation"], b1["bubble"]["month"]) == ("transfer_due", "2026-11")
     assert b1["bubble"]["late"] is True
     assert b1["tile"] == {"state": "transfer_due", "amount_cents": 69100, "late": True}
+    assert [(v["month"], v["person"]["is_me"], v["state"]) for v in b1["late_transfers"]] == [
+        ("2026-11", True, "late"),
+        ("2026-11", False, "late"),
+    ]
+    assert [v["month"] for v in b1["transfers"]] == ["2026-12", "2026-12"]
+
+
+def test_un_virement_en_retard_se_lit_jusqu_a_son_annonce_puis_le_point_revient(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    recoit(duo, 1, "2026-11-02")
+
+    b1 = etat(duo, duo.sam, LE_3_DECEMBRE)
+    assert [(v["person"]["is_me"], v["state"]) for v in b1["late_transfers"]] == [(False, "late")]
+    assert b1["bubble"]["situation"] != "month_review"
+
+    [le_mien] = etat(duo, duo.lea, LE_3_DECEMBRE)["late_transfers"]
+    reponse = appelle_a(duo.lea, LE_3_DECEMBRE, ANNONCE, le_mien["id"], le_mien["version"])
+    assert (reponse["status"], reponse["transfer"]["month"]) == ("ok", "2026-11")
+    b1 = etat(duo, duo.sam, LE_3_DECEMBRE)
+    assert (b1["late_transfers"], b1["bubble"]["situation"]) == ([], "month_review")
+
+
+def test_avec_la_banque_un_virement_en_retard_annonce_se_lit_jusqu_a_son_arrivee(duo: Foyers) -> None:
+    # Avec la banque, « C'est fait » ne vaut pas reçu : la ligne reste « Annoncé » jusqu'à son arrivée.
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    annonce(duo, 2)
+
+    lea = etat(duo, duo.lea, LE_3_DECEMBRE, banque=banque(37930))
+    assert [(v["month"], v["person"]["is_me"], v["state"]) for v in lea["late_transfers"]] == [
+        ("2026-11", True, "announced"),
+        ("2026-11", False, "late"),
+    ]
+    sans_banque = etat(duo, duo.lea, LE_3_DECEMBRE)
+    assert [(v["person"]["is_me"], v["state"]) for v in sans_banque["late_transfers"]] == [(False, "late")]
+
+    recoit(duo, 2, "2026-12-02")
+    lea = etat(duo, duo.lea, LE_3_DECEMBRE, banque=banque(37930))
+    assert [(v["person"]["is_me"], v["state"]) for v in lea["late_transfers"]] == [(False, "late")]
+
+
+def test_un_virement_recu_en_partie_reste_en_retard_le_mois_suivant(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    recoit(duo, 1, "2026-11-02")
+    recoit(duo, 2, "2026-11-04", cents=10000)
+
+    [en_retard] = etat(duo, duo.lea, LE_3_DECEMBRE)["late_transfers"]
+    assert (en_retard["person"]["is_me"], en_retard["state"], en_retard["received"]["amount_cents"]) == (
+        True, "partly_received", 10000)  # fmt: skip

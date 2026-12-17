@@ -21,6 +21,13 @@ class PosteDuPoint(Sortie):
     planned: Montant = Field(description="Le prévu du mois figé ; 0 pour un poste posé depuis.")
     spent: Montant = Field(description="Le dépensé validé du joint et les avances confirmées du mois.")
     gap: Montant = Field(description="Dépensé moins prévu : positif, le poste a dépassé.")
+    due_month: Mois | None = Field(
+        description=(
+            "Pour un poste qui ne tombe pas chaque mois, sa prochaine échéance. Avant ce mois-là, sa "
+            "mensualité est mise de côté (prévu et dépensé valent la mensualité) ; ce mois-là, le prévu est "
+            "le montant entier et le dépensé tout ce qui en est sorti depuis l'échéance d'avant. Nul sinon."
+        )
+    )
 
 
 class ChargesFixesDuPoint(Sortie):
@@ -59,6 +66,14 @@ class DecisionDuManque(Sortie):
     decided_by: PersonneNommee | None
     proposal_id: UUID | None = Field(description="La proposition de « Verser plus », que l'autre accepte.")
     proposal_state: Literal["open", "accepted", "refused", "withdrawn"] | None
+    effective_month: Mois | None = Field(
+        description="Le mois du virement où « Verser plus » s'ajoute ; nul tant que l'autre n'a pas accepté."
+    )
+
+
+class VirementQuiManque(Sortie):
+    person: PersonneNommee
+    amount: Montant = Field(description="Ce qui manque du virement : son montant moins ce qui en est reçu.")
 
 
 class PointDuMois(Sortie):
@@ -74,6 +89,13 @@ class PointDuMois(Sortie):
         description="Pas validé, et le joint n'a pas été lu depuis la fin du mois : « Actualiser »."
     )
     to_sort_count: int = Field(description="Les opérations du foyer encore à ranger, jusqu'à la fin du mois.")
+    missing_transfers: list[VirementQuiManque] = Field(
+        description=(
+            "Les virements du mois pas arrivés (sans banque : ni arrivés ni annoncés), le mien d'abord."
+            " Tant qu'il en manque un, le point attend : il ne se décide ni ne se valide (`409"
+            " virement_manquant`)."
+        )
+    )
     posts: list[PosteDuPoint]
     fixed: ChargesFixesDuPoint
     other: Montant = Field(description="Les autres dépenses à deux, nettes.")

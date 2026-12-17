@@ -276,6 +276,7 @@ def stored_step(step: ReadRecipeStep, step_id: UUID) -> StoredStep:
     return StoredStep(
         id=step_id,
         text=step.text,
+        verb=step.verb,
         nature=step.nature,
         minutes=step.minutes if timed else None,
         time_origin=step.time_origin if timed else None,

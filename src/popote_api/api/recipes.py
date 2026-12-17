@@ -43,7 +43,7 @@ from popote_api.domain.recipes.servings import (
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.pagination import CurseurInvalide, Page, curseur_invalide
 from popote_api.schemas.recipes import (
-    IngredientFood,
+    LineFood,
     Preference,
     PreferenceChange,
     Provenance,
@@ -128,7 +128,8 @@ select r.id, r.title, r.image_url is not null as pictured, r.owner_household_id 
 """
 INGREDIENTS: Final[LiteralString] = """
 select i.ordinal, i.raw_text, i.qty, i.unit, i.state, i.grams_reference, i.confidence, i.food_id,
-       f.name as food_name, f.ciqual_subgroup, f.nutrients
+       f.name as food_name, private.cuisiner_nom_d_un_aliment(f.name) as food_everyday_name,
+       f.ciqual_subgroup, f.nutrients
   from public.recipe_ingredient i
   left join public.food f on f.id = i.food_id
  where i.recipe_id = %s
@@ -313,7 +314,7 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
         # Un aliment supposé ne se nomme pas : la ligne écrite le dit mieux qu'un aliment peut-être faux.
         food=None
         if row["food_id"] is None or state is LineState.TO_CONFIRM
-        else IngredientFood(id=row["food_id"], name=row["food_name"]),
+        else LineFood(id=row["food_id"], name=row["food_name"], everyday_name=row["food_everyday_name"]),
     )
 
 

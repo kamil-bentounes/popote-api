@@ -176,6 +176,36 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
   })
 })
 
+// Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des
+// aliments bien trouvés restés à confirmer parce que CIQUAL range les mots écrits dans la queue du nom.
+describe('un premier sans rival', () => {
+  const lu = (ligne: string) => {
+    const lue = analyser(ligne)
+    return rattacher(lue.aliment, index, { etats: lue.etats })
+  }
+
+  it('est sûr quand il porte tous les mots écrits, sauf ceux qui le décrivent', () => {
+    expect(lu('600 g de filet mignon de porc')).toMatchObject({ nom: 'Porc, filet mignon, cru', score: 0.8 })
+    expect(lu('1 pièce(s) Feuille de laurier')).toMatchObject({ nom: 'Laurier, feuille', score: 0.8 })
+    expect(lu('2 Blancs de poireaux')).toMatchObject({ nom: 'Poireau, cru', score: 0.8 })
+    expect(lu("1 pièce(s) Tête d'ail")).toMatchObject({ nom: 'Ail, cru', score: 0.8 })
+    expect(lu('1/2 bouquet persil plat')).toMatchObject({ nom: 'Persil, frais', score: 0.8 })
+    expect(lu("2 cuillères à soupe de miel d'acacia")).toMatchObject({ nom: 'Miel', score: 0.8 })
+  })
+
+  it('reste à confirmer quand un autre le vaut, qu’il est préparé ou que sa tête dit autre chose', () => {
+    expect(lu('300 g Filet(s) de sole')?.score).toBeLessThan(0.8)
+    expect(lu('10 g Harissa')?.score).toBeLessThan(0.8)
+    expect(lu('2 pommes de terre non cuites')?.score).toBeLessThan(0.8)
+    expect(lu('10 cl Crème allégée')?.score).toBeLessThan(0.8)
+    expect(lu('1 sachet(s) Noix concassées')?.score).toBeLessThan(0.8)
+  })
+
+  it('ne rend pas sûr un synonyme qui laisse un doute', () => {
+    expect(rattacher('lentilles', index)?.score).toBeLessThan(0.8)
+  })
+})
+
 describe('la table des synonymes', () => {
   it('n’a aucune clé en double', () => {
     /*

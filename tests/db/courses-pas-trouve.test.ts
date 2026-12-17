@@ -523,7 +523,52 @@ describe('« On fait sans » (§ 9.4)', () => {
 
   it('une ligne qui n’est plus sur la liste : c’est déjà fait', rolledBack(async () => {
     expect(await notFound('label:piles', 'without', 3)).toEqual({ status: 'already_done' })
+    expect(await notFound('label:piles', 'without_anyway', 3)).toEqual({ status: 'already_done' })
   }))
+})
+
+describe('« Non, je le fais sans » : un ingrédient qui compte, la recette gardée', () => {
+  it('la ligne quitte la liste, la recette le note, la session est prête', rolledBack(async () => {
+    const [pasta, fresh] = [await addFood(owner, 'Pâtes du banc'), await ciqual('20059')]
+    const { session } = await cooking([
+      { food: pasta, qty: 1000, unit: 'g', grams: 1000 }, { food: fresh, qty: 800, unit: 'g', grams: 800 }])
+    await stock(pasta, 1, 'kg')
+
+    expect(await notFound(keyOf(fresh), 'without_anyway')).toEqual({ status: 'ok', ready: [session] })
+
+    expect(await lineOf(keyOf(fresh))).toBeUndefined()
+    expect(await overrides(session)).toEqual([{ food_id: fresh, mode: 'without' }])
+    expect(await sessionState(session)).toBe('ready')
+  }))
+
+  it('seules les sessions que la ligne retient le notent ; celle qui l’a déjà le garde', rolledBack(async () => {
+    const fresh = await ciqual('20059')
+    const open = await cooking([{ food: fresh, qty: 800, unit: 'g', grams: 800 }], 'Épinards à la crème')
+    const covered = await cooking([{ food: fresh, qty: 800, unit: 'g', grams: 800 }], 'Soupe')
+    await owner.query(`insert into public.cook_need_override (session_id, food_id, mode) values ($1, $2, 'have')`,
+      [covered.session, fresh])
+
+    expect(await notFound(keyOf(fresh), 'without_anyway')).toMatchObject({ status: 'ok' })
+
+    expect(await overrides(open.session)).toEqual([{ food_id: fresh, mode: 'without' }])
+    expect(await overrides(covered.session)).toEqual([{ food_id: fresh, mode: 'have' }])
+  }))
+
+  it('un reste gardé pour plus tard (« Je repasserai ») quitte la liste avec sa recette, qui le note',
+    rolledBack(async () => {
+      const fresh = await ciqual('20059')
+      const { session } = await cooking([{ food: fresh, qty: 800, unit: 'g', grams: 800 }])
+      await as(sam.userId, `public.cuisiner_finit_les_courses($1, 'keep_them')`, [session])
+      const kept = await lineOf(keyOf(fresh))
+      expect(kept.state).toBe('to_resume')
+
+      expect(await notFound(keyOf(fresh), 'without', kept.version)).toMatchObject({ status: 'remove_recipe' })
+      // La session n'attendait plus que ce reste : elle est prête.
+      expect(await notFound(keyOf(fresh), 'without_anyway', kept.version)).toEqual({ status: 'ok', ready: [session] })
+
+      expect(await lineOf(keyOf(fresh))).toBeUndefined()
+      expect(await overrides(session)).toEqual([{ food_id: fresh, mode: 'without' }])
+    }))
 })
 
 describe('ce qui est refusé', () => {
@@ -534,7 +579,7 @@ describe('ce qui est refusé', () => {
       await stock(onion, 2, 'u')
       await as(sam.userId, 'public.cuisiner_coche($1, $2, 0)', [keyOf(leek), JSON.stringify([{ amount: 2, unit: 'piece' }])])
 
-      for (const choice of ['replace', 'later', 'without']) {
+      for (const choice of ['replace', 'later', 'without', 'without_anyway']) {
         expect(await notFound(keyOf(fresh), choice, 4), choice).toEqual({ status: 'ligne_changee' })
         expect(await notFound(keyOf(onion), choice), choice).toEqual({ status: 'ligne_changee' })
         expect(await notFound(keyOf(leek), choice, 1), choice).toEqual({ status: 'ligne_changee' })

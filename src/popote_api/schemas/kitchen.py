@@ -13,7 +13,7 @@ from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 from popote_api.schemas.rangement import PantryAnswer, PantryCard
-from popote_api.schemas.recipes import IngredientFood
+from popote_api.schemas.recipes import LineFood
 from popote_api.schemas.shopping_list import Quantity
 
 
@@ -24,7 +24,7 @@ class CardIngredient(Sortie):
         description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
     )
     unit: str | None
-    food: IngredientFood | None = Field(description="L'aliment reconnu sûrement ; nul sinon.")
+    food: LineFood | None = Field(description="L'aliment reconnu sûrement ; nul sinon.")
 
 
 class Card(Sortie):
@@ -83,6 +83,9 @@ class OtherCook(Sortie):
     person_id: UUID | None = Field(description="Le membre ; nul pour un cuisinier sans compte.")
     display_name: str | None = Field(
         description="Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon."
+    )
+    name: str | None = Field(
+        description="Le prénom d'un cuisinier sans compte, pour tout le foyer ; nul pour un membre."
     )
     current: OtherCookCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
 

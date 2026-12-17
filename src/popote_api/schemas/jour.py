@@ -161,6 +161,11 @@ class RestoredPortion(Sortie):
     portion_id: UUID
     dish_id: UUID
     version: int = Field(ge=1)
+    taken_out: bool = Field(
+        description="Elle est sortie (décongelée, au frigo) : une part du congélateur ne revient jamais "
+        "au congélateur."
+    )
+    due_on: date = Field(description="Le dernier jour où elle se mange.")
 
 
 class LineRemoved(Sortie):
@@ -169,7 +174,8 @@ class LineRemoved(Sortie):
         "est annulée ; `line` : la ligne seule est partie."
     )
     restored_portion: RestoredPortion | None = Field(
-        description="La part mangée qui revient au frigo, à son état d'avant ; nulle sinon."
+        description="La part mangée qui revient au frigo, à son état d'avant (sortie si elle venait du "
+        "congélateur) ; nulle sinon."
     )
     ask_discarded: bool = Field(
         description=(
