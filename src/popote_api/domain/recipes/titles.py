@@ -15,8 +15,12 @@ from typing import Final
 _SEPARATOR: Final = r"\s*(?:[:|\u2013\u2014,]|\s-)\s*"
 _BODY: Final = r"(?:(?!\s-\s)[^:|\u2013\u2014,])*"
 _BRAND: Final = (
-    r"(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)"
+    r"(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow"
+    r"|digicook)"
 )
+# La marque du distributeur que jow.fr sème dans le plat (« Bouillon de légumes U façon ramen, oeufs U
+# Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage.
+_RETAILER_BRAND: Final = re.compile(r"(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|\Z)")
 
 # La fiche dit déjà les parts : « | 4 portions » en fin n'est pas le plat.
 _SERVINGS_ENDING: Final = re.compile(
@@ -52,10 +56,10 @@ _MAX_PASSES: Final = 10
 def clean_title(written: str) -> str:
     """Dans l'ordre, rejoué jusqu'à ce que le titre ne bouge plus : un nombre de portions en fin
     (« | 4 portions ») ; « Recette inspirée de… » en fin ; une fin qui contient « recette »
-    (« : la meilleure recette ») ; une parenthèse finale qui en contient ; une marque seule en fin
-    (« - Cookeo ») ; un slogan en fin (« : la gourmandise caramélisée… ») ; « Recette de… » en tête ; un
-    pseudonyme après une parenthèse ; l'accent que le clavier a perdu (« a l' » → « à l' »). Puis la
-    majuscule."""
+    (« : la meilleure recette ») ; une parenthèse finale qui en contient ; la marque du distributeur dans le
+    plat (« légumes U ») ; une marque seule en fin (« - Cookeo ») ; un slogan en fin (« : la gourmandise
+    caramélisée… ») ; « Recette de… » en tête ; un pseudonyme après une parenthèse ; l'accent que le clavier
+    a perdu (« a l' » → « à l' »). Puis la majuscule."""
     spaced = _SPACES.sub(" ", written).strip()
     title = spaced
     for _ in range(_MAX_PASSES):
@@ -73,6 +77,7 @@ def _one_pass(title: str) -> str:
     title = _INSPIRED_ENDING.sub("", title)
     title = _RECIPE_ENDING.sub("", title)
     title = _RECIPE_PARENTHESIS.sub("", title)
+    title = _RETAILER_BRAND.sub("", title)
     title = _BRAND_ENDING.sub("", title)
     title = _SLOGAN_ENDING.sub("", title)
     title = _RECIPE_OPENING.sub("", title)
