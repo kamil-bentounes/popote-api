@@ -567,6 +567,22 @@ class TestStoringEverything:
         assert held(table, table.rice) == 600
         assert sum(portion["kcal"] for portion in portions_of(table, session)) == 2120
 
+    async def test_a_food_the_session_did_without_counts_neither_in_the_weight_nor_in_the_values(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """« On fait sans » le poulet aux courses : les parts pèsent le riz cuit seul, 1 000 g, n'ont que ses
+        1 400 kcal, et le poulet du placard n'a pas servi (spec § 9.4 : chaque recette le note)."""
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken(), without=[table.chicken])
+        shelf(table, table.chicken, "200")
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert response.status_code == 200, response.text
+        portions = portions_of(table, session)
+        assert (sum(p["grams"] for p in portions), sum(p["kcal"] for p in portions)) == (1000, 1400)
+        assert held(table, table.chicken) == 200
+
     async def test_each_container_carries_its_share_of_the_estimate_margin(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:
