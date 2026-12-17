@@ -106,11 +106,11 @@ describe('ajouter un article (§ 9.3)', () => {
       to_buy: {}, taken: null, manual: true, version: 1 })
   }))
 
-  it('une quantité dite est gardée, arrondie comme les autres lignes', rolledBack(async () => {
+  it('une quantité dite s’achète telle quelle, sans l’arrondi du manque des recettes', rolledBack(async () => {
     expect(await add('Lait', { amount: 2, unit: 'piece' })).toMatchObject({ status: 'ok', line_key: 'label:lait' })
     expect(await add('Bidule du banc', { amount: 230, unit: 'g' })).toMatchObject({ status: 'ok' })
     expect(await lineOf('label:lait')).toMatchObject({ label: 'Lait', to_buy: { piece: 2 } })
-    expect(await lineOf('label:bidule-du-banc')).toMatchObject({ to_buy: { g: 250 } })
+    expect(await lineOf('label:bidule-du-banc')).toMatchObject({ to_buy: { g: 230 } })
     expect(await storedLines()).toEqual([
       { line_key: 'label:bidule-du-banc', label: 'Bidule du banc', detached: true, amount: 230, unit: 'g',
         version: 1 },
