@@ -18,7 +18,8 @@ Chaque étape est relue de même (`StepReader`, comme un brouillon) : l'ancienne
 sur un mot de son texte (« Versez… dans un plat à gratin » : gratiner, au four, 8 minutes sans toi) ou, faute
 de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce classement. Une étape dont la
 lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée : la durée
-qu'elle lit écrite remplace l'ancienne, une estimation ne remplace pas une durée écrite. Une étape sans verbe
+qu'elle lit écrite remplace l'ancienne, une estimation ne remplace pas une durée écrite. Une étape sans toi
+garde aussi à part les gestes écrits avant son attente (« coupez…, enfournez 40 min »). Une étape sans verbe
 connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu, ou
 qu'un foyer a changée, ou dont la durée a été dite par une personne ou lue par un autre lecteur, reste telle
 quelle.
@@ -102,7 +103,7 @@ select i.id, i.recipe_id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.
 """
 STEPS: Final[LiteralString] = """
 select s.id, s.recipe_id, s.text, s.verb, s.load_type, s.appliance_type, s.duration_min, s.duration_source,
-       s.edited_by_household_id
+       s.hands_min, s.edited_by_household_id
   from public.recipe_step s
  where s.recipe_id = any(%s)
  order by s.recipe_id, s.ordinal
@@ -131,7 +132,7 @@ update public.recipe_ingredient
 UPDATE_STEP: Final[LiteralString] = """
 update public.recipe_step
    set verb = %(verb)s, load_type = %(load_type)s, appliance_type = %(appliance_type)s,
-       duration_min = %(duration_min)s, duration_source = %(duration_source)s
+       duration_min = %(duration_min)s, duration_source = %(duration_source)s, hands_min = %(hands_min)s
  where id = %(id)s
 """
 WRITE_NUTRITION: Final[LiteralString] = """
@@ -167,6 +168,7 @@ class StepReading:
     appliance_type: str | None
     duration_min: Decimal | None
     duration_source: str | None
+    hands_min: Decimal | None
 
 
 STEP_COLUMNS: Final = tuple(field.name for field in fields(StepReading))
@@ -244,6 +246,9 @@ class References:
             appliance_type=read.appliance,
             duration_min=minutes,
             duration_source=source,
+            hands_min=read.hands_minutes
+            if read.hands_minutes is not None and read.hands_minutes <= STEP_MINUTES_MAX
+            else None,
         )
 
     def _grams(

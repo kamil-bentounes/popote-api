@@ -2769,7 +2769,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
   registre de § 4.60 : tout ce que la personne lit du foyer dans l'appli, l'autre membre compris (ses repas, ses
   objectifs et leur date d'effet `effective_on`, jour à Paris, ses questions d'aide, ses revenus, sa place au Budget et
-  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). Rien de ce qui
+  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). La ligne de
+  `foyer.household` porte `members` (migration 1180) : l'identifiant, le prénom et la couleur de chaque membre, que
+  l'appli montre, pour dire à qui sont les repas et les objectifs ; rien d'autre de son profil. Les saisies de l'autre
+  (`meal_entry*`, l'unité d'annulation) restent à lui : ses repas sortent par `meal_slot` et `meal_extra`. Rien de ce qui
   n'est qu'à l'autre : son adresse, ses réglages, ses sessions et ses clés restent dans ses sections « de soi ». Sans
   foyer, aucune section du foyer : ni dans l'index, ni en lecture (`404 section_introuvable`).
 - **Sous la RLS de la personne** : `public.mon_export_table` est `security invoker`. Une section sort exactement les

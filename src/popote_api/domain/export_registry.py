@@ -342,6 +342,8 @@ HOUSEHOLD_TABLES: Final = tuple(
 )
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
+# Du profil de chacun, le prénom et la couleur sortent aussi avec le foyer (`members`) : ils disent à qui sont
+# les repas et les objectifs qu'il porte.
 # Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
 # La photo d'un plat est l'image de la recette du foyer.
 _SEEN_BY_THE_OTHER_MEMBER: Final = frozenset(

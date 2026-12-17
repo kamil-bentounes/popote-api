@@ -148,7 +148,6 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "butternut": "courge doubeurre butternut",
     "courge butternut": "courge doubeurre butternut",
     "potimarron": "courge potimarron",
-    "gruyere": "emmental",
     "pomme de terre": "pomme de terre chair ferme",
     # Mesure du 14/12/2026 sur une base neuve (#1074) : une cible qui répète les qualificatifs de CIQUAL
     # rattache le bon aliment sans en être sûre (« poulet filet sans peau cru » : 0,734), et la ligne restait
@@ -256,8 +255,8 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "sucre glace": "sucre blanc",
     "chevre frais": "fromage de chevre frais lait pasteurise ou cru",
     "sauce mayonnaise": "mayonnaise preemballee",
-    # Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
-    "bouquet garni": "thym frais",
+    # Le référentiel n'a pas de bouquet garni : des herbes fraîches, pas le seul thym.
+    "bouquet garni": "herbes aromatiques fraiches aliment moyen",
     # Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
     "coeur de celeri": "celeri branche",
     # Vérification du 17/12 sur 42 recettes du catalogue : des aliments courants rattachés sans certitude,

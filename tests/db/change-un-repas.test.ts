@@ -166,7 +166,7 @@ describe('les plats pour un repas', () => {
   it('une part congelée se sort la veille ; sur le repas de ce soir, elle reste offerte, encore congelée, après une part du frigo', () =>
     dans(async () => {
       const congelee = await unePart({ location: 'congelateur', due_on: '2027-01-30', for: sam.userId })
-      const auFrais = await unePart({ due_on: '2026-11-18', for: lea })
+      const auFrais = await unePart({ due_on: '2026-11-16', for: lea })
       const chili = await unePart({ label: 'Chili sin carne', location: 'congelateur', due_on: '2027-01-30' })
 
       const ceSoir = await plats('2026-11-15', 'dinner')
@@ -176,6 +176,15 @@ describe('les plats pour un repas', () => {
         [auFrais.id, null, false], [chili.id, null, true]])
       expect(demainMidi.choices.find((p: R) => p.dish.short_name === 'Lasagnes aux légumes'))
         .toMatchObject({ portion_id: congelee.id, place: 'freezer', take_out_on: '2026-11-15', still_frozen: false })
+    }))
+
+  it('le frigo d’abord : la part du frigo de l’autre, qui ne tiendra pas, passe avant sa propre part congelée', () =>
+    dans(async () => {
+      const deSam = await unePart({ label: 'Crumble aux pommes', due_on: '2026-11-21', for: sam.userId })
+      await unePart({ label: 'Crumble aux pommes', location: 'congelateur', due_on: '2027-03-17', for: lea })
+
+      expect((await plats('2026-11-18', 'lunch', lea)).choices).toEqual([expect.objectContaining({
+        portion_id: deSam.id, place: 'fridge', portions: 2, due_on: '2026-11-21', take_out_on: null })])
     }))
 
   it('montre la photo de la recette de la part choisie', () => dans(async () => {
@@ -328,6 +337,37 @@ describe('changer un repas', () => {
       expect((await cases()).map(k => [k.day, k.personne, k.portion_id])).toEqual(expect.arrayContaining([
         ['2026-11-16', sam.userId, sortie.id], ['2026-11-15', sam.userId, auFrais.id],
         ['2026-11-15', lea, congelee.id]]))
+    }))
+
+  it('le frigo d’abord : seule, Léa prend la part du frigo de Sam avant sa part congelée, sans rien à sortir', () =>
+    dans(async () => {
+      const deSam = await unePart({ label: 'Crumble aux pommes', due_on: '2026-11-21', for: sam.userId })
+      const congelee = await unePart({ label: 'Crumble aux pommes', location: 'congelateur', due_on: '2027-03-17',
+        for: lea })
+
+      expect(await change('2026-11-18', 'lunch', [{ person_id: lea, plan: plat(congelee) }]))
+        .toMatchObject({ status: 'ok', consequences: [] })
+      expect((await cases()).map(k => [k.personne, k.portion_id])).toEqual([[lea, deSam.id]])
+    }))
+
+  it('à deux, la part du frigo destinée à l’un reste à l’un, même quand l’autre est servi d’abord', () =>
+    dans(async () => {
+      // Les convives se servent dans l'ordre de leurs identifiants : les deux sens sont joués, un repas chacun.
+      const auFraisPourLea = await unePart({ label: 'Crumble aux pommes', due_on: '2026-11-21', for: lea })
+      const congeleePourSam = await unePart({ label: 'Crumble aux pommes', location: 'congelateur',
+        due_on: '2027-03-17', for: sam.userId })
+      const auFraisPourSam = await unePart({ label: 'Lentilles aux lardons', due_on: '2026-11-21', for: sam.userId })
+      const congeleePourLea = await unePart({ label: 'Lentilles aux lardons', location: 'congelateur',
+        due_on: '2027-03-17', for: lea })
+
+      for (const [jour, part] of [['2026-11-18', auFraisPourLea], ['2026-11-19', auFraisPourSam]] as const) {
+        expect((await change(jour, 'dinner', [{ plan: plat(part) }, { person_id: lea, plan: plat(part) }])).status)
+          .toBe('ok')
+      }
+
+      expect((await cases()).map(k => [k.day, k.personne, k.portion_id])).toEqual(expect.arrayContaining([
+        ['2026-11-18', lea, auFraisPourLea.id], ['2026-11-18', sam.userId, congeleePourSam.id],
+        ['2026-11-19', sam.userId, auFraisPourSam.id], ['2026-11-19', lea, congeleePourLea.id]]))
     }))
 
   it('choisir un autre plat remplace : l’ancienne part redevient libre, sa date inchangée', () => dans(async () => {

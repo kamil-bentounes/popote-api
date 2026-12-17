@@ -6857,12 +6857,12 @@
       "Counts": {
         "properties": {
           "done": {
-            "description": "Les lignes cochées.",
+            "description": "Les lignes cochées de cette liste.",
             "title": "Done",
             "type": "integer"
           },
           "total": {
-            "description": "Les lignes des rayons, cochées comprises.",
+            "description": "Les lignes de cette liste dans les rayons, cochées comprises ; une coche gardée un jour après que sa session est rangée n'en est plus.",
             "title": "Total",
             "type": "integer"
           }
@@ -9011,7 +9011,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -9028,6 +9034,18 @@
             },
             "title": "Checks",
             "type": "array"
+          },
+          "hands_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape sans toi : les gestes écrits avant son attente (`minutes`). Nulle sans gestes.",
+            "title": "Hands Minutes"
           },
           "id": {
             "format": "uuid",
@@ -9087,6 +9105,7 @@
           "text",
           "nature",
           "minutes",
+          "hands_minutes",
           "time_origin",
           "appliance_type",
           "temperature_c",
@@ -27932,7 +27951,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },
@@ -27941,6 +27966,18 @@
               }
             ],
             "title": "Appliance Type"
+          },
+          "hands_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape sans toi : les gestes faits avant son attente (`minutes`), à l'échelle des parts choisies. Nulle sans gestes.",
+            "title": "Hands Minutes"
           },
           "learned_from": {
             "anyOf": [
@@ -28017,6 +28054,7 @@
           "text",
           "nature",
           "minutes",
+          "hands_minutes",
           "time_origin",
           "appliance_type",
           "temperature_c",
@@ -28037,7 +28075,7 @@
                 "type": "null"
               }
             ],
-            "description": "Tes gestes et ce qui est à surveiller, en minutes.",
+            "description": "Tes gestes et ce qui est à surveiller, gestes d'une étape sans toi compris, en minutes.",
             "title": "For You"
           },
           "in_all": {
@@ -31943,7 +31981,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le rayon de la dernière coche d'une autre personne, si elle a moins d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
+            "description": "Le rayon de la dernière coche d'une autre personne sur cette liste, si elle a moins d'un quart d'heure à l'heure du serveur ; nul sinon. L'écran n'a pas d'heure à comparer."
           }
         },
         "required": [
@@ -32660,7 +32698,13 @@
               {
                 "enum": [
                   "four",
-                  "plaques"
+                  "plaques",
+                  "air_fryer",
+                  "micro_ondes",
+                  "robot_cuiseur",
+                  "autocuiseur",
+                  "blender",
+                  "batteur"
                 ],
                 "type": "string"
               },

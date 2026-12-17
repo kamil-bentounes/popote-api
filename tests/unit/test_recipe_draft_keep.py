@@ -99,10 +99,10 @@ def test_the_recipe_keeps_each_line_and_step_as_the_draft_shows_them() -> None:
         "steps": [
             {"id": str(MIX.id), "rank": 1, "text": "Mélanger.", "verb": None, "load_type": "actif",
              "minutes": 5, "time_origin": "written", "scale_rule": None, "appliance_type": None,
-             "temperature_c": None, "needs_check": False},
+             "temperature_c": None, "hands_minutes": None, "needs_check": False},
             {"id": str(BAKE.id), "rank": 2, "text": "Cuire.", "verb": "enfourner", "load_type": "passif",
              "minutes": 30, "time_origin": "estimated", "scale_rule": "fixed", "appliance_type": "four",
-             "temperature_c": 400, "needs_check": True},
+             "temperature_c": 400, "hands_minutes": None, "needs_check": True},
         ],
         "nutrition": {"grams": 320.0, "kcal": 412.0, "protein_g": 21.5, "fiber_g": 4.2, "carb_g": 30.0,
                       "fat_g": 22.4, "kcal_margin": 13.0, "protein_g_margin": 1.4, "coverage": 1},
@@ -119,6 +119,15 @@ def test_a_step_to_watch_is_blocking_and_a_step_without_minutes_keeps_the_recipe
     assert recipe["steps"][1]["load_type"] == "bloquant"
     assert recipe["steps"][1]["minutes"] is None
     assert recipe["plannable"] is False
+
+
+def test_a_step_left_alone_keeps_the_gestures_written_before_it() -> None:
+    cut_and_bake = BAKE.model_copy(update={"hands_minutes": 6})
+    content = GRATIN.model_copy(update={"steps": [MIX, cut_and_bake]})
+
+    recipe = recipe_to_keep(content, _assessment(), known_foods={CREAM}, invented=False, force=False)
+
+    assert [(step["minutes"], step["hands_minutes"]) for step in recipe["steps"]] == [(5, None), (30, 6)]
 
 
 def test_a_recipe_without_steps_is_not_plannable() -> None:

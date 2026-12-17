@@ -59,7 +59,7 @@ select i.id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.state, i.gram
 """
 STEPS: Final[LiteralString] = """
 select id, text, verb, load_type, duration_min, duration_source, time_origin, scale_rule, appliance_type,
-       temperature_c, needs_check
+       temperature_c, needs_check, hands_min
   from public.recipe_step where recipe_id = %s order by ordinal
 """
 OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_une_correction(%s, %s, %s, %s::jsonb) as result"
@@ -135,6 +135,7 @@ def _step(step: Mapping[str, Any]) -> StoredStep:
         appliance_type=named_appliance(step["appliance_type"]),
         temperature_c=step["temperature_c"],
         verified=not step["needs_check"],
+        hands_minutes=None if step["hands_min"] is None else max(1, ceil(step["hands_min"])),
     )
 
 

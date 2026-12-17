@@ -12,7 +12,11 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    L'étape « Préchauffez » elle-même ne cuit rien et personne ne la sort : le plan pose son propre
    préchauffage, et ce qui la suivait n'attend que ce qu'elle attendait. « Allumer le four » porte le four
    et la température de son préchauffage, pour la carte, sans tenir le four : le geste se fait pendant la
-   dernière minute du plat d'avant.
+   dernière minute du plat d'avant. Les gestes qu'une étape sans toi écrit avant son attente (`hands_minutes`,
+   « coupez les courgettes et enfournez 40 min ») sont une étape des mains à part, `<recette>:<rang>:hands`,
+   mise à l'échelle comme un geste : ce qui précédait l'étape mène à eux, et ils lancent l'attente sans écart.
+   Ils ne fusionnent pas (le verbe de l'étape dit son attente) ; d'un « Préchauffez » de la recette, il ne
+   reste qu'eux. La cuisine en lit le texte et les lignes à son rang, comme pour l'étape.
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt. Un préchauffage
    règle le four pour le premier plat qui commence après lui, à 10 °C près (`validate` le juge) : le
    générateur le pose avec le premier plat qui l'attend, au plus tard avant lui, pour qu'un plat d'une

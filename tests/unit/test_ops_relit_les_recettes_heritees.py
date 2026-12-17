@@ -96,6 +96,7 @@ def legacy_step(text: str, **columns: Any) -> dict[str, Any]:
         "appliance_type": "four",
         "duration_min": Decimal(8),
         "duration_source": "defaut",
+        "hands_min": None,
         "edited_by_household_id": None,
     } | columns
 
@@ -181,6 +182,7 @@ class TestStepReading:
             appliance_type=None,
             duration_min=Decimal(1),
             duration_source="defaut",
+            hands_min=None,
         )
 
     def test_a_written_duration_replaces_an_estimated_one(self, references: script.References) -> None:
@@ -197,7 +199,17 @@ class TestStepReading:
         reading = _reread(references, step, None)
 
         assert reading is not None
-        assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree")
+        assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree", None)
+
+    def test_the_gestures_written_before_a_wait_are_kept_apart(self, references: script.References) -> None:
+        """La cuisson ne les efface plus : verser, puis 30 minutes sans toi (verif-monde-recettes, 17/12)."""
+        step = legacy_step("Versez dans le plat et enfournez 30 minutes.", duration_min=Decimal(30))
+
+        reading = _reread(references, step, None)
+
+        assert reading == script.StepReading(
+            "enfourner", "passif", "four", Decimal(30), "declaree", Decimal(1)
+        )
 
     def test_a_written_duration_read_again_replaces_the_one_misread(
         self, references: script.References
@@ -264,6 +276,7 @@ class TestStepReading:
             appliance_type=None,
             duration_min=Decimal(120),
             duration_source="declaree",
+            hands_min=None,
         )
 
     @pytest.mark.parametrize(
@@ -368,6 +381,7 @@ class TestPlan:
                 appliance_type="four",
                 duration_min=Decimal(45),
                 duration_source="declaree",
+                hands_min=None,
             )
         }
 

@@ -361,7 +361,7 @@ def test_le_referentiel_porte_les_allergenes_de_la_base_neuve(referential: Refer
 
 
 def test_le_jeu_inventer_commis_est_celui_que_la_fabrique_rend() -> None:
-    committed = DATASETS / "inventer.v2.jsonl"
+    committed = DATASETS / "inventer.v3.jsonl"
 
     assert committed.read_text(encoding="utf-8") == inventions.dataset(inventions.fabricate())
 

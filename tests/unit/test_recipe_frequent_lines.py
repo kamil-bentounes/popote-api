@@ -96,7 +96,7 @@ def index() -> FoodIndex:
         ("4 Tomate(s)", "Tomate, crue"),
         ("2 feuilles de cannelle", "Cannelle, poudre"),
         ("Ciboulette", "Ciboule ou Ciboulette, fraîche"),
-        ("1 poignée gruyère râpé", "Emmental ou emmenthal"),
+        ("1 poignée gruyère râpé", "Gruyère"),
         ("1 pincée parmesan", "Parmesan"),
         ("1 pincée de poivre noir (fraîchement moulu)", "Poivre noir, poudre"),
         ("75 g sucre roux", "Sucre roux"),

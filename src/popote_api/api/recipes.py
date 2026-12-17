@@ -35,6 +35,7 @@ from popote_api.domain.recipes.list_cursor import ListPosition, Position, Search
 from popote_api.domain.recipes.quantity import LineState, Weight, catalogue_weight, stored_or_derived
 from popote_api.domain.recipes.servings import (
     SheetStep,
+    hands_minutes,
     recipe_times,
     scale_factor,
     scaled_quantity,
@@ -137,7 +138,7 @@ select i.ordinal, i.raw_text, i.qty, i.unit, i.state, i.grams_reference, i.confi
 """
 STEPS: Final[LiteralString] = """
 select s.ordinal, s.text, s.verb, s.load_type, s.duration_min, s.duration_source, s.time_origin, s.scale_rule,
-       s.appliance_type, s.temperature_c, s.needs_check,
+       s.appliance_type, s.temperature_c, s.needs_check, s.hands_min,
        h.minutes as household_minutes, h.origin as household_origin, h.learned_from,
        array(select b.ordinal
                from public.recipe_step_dependency d
@@ -340,6 +341,7 @@ def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
         depends_on=tuple(row["depends_on"]),
         verb=row["verb"],
         appliance=row["appliance_type"],
+        hands_minutes=row["hands_min"],
     )
 
 
@@ -350,6 +352,7 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
         text=row["text"],
         nature=step.nature,
         minutes=step_minutes(step, factor),
+        hands_minutes=hands_minutes(step, factor),
         time_origin=(
             time_origin_from_duration_source(row["duration_source"]) if origin is None else TimeOrigin(origin)
         ),
