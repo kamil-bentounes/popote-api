@@ -38,6 +38,7 @@ from popote_api.api.plans import NOT_FOUND
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain import dressing, rangement
 from popote_api.domain.recipes import nutrition
+from popote_api.domain.recipes.quantity import UNSURE_FOOD
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.formats import Jour, aujourdhui_a_paris
 from popote_api.infra.db import Base, Curseur
@@ -434,13 +435,14 @@ async def pantry_card(
     cursor: Curseur, rows: Iterable[Mapping[str, Any]], lines: Mapping[UUID, Sequence[Mapping[str, Any]]]
 ) -> rangement.PantryCard:
     """Ce que les recettes de `rows` (`recipe_id`, `servings`, `recipe_servings`) prennent au placard, d'après
-    leurs lignes, sous la forme de `recipes.INGREDIENTS`."""
+    leurs lignes, sous la forme de `recipes.INGREDIENTS`. Un aliment pas sûr n'est pas celui du placard : la
+    liste ne l'y prend pas non plus (0700)."""
     needs = []
     for row in rows:
         recipe_lines = lines[row["recipe_id"]]
         factor = recipe_factor(row)
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
-            if line["food_id"] is None:
+            if line["food_id"] is None or weight.state in UNSURE_FOOD:
                 continue
             unit = rangement.comparable_unit(line["unit"])
             quantity = None if line["qty"] is None else line["qty"] * factor.numerator / factor.denominator

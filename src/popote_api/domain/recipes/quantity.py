@@ -46,6 +46,10 @@ class LineState(StrEnum):
     NOT_RECOGNIZED = "not_recognized"
 
 
+# Un aliment pas sûr ne vaut pas l'aliment deviné : `private.aliment_sur` en base.
+UNSURE_FOOD: Final = frozenset({LineState.TO_CONFIRM, LineState.NOT_RECOGNIZED})
+
+
 class Container(StrEnum):
     POT = "pot"
     BOX = "box"
