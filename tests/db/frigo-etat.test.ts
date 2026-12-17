@@ -679,6 +679,17 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       }
     }))
 
+  it('« Sortir » : à date égale, les parts libres du congélateur avant celles qui videraient un repas', () =>
+    annule(async () => {
+      // les libres ont les plus grands identifiants : sans la règle, le départage par identifiant prendrait les prévues
+      const congelee = (id: string) =>
+        unePart({ due_on: '2027-02-01', location: 'congelateur', id: `00000000-0000-4000-8000-00000000000${id}` })
+      await uneCase(await congelee('a'), { day: '2026-11-17' })
+      await uneCase(await congelee('b'), { day: '2026-11-17', personne: lea })
+      const libres = [await congelee('c'), await congelee('d')]
+      expect(ids(await selection(PLAT_1, 'take_out', 2))).toEqual(libres)
+    }))
+
   it('« En manger » : deux parts prévues sur des repas qui finissent ensemble, celle de mon repas d’abord', () =>
     annule(async () => {
       // la part de Léa est la plus pressée : sans la règle, la date la prendrait d'abord
