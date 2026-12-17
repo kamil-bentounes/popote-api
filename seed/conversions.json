@@ -542,6 +542,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "casser",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "ciseler",
       "appliance_type": null,
       "base_minutes": 3,
@@ -790,6 +797,13 @@
       "verb": "napper",
       "appliance_type": null,
       "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
+      "verb": "parfumer",
+      "appliance_type": null,
+      "base_minutes": 1,
       "load_type": "actif",
       "scaling": "constant"
     },
@@ -1125,6 +1139,7 @@
       "\\b(?:on|nous|je) vous (?:conseill|recommand|sugg[ée]r)",
       "^si vous (?:souhaitez|voulez|pr[ée]f[ée]rez|d[ée]sirez)\\b.*\\bvous pouvez\\b",
       "^c.est pr[êe]t\\b",
+      "^\\W*consulte[rz] nos (?:tips|astuces|conseils)\\b",
       "^se pr[ée]pare\\b",
       "^pr[ée]vo(?:ir|yez)\\s+(?:un|une|des|[0-9]+)\\b",
       "^pour [0-9]+ (?:verrines?|verres?|personnes?|parts?|portions?)\\b[^,;:]*$"
