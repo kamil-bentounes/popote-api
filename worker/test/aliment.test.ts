@@ -194,7 +194,6 @@ describe('un premier sans rival', () => {
   })
 
   it('reste à confirmer quand un autre le vaut, qu’il est préparé ou que sa tête dit autre chose', () => {
-    expect(lu('50 g de beurre mou en dés')?.score).toBeLessThan(0.8)
     expect(lu('300 g Filet(s) de sole')?.score).toBeLessThan(0.8)
     expect(lu('10 g Harissa')?.score).toBeLessThan(0.8)
     expect(lu('2 pommes de terre non cuites')?.score).toBeLessThan(0.8)

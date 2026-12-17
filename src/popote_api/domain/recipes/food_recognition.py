@@ -279,6 +279,21 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
     "gingembre": "gingembre racine crue",
     "tahini": "tahin puree sesame",
+    # Vérification finale du 17/12 : à score égal, le nom le plus court passait devant l'aliment nommé (le
+    # sucre roux, le beurre salé, le céleri-rave, la graine de coriandre, le magret, la pomme sèche) ;
+    # « pamplemousse » rendait le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas de
+    # poisson cru moyen : le cuit moyen tient compte des poissons gras comme des maigres, qu'une espèce
+    # choisie trahirait.
+    "sucre semoule": "sucre blanc",
+    "beurre mou": "beurre 82 mg doux",
+    "beurre pommade": "beurre 82 mg doux",
+    "celeri": "celeri branche",
+    "pamplemousse": "pomelo",
+    "coriandre": "coriandre fraiche",
+    "canard": "canard viande peau",
+    "pomme": "pomme pulpe",
+    "poisson": "poisson cuit",
+    "fond de volaille": "bouillon de volaille deshydrate reconstitue",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -420,10 +435,14 @@ def recognize(
         for entry in index.sharing_a_word(query.word_set)
         if (score := _score(query, entry)) >= float(THRESHOLD)
     ]
+    # À score égal, une cible de synonyme qui écrit le nom entier d'un aliment le désigne : « coriandre
+    # fraiche » perd « fraiche », mot vide, et la graine, plus courte, passait devant.
+    named = _fold(canonical) if query.by_synonym else None
     scored.sort(
         key=lambda found: (
             not found[1],
             -round(found[0], _TIE_DIGITS),
+            _fold(found[2].food.name) != named,
             len(found[2].food.name),
             found[2].food.name,
             found[2].food.id,
