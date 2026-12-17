@@ -134,6 +134,14 @@ describe('l’estimation (§ 13)', () => {
       { food_id: tomato, to_buy: { g: 300 }, piece_grams: 100 }])).toBe(90 + 120)
   }))
 
+  it('un contenant se compte au prix de l’unité achetée, pas au kilo', rolledBack(async () => {
+    const chickpeas = await addFood(owner, 'Pois chiche')
+    await price({ food: chickpeas, unit: 'kg', euros: 3 })
+    expect(await estimate([{ food_id: chickpeas, to_buy: { boîte: 2 } }])).toBeNull()
+    await price({ food: chickpeas, unit: 'u', euros: 0.95, seenAt: hoursAgo(48) })
+    expect(await estimate([{ food_id: chickpeas, to_buy: { boîte: 2 } }])).toBe(190)
+  }))
+
   it('chaque quantité d’un article a son prix : des grammes et des pièces', rolledBack(async () => {
     const zucchini = await addFood(owner, 'Courgette')
     await price({ food: zucchini, unit: 'kg', euros: 3 })

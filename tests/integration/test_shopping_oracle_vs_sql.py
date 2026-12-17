@@ -23,7 +23,7 @@ from test_shopping_oracle import VECTORS, _run
 pytestmark = pytest.mark.integration
 
 FOODS = ("rice", "onion", "milk", "zucchini")
-UNITS = ("g", "cl", "piece")
+UNITS = ("g", "cl", "piece", "pot")
 
 
 @pytest.fixture(scope="module")
@@ -106,7 +106,7 @@ def _draw(rng: random.Random) -> dict[str, Any]:
             [
                 rng.choice(FOODS),
                 None if rng.random() < 0.1 else rng.randint(1, 900),
-                rng.choice((*UNITS, "pot", None)),
+                rng.choice((*UNITS, "boîte", None)),
             ]
             for _ in range(rng.randint(0, 6))
         ],

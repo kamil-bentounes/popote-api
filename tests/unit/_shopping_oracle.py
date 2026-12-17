@@ -2,8 +2,8 @@
 
 Écrit depuis la spec, sans SQL et sans rien importer de `popote_api` : la liste vit dans la base
 (`private.cuisiner_liste`) et cet oracle ne sert qu'à la juger. Les quantités sont des `Fraction` dans les
-unités de la liste (`g`, `cl`, `piece`) ; une pièce se compare à des grammes seulement quand son poids est
-connu.
+unités de la liste (`g`, `cl`, `piece`, ou un contenant sans poids connu comme `boîte`) ; une pièce se compare
+à des grammes seulement quand son poids est connu, un contenant seulement à lui-même.
 """
 
 import math
@@ -12,7 +12,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
 
-STEPS = {"g": 50, "cl": 10, "piece": 1}
+MEASURE_STEPS = {"g": 50, "cl": 10, "piece": 1}
+CONTAINERS = frozenset({"pot", "boîte", "conserve", "sachet", "paquet", "bouteille", "bocal"})
+STEPS = MEASURE_STEPS | dict.fromkeys(CONTAINERS, 1)
 SETTLED_WITHOUT_PANTRY = {"have", "kept"}
 
 
@@ -45,6 +47,8 @@ class Line:
 def _dimension(unit: str, piece_grams: Fraction | None) -> str:
     if unit == "piece":
         return "mass" if piece_grams else "piece"
+    if unit in CONTAINERS:
+        return unit
     return {"g": "mass", "cl": "volume"}[unit]
 
 
@@ -182,7 +186,7 @@ def debit(consumptions: Iterable[tuple[str, Fraction, str]]) -> dict[str, dict[s
     """
     totals: dict[tuple[str, str], Fraction] = defaultdict(Fraction)
     for food, amount, unit in consumptions:
-        if amount <= 0 or unit not in STEPS:
+        if amount <= 0 or unit not in MEASURE_STEPS:
             raise ValueError("consommation hors domaine")
         totals[food, unit] += amount
     removed: dict[str, dict[str, int]] = defaultdict(dict)

@@ -1,5 +1,5 @@
 {
-  "units": "g, cl, piece ; pas d'achat : 50 g, 10 cl, 1 pièce",
+  "units": "g, cl, piece, et un contenant sans poids (pot, boîte…) ; pas d'achat : 50 g, 10 cl, 1 pièce, 1 contenant",
   "lists": [
     {
       "name": "critere_8_un_aliment_couvert_est_deja_chez_toi",
@@ -387,6 +387,21 @@
       "needs": [],
       "pantry": [["rice", 300, "g"]],
       "expected": {"lines": {}, "ready": []}
+    },
+    {
+      "name": "des_boites_sans_poids_se_comptent_en_boites_pas_au_poids_d_une_piece",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "chickpea", 2, "boîte"], ["B", 2, "chickpea", 1, "boîte"]],
+      "pantry": [["chickpea", 2, "boîte"]],
+      "piece_grams": {"chickpea": 10},
+      "expected": {"lines": {"chickpea": {"to_buy": {"boîte": 1}, "at_home": {"boîte": 2}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "des_boites_et_des_grammes_s_ecrivent_cote_a_cote_un_autre_contenant_ne_compte_pas",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "chickpea", 2, "boîte"], ["A", 1, "chickpea", 200, "g"]],
+      "pantry": [["chickpea", 1, "conserve"]],
+      "expected": {"lines": {"chickpea": {"to_buy": {"g": 200, "boîte": 2}, "at_home": {}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
     }
   ],
   "debits": [

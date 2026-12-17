@@ -270,7 +270,7 @@ describe('les autres colonnes de la ligne', () => {
     ['detached_amount = 2', 'une quantité détachée sans unité'],
     [`detached_unit = 'piece'`, 'une unité détachée sans quantité'],
     [`detached_amount = 0, detached_unit = 'piece'`, 'une quantité détachée nulle'],
-    [`detached_amount = 2, detached_unit = 'sachet'`, 'une unité détachée inconnue'],
+    [`detached_amount = 2, detached_unit = 'kg'`, 'une unité détachée hors de la liste'],
     ['recurring = true', '« Toujours » sans sa date'],
     ['recurring_since = now()', 'une date sans « Toujours »'],
     [`aisle = 'boulangerie'`, 'un rayon inconnu'],
@@ -297,12 +297,27 @@ describe('les autres colonnes de la ligne', () => {
 describe('les remplacements et les « Je les ai » de la session', () => {
   it.each([
     [`to_amount = 0`, 'une quantité nulle'],
-    [`to_unit = 'ml'`, 'une unité hors g, cl, pièce'],
+    [`to_unit = 'ml'`, 'une unité hors de la liste'],
     ['to_food_id = from_food_id', 'un aliment remplacé par lui-même'],
   ])('un remplacement avec %s est refusé : %s (23514)', async assignment => {
     await rolledBack(async () => {
       expect(await attempt(`update public.cook_substitution set ${assignment} where session_id = $1`, [samSession]))
         .toBe('23514')
+    })
+  })
+
+  // Les contraintes écrivent les contenants en toutes lettres : elles doivent suivre la liste qui les compte (1171).
+  it('chaque contenant que la liste compte est une unité détachée et une unité de remplacement', async () => {
+    await rolledBack(async () => {
+      const { rows } = await owner.query<{ unit: string }>('select unnest(private.cuisiner_contenants()) as unit')
+      expect(rows.map(row => row.unit)).toContain('boîte')
+      for (const { unit } of rows) {
+        expect(await attempt(
+          `update public.shopping_line set detached = true, detached_amount = 1, detached_unit = $3
+            where household_id = $1 and line_key = $2`, [sam.householdId, `food:${rice}`, unit])).toBeNull()
+        expect(await attempt(`update public.cook_substitution set to_unit = $2 where session_id = $1`,
+          [samSession, unit])).toBeNull()
+      }
     })
   })
 

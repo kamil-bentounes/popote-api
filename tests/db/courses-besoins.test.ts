@@ -111,11 +111,20 @@ describe("la quantité d'un ingrédient, à l'échelle des parts retenues", () =
     expect(await needsOf(session)).toHaveLength(2)
   }))
 
-  it("un contenant sans poids connu compte ce qu'en dit la recette, en pièces", rolledBack(async () => {
+  // « Pois chiche 4 » ne disait pas quatre quoi : le contenant est l'unité de la liste (1171).
+  it("un contenant sans poids connu compte ce qu'en dit la recette, dans son contenant", rolledBack(async () => {
     const cream = await addFood(owner, 'Crème')
-    const recipe = await addRecipe(owner, sam.householdId, [{ food: cream, qty: 2, unit: 'pot' }])
-    const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4 }])
-    expect(await needsOf(session)).toEqual([{ food_id: cream, amount: 2, unit: 'piece' }])
+    const chickpeas = await addFood(owner, 'Pois chiche')
+    const recipe = await addRecipe(owner, sam.householdId, [
+      { food: cream, qty: 2, unit: 'pot' },
+      { food: chickpeas, qty: 2, unit: 'boîtes', state: 'how_much' },
+    ])
+    const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 8 }])
+    expect(await needsOf(session)).toEqual(expect.arrayContaining([
+      { food_id: cream, amount: 4, unit: 'pot' },
+      { food_id: chickpeas, amount: 4, unit: 'boîte' },
+    ]))
+    expect(await needsOf(session)).toHaveLength(2)
   }))
 
   it('une quantité seule, sans unité ni nombre, compte ses grammes', rolledBack(async () => {

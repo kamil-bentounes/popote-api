@@ -304,6 +304,18 @@ describe('« Remplacer » (§ 9.4, critère 10)', () => {
       await replace(keyOf(fresh), frozen)
       expect(await lineOf(keyOf(frozen))).toMatchObject({ label: 'Oignon surgelé', aisle: 'frozen', to_buy: { piece: 3 } })
     }))
+
+  it('des épinards en boîtes : la proposition et la recette disent des boîtes', rolledBack(async () => {
+    const [fresh, frozen] = [await ciqual('20059'), await ciqual('20083')]
+    const { recipe, session } = await cooking([{ food: fresh, qty: 2, unit: 'boîte' }], 'Épinards à la crème')
+
+    expect((await notFound(keyOf(fresh), 'replace')).proposal)
+      .toMatchObject({ food_id: frozen, quantities: [{ amount: 2, unit: 'boîte' }] })
+    expect(await replace(keyOf(fresh), frozen)).toMatchObject({ status: 'ok' })
+    expect(await substitutions(session)).toEqual([
+      { recipe_id: recipe, from_food_id: fresh, to_food_id: frozen, to_amount: 2, to_unit: 'boîte' }])
+    expect(await lineOf(keyOf(frozen))).toMatchObject({ state: 'to_buy', to_buy: { boîte: 2 } })
+  }))
 })
 
 describe('les allergies du foyer (D7, par le double de test)', () => {

@@ -112,6 +112,22 @@ describe('« Avec ce qui reste » (§ 6.2, § 9.1)', () => {
     expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([beef])
   }))
 
+  it('des boîtes que le menu demande en boîtes, en entier, ne sont plus un reste', rolledBack(async () => {
+    await owner.query(`update public.recipe_ingredient set qty = 2, unit = 'boîte', grams_reference = null
+                        where recipe_id = $1`, [hachis])
+    await stock(2, 'boîtes')
+    await leasMenu(hoursAgo(2))
+
+    expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([])
+  }))
+
+  it('des boîtes ne se comptent pas contre les grammes que le menu demande', rolledBack(async () => {
+    await stock(2, 'boîte')
+    await leasMenu(hoursAgo(2))
+
+    expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([beef])
+  }))
+
   it('un aliment deviné sans certitude n’est pas un reste : la liste ne le prend pas au placard (0700)',
     rolledBack(async () => {
       await stock(500, 'g')
