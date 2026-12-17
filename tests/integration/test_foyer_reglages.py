@@ -90,10 +90,12 @@ async def colore(
     membre: UUID,
     couleur: int,
     cle: UUID | None = None,
+    lue: int | None = None,
 ) -> httpx.Response:
+    corps = {"color_slot": couleur} if lue is None else {"color_slot": couleur, "expected_color_slot": lue}
     return await application.put(
         couleur_de(membre),
-        json={"color_slot": couleur},
+        json=corps,
         headers=cookie(fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{cle or uuid4()}"'},
     )
 
@@ -350,11 +352,46 @@ async def test_reprendre_sa_couleur_rend_la_meme_grille(
     assert reponse.json()["colors"] == grille({foyer.sam: 1, foyer.lea: 2})
 
 
+async def test_une_couleur_changee_depuis_la_lecture_est_409_avec_la_grille_et_rien_n_est_ecrit(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    """Sam et Léa ont lu Léa en 2 ; Léa se met en 4, puis Sam la met en 5 : Sam relit au lieu d'écraser."""
+    assert (await colore(application, fabrique, foyer.lea, foyer.lea, 4, lue=2)).status_code == 200
+
+    reponse = await colore(application, fabrique, foyer.sam, foyer.lea, 5, lue=2)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "couleur_changee")
+    assert reponse.json()["colors"] == grille({foyer.sam: 1, foyer.lea: 4})
+    assert couleurs_en_base(fabrique, foyer) == {foyer.sam: 1, foyer.lea: 4}
+
+
+async def test_la_couleur_deja_posee_passe_meme_lue_avant(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    """Un rejeu sans sa clé, ou les deux qui choisissent la même : le résultat est celui demandé."""
+    assert (await colore(application, fabrique, foyer.lea, foyer.lea, 4, lue=2)).status_code == 200
+
+    reponse = await colore(application, fabrique, foyer.sam, foyer.lea, 4, lue=2)
+
+    assert reponse.status_code == 200
+    assert reponse.json()["colors"] == grille({foyer.sam: 1, foyer.lea: 4})
+
+
 @pytest.mark.parametrize("couleur", [0, 7])
 async def test_une_couleur_hors_des_six_est_422(
     application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, couleur: int
 ) -> None:
     reponse = await colore(application, fabrique, foyer.sam, foyer.sam, couleur)
+
+    assert reponse.status_code == 422
+    assert couleurs_en_base(fabrique, foyer) == {foyer.sam: 1, foyer.lea: 2}
+
+
+@pytest.mark.parametrize("lue", [0, 7])
+async def test_une_couleur_lue_hors_des_six_est_422(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, lue: int
+) -> None:
+    reponse = await colore(application, fabrique, foyer.sam, foyer.sam, 4, lue=lue)
 
     assert reponse.status_code == 422
     assert couleurs_en_base(fabrique, foyer) == {foyer.sam: 1, foyer.lea: 2}

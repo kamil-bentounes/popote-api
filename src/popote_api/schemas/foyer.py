@@ -61,6 +61,12 @@ class StaleHouseholdName(ProblemDetails, Sortie):
 
 class ColorChange(Entree):
     color_slot: int = Field(ge=1, le=6, description="La couleur, de 1 à 6.")
+    expected_color_slot: int | None = Field(
+        default=None,
+        ge=1,
+        le=6,
+        description="La couleur du membre que l'écran a lue : si elle a changé depuis, rien n'est écrit.",
+    )
 
 
 class MemberColor(Sortie):
@@ -74,7 +80,10 @@ class ColorsSet(Sortie):
 
 
 class ColorTaken(ProblemDetails, Sortie):
-    """Le `409 couleur_prise` : l'autre membre a cette couleur ; la grille du foyer est dans `colors`."""
+    """Le `409` d'une couleur, avec la grille du foyer dans `colors`.
+
+    `couleur_prise` : l'autre membre l'a ; `couleur_changee` : la couleur lue a changé depuis.
+    """
 
     colors: list[MemberColor]
 

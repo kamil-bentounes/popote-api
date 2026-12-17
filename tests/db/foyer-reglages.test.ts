@@ -405,7 +405,7 @@ describe('la couleur dans « Aujourd’hui » (P1)', () => {
 })
 
 describe('les sorties', () => {
-  it.each(['public.renomme_le_foyer(text, integer)', 'public.regle_la_couleur(uuid, integer)'])(
+  it.each(['public.renomme_le_foyer(text, integer)', 'public.regle_la_couleur(uuid, integer, integer)'])(
     '%s préfixe ses sorties par `o_`', async signature => {
       const { rows } = await proprietaire.query(
         `select array_agg(a.n) as sorties
