@@ -38,7 +38,10 @@ REPOND = "select public.budget_repond_a_une_proposition(%s, %s)"
 RETIRE = "select public.budget_retire_une_proposition(%s)"
 LE_2_DECEMBRE = "2026-12-02 10:00:00+01"
 LE_29_DECEMBRE = "2026-12-29 00:00:00+01"
+LE_1ER_FEVRIER = "2027-02-01 00:00:00+01"
 ARRONDI_DE_NOVEMBRE = 60
+# Les parts de chaque mois, à l'euro supérieur, moins ses lignes (le même plan d'un mois à l'autre).
+ARRONDI_DES_PARTS = 60
 
 
 def decide(duo: Foyers, choix: str, version: int = 1, personne: UUID | None = None) -> dict[str, Any]:
@@ -76,6 +79,19 @@ def tires(duo: Foyers) -> list[tuple[Any, ...]]:
 def ajustements(duo: Foyers, mois: str) -> list[int]:
     """L'ajustement du virement de chaque place (Sam puis Léa)."""
     return [ligne[3] for ligne in transferts(duo, mois)]
+
+
+def arrondi_de_janvier_clos(duo: Foyers) -> int:
+    """Janvier clos le 1er février : l'écart d'arrondi qu'il met au coussin."""
+    with admin_a(duo, LE_1ER_FEVRIER) as curseur:
+        curseur.execute("select private.budget_clot_le_mois(%s, %s, %s)", (duo.a, JANVIER, LE_1ER_FEVRIER))
+    ligne = duo.admin.execute(
+        "select delta_cents from public.budget_cushion"
+        " where household_id = %s and month = %s and kind = 'rounding'",
+        (duo.a, JANVIER),
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
 
 
 # ── « Verser plus » ───────────────────────────────────────────────────────────────────────────────────
@@ -221,6 +237,37 @@ def test_une_hausse_acceptee_ne_change_plus_une_fois_janvier_prepare(duo: Foyers
     prepare(duo, JANVIER, LE_29_DECEMBRE)
     assert decide(duo, "cover_from_cushion", 2) == {"status": "decision_engagee"}
     assert ajustements(duo, JANVIER) == [3200, 1700]
+
+
+def test_ce_que_la_hausse_verse_de_plus_que_le_manque_au_centime_entre_au_coussin_quand_son_mois_se_clot(
+    duo: Foyers,
+) -> None:
+    courses = novembre_a_48_euros_de_plus(duo)
+    operation(duo, -51, "2026-11-28", genre="post", charge_id=courses)
+    repond(duo, decide(duo, "pay_more")["proposal_id"], "accept")
+    assert valide(duo, 2) == {"status": "ok", "replayed": False}
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    assert ajustements(duo, JANVIER) == [3200, 1800]
+    # 50 € versés pour 48,51 € de manque : 1,49 € vont au coussin, avec l'arrondi des parts du mois.
+    assert arrondi_de_janvier_clos(duo) == ARRONDI_DES_PARTS + 149
+
+
+def test_une_hausse_pas_encore_validee_met_au_coussin_ce_qu_elle_verse_de_plus_que_le_manque_affiche(
+    duo: Foyers,
+) -> None:
+    novembre_a_48_euros_de_plus(duo)
+    repond(duo, decide(duo, "pay_more")["proposal_id"], "accept")
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    assert arrondi_de_janvier_clos(duo) == ARRONDI_DES_PARTS + 3200 + 1700 - 4800
+
+
+def test_une_hausse_refusee_apres_la_validation_ne_met_rien_de_plus_au_coussin(duo: Foyers) -> None:
+    novembre_a_48_euros_de_plus(duo)
+    identifiant = decide(duo, "pay_more")["proposal_id"]
+    valide(duo, 2)
+    repond(duo, identifiant, "refuse")
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    assert arrondi_de_janvier_clos(duo) == ARRONDI_DES_PARTS
 
 
 # ── Les gardes ────────────────────────────────────────────────────────────────────────────────────────

@@ -66,7 +66,11 @@ def _assess(
         lines=lines,
         steps=steps or [],
         nutrients=NUTRIENTS,
-        measures={("c. à soupe", None): Decimal(15), ("c. à café", None): Decimal(5)},
+        measures={
+            ("c. à soupe", None): Decimal(15),
+            ("c. à café", None): Decimal(5),
+            ("verre", None): Decimal(200),
+        },
         household=household or HouseholdWeights(),
     )
 
@@ -104,20 +108,27 @@ def test_a_line_said_not_counted_is_a_seasoning_whatever_it_is() -> None:
 
 
 def test_a_line_the_corrected_recipe_weighed_counts_the_grams_it_gave() -> None:
-    # Aucune mesure ne pèse une cuillère de bicarbonate : la recette, elle, l'avait pesée.
-    soda = _line(BAKING_SODA, quantity="2", unit="c. à café", grams_reference=Decimal(10))
-    unsure = _line(
-        BAKING_SODA, quantity="2", unit="c. à café", confidence=Decimal("0.5"), grams_reference=Decimal(10)
-    )
+    # Sans densité, rien ne pèse un verre de crème : la recette, elle, l'avait pesé.
+    glass = _line(CREAM, quantity="1", unit="verre", grams_reference=Decimal(220))
+    unsure = _line(CREAM, quantity="1", unit="verre", confidence=Decimal("0.5"), grams_reference=Decimal(220))
+
+    assessment = _assess([glass])
+
+    assert assessment.weights == (Weight(LineState.RECOGNIZED, Decimal(220), Decimal(198), Decimal(242)),)
+    assert assessment.questions == ()
+    assert isinstance(assessment.values, ServingValues)
+    assert _assess([unsure]).questions == (Question(QuestionKind.CONFIRM_FOOD, unsure.id),)
+    unweighed = _line(CREAM, quantity="1", unit="verre")
+    assert _assess([unweighed]).weights[0].state is LineState.HOW_MUCH
+
+
+def test_a_spoon_of_a_food_without_density_is_weighed_without_a_question() -> None:
+    soda = _line(BAKING_SODA, quantity="2", unit="c. à café")
 
     assessment = _assess([soda])
 
     assert assessment.weights == (Weight(LineState.RECOGNIZED, Decimal(10), Decimal(9), Decimal(11)),)
     assert assessment.questions == ()
-    assert isinstance(assessment.values, ServingValues)
-    assert _assess([unsure]).questions == (Question(QuestionKind.CONFIRM_FOOD, unsure.id),)
-    unweighed = _line(BAKING_SODA, quantity="2", unit="c. à café")
-    assert _assess([unweighed]).weights[0].state is LineState.HOW_MUCH
 
 
 def test_the_draft_weighs_a_line_as_the_kept_recipe_will_read_it() -> None:

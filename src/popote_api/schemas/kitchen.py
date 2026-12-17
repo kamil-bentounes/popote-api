@@ -13,7 +13,7 @@ from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 from popote_api.schemas.rangement import PantryAnswer, PantryCard
-from popote_api.schemas.recipes import IngredientFood
+from popote_api.schemas.recipes import LineFood
 from popote_api.schemas.shopping_list import Quantity
 
 
@@ -24,7 +24,7 @@ class CardIngredient(Sortie):
         description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
     )
     unit: str | None
-    food: IngredientFood | None = Field(description="L'aliment reconnu sûrement ; nul sinon.")
+    food: LineFood | None = Field(description="L'aliment reconnu sûrement ; nul sinon.")
 
 
 class Card(Sortie):

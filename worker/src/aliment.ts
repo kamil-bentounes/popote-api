@@ -188,6 +188,7 @@ const SPEC = /^(\d+|mg|g|kg|ml|cl|l|uht|t\d+|[a-z]\d+)$/
  * est une décision.
  */
 const DOUTE = 0.799
+const SUR = 0.8
 const MOT_D_ETAT =
   /^(?:(?:pre)?cuite?|bouillie?|crue?|sec|seche|sechee?|deshydrate\w*|lyophilise\w*|concentre\w*|conserve|boite|appertise\w*|egoutte\w*|vegeta\w*)$/
 /** Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge. */
@@ -203,9 +204,44 @@ function autreCouleur(recherche: readonly string[], cible: AlimentIndexe): boole
   return ecrites.size > 0 && portees.size > 0 && [...ecrites].every(c => !portees.has(c))
 }
 
-function nommeTout(recherche: readonly string[], cible: AlimentIndexe): boolean {
-  return !autreCouleur(recherche, cible) && recherche.every(m =>
-    cible._mots!.has(m) || QUALIFICATIFS.has(m) || ETAT_DE_BASE.has(m) || SPEC.test(m) || MOT_D_ETAT.test(m))
+function nommeTout(recherche: readonly string[], cible: AlimentIndexe, ignores = new Set<string>()): boolean {
+  return !autreCouleur(recherche, cible) && recherche.every(m => cible._mots!.has(m) || ignores.has(m)
+    || QUALIFICATIFS.has(m) || ETAT_DE_BASE.has(m) || SPEC.test(m) || MOT_D_ETAT.test(m))
+}
+
+/**
+ * Ce qui dit comment la recette choisit ou compte l'aliment, jamais lequel
+ * (mesure du 17/12 sur 37 recettes du catalogue : « tête d'ail », « belle
+ * aubergine », « persil plat », « miel d'acacia », « cacao amer ») : un premier
+ * sans rival qui ne les porte pas est sûr (`sansRival`). Pliés, sans pluriel.
+ */
+const DESCRIPTIONS = new Set(['gousse', 'tete', 'belle', 'beau', 'plat', 'liquide', 'acacia', 'amer', 'amere'])
+
+/**
+ * Le premier porte tous les mots écrits, sauf ceux qui le décrivent, sa tête ne
+ * dit rien qu'ils ne disent, il n'est ni transformé ni préparé sans que la
+ * recette le demande, il ne contredit pas l'état écrit, et aucun autre aliment
+ * qui les porte ne le vaut : il est sûr, même sous `SUR`. Son score n'est alors
+ * bas que parce que CIQUAL range les mots écrits dans la queue du nom (« filet
+ * mignon de porc » est « Porc, filet mignon, cru » à 0,62), ou qu'il ne dit pas
+ * comment la recette le choisit ou le compte (« gousse d'ail », « persil
+ * plat »). Un synonyme a déjà décidé : sous `SUR`, son doute est voulu (des
+ * lentilles se pèsent sèches ou cuites).
+ */
+function sansRival(
+  recherche: readonly string[], premier: { aliment: AlimentIndexe, score: number },
+  autres: ReadonlyArray<{ aliment: AlimentIndexe, score: number }>,
+  demandePliee: string, etats: readonly Etat[],
+): boolean {
+  const porteTout = (a: AlimentIndexe) => nommeTout(recherche, a, DESCRIPTIONS)
+  const cible = premier.aliment
+  const tete = cible._tete!.size > 0 ? cible._tete! : cible._mots!
+  const demande = (p: RegExp) => !p.test(cible._affirme!) || p.test(demandePliee)
+  return porteTout(cible)
+    && [...tete].every(m => recherche.includes(m) || ETAT_DE_BASE.has(m) || SPEC.test(m))
+    && PENALITES.every(demande) && TRANSFORMATIONS.every(demande)
+    && !contredit(etats, cible)
+    && !autres.some(a => a.aliment !== cible && a.score > premier.score - 1e-9 && porteTout(a.aliment))
 }
 
 /**
@@ -583,9 +619,11 @@ export function rattacher(
   let meilleur: AlimentIndexe | null = null
   let meilleurScore = 0
   let meilleurComplet = false
+  const retenus: Array<{ aliment: AlimentIndexe, score: number }> = []
   for (const a of index) {
     const s = score(recherche, a, options.prefereCru ?? true, demandePliee, etats)
     if (s < SEUIL) continue
+    retenus.push({ aliment: a, score: s })
     const complet = parSynonyme || nommeTout(recherche, a)
     if (meilleurComplet && !complet) continue
     if (s > meilleurScore || (complet && !meilleurComplet)) {
@@ -622,9 +660,12 @@ export function rattacher(
    * le vainqueur, mais `confidence` est une CONFIANCE : elle se lit entre 0 et
    * 1, la base le vérifie, et c'est elle qui décide du verrou de relecture.
    */
+  const confiance = Math.min(meilleurComplet ? 1 : DOUTE, meilleurScore)
+  const sur = !parSynonyme
+    && sansRival(recherche, { aliment: meilleur, score: meilleurScore }, retenus, demandePliee, etats)
   return {
     foodId: meilleur.id,
     nom: meilleur.name,
-    score: Number(Math.min(meilleurComplet ? 1 : DOUTE, meilleurScore).toFixed(3)),
+    score: Number((sur ? Math.max(SUR, confiance) : confiance).toFixed(3)),
   }
 }
