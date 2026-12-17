@@ -118,6 +118,8 @@ NOT_FOUND_OUTCOMES: Final[dict[tuple[str, str], NotFoundOutcome]] = {
     ("without", "ok"): "removed",
     ("without", "already_done"): "already_done",
     ("without", "remove_recipe"): "remove_recipe",
+    ("without_anyway", "ok"): "removed",
+    ("without_anyway", "already_done"): "already_done",
 }
 REFUSALS: Final = {
     "ligne_changee": "Cette ligne a changé depuis que tu as lu la liste : voici la liste à jour.",
@@ -419,9 +421,13 @@ async def report_at_home_out(
         "marque la ligne « à reprendre » : la session ne devient pas prête. `without` (« On fait sans ») : "
         "un ingrédient qui compte (poids inconnu, ou au moins 5 % du poids du plat) rend `remove_recipe` "
         "et ces recettes, sans rien écrire ; un ingrédient mineur quitte la liste et la recette le note ; "
-        "un article ajouté à la main est retiré. "
+        "un article ajouté à la main est retiré. `without_anyway` (« Non, je le fais sans », après "
+        "`remove_recipe`) : la ligne quitte la liste et chaque recette le note, quel que soit son poids, "
+        "pour les sessions qu'elle retient et celles qui l'ont gardée pour plus tard ; sans aucune, "
+        "`409 pas_une_recette`. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
-        "`later` redit, ou `without` sur une ligne qui n'est plus sur la liste : `200` `already_done`, "
+        "`later` redit, ou `without` / `without_anyway` sur une ligne qui n'est plus sur la liste : "
+        "`200` `already_done`, "
         "quelle que soit la version ; une version périmée ou une ligne qui n'est plus à acheter : "
         "`409 ligne_changee` avec la liste à jour."
     ),

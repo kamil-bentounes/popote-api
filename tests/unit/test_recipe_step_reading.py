@@ -1060,3 +1060,34 @@ def test_un_prechauffage_en_passant_laisse_fondre_sur_le_feu_puis_cuire_au_four(
         ("faire fondre", "plaques"),
         ("enfourner", "four"),
     ]
+
+
+# ── Les gestes courants du catalogue relu au banc (verif-banc, tour 3) ───────
+
+
+@pytest.mark.parametrize(
+    ("text", "verb", "minutes"),
+    [
+        ("Cassez les œufs dans un saladier.", "casser", Decimal(1)),
+        ("Parfumer de rhum.", "parfumer", Decimal(1)),
+        # « casser » ne se lit pas dans le participe d'un autre verbe.
+        ("Ajoutez les noix concassées et une pincée de sel.", "ajouter", Decimal(1)),
+    ],
+)
+def test_un_geste_courant_du_catalogue_a_sa_duree_estimee(
+    reader: StepReader, text: str, verb: str, minutes: Decimal
+) -> None:
+    """Une étape sans minutes efface le temps de toute la fiche : le Brownie et la Pâte à crêpes n'en
+    avaient plus."""
+    step = reader.read(text)
+
+    assert (step.verb, step.minutes, step.time_origin, step.nature) == (
+        verb,
+        minutes,
+        TimeOrigin.ESTIMATED,
+        StepNature.HANDS,
+    )
+
+
+def test_le_renvoi_d_un_site_vers_ses_astuces_n_est_pas_une_etape(reader: StepReader) -> None:
+    assert reader.says_no_gesture("*Consultez nos tips pour cette étape")

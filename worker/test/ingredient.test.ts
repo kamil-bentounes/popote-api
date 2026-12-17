@@ -136,4 +136,23 @@ describe('analyse des lignes d\'ingrédients', () => {
   it('retire « battu » du nom', () => {
     expect(a('2 oeufs battus')).toMatchObject({ qte: 2, aliment: 'oeufs', preparation: 'battus' })
   })
+
+  it('lit la cuillère abrégée en « cuil. »', () => {
+    expect(a('2 cuil. à soupe de sauce soja')).toMatchObject({ qte: 2, unite: 'c. à soupe', aliment: 'sauce soja' })
+    expect(a('1 cuil. à café de cumin')).toMatchObject({ qte: 1, unite: 'c. à café', aliment: 'cumin' })
+  })
+
+  it('complète un nombre entier de la fraction sous un écrite après l’unité', () => {
+    expect(a('1 boite 1/2 de petit pois fin étuvé')).toMatchObject({ qte: 1.5, unite: 'boîte', aliment: 'petit pois fin étuvé' })
+    expect(a('2 sachets ½ de levure')).toMatchObject({ qte: 2.5, unite: 'sachet', aliment: 'levure' })
+    expect(a('1,5 boîte 1/2 de petits pois')).toMatchObject({ qte: 1.5, aliment: '1/2 de petits pois' })
+    expect(a('1 boîte 3/2 de petits pois')).toMatchObject({ qte: 1, aliment: '3/2 de petits pois' })
+  })
+
+  it('ne lit pas la puce d’une liste', () => {
+    expect(a('- 2 oeufs')).toMatchObject({ brut: '- 2 oeufs', qte: 2, unite: null, aliment: 'oeufs' })
+    expect(a('-3 flûtes de rosé')).toMatchObject({ qte: 3, aliment: 'flûtes de rosé' })
+    expect(a('• 200 g de farine')).toMatchObject({ qte: 200, unite: 'g', aliment: 'farine' })
+    expect(a('-2 verres à shot de sirop de figue')).toMatchObject({ qte: 2, unite: 'verre' })
+  })
 })
