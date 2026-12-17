@@ -365,6 +365,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_virement_a_dire(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
+    # 0916 : la dépense d'un poste sur son cycle, pour le gardé d'un poste qui ne tombe pas chaque mois.
+    "private.budget_depense_du_poste(uuid, uuid, date, date)": set(),
     "private.budget_oublie_les_comptes_laisses()": set(),
     "private.budget_cree_la_lecture(uuid, uuid, uuid, uuid, text, boolean, timestamptz)": set(),
     "private.budget_apres_une_lecture(uuid, uuid, uuid[])": set(),
@@ -387,6 +389,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
+    # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.
+    "private.budget_tenu_pour_recu(jsonb, boolean)": set(),
     # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
     "private.budget_creneau(timestamptz)": set(),
     "private.budget_lectures_dues(timestamptz)": set(),
