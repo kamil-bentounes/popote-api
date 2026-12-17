@@ -1055,6 +1055,8 @@ def test_ce_qui_vient_avant_de_servir_n_est_pas_le_geste(reader: StepReader, tex
         ("Entourez des pommes de terre et des morilles.", "disposer"),
         ("Répartissez les crevettes croustillantes dans les assiettes.", "répartir"),
         ("Retournez la bûche sur une assiette de service.", "retourner"),
+        ("Préparer une béchamel avec le beurre et la farine. Ajouter le fromage.", "faire une béchamel"),
+        ("Faites une béchamel bien épaisse.", "faire une béchamel"),
     ],
 )
 def test_un_geste_courant_du_catalogue_relu_a_sa_duree(reader: StepReader, text: str, verb: str) -> None:
@@ -1064,6 +1066,13 @@ def test_un_geste_courant_du_catalogue_relu_a_sa_duree(reader: StepReader, text:
 
     assert (step.is_action, step.verb, step.time_origin) == (True, verb, TimeOrigin.ESTIMATED)
     assert step.minutes is not None
+
+
+def test_une_bechamel_se_surveille_sur_le_feu(reader: StepReader) -> None:
+    """Lue sur son second verbe (« Ajouter le fromage »), la béchamel de la tourte durait une minute."""
+    step = reader.read("Préparer une béchamel avec le beurre, la farine, le lait. Ajouter le fromage râpé.")
+
+    assert (step.minutes, step.nature, step.appliance) == (Decimal(10), StepNature.WATCH, "plaques")
 
 
 @pytest.mark.parametrize(

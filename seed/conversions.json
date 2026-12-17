@@ -722,6 +722,13 @@
       "scaling": "lineaire_plafonne"
     },
     {
+      "verb": "faire une béchamel",
+      "appliance_type": "casserole",
+      "base_minutes": 10,
+      "load_type": "bloquant",
+      "scaling": "constant"
+    },
+    {
       "verb": "farcir",
       "appliance_type": null,
       "base_minutes": 6,
@@ -1251,7 +1258,7 @@
     ]
   },
   "verbe_alias": {
-    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026, 13 à leur relecture suivante — chacun est un synonyme strict, jamais une approximation de commodité.",
+    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026, 13 à leur relecture suivante, 1 à la troisième — chacun est un synonyme strict, jamais une approximation de commodité.",
     "alias": {
       "sabler": "mélanger",
       "foncer": "étaler",
@@ -1297,6 +1304,7 @@
       "démarrer la cuisson": "cuire",
       "préparer un caramel": "caraméliser",
       "faire un caramel": "caraméliser",
+      "préparer une béchamel": "faire une béchamel",
       "placer": "mettre",
       "prélever le zeste": "zester",
       "remettre": "mettre",
