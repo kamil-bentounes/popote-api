@@ -429,13 +429,30 @@ def test_le_point_se_valide_sans_attendre_l_accord_sur_la_hausse(duo: Foyers) ->
     assert ajustements(duo, JANVIER) == [3200, 1700]
 
 
-def test_dire_non_apres_la_validation_garde_la_decision_sans_rien_changer(duo: Foyers) -> None:
+def test_dire_non_apres_la_validation_sans_coussin_qui_couvre_garde_la_decision_sans_rien_changer(
+    duo: Foyers,
+) -> None:
     novembre_a_48_euros_de_plus(duo)
     identifiant = decide(duo, "pay_more")["proposal_id"]
     valide(duo, 2)
     assert repond(duo, identifiant, "refuse") == {"status": "ok", "state": "refused"}
     decision = lit(duo, NOVEMBRE, LE_2_DECEMBRE)["decision"]
     assert (decision["choice"], decision["proposal_state"]) == ("pay_more", "refused")
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    assert ajustements(duo, JANVIER) == [0, 0]
+
+
+def test_dire_non_apres_la_validation_prend_le_manque_sur_le_coussin_qui_le_couvre(duo: Foyers) -> None:
+    novembre_a_48_euros_de_plus(duo)
+    coussin(duo, 4800)
+    identifiant = decide(duo, "pay_more")["proposal_id"]
+    valide(duo, 2)
+    assert repond(duo, identifiant, "refuse") == {"status": "ok", "state": "refused"}
+    assert proposition(duo, identifiant)[1] == "refused"
+    point = lit(duo, NOVEMBRE, LE_2_DECEMBRE)
+    assert (point["decision"]["choice"], point["decision"]["amount"], point["decision"]["decided_by"]) == (
+        "cover_from_cushion", euros(4800), None)  # fmt: skip
+    assert point["cushion"] == euros(ARRONDI_DE_NOVEMBRE)
     prepare(duo, JANVIER, LE_29_DECEMBRE)
     assert ajustements(duo, JANVIER) == [0, 0]
 
