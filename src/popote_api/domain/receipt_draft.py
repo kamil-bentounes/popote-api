@@ -5,6 +5,7 @@ reconnaissance est sûre, et la ligne de la liste qui l'attend. Le rapprochement
 correction : jamais repris du client.
 """
 
+import re
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -18,6 +19,17 @@ from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 # liste ramène à ses grammes et ses centilitres ; toute autre unité donne un prix à l'unité.
 LEARNED_UNITS: Final = frozenset({"g", "kg", "ml", "l"})
 CENTILITRES_PER_LITRE: Final = 100
+# Ce que le ticket imprime autour du nom (poids, volume, nombre, lot « 6X1L », initiales « V.E. », mentions
+# de vente) : `recognize` le lisait comme des mots en trop, et « AUBERGINE VRAC » n'était plus sûre.
+_PRINTED_NOISE: Final = re.compile(
+    r"(?<!\S)(?:"
+    r"(?:\d+x)?\d+(?:[.,]\d+)?(?:kg|gr?|mg|cl|ml|l|x)?|x\d+"
+    r"|(?:[a-z]\.)+"
+    r"|vrac|plein air|label rouge|ao[cp]|igp"
+    r")(?!\S)"
+)
+# Sans son « demi », « LAIT 1/2 ECREME » devenait sûrement du lait écrémé.
+_HALF: Final = re.compile(r"(?<!\S)1/2(?!\S)")
 
 
 class DraftLine(ReceiptLine):
@@ -59,7 +71,7 @@ def draft_of(receipt: Receipt, index: FoodIndex, list_keys: frozenset[str]) -> D
 
 
 def _matched(line: ReceiptLine, index: FoodIndex, list_keys: frozenset[str]) -> DraftLine:
-    recognition = recognize(line.label, index)
+    recognition = recognize(_food_name(line.label), index)
     food_id = None
     confidence = 0.0
     if recognition is not None and recognition.confidence >= SURE_CONFIDENCE:
@@ -76,6 +88,12 @@ def _matched(line: ReceiptLine, index: FoodIndex, list_keys: frozenset[str]) -> 
         line_key=key if key in list_keys else None,
         needs_check=food_id is None or line.price_cents is None,
     )
+
+
+def _food_name(label: str) -> str:
+    """Le nom de l'aliment dans le libellé imprimé ; le libellé entier s'il n'est fait que de bruit."""
+    named = _PRINTED_NOISE.sub(" ", _HALF.sub("demi", label.casefold()))
+    return " ".join(named.split()) or label
 
 
 def _measure(quantity: float | None, unit: str | None) -> tuple[float | None, str | None]:
