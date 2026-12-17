@@ -323,10 +323,11 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
       const rice = await addFood(owner, 'Riz', null, CEREALS)
       const ratatouille = await addRecipe(owner, sam.householdId, [{ food: zucchini, qty: 2 }])
       const stuffed = await addRecipe(owner, sam.householdId, [{ food: pepper, qty: 3 }])
-      await addSession(owner, sam.householdId, finished, [{ recipe: stuffed, servings: 4 }], hoursAgo(2))
+      // Rangée d'abord : elle passe par « en cuisine », où une seule session du foyer peut être à la fois.
       const stored = await addSession(owner, sam.householdId, 'stored', [{ recipe: ratatouille, servings: 4 }],
         hoursAgo(1))
       await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, minutesAgo(5)])
+      await addSession(owner, sam.householdId, finished, [{ recipe: stuffed, servings: 4 }], hoursAgo(2))
       await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
         at: minutesAgo(10) })
       await check({ food: pepper, name: 'Poivron', taken: [{ amount: 3, unit: 'piece' }], by: lea,
