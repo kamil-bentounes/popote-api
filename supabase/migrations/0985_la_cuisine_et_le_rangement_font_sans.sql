@@ -21,8 +21,9 @@
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
--- Remplace dans le corps de la fonction chaque passage donné, qui doit s'y trouver une seule fois.
-create function pg_temp.reecrit(p_function regprocedure, p_replacements text[][]) returns void
+-- Remplace dans le corps de la fonction chaque passage donné, qui doit s'y trouver une seule fois. `or replace` : la
+-- pile locale joue toutes les migrations dans une seule session, où celle de 0982 existe déjà.
+create or replace function pg_temp.reecrit(p_function regprocedure, p_replacements text[][]) returns void
 language plpgsql as $$
 declare
   v_body text := pg_get_functiondef(p_function);
