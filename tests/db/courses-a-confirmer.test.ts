@@ -141,6 +141,17 @@ describe('une ligne de recette à confirmer, sur la liste', () => {
     })
   }))
 
+  // Vérification du monde Cuisiner (17/12, tour 5) : « 1 boîte (400 g) de tomates concassées » faisait « De tomates
+  // concassées ».
+  it('se lit sans le « de » qui suit le poids du contenant entre parenthèses', rolledBack(async () => {
+    const { keys: [tomatoes, yogurt] } = await recipeOf([
+      { food: null, qty: 400, unit: 'g', text: '1 boîte (400 g) de tomates concassées', state: 'not_recognized' },
+      { food: null, qty: 250, unit: 'g', text: '2 pots (125 g) d’yaourt nature', state: 'not_recognized' },
+    ])
+    expect(await lineOf(tomatoes!)).toMatchObject({ label: 'Tomates concassées', to_buy: { g: 400 } })
+    expect(await lineOf(yogurt!)).toMatchObject({ label: 'Yaourt nature', to_buy: { g: 250 } })
+  }))
+
   it('comptée dans une unité que la liste ne mesure pas, elle garde cette unité dans son nom', rolledBack(async () => {
     const dish = await ciqual('25081')
     const { keys: [sheets] } = await recipeOf([
