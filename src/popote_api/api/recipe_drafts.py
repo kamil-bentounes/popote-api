@@ -362,7 +362,11 @@ def _question(
     if container is None:
         return PieceWeightQuestion(id=question.id, ingredient_id=subject, food=food)
     return ContainerWeightQuestion(
-        id=question.id, ingredient_id=subject, food=food, container=container, choices=list(CONTAINER_CHOICES)
+        id=question.id,
+        ingredient_id=subject,
+        food=food,
+        container=container,
+        choices=list(CONTAINER_CHOICES[container]),
     )
 
 
@@ -663,7 +667,8 @@ def apply_answer(content: DraftContent, question: Question, answer: Answer) -> D
         case QuestionKind.CONTAINER_WEIGHT | QuestionKind.PIECE_WEIGHT, GramsAnswer():
             return content
         case QuestionKind.MEASURE_WEIGHT, GramsAnswer(grams=grams):
-            return _changed_line(content, subject, quantity=grams, unit="g")
+            # « 1 verre » reste écrit : la recette garde la mesure, et le poids dit pour elle.
+            return _changed_line(content, subject, grams_reference=grams)
         case QuestionKind.QUANTITY, QuantityAnswer(quantity=quantity, unit=unit):
             return _changed_line(content, subject, quantity=quantity, unit=unit)
         case QuestionKind.QUANTITY, NotCountedAnswer():

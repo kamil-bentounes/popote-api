@@ -9,7 +9,7 @@ l'original, aliment pour aliment (`tests/fixtures/generees/reconnaissance.json`)
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cache
 from typing import Final
@@ -123,6 +123,13 @@ _UNSURE_CEILING: Final = float(SURE_CONFIDENCE - _CONFIDENCE_STEP)
 _WRITTEN_FORM_WORD: Final = re.compile(
     r"(?:pre)?cuite?|bouillie?|crue?|sec|seche|sechee?|deshydrate\w*|lyophilise\w*|concentre\w*|conserve"
     r"|boite|appertise\w*|egoutte\w*|vegeta\w*"
+)
+_SURE: Final = SURE_CONFIDENCE.quantize(_CONFIDENCE_STEP)
+# Ce qui dit comment la recette choisit ou compte l'aliment, jamais lequel (mesure du 17/12 sur 37 recettes du
+# catalogue : « tête d'ail », « belle aubergine », « persil plat », « miel d'acacia », « cacao amer ») : un
+# premier sans rival qui ne les porte pas est sûr (`_unrivalled`). Pliés, sans pluriel.
+_DESCRIPTIONS: Final = frozenset(
+    {"gousse", "tete", "belle", "beau", "plat", "liquide", "acacia", "amer", "amere"}
 )
 # Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge.
 _COLOURS: Final[Mapping[str, str]] = {
@@ -272,6 +279,21 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
     "gingembre": "gingembre racine crue",
     "tahini": "tahin puree sesame",
+    # Vérification finale du 17/12 : à score égal, le nom le plus court passait devant l'aliment nommé (le
+    # sucre roux, le beurre salé, le céleri-rave, la graine de coriandre, le magret, la pomme sèche) ;
+    # « pamplemousse » rendait le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas de
+    # poisson cru moyen : le cuit moyen tient compte des poissons gras comme des maigres, qu'une espèce
+    # choisie trahirait.
+    "sucre semoule": "sucre blanc",
+    "beurre mou": "beurre 82 mg doux",
+    "beurre pommade": "beurre 82 mg doux",
+    "celeri": "celeri branche",
+    "pamplemousse": "pomelo",
+    "coriandre": "coriandre fraiche",
+    "canard": "canard viande peau",
+    "pomme": "pomme pulpe",
+    "poisson": "poisson cuit",
+    "fond de volaille": "bouillon de volaille deshydrate reconstitue",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -409,27 +431,62 @@ def recognize(
         by_synonym=canonical != name,
     )
     scored = [
-        (score, _names_every_word(query, entry), entry.food)
+        (score, _names_every_word(query, entry), entry)
         for entry in index.sharing_a_word(query.word_set)
         if (score := _score(query, entry)) >= float(THRESHOLD)
     ]
+    # À score égal, une cible de synonyme qui écrit le nom entier d'un aliment le désigne : « coriandre
+    # fraiche » perd « fraiche », mot vide, et la graine, plus courte, passait devant.
+    named = _fold(canonical) if query.by_synonym else None
     scored.sort(
         key=lambda found: (
             not found[1],
             -round(found[0], _TIE_DIGITS),
-            len(found[2].name),
-            found[2].name,
-            found[2].id,
+            _fold(found[2].food.name) != named,
+            len(found[2].food.name),
+            found[2].food.name,
+            found[2].food.id,
         )
     )
     if not scored:
         return None
-    return Recognition(
-        tuple(
-            Candidate(food.id, food.name, _confidence(score if complete else min(score, _UNSURE_CEILING)))
-            for score, complete, food in scored[:MAX_CANDIDATES]
+    candidates = [
+        Candidate(
+            entry.food.id, entry.food.name, _confidence(score if complete else min(score, _UNSURE_CEILING))
+        )
+        for score, complete, entry in scored[:MAX_CANDIDATES]
+    ]
+    if _unrivalled(query, scored):
+        candidates[0] = replace(candidates[0], confidence=max(candidates[0].confidence, _SURE))
+    return Recognition(tuple(candidates))
+
+
+def _unrivalled(query: _Query, scored: Sequence[tuple[float, bool, _Entry]]) -> bool:
+    """Le premier porte tous les mots écrits, sauf ceux qui le décrivent ; sa tête ne dit rien qu'ils ne
+    disent ; il n'est ni transformé ni préparé sans que la recette le demande ; il ne contredit pas la forme
+    écrite ; aucun autre aliment qui les porte ne le vaut : il est sûr, même sous `SURE_CONFIDENCE`. Son score
+    n'est alors bas que parce que CIQUAL range les mots écrits dans la queue du nom (« filet mignon de porc »
+    est « Porc, filet mignon, cru » à 0,62), ou qu'il ne dit pas comment la recette le choisit ou le compte
+    (« gousse d'ail », « persil plat »). Un synonyme a déjà décidé : sous `SURE_CONFIDENCE`, son doute est
+    voulu (des lentilles se pèsent sèches ou cuites)."""
+    score, _, entry = scored[0]
+    return (
+        not query.by_synonym
+        and _names_all_but_descriptions(query, entry)
+        and query.word_set.issuperset(entry.countable_head)
+        and entry.penalties <= query.penalties
+        and entry.transformations <= query.transformations
+        and not _contradicts(query.forms, entry)
+        and not any(
+            round(other, _TIE_DIGITS) >= round(score, _TIE_DIGITS)
+            and _names_all_but_descriptions(query, rival)
+            for other, _, rival in scored[1:]
         )
     )
+
+
+def _names_all_but_descriptions(query: _Query, entry: _Entry) -> bool:
+    return _names_every_word(query, entry, ignored=_DESCRIPTIONS)
 
 
 def named_in_text(text: str, index: FoodIndex, covered: Iterable[str] = ()) -> tuple[Candidate, ...]:
@@ -567,11 +624,12 @@ def _score(query: _Query, entry: _Entry) -> float:
     return score
 
 
-def _names_every_word(query: _Query, entry: _Entry) -> bool:
+def _names_every_word(query: _Query, entry: _Entry, ignored: frozenset[str] = frozenset()) -> bool:
     if query.by_synonym:
         return True
     return not _other_colour(query, entry) and all(
         word in entry.words
+        or word in ignored
         or word in _QUALIFIERS
         or word in _BASE_STATE
         or _SPECIFICATION.fullmatch(word)

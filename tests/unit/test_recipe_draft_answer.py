@@ -75,12 +75,12 @@ def test_a_weight_learned_by_the_household_leaves_the_draft_as_it_is(kind: Quest
     assert apply_answer(READ, Question(kind, LINE.id), _answer(kind="grams", grams=125)) == READ
 
 
-def test_a_measure_weighed_for_its_line_alone_becomes_grams() -> None:
+def test_a_measure_weighed_for_its_line_alone_keeps_the_measure_written() -> None:
     question = Question(QuestionKind.MEASURE_WEIGHT, LINE.id)
 
     answered = apply_answer(READ, question, _answer(kind="grams", grams=12.5))
 
-    assert answered.ingredients[0] == LINE.model_copy(update={"quantity": 12.5, "unit": "g"})
+    assert answered.ingredients[0] == LINE.model_copy(update={"grams_reference": 12.5})
 
 
 def test_a_quantity_said_is_written_on_its_line() -> None:

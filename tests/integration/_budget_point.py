@@ -8,7 +8,7 @@ Posé le 15 octobre, accepté le 20 : novembre est le premier mois, décembre es
 from typing import Any
 from uuid import UUID, uuid4
 
-from _budget_etat import LE_1ER_NOVEMBRE, LE_29_OCTOBRE, OCTOBRE_15, OCTOBRE_20
+from _budget_etat import LE_1ER_NOVEMBRE, LE_29_OCTOBRE, OCTOBRE_15, OCTOBRE_20, recoit
 from _budget_foyers import Foyers, appelle_a, charges_du_vecteur, pose, revenus, version_du_plan
 from _budget_mois import ACCEPTE, CHOISIT, LE_29_A_ZERO_HEURE, VALIDE, admin_a, ouvre, prepare
 
@@ -40,12 +40,20 @@ def commence_avec_les_courses(duo: Foyers) -> UUID:
 
 
 def novembre_a_48_euros_de_plus(duo: Foyers) -> UUID:
-    """Les charges fixes passées et 448 € de courses sur 400 : un manque de 48 € ; rend « Courses »."""
+    """Les virements arrivés, les charges fixes passées et 448 € de courses sur 400 : un manque de 48 € ; rend
+    « Courses »."""
     courses = commence_avec_les_courses(duo)
+    les_virements_arrivent(duo)
     passe_les_charges_fixes(duo)
     operation(duo, -30000, "2026-11-07", genre="post", charge_id=courses)
     operation(duo, -14800, "2026-11-21", genre="post", charge_id=courses)
     return courses
+
+
+def les_virements_arrivent(duo: Foyers, mois: str = NOVEMBRE) -> None:
+    """Les deux virements du mois arrivent le 2 : son point n'attend rien."""
+    for place in (1, 2):
+        recoit(duo, place, mois[:8] + "02", mois=mois)
 
 
 def charge(duo: Foyers, cle: str) -> UUID:
@@ -139,10 +147,12 @@ def euros(centimes: int) -> dict[str, Any]:
 
 
 def un_mois_avec_un_reste(duo: Foyers, reste: int, mois: str = NOVEMBRE) -> None:
-    """Les charges fixes passées et des courses qui laissent `reste` centimes sur les 400 € prévus."""
+    """Les virements arrivés, les charges fixes passées et des courses qui laissent `reste` centimes sur les
+    400 € prévus."""
     courses = duo.admin.execute(
         "select id from public.budget_charge where household_id = %s and natural_key = 'courses'", (duo.a,)
     ).fetchone()
     assert courses is not None
+    les_virements_arrivent(duo, mois)
     passe_les_charges_fixes(duo, mois[:8] + "05")
     operation(duo, reste - 40000, mois[:8] + "12", genre="post", charge_id=courses[0])
