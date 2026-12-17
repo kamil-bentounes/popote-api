@@ -387,6 +387,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
+    # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.
+    "private.budget_tenu_pour_recu(jsonb, boolean)": set(),
     # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
     "private.budget_creneau(timestamptz)": set(),
     "private.budget_lectures_dues(timestamptz)": set(),
@@ -489,6 +491,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_leve_la_decision(uuid, uuid, timestamp with time zone)": set(),
     "public.budget_decide_le_manque(date, text, integer)": {"authenticated"},
     "public.budget_valide_le_point(date, integer)": {"authenticated"},
+    "private.budget_hausses_au_dela_du_manque(uuid, date)": set(),
     "private.budget_depenses_du_mois(uuid, date)": set(),
     "public.budget_purge_les_operations(timestamp with time zone, integer)": {"service_role"},
     "public.budget_efface_le_foyer_d_essai(uuid)": {"service_role"},
@@ -1037,6 +1040,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # Le journal part avec le profil (0933) : un déclencheur, que personne n'appelle.
+    "private.oublie_les_objectifs_du_profil()": set(),
     # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
     "private.objectif_en_vigueur(uuid, uuid, date)": set(),
     "private.objectif_en_attente(uuid, uuid, date)": set(),
@@ -1182,6 +1187,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_garde_la_session_d_une_barquette()": set(),
     "private.cuisiner_besoins(uuid, jsonb)": set(),
     "private.cuisiner_en_unite_de_liste(numeric, text)": set(),
+    "private.cuisiner_reste_au_placard(uuid, uuid)": set(),
     "private.cuisiner_rayon(text, text, text)": set(),
     "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
     "private.cuisiner_liste(uuid)": set(),
@@ -1290,6 +1296,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_ingredients_comparables()": set(),
     # 0783 : « se congèle » déduit comme à l'ingestion, lu par la réparation des recettes héritées.
     "private.deduit_se_congele(text, text[])": set(),
+    # 0943 : la chaîne d'arcs d'une recette gardée, écrite par les deux fonctions qui la gardent.
+    "private.enchaine_les_etapes(uuid)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

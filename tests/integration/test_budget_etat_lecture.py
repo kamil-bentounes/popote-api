@@ -130,6 +130,33 @@ def test_un_virement_recu_en_partie_demande_ce_qui_manque_jusqu_a_son_annonce(du
     assert (bulle["situation"], montant(bulle["amount"])) == ("transfer_announced", 39100)
 
 
+def test_sans_banque_un_virement_annonce_tient_lieu_de_recu(duo: Foyers) -> None:
+    # Spec § 4 et critère 19 : sans banque, « reçu » n'existe pas, « C'est fait » en tient lieu.
+    commence_en_novembre(duo)
+    annonce(duo, 2)
+    lea = etat(duo, duo.lea, LE_6_NOVEMBRE)
+    bulle = lea["bubble"]
+    assert (bulle["situation"], montant(bulle["amount"])) == ("transfer_received_other_pending", 37200)
+    assert lea["to_finish"]["note"] == "missing_other_transfer"
+    sam = etat(duo, duo.sam, LE_6_NOVEMBRE)
+    assert (sam["bubble"]["situation"], sam["bubble"]["other_already_paid"]) == ("transfer_due", True)
+    assert (sam["to_finish"]["note"], sam["month_paid"]) == ("other_paid_missing_mine", False)
+    assert [t["state"] for t in sam["transfers"]] == ["late", "announced"]
+
+    annonce(duo, 1)
+    sam = etat(duo, duo.sam, LE_6_NOVEMBRE)
+    assert sam["bubble"]["situation"] == "all_sorted"
+    assert (sam["to_finish"]["note"], sam["month_paid"]) == (None, True)
+
+
+def test_avec_la_banque_un_virement_annonce_attend_d_etre_lu(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    annonce(duo, 2)
+    lea = etat(duo, duo.lea, LE_6_NOVEMBRE, banque=banque(37930))
+    assert lea["bubble"]["situation"] == "transfer_announced"
+    assert (lea["to_finish"]["note"], lea["month_paid"]) == ("awaiting_both_transfers", False)
+
+
 def test_le_mois_est_paye_quand_les_deux_sont_recus(duo: Foyers) -> None:
     commence_en_novembre(duo)
     assert etat(duo, duo.sam, LE_3_NOVEMBRE)["month_paid"] is False

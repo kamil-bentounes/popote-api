@@ -34,9 +34,9 @@ def _line(**changes: Any) -> dict[str, Any]:
 
 def _step(**changes: Any) -> dict[str, Any]:
     return {
-        "id": uuid4(), "text": "Enfourner.", "load_type": "passif", "duration_min": Decimal(30),
-        "duration_source": "declaree", "time_origin": None, "scale_rule": "fixed", "appliance_type": "four",
-        "temperature_c": 180, "needs_check": False,
+        "id": uuid4(), "text": "Enfourner.", "verb": "enfourner", "load_type": "passif",
+        "duration_min": Decimal(30), "duration_source": "declaree", "time_origin": None,
+        "scale_rule": "fixed", "appliance_type": "four", "temperature_c": 180, "needs_check": False,
     } | changes  # fmt: skip
 
 
@@ -57,7 +57,7 @@ def test_each_line_and_step_keeps_its_identifier_and_what_the_recipe_writes() ->
         ],
         steps=[
             StoredStep(
-                id=step["id"], text="Enfourner.", nature=StepNature.ALONE, minutes=30,
+                id=step["id"], text="Enfourner.", verb="enfourner", nature=StepNature.ALONE, minutes=30,
                 time_origin=TimeOrigin.WRITTEN, scale_rule=ScaleRule.FIXED, appliance_type="four",
                 temperature_c=180, verified=True,
             )

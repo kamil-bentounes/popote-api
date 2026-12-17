@@ -1,7 +1,8 @@
 /**
  * Ce que la migration 0268 doit tenir : garder un brouillon lu écrit la recette du foyer d'un bloc (ses lignes, ses
  * étapes enchaînées, ses valeurs par part) et marque le brouillon gardé ; un second appui rend la même recette ; une
- * version périmée, un brouillon pas encore lu ou celui d'un autre ne gardent rien.
+ * version périmée, un brouillon pas encore lu ou celui d'un autre ne gardent rien. 0943 : le verbe de chaque étape
+ * s'écrit, et un préchauffage n'est attendu que par la cuisson qui se sert de son appareil.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -20,7 +21,7 @@ const ingredient = (rank: number, text: string, extra: Record<string, unknown> =
   ...extra,
 })
 const step = (rank: number, text: string, extra: Record<string, unknown> = {}) => ({
-  rank, text, load_type: null, minutes: null, time_origin: null, scale_rule: null, appliance_type: null,
+  rank, text, verb: null, load_type: null, minutes: null, time_origin: null, scale_rule: null, appliance_type: null,
   temperature_c: null, needs_check: false, ...extra,
 })
 const NUTRITION = {
@@ -36,9 +37,9 @@ function recipeOf(title: string, extra: Record<string, unknown> = {}) {
       ingredient(2, 'Sel', { state: 'seasoning' }),
     ],
     steps: [
-      step(1, 'Mélanger', { load_type: 'actif', minutes: 5, time_origin: 'written' }),
-      step(2, 'Cuire', { load_type: 'passif', minutes: 30, time_origin: 'estimated', appliance_type: 'four',
-        temperature_c: 180, scale_rule: 'fixed' }),
+      step(1, 'Mélanger', { verb: 'mélanger', load_type: 'actif', minutes: 5, time_origin: 'written' }),
+      step(2, 'Cuire', { verb: 'enfourner', load_type: 'passif', minutes: 30, time_origin: 'estimated',
+        appliance_type: 'four', temperature_c: 180, scale_rule: 'fixed' }),
       step(3, 'Servir', { load_type: 'actif', minutes: 2, time_origin: 'said', needs_check: true }),
     ],
     nutrition: NUTRITION,
@@ -134,16 +135,17 @@ describe('garder un brouillon lu', () => {
         resolution_source: 'aucune', confidence: 1, state: 'seasoning' },
     ])
     const steps = await owner.query(
-      `select ordinal, text, load_type, duration_min::float, time_origin, scale_rule, appliance_type, temperature_c,
-              needs_check
+      `select ordinal, text, verb, load_type, duration_min::float, time_origin, scale_rule, appliance_type,
+              temperature_c, needs_check
          from public.recipe_step where recipe_id = $1 order by ordinal`, [recipe.id])
     expect(steps.rows).toEqual([
-      { ordinal: 1, text: 'Mélanger', load_type: 'actif', duration_min: 5, time_origin: 'written', scale_rule: null,
-        appliance_type: null, temperature_c: null, needs_check: false },
-      { ordinal: 2, text: 'Cuire', load_type: 'passif', duration_min: 30, time_origin: 'estimated',
-        scale_rule: 'fixed', appliance_type: 'four', temperature_c: 180, needs_check: false },
-      { ordinal: 3, text: 'Servir', load_type: 'actif', duration_min: 2, time_origin: 'said', scale_rule: null,
-        appliance_type: null, temperature_c: null, needs_check: true },
+      { ordinal: 1, text: 'Mélanger', verb: 'mélanger', load_type: 'actif', duration_min: 5, time_origin: 'written',
+        scale_rule: null, appliance_type: null, temperature_c: null, needs_check: false },
+      { ordinal: 2, text: 'Cuire', verb: 'enfourner', load_type: 'passif', duration_min: 30,
+        time_origin: 'estimated', scale_rule: 'fixed', appliance_type: 'four', temperature_c: 180,
+        needs_check: false },
+      { ordinal: 3, text: 'Servir', verb: null, load_type: 'actif', duration_min: 2, time_origin: 'said',
+        scale_rule: null, appliance_type: null, temperature_c: null, needs_check: true },
     ])
     const arcs = await owner.query(
       `select b.ordinal as before, a.ordinal as after, d.origin
@@ -182,6 +184,35 @@ describe('garder un brouillon lu', () => {
         where s.recipe_id = $1`, [result.recipe_id])
     expect(arcs.rows).toEqual([])
     expect((await recipesTitled('Sans valeurs'))[0]).toMatchObject({ plannable: false, step_count: 1 })
+  })
+
+  it('le four préchauffe pendant les gestes : seule la cuisson au four attend le préchauffage (0943)', async () => {
+    const draft = await readyDraft(sam)
+    const result = await keep(sam, draft, 2, recipeOf('Quiche', {
+      steps: [
+        step(1, 'Préchauffer le four', { verb: 'préchauffer', load_type: 'passif', minutes: 12,
+          time_origin: 'estimated', appliance_type: 'four' }),
+        step(2, 'Garnir la pâte', { verb: 'garnir', load_type: 'actif', minutes: 20, time_origin: 'estimated' }),
+        step(3, 'Cuire 45 minutes', { verb: 'enfourner', load_type: 'passif', minutes: 45, time_origin: 'written',
+          appliance_type: 'four' }),
+        step(4, 'Servir', { load_type: 'actif', minutes: 2, time_origin: 'estimated' }),
+      ],
+    }))
+    const arcs = await owner.query(
+      `select b.ordinal as before, a.ordinal as after
+         from public.recipe_step_dependency d
+         join public.recipe_step b on b.id = d.before_id
+         join public.recipe_step a on a.id = d.after_id
+        where a.recipe_id = $1 order by a.ordinal, b.ordinal`, [result.recipe_id])
+    expect(arcs.rows).toEqual([
+      { before: 1, after: 3 }, { before: 2, after: 3 }, { before: 3, after: 4 },
+    ])
+    const verbs = await owner.query(
+      'select verb from public.recipe_step where recipe_id = $1 order by ordinal', [result.recipe_id])
+    expect(verbs.rows.map((row) => row.verb)).toEqual(['préchauffer', 'garnir', 'enfourner', null])
+    const { rows: [times] } = await owner.query(
+      'select in_all_min::float from public.recipe where id = $1', [result.recipe_id])
+    expect(times.in_all_min).toBe(67)
   })
 
   it('Léa, du même foyer, retrouve la recette gardée par Sam', async () => {

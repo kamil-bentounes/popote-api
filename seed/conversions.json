@@ -542,6 +542,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "casser",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "ciseler",
       "appliance_type": null,
       "base_minutes": 3,
@@ -790,6 +797,13 @@
       "verb": "napper",
       "appliance_type": null,
       "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
+      "verb": "parfumer",
+      "appliance_type": null,
+      "base_minutes": 1,
       "load_type": "actif",
       "scaling": "constant"
     },
@@ -1125,13 +1139,14 @@
       "\\b(?:on|nous|je) vous (?:conseill|recommand|sugg[ée]r)",
       "^si vous (?:souhaitez|voulez|pr[ée]f[ée]rez|d[ée]sirez)\\b.*\\bvous pouvez\\b",
       "^c.est pr[êe]t\\b",
+      "^\\W*consulte[rz] nos (?:tips|astuces|conseils)\\b",
       "^se pr[ée]pare\\b",
       "^pr[ée]vo(?:ir|yez)\\s+(?:un|une|des|[0-9]+)\\b",
       "^pour [0-9]+ (?:verrines?|verres?|personnes?|parts?|portions?)\\b[^,;:]*$"
     ]
   },
   "verbe_alias": {
-    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 10 après les fiches du catalogue relues en décembre 2026 — chacun est un synonyme strict, jamais une approximation de commodité.",
+    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026 — chacun est un synonyme strict, jamais une approximation de commodité.",
     "alias": {
       "sabler": "mélanger",
       "foncer": "étaler",
@@ -1165,7 +1180,11 @@
       "tremper dans le lait": "imbiber",
       "lancer la cuisson sous pression": "cuire sous pression",
       "poursuivre la cuisson": "cuire",
-      "laisser tiédir": "refroidir"
+      "laisser tiédir": "refroidir",
+      "délayer": "mélanger",
+      "tapisser": "garnir",
+      "replacer": "mettre",
+      "refaire": "recommencer"
     }
   },
   "suggested_item": {

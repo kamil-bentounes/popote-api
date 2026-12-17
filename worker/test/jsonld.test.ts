@@ -182,6 +182,27 @@ describe('les étapes, décodées une seule fois', () => {
   })
 })
 
+describe('les étapes écrites en HTML', () => {
+  it('rend un élément de liste par étape, sans balise (HelloFresh)', () => {
+    const hellofresh = {
+      '@type': 'HowToStep',
+      text: '<ul>\n<li>Ciselez l’<strong>échalote</strong>.</li>\n'
+        + '<li>Faites-y revenir l’<strong>échalote </strong>3-5 min en remuant. </li>\n</ul>',
+    }
+    expect(etapes([hellofresh]))
+      .toEqual(['Ciselez l’échalote.', 'Faites-y revenir l’échalote 3-5 min en remuant.'])
+  })
+
+  it('ôte les balises échappées comme les autres', () => {
+    expect(etapes(['&lt;p&gt;Émincez.&lt;br/&gt;Enfournez à 180&deg;C.&lt;/p&gt;']))
+      .toEqual(['Émincez.', 'Enfournez à 180°C.'])
+  })
+
+  it('garde un chevron qui n’ouvre pas de balise', () => {
+    expect(etapes(['Cuire < 5 min, puis servir.'])).toEqual(['Cuire < 5 min, puis servir.'])
+  })
+})
+
 describe('les ingrédients', () => {
   it('lit une liste de chaînes', () => {
     expect(ingredients(['500 g de poulet', '2 poivrons'])).toHaveLength(2)

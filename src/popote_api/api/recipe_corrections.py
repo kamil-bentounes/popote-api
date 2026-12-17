@@ -58,7 +58,7 @@ select i.id, i.raw_text, i.qty, i.unit, i.food_id, i.confidence, i.state, i.gram
  where i.recipe_id = %s order by i.ordinal
 """
 STEPS: Final[LiteralString] = """
-select id, text, load_type, duration_min, duration_source, time_origin, scale_rule, appliance_type,
+select id, text, verb, load_type, duration_min, duration_source, time_origin, scale_rule, appliance_type,
        temperature_c, needs_check
   from public.recipe_step where recipe_id = %s order by ordinal
 """
@@ -127,6 +127,7 @@ def _step(step: Mapping[str, Any]) -> StoredStep:
     return StoredStep(
         id=step["id"],
         text=step["text"],
+        verb=step["verb"],
         nature=nature_from_load_type(step["load_type"]),
         minutes=minutes,
         time_origin=origin,

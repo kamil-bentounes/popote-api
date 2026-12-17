@@ -84,8 +84,8 @@ class Kitchen:
         catalogue = household is None
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings,"
-            " for_you_min, freezable, visibility, source_url)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " for_you_min, freezable, visibility, source_url, plannable)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, true)",
             (
                 recipe,
                 title,

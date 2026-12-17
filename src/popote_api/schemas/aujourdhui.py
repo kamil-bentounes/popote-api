@@ -187,7 +187,9 @@ class Fridge(Sortie):
     dishes: int = Field(ge=0)
     to_take_out: int = Field(ge=0)
     to_discard: int = Field(ge=0)
-    single_dish: SingleDish | None = Field(description="Le plat, quand il n'y en a qu'un.")
+    single_dish: SingleDish | None = Field(
+        description="Le plat, quand il n'y en a qu'un et qu'aucune part à jeter n'est d'un autre plat."
+    )
 
 
 class KitchenRinging(Sortie):
