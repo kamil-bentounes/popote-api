@@ -28062,9 +28062,16 @@
             ],
             "title": "Choice",
             "type": "string"
+          },
+          "id": {
+            "description": "La proposition refusée : celle que la bulle de son auteur désigne (`proposal_refused`) tant qu'il ne l'a pas lue.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           }
         },
         "required": [
+          "id",
           "by",
           "choice"
         ],
