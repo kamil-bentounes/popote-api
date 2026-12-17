@@ -161,7 +161,7 @@ async def test_l_ecran_rend_la_capture_de_reference_champ_par_champ(ecran: Ecran
             "state": "planned",
             "dish": {
                 "name": LASAGNES,
-                "short_name": "Lasagnes légumes",
+                "short_name": "Lasagnes aux légumes",
                 "image_id": str(recette),
                 "portion_id": str(parts[0]),
             },
@@ -183,7 +183,7 @@ async def test_l_ecran_rend_la_capture_de_reference_champ_par_champ(ecran: Ecran
                 "dishes": 1,
                 "to_take_out": 0,
                 "to_discard": 0,
-                "single_dish": {"short_name": "Lasagnes légumes", "portions": 2},
+                "single_dish": {"short_name": "Lasagnes aux légumes", "portions": 2},
             },
             "budget": {"state": "not_set"},
             "kitchen": {
@@ -367,7 +367,7 @@ async def test_aucune_chaine_n_est_un_texte_redige(ecran: Ecran) -> None:
         lambda c: JOUR.match(c) is not None,
         lambda c: INSTANT.match(c) is not None,
         lambda c: UUID_TEXTE.match(c) is not None,
-        lambda c: c in {LASAGNES, "Lasagnes légumes", ecran.prenom(ecran.sam), ecran.prenom(ecran.lea)},
+        lambda c: c in {LASAGNES, ecran.prenom(ecran.sam), ecran.prenom(ecran.lea)},
     ]
     inattendues = [c for c in chaines(corps) if not any(autorisee(c) for autorisee in autorisees)]
     assert inattendues == [], inattendues

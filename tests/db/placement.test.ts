@@ -158,7 +158,7 @@ describe('les parts', () => {
     expect(f.portions).toHaveLength(3)
     expect(partDe(f, frigo.id)).toEqual({
       portion_id: frigo.id, version: frigo.version, dish_id: frigo.dish_id, dish_name: 'Lasagnes aux légumes',
-      dish_short_name: 'Lasagnes légumes', state: 'fridge', due_on: '2026-11-18', for_person_id: lea,
+      dish_short_name: 'Lasagnes aux légumes', state: 'fridge', due_on: '2026-11-18', for_person_id: lea,
       age_on: '2026-11-14', freezable: 'check' })
     expect(partDe(f, congelee.id)).toMatchObject({ state: 'freezer', age_on: '2026-11-01', freezable: 'no' })
     expect(partDe(f, sortie.id)).toMatchObject({ state: 'taken_out', for_person_id: null, freezable: 'no' })

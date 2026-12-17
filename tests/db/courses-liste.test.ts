@@ -370,6 +370,12 @@ describe('le nom de tous les jours d’un aliment', () => {
     ['Riz thaï ou basmati, cru', 'Riz thaï ou basmati'],
     ['Huile ou graisse de coco (coprah), raffinée', 'Huile ou graisse de coco'],
     ['Chocolat noir à moins de 70% de cacao, en tablette', 'Chocolat noir à moins de 70% de cacao'],
+    // Vérification du 17/12 : des mots de la table que le magasin ne dit pas.
+    ['Pâtes sèches standard, crues', 'Pâtes sèches'],
+    ['Crème de lait, 30% MG, épaisse, rayon frais', 'Crème'],
+    ['Crème de lait, 15 à 20% MG, légère, fluide, rayon frais, bio', 'Crème bio'],
+    ['Crème de lait ou spécialité à base de crème légère, teneur en matière grasse inconnue',
+      'Crème de lait ou spécialité à base de crème légère'],
     ['(sans nom)', '(sans nom)'],
     // Ce qui se dit en l'achetant reste (0884) : la ligne remplacée par la table des voisins change de nom.
     ['Oignon, surgelé, cru', 'Oignon surgelé'],

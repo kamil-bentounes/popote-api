@@ -511,7 +511,7 @@ async def test_une_part_de_lea_mangee_en_plus_du_plat_prevu_rend_le_repas_perdu_
             "portion_id": str(libre_demain),
             "slot_version": version,
             "dish_id": str(plat),
-            "short_name": "Lasagnes légumes",
+            "short_name": "Lasagnes aux légumes",
         }
     ]
     assert [repas.etat(part) for part in (prevue, de_lea)] == ["au_frais", "mangee"]

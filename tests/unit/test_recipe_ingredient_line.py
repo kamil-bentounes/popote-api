@@ -216,3 +216,71 @@ def test_un_bouquet_garni_n_est_pas_l_unite_bouquet() -> None:
     line = read_line("1 Bouquet garni")
 
     assert (line.quantity, line.unit, line.name) == (Decimal(1), None, "Bouquet garni")
+
+
+# Vérification du 17/12/2026 : le catalogue cuisineaz écrit « 2 gousse(s) Ail », et la ligne entière restait
+# le nom de l'aliment, à confirmer.
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("1 pièce(s) Oignon(s)", Decimal(1), None, "Oignon"),
+        ("2 pièce(s) Carotte(s)", Decimal(2), None, "Carotte"),
+        ("2 gousse(s) Ail", Decimal(2), "gousse", "Ail"),
+        ("1 gousse(s) Gousse(s) d'ail", Decimal(1), "gousse", "ail"),
+        ("2 Feuille(s) Laurier", Decimal(2), "feuille", "Laurier"),
+        ("1 branche(s) Thym", Decimal(1), "branche", "Thym"),
+        ("1 pincée(s) Sel", Decimal(1), "pincée", "Sel"),
+        ("1 dose(s) Safran", Decimal(1), "dose", "Safran"),
+        ("1 botte(s) Persil", Decimal(1), "botte", "Persil"),
+        ("4 pièce(s) Œuf(s)", Decimal(4), None, "Œuf"),
+    ],
+)
+def test_lit_les_marques_du_pluriel_entre_parentheses(
+    raw: str, quantity: Decimal, unit: str | None, name: str
+) -> None:
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+def test_une_unite_sans_nombre_n_est_pas_l_aliment() -> None:
+    line = read_line("pincée(s) Sel")
+
+    assert (line.quantity, line.unit, line.name, line.shape) == (None, None, "Sel", LineShape.NONE)
+
+
+def test_un_article_devant_une_unite_compte_un() -> None:
+    pinch = read_line("une pincée de sel")
+    little = read_line("un peu de sel")
+
+    assert (pinch.quantity, pinch.unit, pinch.name) == (Decimal(1), "pincée", "sel")
+    assert (little.quantity, little.unit, little.shape) == (None, None, LineShape.NONE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit"),
+    [
+        ("1 boîte de pois chiches (400 g)", Decimal(400), "g"),
+        ("1 bouteille de lait (1 litre)", Decimal(1), "l"),
+        ("1 boîte de pêches au sirop (environ 500 g)", Decimal(500), "g"),
+        # Le poids d'une boîte ou des deux : la question reste posée.
+        ("2 boîtes de tomates (400 g)", Decimal(2), "boîte"),
+        ("1 boîte de pois chiches (ou 200 g secs)", Decimal(1), "boîte"),
+        # Le poids d'une pièce n'est pas celui d'un contenant.
+        ("1 oignon (150 g)", Decimal(1), None),
+    ],
+)
+def test_le_poids_ecrit_d_un_contenant_pese_la_ligne(raw: str, quantity: Decimal, unit: str | None) -> None:
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit) == (quantity, unit)
+
+
+def test_ce_qui_suit_ou_dans_le_nom_est_une_autre_facon_de_faire() -> None:
+    assert read_line("1 cuillère d'huile d'olive ou beurre").name == "huile d'olive"
+
+
+def test_moulu_est_une_preparation() -> None:
+    line = read_line("1 c. à café Cannelle moulue")
+
+    assert (line.name, line.preparation) == ("Cannelle", "moulue")

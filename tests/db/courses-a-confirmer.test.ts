@@ -120,6 +120,40 @@ describe('une ligne de recette à confirmer, sur la liste', () => {
     expect(await lineOf(doubtfulKey)).toBeUndefined()
     expect(await lineOf(foodKey)).toMatchObject({ to_buy: { g: 400 } })
   }))
+
+  /** Une session de 4 parts d'une recette pour 4, faite de `lines`, et la clé de liste de chacune. */
+  async function recipeOf(lines: Ingredient[]) {
+    const recipe = await addRecipe(owner, sam.householdId, lines)
+    const session = await addSession(owner, sam.householdId, 'shopping', [{ recipe, servings: 4, title: 'Lasagnes' }])
+    const { rows } = await owner.query(
+      'select id from public.recipe_ingredient where recipe_id = $1 order by ordinal', [recipe])
+    return { recipe, session, keys: rows.map(row => `label:a-confirmer--${row.id}`) }
+  }
+
+  // Vérification du monde Cuisiner (17/12) : « 50 cl de béchamel », pas reconnue, ne faisait aucune ligne, et « J'ai
+  // fini » disait « Tout est là ! » sans elle.
+  it('pas reconnue, elle se lit sous le nom que la recette écrit, et retient sa session', rolledBack(async () => {
+    const { recipe, session, keys: [bechamel] } = await recipeOf(
+      [{ food: null, qty: 50, unit: 'cl', text: '50 cl de béchamel', state: 'not_recognized' }])
+    expect(await lineOf(bechamel!)).toMatchObject({
+      food_id: null, label: 'Béchamel', aisle: 'other', state: 'to_buy', to_buy: { cl: 50 }, recipe_ids: [recipe],
+      sessions: [session], covered: [],
+    })
+  }))
+
+  it('comptée dans une unité que la liste ne mesure pas, elle garde cette unité dans son nom', rolledBack(async () => {
+    const dish = await ciqual('25081')
+    const { keys: [sheets] } = await recipeOf([
+      { food: dish, qty: 12, unit: 'feuille', grams: 6, text: '12 feuilles de lasagnes (fraîches)', state: 'to_confirm' },
+    ])
+    expect(await lineOf(sheets!)).toMatchObject({ label: 'Feuilles de lasagnes', to_buy: { piece: 12 } })
+  }))
+
+  it('une pincée ne s’achète pas, même d’un aliment à confirmer', rolledBack(async () => {
+    const { keys: [nutmeg] } = await recipeOf(
+      [{ food: await ciqual('11048'), qty: 1, unit: 'pincée', text: '1 pincée de muscade', state: 'to_confirm' }])
+    expect(await lineOf(nutmeg!)).toBeUndefined()
+  }))
 })
 
 describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
