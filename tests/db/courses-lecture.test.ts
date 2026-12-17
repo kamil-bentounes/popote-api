@@ -315,6 +315,33 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
       expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
     }))
 
+  it.each(['ready', 'cooking'] as const)(
+    'les coches gardées restent hors des compteurs quand une session aux courses finies (%s) les a vues naître',
+    (finished) => rolledBack(async () => {
+      const zucchini = await addFood(owner, 'Courgette', 'légumes')
+      const pepper = await addFood(owner, 'Poivron', 'légumes')
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const ratatouille = await addRecipe(owner, sam.householdId, [{ food: zucchini, qty: 2 }])
+      const stuffed = await addRecipe(owner, sam.householdId, [{ food: pepper, qty: 3 }])
+      await addSession(owner, sam.householdId, finished, [{ recipe: stuffed, servings: 4 }], hoursAgo(2))
+      const stored = await addSession(owner, sam.householdId, 'stored', [{ recipe: ratatouille, servings: 4 }],
+        hoursAgo(1))
+      await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, minutesAgo(5)])
+      await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
+        at: minutesAgo(10) })
+      await check({ food: pepper, name: 'Poivron', taken: [{ amount: 3, unit: 'piece' }], by: lea,
+        at: minutesAgo(9) })
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }]), servings: 4 }],
+        minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
+        ['produce', [['Courgette', 'checked'], ['Poivron', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
+      expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
+    })())
+
   it('une ligne ajoutée à la main ou gardée par « Je repasserai », cochée, compte et dit où est l’autre',
     rolledBack(async () => {
       const rice = await addFood(owner, 'Riz', null, CEREALS)
