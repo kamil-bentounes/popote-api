@@ -2776,7 +2776,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pour `proposal_refused` : la proposition refusée, détaillée dans `last_answered` de `GET /budget/proposals/current` ; `POST /budget/proposals/{id}/acknowledgements` la dit lue.",
+            "description": "Pour `proposal_refused` : la proposition refusée, détaillée dans `last_answered` de `GET /budget/proposals/current` (budget) ou dans `rule_refusal` de `GET /budget/leftovers/current` (règle du reste) ; `POST /budget/proposals/{id}/acknowledgements` la dit lue.",
             "title": "Proposal Id"
           },
           "since": {
@@ -28284,6 +28284,33 @@
         "title": "RegleProposee",
         "type": "object"
       },
+      "RegleRefusee": {
+        "properties": {
+          "id": {
+            "description": "La proposition refusée, dont l'auteur prend acte (`acknowledgements`).",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rule": {
+            "description": "La règle que l'autre a refusée.",
+            "enum": [
+              "ask",
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule"
+        ],
+        "title": "RegleRefusee",
+        "type": "object"
+      },
       "RegleRetenue": {
         "properties": {
           "created_at": {
@@ -29247,6 +29274,17 @@
             ],
             "description": "Le changement de règle qui attend la réponse de l'autre ; nul sinon."
           },
+          "rule_refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegleRefusee"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le « non » de l'autre à ma dernière proposition de règle, tant que je n'en ai pas pris acte et qu'aucune proposition sur le reste ne l'a suivie ; nul sinon."
+          },
           "untaken_to_cushion": {
             "anyOf": [
               {
@@ -29263,6 +29301,7 @@
           "leftover",
           "rule",
           "rule_proposal",
+          "rule_refusal",
           "untaken_to_cushion"
         ],
         "title": "ResteCourant",

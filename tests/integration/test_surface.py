@@ -577,6 +577,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_retire_une_proposition(uuid)": {"authenticated"},
     "public.budget_proposition_courante()": {"authenticated"},
     "private.budget_refus_a_lire(uuid, uuid)": set(),
+    "private.budget_refus_a_lire_parmi(uuid, uuid, text[], text[])": set(),
+    "private.budget_refus_de_la_regle(uuid, uuid)": set(),
     "public.budget_prend_acte_du_refus(uuid)": {"authenticated"},
     "private.budget_ouvre_le_mois(uuid, date, timestamp with time zone)": set(),
     "private.budget_tourne_le_calendrier(timestamp with time zone)": set(),

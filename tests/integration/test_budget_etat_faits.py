@@ -142,8 +142,8 @@ def test_un_virement_a_regarder_apres_l_autre_n_est_jamais_oublie(fabrique: Fabr
 def test_un_revenu_qui_ne_change_que_le_manque_d_echeance_de_l_autre_est_une_proposition(duo: Foyers) -> None:
     pose_et_accepte(duo, NOVEMBRE_15, NOVEMBRE_20)
     prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
-    # Sam passe de 2 600 € à 2 599 € : la part de Léa en décembre reste 372 €, mais la copropriété manque
-    # en janvier et sa part du manque passe de 28 € à 29 €.
+    # Sam passe de 2 600 € à 2 598,30 € : la part de Léa en décembre reste 372 €, mais la copropriété manque
+    # en janvier et son virement passe de 400 € (399,84) à 401 € (400,01) : sa part du manque, de 28 € à 29 €.
     base = duo.admin.execute(
         "select snapshot from public.budget_plan_baseline where household_id = %s", (duo.a,)
     ).fetchone()
@@ -156,7 +156,7 @@ def test_un_revenu_qui_ne_change_que_le_manque_d_echeance_de_l_autre_est_une_pro
     resultat = appelle_a(
         duo.sam,
         "2026-11-30 10:00:00+01",
-        "select public.budget_pose_un_revenu(%s, 259900, %s)",
+        "select public.budget_pose_un_revenu(%s, 259830, %s)",
         duo.place_sam,
         version_du_plan(duo),
     )
