@@ -997,6 +997,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
+    "private.tg_meal_entry_lieu_de_la_part_prevue()": set(),
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),

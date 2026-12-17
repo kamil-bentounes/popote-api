@@ -617,7 +617,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
-  `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible (ou qu'il n'y en avait pas). La même annulation
+  `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible, déplacé depuis la saisie (mis au
+  congélateur par son devenir, 0863) ou qu'il n'y en avait pas. La même annulation
   renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
   **courant**, sans `outcome`. La saisie d'un membre du foyer s'annule aussi (A-2, 0286). Refus : `403 aucun_foyer` ;
 `404 saisie_introuvable` (inconnue ou d'un autre foyer : le même corps) ;
