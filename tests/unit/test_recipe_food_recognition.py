@@ -776,6 +776,33 @@ def test_un_aliment_sans_precision_est_sa_forme_de_tous_les_jours(
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        ("100 g de sucre semoule", "Sucre blanc"),
+        ("50 g de beurre mou", "Beurre à 82% MG, doux"),
+        ("75 g de beurre pommade", "Beurre à 82% MG, doux"),
+        ("1 Branche de céleri", "Céleri branche, cru"),
+        ("1 pamplemousse", "Pomelo (dit Pamplemousse), pulpe, cru"),
+        ("Coriandre (facultatif)", "Coriandre, fraiche"),
+        ("1.5 kg Canard", "Canard, viande et peau, cru"),
+        ("1.2 kg Poissons", "Poisson cuit (aliment moyen)"),
+        ("10 cl Fond de volaille", "Bouillon de volaille, déshydraté reconstitué"),
+        ("4 Pomme(s)", "Pomme, pulpe, crue"),
+        ("100 g de pommes sèches", "Pomme, sèche"),
+    ],
+)
+def test_l_aliment_nomme_ou_le_plus_proche_passe_en_tete(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification finale du 17/12/2026 : « sucre semoule » rendait le sucre roux, « beurre mou » le beurre
+    salé, « céleri » le céleri-rave, « pamplemousse » le pamplemousse chinois, la coriandre sa graine, le
+    canard un magret, les poissons une croquette frite, le fond de volaille une volaille cuite, la pomme la
+    pomme sèche. CIQUAL n'a pas de poisson cru moyen : le cuit moyen, plutôt qu'une espèce."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
         ("4 tranches de pain de mie complet", "Pain de mie, complet"),
         ("100 g de pain de mie au son", "Pain de mie, au son"),
         ("2 épis de maïs doux cuits", "Maïs doux, en épis, cuit"),
