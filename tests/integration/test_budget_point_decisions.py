@@ -96,6 +96,7 @@ def test_verser_plus_propose_les_parts_a_l_autre_et_rien_ne_bouge_sans_son_accor
     lue = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H, duo.lea)["decision"]
     assert (lue["choice"], lue["amount"], lue["decided_by"]["is_me"], lue["proposal_state"]) == (
         "pay_more", euros(4800), False, "open")  # fmt: skip
+    assert lue["effective_month"] is None
 
     prepare(duo, JANVIER, LE_29_DECEMBRE)
     assert ajustements(duo, JANVIER) == [0, 0]
@@ -107,6 +108,7 @@ def test_accepte_la_hausse_vise_le_premier_virement_pas_prepare(duo: Foyers) -> 
     identifiant = decide(duo, "pay_more")["proposal_id"]
     assert repond(duo, identifiant, "accept") == {"status": "ok", "state": "accepted"}
     assert proposition(duo, identifiant)[1:] == ("accepted", proposition(duo, identifiant)[2], "2027-01")
+    assert lit(duo, NOVEMBRE, LE_29_DECEMBRE)["decision"]["effective_month"] == "2027-01"
 
     assert transferts(duo, "2026-12-01") == decembre
     prepare(duo, JANVIER, LE_29_DECEMBRE)
