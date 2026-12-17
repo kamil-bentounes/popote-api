@@ -479,6 +479,70 @@ async def test_sans_budget_pose_rien_ne_se_note_et_rien_ne_se_dit_d_une_operatio
     assert version_de_l_operation(monde, debit) == 1
 
 
+async def range_pour_soi(qui: Acteur, operation: UUID, version: int) -> httpx.Response:
+    return await qui.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{operation}",
+        {"label": {"kind": "unplanned"}, "remember_rule": False},
+        **{"If-Match": f'"v{version}"'},
+    )
+
+
+async def test_ranger_autrement_une_operation_pour_le_foyer_annule_son_avance(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+    noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde))
+    avance = UUID(noter.json()["advance"]["id"])
+    autre = await une_avance(monde, monde.sam, await monde.sam.ma_place(), libelle="Loyer")
+
+    reponse = await range_pour_soi(monde.sam, operation, 2)
+
+    assert reponse.status_code == 200
+    rangee = reponse.json()["operation"]
+    assert (rangee["status"], rangee["label"]["kind"]) == ("validated", "unplanned")
+    # Le foyer ne rembourse plus une dépense que Sam dit perso ; son autre avance reste.
+    assert (etat_de(monde, avance), etat_de(monde, autre)) == ("cancelled", "confirmed")
+    etat = (await monde.sam.lit(ETAT)).json()
+    assert [c["advanced"]["amount_cents"] for c in etat["advances"]] == [4500]
+
+
+async def test_le_point_valide_garde_l_operation_pour_le_foyer_et_son_avance(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+    noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde))
+    avance = UUID(noter.json()["advance"]["id"])
+    assert (await monde.sam.lit(ETAT)).status_code == 200  # la première lecture ouvre le mois du point
+    monde.fabrique.admin.execute(
+        "insert into public.budget_review (household_id, month, opened_at, validated_at)"
+        " select household_id, public.budget_mois_courant(), now(), now() from public.user_profile"
+        " where id = %s",
+        (monde.sam.id,),
+    )
+
+    assert refus(await range_pour_soi(monde.sam, operation, 2)) == (409, "mois_valide")
+    assert (version_de_l_operation(monde, operation), etat_de(monde, avance)) == (2, "confirmed")
+
+
+async def test_une_operation_dont_l_avance_est_deja_annulee_se_range_sans_rien_annuler_d_autre(
+    monde: Monde,
+) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+    noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde, 3000))
+    avance = UUID(noter.json()["advance"]["id"])
+    assert (await geste(monde.sam, avance, "cancellations")).status_code == 201
+    autre = await une_avance(monde, monde.sam, await monde.sam.ma_place(), libelle="Loyer")
+
+    assert (await range_pour_soi(monde.sam, operation, 2)).status_code == 200
+    assert (etat_de(monde, avance), etat_de(monde, autre)) == ("cancelled", "confirmed")
+    # Redevenue perso, l'opération peut noter une nouvelle avance, que la rangée suivante annule seule.
+    noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde, 1000))
+    assert noter.status_code == 201
+    nouvelle = UUID(noter.json()["advance"]["id"])
+    assert (await range_pour_soi(monde.sam, operation, 4)).status_code == 200
+    assert (etat_de(monde, nouvelle), etat_de(monde, autre)) == ("cancelled", "confirmed")
+
+
 # ── Les avances et dépenses à la main du mois (« Les dernières opérations », G8) ──────────────────────
 
 
