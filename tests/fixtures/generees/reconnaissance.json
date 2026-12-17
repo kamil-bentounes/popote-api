@@ -287,7 +287,7 @@
  {
   "ecrit": "gousse d’ail",
   "code": "11000",
-  "confiance": 0.667
+  "confiance": 0.8
  },
  {
   "ecrit": "carotte",
@@ -1257,7 +1257,7 @@
  {
   "ecrit": "lentille bouillie cuite eau",
   "code": "20505",
-  "confiance": 0.551
+  "confiance": 0.8
  },
  {
   "ecrit": "chocolat noir croquer tablette",
@@ -1267,7 +1267,7 @@
  {
   "ecrit": "tomate coulis appertise puree",
   "code": "20260",
-  "confiance": 0.734
+  "confiance": 0.8
  },
  {
   "ecrit": "tomate concentre",
@@ -1567,12 +1567,12 @@
  {
   "ligne": "2 cœurs de laitue",
   "code": "20031",
-  "confiance": 0.667
+  "confiance": 0.8
  },
  {
   "ligne": "4 coeurs d'artichaut",
   "code": "20052",
-  "confiance": 0.667
+  "confiance": 0.8
  },
  {
   "ligne": "300 g de coeur de bœuf",
@@ -1728,5 +1728,100 @@
   "ligne": "2 cs de tahini",
   "code": "15203",
   "confiance": 1
+ },
+ {
+  "ligne": "600 g de filet mignon de porc",
+  "code": "28204",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1 pièce(s) Feuille de laurier",
+  "code": "11053",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1 pièce(s) Tête d'ail",
+  "code": "11000",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1 belle aubergine",
+  "code": "20053",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1/2 bouquet persil plat",
+  "code": "11014",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "2 cuillères à soupe de miel d'acacia",
+  "code": "31008",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "Cacao amer (type Van Houten)",
+  "code": "18100",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1 sachet(s) Graines de tournesol",
+  "code": "15011",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "2 Blancs de poireaux",
+  "code": "20039",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "125 g d'abricots demi-secs",
+  "code": "13001",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "1 c. à soupe Zeste(s)s de citron(s)",
+  "code": "13125",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "50 g de beurre mou en dés",
+  "code": "16403",
+  "confiance": 0.799
+ },
+ {
+  "ligne": "10 g Harissa",
+  "code": "11112",
+  "confiance": 0.365
+ },
+ {
+  "ligne": "1 sachet(s) Noix concassées",
+  "code": "15023",
+  "confiance": 0.799
+ },
+ {
+  "ligne": "10 cl Crème allégée",
+  "code": "19673",
+  "confiance": 0.756
+ },
+ {
+  "ligne": "1 cuillère à soupe de poivre vert frais",
+  "code": "8201",
+  "confiance": 0.56
+ },
+ {
+  "ligne": "1 pièce(s) Demi-baguette",
+  "code": "25543",
+  "confiance": 0.54
+ },
+ {
+  "ligne": "Une poignée d'amandes effilées",
+  "code": "15000",
+  "confiance": 0.799
+ },
+ {
+  "ligne": "300 g Filet(s) de sole",
+  "code": "26058",
+  "confiance": 0.667
  }
 ]

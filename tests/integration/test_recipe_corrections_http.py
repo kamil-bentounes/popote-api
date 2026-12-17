@@ -413,13 +413,13 @@ async def test_a_step_rewritten_after_a_preheat_bakes_while_the_gestures_are_don
 async def test_a_correction_shows_the_values_its_copy_will_show(
     application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
 ) -> None:
-    """Corrigée sans rien y changer, une recette garde ses valeurs, même d'une ligne qu'aucune mesure ne
-    pèse ; ses parts changées, le brouillon dit déjà les valeurs de la copie gardée."""
+    """Corrigée sans rien y changer, une recette garde ses valeurs, même d'une ligne que la recette pesait
+    autrement que les mesures ; ses parts changées, le brouillon dit déjà les valeurs de la copie gardée."""
     sam = _member(fabrique)
     soda, cream = recipes.food("Bicarbonate"), recipes.food("Crème")
     catalogue = recipes.recipe(None, title="Pancakes")
     spoons = recipes.line(
-        catalogue, 1, "2 c. à café de bicarbonate", quantity=2, unit="c. à café", food=soda, grams=10
+        catalogue, 1, "2 c. à café de bicarbonate", quantity=2, unit="c. à café", food=soda, grams=12
     )
     pot = recipes.line(catalogue, 2, "1 pot de crème", quantity=1, unit="pot", food=cream, grams=125)
     mix = recipes.step(catalogue, 1, "Mélanger.", minutes=5, confidence=0.95)
