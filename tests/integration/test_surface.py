@@ -1036,6 +1036,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # Le journal part avec le profil (0933) : un déclencheur, que personne n'appelle.
+    "private.oublie_les_objectifs_du_profil()": set(),
     # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
     "private.objectif_en_vigueur(uuid, uuid, date)": set(),
     "private.objectif_en_attente(uuid, uuid, date)": set(),

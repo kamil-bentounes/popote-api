@@ -14,7 +14,18 @@ from uuid import UUID, uuid4
 
 import pytest
 from _fabrique import Fabrique
-from _objectifs import JOUR, LENDEMAIN, VEILLE, Foyer, a_paris, comme, deux_membres, en_proprietaire, regle
+from _objectifs import (
+    JOUR,
+    LENDEMAIN,
+    VEILLE,
+    Foyer,
+    a_paris,
+    comme,
+    deux_membres,
+    en_proprietaire,
+    quitte_le_foyer,
+    regle,
+)
 from psycopg.rows import dict_row
 
 from popote_api.domain.goals import start_of_paris_day
@@ -384,6 +395,59 @@ def test_le_journal_des_changements_part_avec_le_compte(fabrique: Fabrique) -> N
     assert fabrique.admin.execute(
         "select col from private.efface_registre where tab = 'public.goal_change'::regclass"
     ).fetchall() == [("person_id",)]
+
+
+def changements_de(fabrique: Fabrique, personne: UUID) -> int:
+    ligne = fabrique.admin.execute(
+        "select count(*) from public.goal_change where person_id = %s", (personne,)
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
+
+
+def test_le_journal_des_changements_part_avec_le_depart_meme_si_elle_revient(
+    fabrique: Fabrique, foyer: Foyer
+) -> None:
+    """« Tes objectifs et tes repas notés disparaissent, même si tu reviens. »
+
+    Seule la copie de son départ les garde.
+    """
+    regle(foyer.lea, a_paris(JOUR, 8), 2000, 120, JOUR)
+
+    quitte_le_foyer(foyer.lea)
+
+    assert changements_de(fabrique, foyer.lea) == 0
+    assert fabrique.admin.execute(
+        "select count(*) from public.account_departure_archive"
+        " where person_id = %s and section = 'goal_change'",
+        (foyer.lea,),
+    ).fetchone() == (1,)
+
+    fabrique.admin.execute(
+        "insert into public.user_profile (id, household_id, display_name)"
+        " select %s, household_id, 'Léa' from public.user_profile where id = %s",
+        (foyer.lea, foyer.sam),
+    )
+    with comme(foyer.lea, a_paris(JOUR, 13)) as cx:
+        export = cx.execute("select public.export_my_data()").fetchone()
+    assert export is not None
+    assert export[0]["goal_changes"] == []
+
+
+def test_le_journal_des_changements_part_avec_un_retrait_et_seulement_le_sien(
+    fabrique: Fabrique, foyer: Foyer
+) -> None:
+    regle(foyer.sam, a_paris(JOUR, 8), 2200, 160, JOUR)
+    regle(foyer.lea, a_paris(JOUR, 8), 2000, 120, JOUR)
+    preuve = fabrique.session(foyer.sam).empreinte
+
+    with comme(foyer.sam, a_paris(JOUR, 12)) as cx:
+        assert cx.execute(
+            "select issue from public.retire_un_membre(%s, %s)", (preuve, foyer.lea)
+        ).fetchone() == ("ok",)
+
+    assert changements_de(fabrique, foyer.lea) == 0
+    assert changements_de(fabrique, foyer.sam) == 1
 
 
 def test_l_export_rend_ses_changements_et_seulement_les_siens(foyer: Foyer) -> None:
