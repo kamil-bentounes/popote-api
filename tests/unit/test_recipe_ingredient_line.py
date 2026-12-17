@@ -34,6 +34,20 @@ def test_distingue_cuillere_a_cafe_et_a_soupe() -> None:
     assert read_line("1 c. à soupe de levure").unit == "c. à soupe"
 
 
+@pytest.mark.parametrize(
+    ("raw", "unit", "name"),
+    [
+        ("3 cs Huile d'olive", "c. à soupe", "Huile d'olive"),
+        ("2 cs de tahini", "c. à soupe", "tahini"),
+        ("1 cc Sucre", "c. à café", "Sucre"),
+    ],
+)
+def test_lit_les_cuilleres_abregees_sans_accent(raw: str, unit: str, name: str) -> None:
+    line = read_line(raw)
+
+    assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)
+
+
 def test_lit_un_compte_sans_unite() -> None:
     eggs = read_line("3 œufs")
     garlic = read_line("2 gousses d'ail")
@@ -44,7 +58,13 @@ def test_lit_un_compte_sans_unite() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "name"),
-    [("3 pièces de poireau", "poireau"), ("1 pièce d'oignon", "oignon"), ("4 pieces de pomme", "pomme")],
+    [
+        ("3 pièces de poireau", "poireau"),
+        ("1 pièce d'oignon", "oignon"),
+        ("4 pieces de pomme", "pomme"),
+        ("1 unité Oignon", "Oignon"),
+        ("2 unités de citron vert", "citron vert"),
+    ],
 )
 def test_des_pieces_se_comptent_comme_l_aliment_seul(raw: str, name: str) -> None:
     # Ce qu'écrit l'inventeur à qui l'on demande des pièces : le mot n'est pas une unité de la pesée.
@@ -284,3 +304,9 @@ def test_moulu_est_une_preparation() -> None:
     line = read_line("1 c. à café Cannelle moulue")
 
     assert (line.name, line.preparation) == ("Cannelle", "moulue")
+
+
+def test_battu_est_une_preparation() -> None:
+    line = read_line("2 oeufs battus")
+
+    assert (line.quantity, line.name, line.preparation) == (Decimal(2), "oeufs", "battus")

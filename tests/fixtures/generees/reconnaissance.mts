@@ -55,6 +55,11 @@ const LIGNES = [
   '2 tomates cœur de bœuf', '1 coeur', '180 g Pain de mie', '4 tranches de pain de mie complet',
   '150 g Maïs doux', '150 g de maïs doux égoutté', '2 épis de maïs doux cuits', '100 g Salade verte',
   '1 tasse de thé vert', '1 c. à soupe de cacao',
+  // Vérification du 17/12/2026 sur 42 recettes du catalogue.
+  '85 g Riz', '150 g de riz (cuit)', '80 g de farine T55', '125 g de mozzarella', '100 g Lard fumé', 'ciboulette',
+  '2 oeufs battus', 'Viande hachée au bœuf', "Jaune d'œuf(s)", '2 pièce(s) Deux oignons',
+  '1 pièce(s) Gousse(s) de vanille', 'Sel et poivre', 'Poivre et sel', '1 paquet(s) Chair de tomates',
+  '1 sachet(s) Salade en sachet', '75 g de gingembre frais', '1 c. à café de gingembre en poudre', '2 cs de tahini',
 ]
 
 const attendus = [

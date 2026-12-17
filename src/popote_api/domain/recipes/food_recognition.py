@@ -37,6 +37,8 @@ _STOP_WORDS: Final = frozenset(
         "de", "du", "des", "la", "le", "les", "un", "une", "a", "au", "aux", "en", "et", "ou", "pour",
         "avec", "sans", "bio", "frais", "fraiche", "nature", "environ", "peu", "quelques", "quelque",
         "petit", "petite", "gros", "grosse", "grand",
+        # HelloFresh redit le nombre en lettres, « 2 pièce(s) Deux oignons » : « deux » ne nomme rien.
+        "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "dix", "douze",
     }
 )  # fmt: skip
 # « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
@@ -171,7 +173,9 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "beurre": "beurre 82 mg doux",
     "farine": "farine de ble tendre froment t55",
     "farine blanche": "farine de ble tendre froment t55",
-    "riz": "riz blanc cuit non sale",
+    # Le riz d'une recette se pèse cru, comme les pâtes : « 85 g de riz » par part. Sans état, l'aliment cru ;
+    # « riz (cuit) » trouve le cuit.
+    "riz": "riz blanc",
     "pates": "pates seches standard crues",
     "pate": "pates seches standard crues",
     "spaghetti": "pates seches standard crues",
@@ -249,6 +253,25 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "bouquet garni": "thym frais",
     # Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
     "coeur de celeri": "celeri branche",
+    # Vérification du 17/12 sur 42 recettes du catalogue : des aliments courants rattachés sans certitude,
+    # tous à confirmer, ou à côté. Le premier mot d'« sel et poivre » dit l'assaisonnement.
+    "farine t45": "farine de ble tendre froment t45",
+    "farine t55": "farine de ble tendre froment t55",
+    "mozzarella": "mozzarella au lait de vache",
+    "lard fume": "lardon fume cru",
+    "ciboulette": "ciboule ciboulette fraiche",
+    "jaune d oeuf": "oeuf jaune cru",
+    "blanc d oeuf": "oeuf blanc cru",
+    "viande hachee de boeuf": "boeuf hache 15",
+    "gousse de vanille": "vanille gousse",
+    "sel et poivre": "sel blanc alimentaire iode non fluore",
+    "poivre et sel": "poivre noir poudre",
+    "chair de tomate": "tomate pulpe appertisee",
+    "salade": "salade verte crue",
+    "salade en sachet": "salade verte crue",
+    # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
+    "gingembre": "gingembre racine crue",
+    "tahini": "tahin puree sesame",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
