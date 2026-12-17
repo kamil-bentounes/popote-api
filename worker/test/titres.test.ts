@@ -47,6 +47,14 @@ describe('les titres réels', () => {
     expect(titrePropre('Recette poulet de Bresse')).toBe('Recette poulet de Bresse')
   })
 
+  it('ôte la réclame « Recette inspirée de… » et le nombre de portions que HelloFresh collent au plat', () => {
+    expect(titrePropre('Camembert coulant, granola & chutney incandescent Recette inspirée de Méga-Camérupt | 4 portions'))
+      .toBe('Camembert coulant, granola & chutney incandescent')
+    expect(titrePropre('Tarte aux pommes | 6 personnes')).toBe('Tarte aux pommes')
+    expect(titrePropre('Pizza | 4 fromages')).toBe('Pizza | 4 fromages')
+    expect(titrePropre('Salade 4 portions de légumes')).toBe('Salade 4 portions de légumes')
+  })
+
   it('ôte le pseudonyme collé après une précision entre parenthèses', () => {
     expect(titrePropre('Pâte à pizza en MAP (machine à pain) de fanny')).toBe('Pâte à pizza en MAP (machine à pain)')
     expect(titrePropre('Gâteau (sans gluten) de Savoie')).toBe('Gâteau (sans gluten) de Savoie')
