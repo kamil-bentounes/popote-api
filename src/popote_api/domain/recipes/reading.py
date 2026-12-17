@@ -447,14 +447,20 @@ def read_step(text: str, reader: StepReader, servings: int | None) -> ReadRecipe
         # Un geste que le référentiel ne connaît pas (« Monter les blancs en neige ») reste une étape, aux
         # mains comme un tel geste dont la durée est écrite ; le brouillon demandera sa durée.
         return ReadRecipeStep(text, StepNature.HANDS, None, None, None, read.temperature_c, None)
+    cooks = _cooks(text) if read.appliance in _HEATING else None
+    minutes = None if read.minutes is None else rounded_minutes(read.minutes)
+    # Une durée estimée ne se met pas elle-même « à vérifier » : elle tient la cuisson minimale de ce qu'elle
+    # cuit. Une durée écrite trop courte reste telle quelle, et à vérifier.
+    if minutes is not None and cooks is not None and read.time_origin is TimeOrigin.ESTIMATED:
+        minutes = max(minutes, int(MINIMUM_COOKING_MINUTES[cooks]))
     return ReadRecipeStep(
         text=text,
         nature=read.nature,
-        minutes=None if read.minutes is None else rounded_minutes(read.minutes),
+        minutes=minutes,
         time_origin=read.time_origin,
         appliance=read.appliance,
         temperature_c=read.temperature_c,
-        cooks=_cooks(text) if read.appliance in _HEATING else None,
+        cooks=cooks,
     )
 
 

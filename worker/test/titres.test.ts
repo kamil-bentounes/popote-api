@@ -28,4 +28,28 @@ describe('les titres réels', () => {
     expect(titrePropre('Recette de la quiche lorraine')).toBe('Quiche lorraine')
     expect(titrePropre('La meilleure pâte à crêpes')).toBe('La meilleure pâte à crêpes')
   })
+
+  it('ôte le slogan qu’une page met après le nom du plat', () => {
+    expect(titrePropre('Gaufre de Liège : la gourmandise caramélisée venue de Belgique')).toBe('Gaufre de Liège')
+    expect(titrePropre('Flans de butternut au parmesan au air fryer : l’entrée de Noël fondante'))
+      .toBe('Flans de butternut au parmesan au air fryer')
+    expect(titrePropre('Quiche lorraine maison : la meilleure recette')).toBe('Quiche lorraine maison')
+    expect(titrePropre('Croque-monsieur - Le classique')).toBe('Croque-monsieur')
+    // Après une virgule, la suite est souvent le plat lui-même.
+    expect(titrePropre('Saumon, la sauce à l’aneth')).toBe('Saumon, la sauce à l’aneth')
+    expect(titrePropre('Poulet : sauce moutarde')).toBe('Poulet : sauce moutarde')
+  })
+
+  it('ôte « Recette express de… » et ses semblables en tête', () => {
+    expect(titrePropre('Recette express de tartiflette au reblochon (cuisson des pommes de terre au micro-ondes)'))
+      .toBe('Tartiflette au reblochon (cuisson des pommes de terre au micro-ondes)')
+    expect(titrePropre('Recettes faciles de crêpes')).toBe('Crêpes')
+    expect(titrePropre('Recette poulet de Bresse')).toBe('Recette poulet de Bresse')
+  })
+
+  it('ôte le pseudonyme collé après une précision entre parenthèses', () => {
+    expect(titrePropre('Pâte à pizza en MAP (machine à pain) de fanny')).toBe('Pâte à pizza en MAP (machine à pain)')
+    expect(titrePropre('Gâteau (sans gluten) de Savoie')).toBe('Gâteau (sans gluten) de Savoie')
+    expect(titrePropre('Soupe de carottes')).toBe('Soupe de carottes')
+  })
 })

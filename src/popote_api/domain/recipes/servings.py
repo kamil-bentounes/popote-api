@@ -3,6 +3,9 @@
 Le facteur, parts choisies sur parts écrites, multiplie les quantités ; les durées suivent la règle de
 leur étape. Les trois temps : « pour toi », la somme des étapes « tes gestes » et « à surveiller » ;
 « en tout », du premier geste à la fin de la dernière étape quand une seule personne cuisine.
+
+Sans arc écrit, une étape attend celle d'avant ; un préchauffage n'est pas « celle d'avant » : on prépare
+pendant que l'appareil chauffe, et seule la première étape qui s'en sert l'attend.
 """
 
 from collections.abc import Sequence
@@ -21,6 +24,7 @@ from popote_api.domain.recipes.durations import (
 
 _QUANTITY_STEP: Final = Decimal("0.01")
 _OCCUPYING_THE_COOK: Final = frozenset({StepNature.HANDS, StepNature.WATCH})
+_PREHEATING: Final = "préchauffer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +34,8 @@ class SheetStep:
     minutes: Decimal | None  # pour les parts écrites
     scale_rule: ScaleRule | None
     depends_on: tuple[int, ...]  # rangs ; vide : l'étape d'avant dans la recette
+    verb: str | None  # celui du référentiel
+    appliance: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +84,15 @@ def recipe_times(steps: Sequence[SheetStep], factor: Fraction) -> Times:
 def _parents(steps: Sequence[SheetStep]) -> dict[int, tuple[int, ...]]:
     parents: dict[int, tuple[int, ...]] = {}
     previous: int | None = None
+    heating: dict[str, int] = {}  # l'appareil qui préchauffe, et le rang de son préchauffage
     for step in steps:
-        parents[step.rank] = step.depends_on or (() if previous is None else (previous,))
+        before = () if previous is None else (previous,)
+        if step.verb == _PREHEATING and step.appliance is not None:
+            parents[step.rank] = step.depends_on or before
+            heating[step.appliance] = step.rank
+            continue
+        preheat = None if step.appliance is None else heating.pop(step.appliance, None)
+        parents[step.rank] = step.depends_on or (before if preheat is None else (*before, preheat))
         previous = step.rank
     for rank, ranks in parents.items():
         for parent in ranks:
