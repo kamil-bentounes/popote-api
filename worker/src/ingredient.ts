@@ -58,7 +58,7 @@ const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
 const CUILLERE = new RegExp(
   // « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
   `^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|${CUIL}\\.?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?` +
-  '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
+  '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
   '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
   // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
   '|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux)$', 'i')
@@ -95,6 +95,7 @@ function normaliseUnite(u: string): string {
   if (/^(millilitres?)$/.test(t)) return 'ml'
   if (/^bo[îi]tes?$/.test(t)) return 'boîte'
   if (/^(bocal|bocaux)$/.test(t)) return 'bocal'
+  if (/^fl[ûu]tes?$/.test(t)) return 'flûte'
   return t.replace(/s$/, '').replace(/^pinc[ée]e?$/, 'pincée')
            .replace(/^poign[ée]e?$/, 'poignée')
 }

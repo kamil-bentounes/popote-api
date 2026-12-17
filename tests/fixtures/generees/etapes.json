@@ -3056,5 +3056,16 @@
   "temperature": null,
   "source_temperature": null,
   "charge": "actif"
+ },
+ {
+  "etape": "Préparer une béchamel avec le beurre, la farine, le lait. Ajouter le fromage râpé.",
+  "action": true,
+  "verbe": "faire une béchamel",
+  "appareil": "plaques",
+  "duree": 10,
+  "source_duree": "defaut",
+  "temperature": null,
+  "source_temperature": null,
+  "charge": "bloquant"
  }
 ]

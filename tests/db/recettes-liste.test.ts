@@ -285,6 +285,22 @@ describe('la recherche', () => {
       expect((await list(cook, { query: `st jacques ${word}` }))[0].sort_key).toMatchObject({ relevance: 3 })
     })
 
+  it('chaque partie d’un mot composé lit « st » comme « saint », et l’inverse', async () => {
+    const word = token()
+    const scallops = await addRecipe({ title: `Noix de Saint-Jacques ${word}` })
+    const soup = await addRecipe({ title: `Velouté de st-jacques ${word}` })
+    const tart = await addRecipe({ title: `Tarte au sainte-maure ${word}` })
+    await addRecipe({ title: `Steak-frites ${word}` })
+    const found = async (query: string) =>
+      new Set((await list(cook, { query: `${query} ${word}` })).map(row => row.id))
+
+    expect(await found('st-jacques')).toEqual(new Set([scallops, soup]))
+    expect(await found('St.-Jacques')).toEqual(new Set([scallops, soup]))
+    expect(await found('saint-jacques')).toEqual(new Set([scallops, soup]))
+    expect(await found('ste-maure')).toEqual(new Set([tart]))
+    expect(await found('saint-frites')).toEqual(new Set())
+  })
+
   it('suit chaque ingrédient ajouté, réécrit ou retiré ; ce qu’elle lit, un foyer ne l’écrit pas', async () => {
     const word = token()
     const id = await addRecipe({ title: `Potée ${word}`, ingredients: [{ text: '2 poireaux', food: food.leek }] })

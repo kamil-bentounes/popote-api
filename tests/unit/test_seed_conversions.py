@@ -62,6 +62,7 @@ def _weighed(line: str, referential: Referential) -> tuple[str | None, LineState
         ("2 steaks hachés", "Boeuf, steak haché 15% MG, cru", "250"),
         ("500 g de viande hachée", "Boeuf, steak haché 15% MG, cru", "500"),
         ("200 g de lardons", "Lardon fumé, cru", "200"),
+        ("3 flûtes de vin rosé", "Vin rosé", "375"),
     ],
 )
 def test_une_base_neuve_pese_les_liquides_et_les_viandes_de_base(

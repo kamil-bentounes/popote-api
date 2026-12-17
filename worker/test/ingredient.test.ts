@@ -151,7 +151,7 @@ describe('analyse des lignes d\'ingrédients', () => {
 
   it('ne lit pas la puce d’une liste', () => {
     expect(a('- 2 oeufs')).toMatchObject({ brut: '- 2 oeufs', qte: 2, unite: null, aliment: 'oeufs' })
-    expect(a('-3 flûtes de rosé')).toMatchObject({ qte: 3, aliment: 'flûtes de rosé' })
+    expect(a('-3 flûtes de rosé')).toMatchObject({ qte: 3, unite: 'flûte', aliment: 'rosé' })
     expect(a('• 200 g de farine')).toMatchObject({ qte: 200, unite: 'g', aliment: 'farine' })
     expect(a('-2 verres à shot de sirop de figue')).toMatchObject({ qte: 2, unite: 'verre' })
   })
