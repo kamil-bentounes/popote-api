@@ -3051,7 +3051,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"
@@ -15120,6 +15120,31 @@
           "id"
         ],
         "title": "LineCorrection",
+        "type": "object"
+      },
+      "LineFood": {
+        "properties": {
+          "everyday_name": {
+            "description": "Le nom que dit la liste de courses, « Beurre » pour « Beurre à 82% MG, doux » : la cuisine dit l'aliment ainsi.",
+            "title": "Everyday Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "everyday_name"
+        ],
+        "title": "LineFood",
         "type": "object"
       },
       "LinePurpose": {
@@ -31532,7 +31557,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"
