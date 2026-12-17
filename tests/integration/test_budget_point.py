@@ -250,6 +250,25 @@ def test_le_mois_de_l_echeance_l_enveloppe_est_le_montant_entier_contre_tout_le_
     }
 
 
+def test_le_cycle_d_un_poste_annuel_ne_remonte_pas_avant_le_debut_du_budget(duo: Foyers) -> None:
+    # Spec § 4, « Le premier mois » : le budget commence en novembre. Vacances, dus en juin, a un cycle
+    # ouvert en juillet ; une dépense d'octobre, faite avant que rien ne soit gardé, ne sort pas de son
+    # enveloppe de novembre.
+    vacances = pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post",
+                    period="year", due_month=6)  # fmt: skip
+    commence_avec_les_courses(duo)
+    operation(duo, -3000, "2026-10-15", genre="post", charge_id=vacances)
+
+    en_octobre = etat(duo, duo.sam, "2026-10-25 12:00:00+02")["posts"]
+    assert [p["spent"] for p in en_octobre if p["label"] == "Vacances"] == [euros(3000)]
+    b1 = etat(duo, duo.sam, "2026-11-25 12:00:00+01")
+    en_novembre = next(p for p in b1["posts"] if p["label"] == "Vacances")
+    assert (en_novembre["planned"], en_novembre["spent"], en_novembre["due_month"]) == (
+        euros(10000), euros(0), "2027-06")  # fmt: skip
+    gardes = b1["to_finish"]["reserved"]["items"]
+    assert [g["amount"] for g in gardes if g["label"] == "Vacances"] == [euros(10000)]
+
+
 def test_un_poste_mensuel_n_a_pas_de_mois_d_echeance(duo: Foyers) -> None:
     commence_avec_les_courses(duo)
     point = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H)
