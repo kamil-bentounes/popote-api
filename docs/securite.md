@@ -2560,6 +2560,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Une seule comparaison de version** : `renomme_le_foyer` compare `name_version` sous le verrou du foyer ; la route ne
   relit rien avant. Deux renommages partis de la même version : l'un `200`, l'autre `412` avec le nom courant. La
   version est celle du nom seul : une couleur changée par l'autre ne fait pas échouer un renommage.
+- **La couleur lue se compare sous le même verrou** (0934) : `expected_color_slot`, facultatif, est comparé par
+  `regle_la_couleur` après le verrou du foyer et des profils. Deux changements partis de la même lecture : l'un `200`,
+  l'autre `409 couleur_changee` avec la grille, rien d'écrit ; l'écran relit au lieu d'écraser. Sans lui (l'assistant),
+  le dernier qui écrit gagne.
 - **Le foyer est celui de la session** : les deux fonctions cadrent par `current_household()` ; un `member_id` d'un autre
   foyer rend le même `404 membre_introuvable` qu'un identifiant inconnu (matrice d'autorisation). Une personne partie
   entre la lecture de son profil et l'appel rend `403 aucun_foyer`.

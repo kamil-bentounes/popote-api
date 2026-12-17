@@ -5358,6 +5358,20 @@
             "minimum": 1.0,
             "title": "Color Slot",
             "type": "integer"
+          },
+          "expected_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur du membre que l'écran a lue : si elle a changé depuis, rien n'est écrit.",
+            "title": "Expected Color Slot"
           }
         },
         "required": [
@@ -5367,7 +5381,7 @@
         "type": "object"
       },
       "ColorTaken": {
-        "description": "Le `409 couleur_prise` : l'autre membre a cette couleur ; la grille du foyer est dans `colors`.",
+        "description": "Le `409` d'une couleur, avec la grille du foyer dans `colors`.\n\n`couleur_prise` : l'autre membre l'a ; `couleur_changee` : la couleur lue a changé depuis.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -78974,7 +78988,7 @@
     },
     "/api/v1/household/members/{member_id}/color": {
       "put": {
-        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
+        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Avec `expected_color_slot`, la couleur lue : si elle a changé depuis, `409 couleur_changee` avec la grille, rien n'est écrit. Reprendre la même couleur ne change rien, même lue avant. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
         "operationId": "set_household_member_color",
         "parameters": [
           {
@@ -79118,7 +79132,7 @@
                 }
               }
             },
-            "description": "La couleur est à l'autre membre (`colors`).",
+            "description": "La couleur est à l'autre membre, ou a changé depuis sa lecture (`colors`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
