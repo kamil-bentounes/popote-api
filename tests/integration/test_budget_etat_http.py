@@ -7,11 +7,14 @@ from typing import Any
 import pytest
 from _budget_http import CHARGES, Acteur, Monde, charge, revenu, si_match
 from _client import cookie
+from _fabrique import Personne
+from test_accepte_invitation_base import Acceptation
 from test_budget_propositions_http import ACCORD, PARTAGE, SEATS, VALIDATIONS
 
 pytestmark = pytest.mark.integration
 
 ETAT = "/api/v1/me/budget"
+TODAY = "/api/v1/me/today"
 CODE = re.compile(r"^[a-z][a-z_]*$")
 JOUR_OU_MOIS = re.compile(r"^\d{4}-\d{2}(-\d{2})?")
 PRENOM = re.compile(r"^personne-[0-9a-f]{6}$")
@@ -131,3 +134,28 @@ async def test_au_retour_d_un_membre_le_budget_en_pause_se_lit_a_reposer_des_deu
 
     assert elle["setup"]["state"] == lui["setup"]["state"] == "drafting"
     assert elle["tile"] == lui["tile"] == {"state": "not_set"}
+
+
+async def test_un_membre_revenu_par_une_invitation_trouve_la_tuile_d_aujourd_hui_a_reposer(
+    monde: Monde,
+) -> None:
+    """§ 11.5 (verif-banc T3-36) : la tuile d'« Aujourd'hui » ne lie personne ; c'est l'acceptation de
+    l'invitation qui lie le membre revenu à sa place, avant que l'un ou l'autre n'ouvre le Budget."""
+    await budget_pose_et_accepte(monde)
+    admin = monde.fabrique.admin
+    ligne = admin.execute(
+        "select household_id from public.user_profile where id = %s", (monde.sam.id,)
+    ).fetchone()
+    assert ligne is not None
+    admin.execute("select private.budget_apres_un_depart(%s)", (monde.lea.id,))
+    admin.execute("delete from public.user_profile where id = %s", (monde.lea.id,))
+    compte = monde.fabrique.compte()
+    courriel = admin.execute("select email from auth.users where id = %s", (compte,)).fetchone()
+    assert courriel is not None
+    invitation = Acceptation(monde.fabrique, Personne(monde.sam.id, ligne[0]), invited_email=courriel[0])
+    assert invitation.accepte(compte)[0] == "acceptee"
+    lea = Acteur(compte, monde.sam.client, cookie(monde.fabrique.session(compte)))
+
+    elle, lui = (await lea.lit(TODAY)).json(), (await monde.sam.lit(TODAY)).json()
+
+    assert elle["worlds"]["budget"] == lui["worlds"]["budget"] == {"state": "not_set"}
