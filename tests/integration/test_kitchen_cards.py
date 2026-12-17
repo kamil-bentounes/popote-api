@@ -289,6 +289,29 @@ class TestTheCardsAhead:
             card("slice") | {"not_before": None},
         ]
 
+    def test_a_card_ahead_behind_a_step_not_yet_started_on_its_own_waits_for_its_whole_duration(
+        self, fabrique: Fabrique
+    ) -> None:
+        # Sans réseau, l'écran montrait « Sortir » dès le « Fait » d'avant, le gâteau pas encore au four : la
+        # cuisson ne part qu'à la fin du préchauffage, ou au « Fait » qui la libère, et dure ses 10 minutes.
+        session = launched(fabrique)
+        step(fabrique, session, "preheat", 1, None, nature="alone")
+        step(fabrique, session, "mix", 2, 1)
+        step(fabrique, session, "bake", 3, None, nature="alone", depends_on=("preheat",))
+        step(fabrique, session, "take_out", 4, 1, depends_on=("bake",))
+        step(fabrique, session, "simmer", 5, None, nature="alone", depends_on=("mix",))
+        step(fabrique, session, "serve", 6, 1, depends_on=("simmer",))
+        preheated_at = NOW + timedelta(minutes=7)
+        timer(fabrique, session, "preheat", preheated_at)
+
+        kitchen_state = read(fabrique, session, 1)
+
+        assert kitchen_state["current"]["step_id"] == "mix"
+        assert [(card["step_id"], card["not_before"]) for card in kitchen_state["ahead"]] == [
+            ("take_out", iso(preheated_at + timedelta(minutes=10))),
+            ("serve", iso(NOW + timedelta(minutes=10))),
+        ], "au plus tôt : la fin du préchauffage, ou maintenant pour ce qui attend la carte, plus la cuisson"
+
     def test_a_card_ahead_waiting_for_another_cook_s_step_is_not_given(self, fabrique: Fabrique) -> None:
         # Sans réseau, l'écran prend la première carte d'avance : celle qui attend l'étape de Léa, pas faite,
         # ne viendrait pas en ligne non plus. La carte suivante faisable vient avant.
