@@ -50,12 +50,14 @@ function nombre(s: string): number | null {
   return simple ? Number(simple[1]) : null
 }
 
+/** « cuillère », « cuiller », « cuil. » : les points se retirent avec ceux de « c. à s. ». */
+const CUIL = 'cuill?(?:[eè]?re?s?)?'
 /** Unités de masse et de volume, avec leurs graphies rencontrées. */
 const MASSE = /^(g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg)$/i
 const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
 const CUILLERE = new RegExp(
   // « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
-  '^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|cuill?[eè]?re?s?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?' +
+  `^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|${CUIL}\\.?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?` +
   '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
   '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
   // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
@@ -84,8 +86,8 @@ function normaliseUnite(u: string): string {
   const t = u.toLowerCase().replace(/\./g, '').trim()
   // Les points ayant été retirés, « c. à s. » est devenu « c à s » et
   // « c. à soupe » est devenu « c à soupe » : les deux doivent passer.
-  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)$|^c[àa]?s$/.test(t)) return 'c. à soupe'
-  if (/^(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])$|^c[àa]?c$/.test(t)) return 'c. à café'
+  if (new RegExp(`^(?:c|${CUIL})\\s*[àa]\\s*(?:s|soupe)$|^c[àa]?s$`).test(t)) return 'c. à soupe'
+  if (new RegExp(`^(?:c|${CUIL})\\s*[àa]\\s*(?:c|caf[ée])$|^c[àa]?c$`).test(t)) return 'c. à café'
   if (/^(gr|gramm?es?)$/.test(t)) return 'g'
   if (/^(kilos?|kilogramm?es?)$/.test(t)) return 'kg'
   if (/^(litres?)$/.test(t)) return 'l'
@@ -109,6 +111,14 @@ function uniteEnTete(reste: string): [string, string | null] {
     }
   }
   return [reste, null]
+}
+
+/** « 1 boîte 1/2 de petits pois » : une boîte et demie. Seule une fraction sous un complète un nombre entier. */
+function avecFractionApresUnite(qte: number | null, reste: string): [number | null, string] {
+  const m = reste.match(/^(\d+\/\d+|[½⅓⅔¼¾⅛])(?:\s+|$)/)
+  const part = m === null ? null : nombre(m[1])
+  if (m === null || qte === null || !Number.isInteger(qte) || part === null || !(part > 0 && part < 1)) return [qte, reste]
+  return [qte + part, reste.slice(m[0].length)]
 }
 
 /** « 1 gousse(s) Gousse(s) d'ail » : l'unité redite devant l'aliment n'en fait pas partie. */
@@ -161,7 +171,8 @@ function etats(t: string): Etat[] {
 }
 
 export function analyser(brut: string): LigneAnalysee {
-  const espace = brut.replace(/\s+/g, ' ').trim()
+  // Collée d'une liste, la ligne garde sa puce : « - 2 oeufs », « -3 flûtes de rosé », « • 200 g de farine ».
+  const espace = brut.replace(/\s+/g, ' ').trim().replace(/^[-–—•·*]\s*/, '')
   const motMarque = MOT_MARQUE.test(espace)
   const t = espace.replace(MARQUE_DU_PLURIEL, '')
 
@@ -185,7 +196,13 @@ export function analyser(brut: string): LigneAnalysee {
     qte = nombre(mNombre[1])
     const [apres, lue] = uniteEnTete(t.slice(mNombre[0].length))
     unite = lue
-    reste = lue === null ? apres.replace(PIECES, '') : sansUniteRedite(apres, lue)
+    if (lue === null) {
+      reste = apres.replace(PIECES, '')
+    } else {
+      const [complete, suite] = avecFractionApresUnite(qte, apres)
+      qte = complete
+      reste = sansUniteRedite(suite, lue)
+    }
   } else if (apresArticle && apresArticle[1] !== null) {
     qte = 1
     reste = apresArticle[0]
