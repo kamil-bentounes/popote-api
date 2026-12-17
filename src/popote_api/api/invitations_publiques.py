@@ -86,8 +86,8 @@ def _refus_du_lien(refus: Bloquee | Inconnue | LienRefuse) -> Probleme:
     operation_id="inspect_invitation",
     summary="Lire un lien d'invitation",
     description=(
-        "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code "
-        "(`needs_mail_code`) ; "
+        "Dit si le lien est valide, les deux prénoms, la couleur de l'hôte et si l'invité devra taper un "
+        "code (`needs_mail_code`) ; "
         "note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un "
         "lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans "
         "`Idempotency-Key` (route publique)."
@@ -109,6 +109,7 @@ async def inspecte_le_lien(corps: InspectionDemandee, request: Request) -> Invit
     if isinstance(resultat, Inspectee):
         return InvitationInspectee(
             host_first_name=resultat.host_first_name,
+            host_color_slot=resultat.host_color_slot,
             invited_first_name=resultat.invited_first_name,
             expires_at=resultat.expires_at,  # type: ignore[arg-type]
             needs_mail_code=resultat.needs_mail_code,

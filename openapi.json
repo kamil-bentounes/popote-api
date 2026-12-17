@@ -5358,6 +5358,20 @@
             "minimum": 1.0,
             "title": "Color Slot",
             "type": "integer"
+          },
+          "expected_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur du membre que l'écran a lue : si elle a changé depuis, rien n'est écrit.",
+            "title": "Expected Color Slot"
           }
         },
         "required": [
@@ -5367,7 +5381,7 @@
         "type": "object"
       },
       "ColorTaken": {
-        "description": "Le `409 couleur_prise` : l'autre membre a cette couleur ; la grille du foyer est dans `colors`.",
+        "description": "Le `409` d'une couleur, avec la grille du foyer dans `colors`.\n\n`couleur_prise` : l'autre membre l'a ; `couleur_changee` : la couleur lue a changé depuis.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -14008,6 +14022,20 @@
             "title": "Expires At",
             "type": "string"
           },
+          "host_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de qui invite, de 1 à 6 ; `null` sans hôte (compte effacé).",
+            "title": "Host Color Slot"
+          },
           "host_first_name": {
             "anyOf": [
               {
@@ -14040,6 +14068,7 @@
         },
         "required": [
           "host_first_name",
+          "host_color_slot",
           "invited_first_name",
           "expires_at",
           "needs_mail_code"
@@ -19681,6 +19710,18 @@
             "description": "Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon.",
             "title": "Display Name"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom d'un cuisinier sans compte, pour tout le foyer ; nul pour un membre.",
+            "title": "Name"
+          },
           "person_id": {
             "anyOf": [
               {
@@ -19699,6 +19740,7 @@
           "cook_id",
           "person_id",
           "display_name",
+          "name",
           "current"
         ],
         "title": "OtherCook",
@@ -58998,7 +59040,7 @@
     },
     "/api/v1/cooking-sessions/{id}/appliance-returns": {
       "post": {
-        "description": "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau l'utiliser, et se refait. Un appareil déjà là rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
+        "description": "Rend à la cuisine un appareil pris (`POST …/appliance-outages`) : le plan peut de nouveau l'utiliser, et se refait ; une étape qui se fait seule et n'attendait plus que lui part, avec son minuteur. Un appareil déjà là rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la session n'a pas, ou éteint au plan ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_appliance_return",
         "parameters": [
           {
@@ -79111,7 +79153,7 @@
     },
     "/api/v1/household/members/{member_id}/color": {
       "put": {
-        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
+        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Avec `expected_color_slot`, la couleur lue : si elle a changé depuis, `409 couleur_changee` avec la grille, rien n'est écrit. Reprendre la même couleur ne change rien, même lue avant. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
         "operationId": "set_household_member_color",
         "parameters": [
           {
@@ -79255,7 +79297,7 @@
                 }
               }
             },
-            "description": "La couleur est à l'autre membre (`colors`).",
+            "description": "La couleur est à l'autre membre, ou a changé depuis sa lecture (`colors`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -80794,7 +80836,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms, la couleur de l'hôte et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {

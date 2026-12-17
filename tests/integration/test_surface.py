@@ -1174,7 +1174,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.premiere_couleur_libre(uuid, uuid)": set(),
     "private.tg_couleur_garde()": set(),
     "public.renomme_le_foyer(text, integer)": {"authenticated"},
-    "public.regle_la_couleur(uuid, integer)": {"authenticated"},
+    "public.regle_la_couleur(uuid, integer, integer)": {"authenticated"},
     # L'état des réglages (0307) : l'assemblage seul est ouvert, ses fournisseurs ne s'exécutent que par lui.
     "public.etat_des_reglages(uuid)": {"authenticated"},
     "private.carte_objectifs(timestamptz)": set(),
