@@ -1,9 +1,9 @@
 """Le poids d'une ligne d'ingrédient et son état (spec Cuisiner § 4.4) : pur, jamais un nombre inventé.
 
 Une masse se convertit telle quelle ; un volume, une cuillère, un verre ou une tasse par la densité
-de l'aliment prise dans les tables du serveur ; une pièce par le poids que le foyer a dit, sinon par le
-poids de référence avec une fourchette ; un contenant par le poids que le foyer a dit pour cet aliment,
-jamais pour un autre.
+de l'aliment prise dans les tables du serveur (une cuillère sans densité, par son poids d'eau, à peu près) ;
+une pièce par le poids que le foyer a dit, sinon par le poids de référence avec une fourchette ; un contenant
+par le poids que le foyer a dit pour cet aliment, jamais pour un autre.
 """
 
 from collections.abc import Mapping
@@ -32,6 +32,9 @@ _FILLET: Final = "filet"
 _FILLET_SUBGROUPS: Final = frozenset({"viandes crues", "viandes cuites", "poissons crus", "poissons cuits"})
 # Leur ligne générale de `unit_conversion` pèse un volume d'eau : des millilitres, à passer par la densité.
 _KITCHEN_MEASURES: Final = frozenset({"c. à soupe", "c. à café", "verre", "tasse", "bol", "louche"})
+# Une cuillère pèse peu : sans densité, son poids d'eau est une estimation, pas une question (le catalogue la
+# pèse déjà ainsi). Un verre ou un bol d'un aliment inconnu peut peser du simple au double : il se demande.
+_SPOONS: Final = frozenset({"c. à soupe", "c. à café"})
 
 
 class LineState(StrEnum):
@@ -196,9 +199,11 @@ def _converted(
         if for_subgroup is not None:
             return _exact(quantity * for_subgroup)
         millilitres = measures.get((unit, None))
-        return (
-            Weight(LineState.HOW_MUCH) if millilitres is None else _by_density(quantity * millilitres, food)
-        )
+        if millilitres is None:
+            return Weight(LineState.HOW_MUCH)
+        if food.grams_per_ml is None and unit in _SPOONS:
+            return _ranged(quantity * millilitres)
+        return _by_density(quantity * millilitres, food)
     reference = measures.get((unit, None))
     return Weight(LineState.HOW_MUCH) if reference is None else _ranged(quantity * reference)
 

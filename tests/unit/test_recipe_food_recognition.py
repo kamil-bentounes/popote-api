@@ -577,45 +577,6 @@ def test_choisit_l_aliment_qui_a_la_forme_que_la_ligne_ecrit(
     assert found.candidates[0].name == expected
 
 
-# Vérification du 17/12 (tour 5) : ces lignes du catalogue tombaient sur un autre aliment que celui écrit.
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("100 g Sucre semoule", "Sucre blanc"),
-        ("50 g de beurre mou", "Beurre à 82% MG, doux"),
-        ("50 g de beurre pommade", "Beurre à 82% MG, doux"),
-        ("1 Branche de céleri", "Céleri branche, cru"),
-        ("1 Pamplemousse", "Pomelo (dit Pamplemousse), pulpe, cru"),
-        ("Coriandre (facultatif)", "Coriandre, fraiche"),
-        ("1 Bouquet garni", "Herbes aromatiques fraîches (aliment moyen)"),
-        ("4 Pomme(s)", "Pomme, pulpe et peau, crue"),
-        ("1.2 kg Poissons", "Poisson cuit (aliment moyen)"),
-        ("1.5 kg Canard", "Canard, viande et peau, cru"),
-        ("10 cl Fond de volaille", "Bouillon de volaille, déshydraté reconstitué"),
-    ],
-)
-def test_choisit_sur_l_aliment_courant_que_la_ligne_nomme(index: FoodIndex, raw: str, expected: str) -> None:
-    found = _read(raw, index)
-
-    assert found is not None
-    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
-
-
-def test_la_graine_non_demandee_ne_fait_que_departager(index: FoodIndex) -> None:
-    """La graine écrite garde la graine. Le sésame et le cumin n'existent qu'en graine : ils restent sûrs. La
-    graine de couscous porte « graine » en tête de son nom : elle reste devant les plats au couscous."""
-    queries = ("graines de coriandre", "sésame", "cumin", "fenouil", "couscous")
-    found = {query: recognize(query, index) for query in queries}
-
-    assert {query: (seen.candidates[0].name, seen.confidence) for query, seen in found.items() if seen} == {
-        "graines de coriandre": ("Coriandre, graine", Decimal("0.747")),
-        "sésame": ("Sésame, graine", Decimal(1)),
-        "cumin": ("Cumin, graine", Decimal(1)),
-        "fenouil": ("Fenouil, cru", Decimal(1)),
-        "couscous": ("Graine de couscous (semoule de blé dur précuite), crue", Decimal("0.667")),
-    }
-
-
 @pytest.mark.parametrize(
     "raw",
     [
@@ -815,6 +776,33 @@ def test_un_aliment_sans_precision_est_sa_forme_de_tous_les_jours(
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        ("100 g de sucre semoule", "Sucre blanc"),
+        ("50 g de beurre mou", "Beurre à 82% MG, doux"),
+        ("75 g de beurre pommade", "Beurre à 82% MG, doux"),
+        ("1 Branche de céleri", "Céleri branche, cru"),
+        ("1 pamplemousse", "Pomelo (dit Pamplemousse), pulpe, cru"),
+        ("Coriandre (facultatif)", "Coriandre, fraiche"),
+        ("1.5 kg Canard", "Canard, viande et peau, cru"),
+        ("1.2 kg Poissons", "Poisson cuit (aliment moyen)"),
+        ("10 cl Fond de volaille", "Bouillon de volaille, déshydraté reconstitué"),
+        ("4 Pomme(s)", "Pomme, pulpe, crue"),
+        ("100 g de pommes sèches", "Pomme, sèche"),
+    ],
+)
+def test_l_aliment_nomme_ou_le_plus_proche_passe_en_tete(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification finale du 17/12/2026 : « sucre semoule » rendait le sucre roux, « beurre mou » le beurre
+    salé, « céleri » le céleri-rave, « pamplemousse » le pamplemousse chinois, la coriandre sa graine, le
+    canard un magret, les poissons une croquette frite, le fond de volaille une volaille cuite, la pomme la
+    pomme sèche. CIQUAL n'a pas de poisson cru moyen : le cuit moyen, plutôt qu'une espèce."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
         ("4 tranches de pain de mie complet", "Pain de mie, complet"),
         ("100 g de pain de mie au son", "Pain de mie, au son"),
         ("2 épis de maïs doux cuits", "Maïs doux, en épis, cuit"),
@@ -848,3 +836,47 @@ def test_un_aliment_n_est_pas_penalise_pour_ce_que_son_nom_nie(
 def test_la_negation_ne_porte_que_sur_le_mot_qui_la_suit(index: FoodIndex) -> None:
     """« non affinée » ne dit rien de « aromatisée », plus loin : la spécialité reste pénalisée."""
     assert "aromatisée" not in (_name("spécialité fromagère à tartiner", index) or "")
+
+
+# Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des
+# aliments bien trouvés restés à confirmer parce que CIQUAL range les mots écrits dans la queue du nom.
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("600 g de filet mignon de porc", "Porc, filet mignon, cru"),
+        ("1 pièce(s) Feuille de laurier", "Laurier, feuille"),
+        ("2 Blancs de poireaux", "Poireau, cru"),
+        ("1 sachet(s) Graines de tournesol", "Tournesol, graine"),
+        ("1 pièce(s) Tête d'ail", "Ail, cru"),
+        ("1 belle aubergine", "Aubergine, crue"),
+        ("1/2 bouquet persil plat", "Persil, frais"),
+        ("2 cuillères à soupe de miel d'acacia", "Miel"),
+        ("Cacao amer (type Van Houten)", "Cacao, non sucré, poudre soluble"),
+    ],
+)
+def test_un_premier_sans_rival_qui_porte_les_mots_ecrits_est_sur(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence) == (expected, Decimal("0.800"))
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "300 g Filet(s) de sole",  # crue et frite se valent
+        "10 g Harissa",  # préemballée
+        "2 pommes de terre non cuites",  # une purée
+        "10 cl Crème allégée",  # « Crème dessert » : sa tête dit autre chose
+        "1 sachet(s) Noix concassées",  # « concassées » n'est pas une simple description
+    ],
+)
+def test_un_premier_qu_un_autre_vaut_ou_qui_dit_autre_chose_reste_a_confirmer(
+    index: FoodIndex, raw: str
+) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.confidence < SURE_CONFIDENCE

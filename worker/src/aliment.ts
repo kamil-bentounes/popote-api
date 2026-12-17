@@ -123,9 +123,6 @@ const VEGETAL = /\bvegeta/
  * confirmer, et qu'un aliment du bon état passe devant.
  */
 const CONTREDIT = 0.5
-// La graine est une autre partie de la plante : « coriandre » rendait « Coriandre, graine », plus courte
-// que la fraîche. Assez léger pour départager deux aliments de même tête, jamais pour en écarter un.
-const GRAINE_NON_DEMANDEE = 0.9
 
 /**
  * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
@@ -191,6 +188,7 @@ const SPEC = /^(\d+|mg|g|kg|ml|cl|l|uht|t\d+|[a-z]\d+)$/
  * est une décision.
  */
 const DOUTE = 0.799
+const SUR = 0.8
 const MOT_D_ETAT =
   /^(?:(?:pre)?cuite?|bouillie?|crue?|sec|seche|sechee?|deshydrate\w*|lyophilise\w*|concentre\w*|conserve|boite|appertise\w*|egoutte\w*|vegeta\w*)$/
 /** Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge. */
@@ -206,9 +204,44 @@ function autreCouleur(recherche: readonly string[], cible: AlimentIndexe): boole
   return ecrites.size > 0 && portees.size > 0 && [...ecrites].every(c => !portees.has(c))
 }
 
-function nommeTout(recherche: readonly string[], cible: AlimentIndexe): boolean {
-  return !autreCouleur(recherche, cible) && recherche.every(m =>
-    cible._mots!.has(m) || QUALIFICATIFS.has(m) || ETAT_DE_BASE.has(m) || SPEC.test(m) || MOT_D_ETAT.test(m))
+function nommeTout(recherche: readonly string[], cible: AlimentIndexe, ignores = new Set<string>()): boolean {
+  return !autreCouleur(recherche, cible) && recherche.every(m => cible._mots!.has(m) || ignores.has(m)
+    || QUALIFICATIFS.has(m) || ETAT_DE_BASE.has(m) || SPEC.test(m) || MOT_D_ETAT.test(m))
+}
+
+/**
+ * Ce qui dit comment la recette choisit ou compte l'aliment, jamais lequel
+ * (mesure du 17/12 sur 37 recettes du catalogue : « tête d'ail », « belle
+ * aubergine », « persil plat », « miel d'acacia », « cacao amer ») : un premier
+ * sans rival qui ne les porte pas est sûr (`sansRival`). Pliés, sans pluriel.
+ */
+const DESCRIPTIONS = new Set(['gousse', 'tete', 'belle', 'beau', 'plat', 'liquide', 'acacia', 'amer', 'amere'])
+
+/**
+ * Le premier porte tous les mots écrits, sauf ceux qui le décrivent, sa tête ne
+ * dit rien qu'ils ne disent, il n'est ni transformé ni préparé sans que la
+ * recette le demande, il ne contredit pas l'état écrit, et aucun autre aliment
+ * qui les porte ne le vaut : il est sûr, même sous `SUR`. Son score n'est alors
+ * bas que parce que CIQUAL range les mots écrits dans la queue du nom (« filet
+ * mignon de porc » est « Porc, filet mignon, cru » à 0,62), ou qu'il ne dit pas
+ * comment la recette le choisit ou le compte (« gousse d'ail », « persil
+ * plat »). Un synonyme a déjà décidé : sous `SUR`, son doute est voulu (des
+ * lentilles se pèsent sèches ou cuites).
+ */
+function sansRival(
+  recherche: readonly string[], premier: { aliment: AlimentIndexe, score: number },
+  autres: ReadonlyArray<{ aliment: AlimentIndexe, score: number }>,
+  demandePliee: string, etats: readonly Etat[],
+): boolean {
+  const porteTout = (a: AlimentIndexe) => nommeTout(recherche, a, DESCRIPTIONS)
+  const cible = premier.aliment
+  const tete = cible._tete!.size > 0 ? cible._tete! : cible._mots!
+  const demande = (p: RegExp) => !p.test(cible._affirme!) || p.test(demandePliee)
+  return porteTout(cible)
+    && [...tete].every(m => recherche.includes(m) || ETAT_DE_BASE.has(m) || SPEC.test(m))
+    && PENALITES.every(demande) && TRANSFORMATIONS.every(demande)
+    && !contredit(etats, cible)
+    && !autres.some(a => a.aliment !== cible && a.score > premier.score - 1e-9 && porteTout(a.aliment))
 }
 
 /**
@@ -383,21 +416,22 @@ export const SYNONYMES: Record<string, string> = {
   'gingembre': 'gingembre racine crue',
   'tahini': 'tahin puree sesame',
   /*
-   * Vérification du 17/12 (tour 5) : à score égal, le nom le plus court
-   * gagnait, et ce n'était pas l'aliment courant : « sucre semoule » rendait le
-   * sucre roux, « beurre mou » le beurre salé, « céleri » le céleri-rave,
-   * « pomme » la pomme sèche, « canard » le magret. CIQUAL nomme le pamplemousse
-   * « Pomelo », n'a pas de poisson cru moyen (« poisson » rendait une croquette
-   * frite) et le fond d'une recette est un liquide, comme le bouillon.
+   * Vérification finale du 17/12 : à score égal, le nom le plus court passait
+   * devant l'aliment nommé (le sucre roux, le beurre salé, le céleri-rave, la
+   * graine de coriandre, le magret, la pomme sèche) ; « pamplemousse » rendait
+   * le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas
+   * de poisson cru moyen : le cuit moyen tient compte des poissons gras comme
+   * des maigres, qu'une espèce choisie trahirait.
    */
   'sucre semoule': 'sucre blanc',
   'beurre mou': 'beurre 82 mg doux',
   'beurre pommade': 'beurre 82 mg doux',
   'celeri': 'celeri branche',
-  'pomme': 'pomme peau',
-  'canard': 'canard peau',
   'pamplemousse': 'pomelo',
-  'poisson': 'poisson cuit aliment moyen',
+  'coriandre': 'coriandre fraiche',
+  'canard': 'canard viande peau',
+  'pomme': 'pomme pulpe',
+  'poisson': 'poisson cuit',
   'fond de volaille': 'bouillon de volaille deshydrate reconstitue',
 }
 
@@ -551,7 +585,6 @@ function score(
   // contre « Lait demi-écrémé, UHT ». Un bonus, jamais une pénalité.
   const dansLaQueue = recherche.filter(m => !c.has(m) && queue.has(m)).length
   if (dansLaQueue > 0) s *= 1 + 0.12 * dansLaQueue
-  if (queue.has('graine') && !c.has('graine') && !recherche.includes('graine')) s *= GRAINE_NON_DEMANDEE
   if (contredit(etats, cible) || autreCouleur(recherche, cible)) s *= CONTREDIT
 
   return s
@@ -586,9 +619,11 @@ export function rattacher(
   let meilleur: AlimentIndexe | null = null
   let meilleurScore = 0
   let meilleurComplet = false
+  const retenus: Array<{ aliment: AlimentIndexe, score: number }> = []
   for (const a of index) {
     const s = score(recherche, a, options.prefereCru ?? true, demandePliee, etats)
     if (s < SEUIL) continue
+    retenus.push({ aliment: a, score: s })
     const complet = parSynonyme || nommeTout(recherche, a)
     if (meilleurComplet && !complet) continue
     if (s > meilleurScore || (complet && !meilleurComplet)) {
@@ -602,7 +637,14 @@ export function rattacher(
      *    plus court d'abord, qui est le plus générique, puis l'alphabet.
      */
     if (meilleur && Math.abs(s - meilleurScore) < 1e-9) {
-      if (a.name.length < meilleur.name.length
+      // Une cible de synonyme qui écrit le nom entier d'un aliment le désigne :
+      // « coriandre fraiche » perd « fraiche », mot vide, et la graine, plus
+      // courte, passait devant.
+      const nommeA = parSynonyme && a._plie === canonique
+      const nommeMeilleur = parSynonyme && meilleur._plie === canonique
+      if (nommeA !== nommeMeilleur) {
+        if (nommeA) meilleur = a
+      } else if (a.name.length < meilleur.name.length
           || (a.name.length === meilleur.name.length && a.name < meilleur.name)) {
         meilleur = a
       }
@@ -618,9 +660,12 @@ export function rattacher(
    * le vainqueur, mais `confidence` est une CONFIANCE : elle se lit entre 0 et
    * 1, la base le vérifie, et c'est elle qui décide du verrou de relecture.
    */
+  const confiance = Math.min(meilleurComplet ? 1 : DOUTE, meilleurScore)
+  const sur = !parSynonyme
+    && sansRival(recherche, { aliment: meilleur, score: meilleurScore }, retenus, demandePliee, etats)
   return {
     foodId: meilleur.id,
     nom: meilleur.name,
-    score: Number(Math.min(meilleurComplet ? 1 : DOUTE, meilleurScore).toFixed(3)),
+    score: Number((sur ? Math.max(SUR, confiance) : confiance).toFixed(3)),
   }
 }
