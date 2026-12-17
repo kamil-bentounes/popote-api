@@ -177,6 +177,36 @@ const COMPOSITE = /\b(au|aux|a la|a l|fourre|fourree|sauce)\b/
 const SPEC = /^(\d+|mg|g|kg|ml|cl|l|uht|t\d+|[a-z]\d+)$/
 
 /**
+ * Un mot écrit que l'aliment ne porte pas laisse un doute, quel que soit le
+ * score : « piment d'Espelette » rendait « Piment, cru », « purée de pommes de
+ * terre » une compote de pommes, sûrs. Un aliment qui porte tous les mots passe
+ * devant, un autre reste à confirmer. Ne comptent pas les mots qui ne nomment
+ * pas l'aliment : un qualificatif (une couleur se juge à part), l'état de base,
+ * une spécification, l'état écrit (`contredit`) ; ni ceux d'un synonyme, qui
+ * est une décision.
+ */
+const DOUTE = 0.799
+const MOT_D_ETAT =
+  /^(?:(?:pre)?cuite?|bouillie?|crue?|sec|seche|sechee?|deshydrate\w*|lyophilise\w*|concentre\w*|conserve|boite|appertise\w*|egoutte\w*|vegeta\w*)$/
+/** Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge. */
+const COULEURS: Record<string, string> = {
+  blanc: 'blanc', blanche: 'blanc', rouge: 'rouge', vert: 'vert', verte: 'vert',
+  jaune: 'jaune', noir: 'noir', noire: 'noir',
+}
+const couleurs = (liste: Iterable<string>) => new Set([...liste].filter(m => m in COULEURS).map(m => COULEURS[m]))
+
+function autreCouleur(recherche: readonly string[], cible: AlimentIndexe): boolean {
+  const ecrites = couleurs(recherche)
+  const portees = couleurs(cible._mots!)
+  return ecrites.size > 0 && portees.size > 0 && [...ecrites].every(c => !portees.has(c))
+}
+
+function nommeTout(recherche: readonly string[], cible: AlimentIndexe): boolean {
+  return !autreCouleur(recherche, cible) && recherche.every(m =>
+    cible._mots!.has(m) || QUALIFICATIFS.has(m) || ETAT_DE_BASE.has(m) || SPEC.test(m) || MOT_D_ETAT.test(m))
+}
+
+/**
  * Noms usuels que CIQUAL nomme autrement. Comme `default_duration`, cette table
  * est courte, écrite à la main, et s'étend à partir de ce que la mesure signale.
  * Elle ne remplace pas le rattachement : elle le précède.
@@ -186,7 +216,9 @@ export const SYNONYMES: Record<string, string> = {
   'fecule de mais': 'amidon de mais',
   'cassonade': 'sucre roux',
   'vergeoise': 'sucre roux',
-  'butternut': 'courge butternut',
+  // CIQUAL nomme la butternut « Courge doubeurre » : « courge butternut » rendait la courge générique.
+  'butternut': 'courge doubeurre butternut',
+  'courge butternut': 'courge doubeurre butternut',
   'potimarron': 'courge potimarron',
   'gruyere': 'emmental',
   'pomme de terre': 'pomme de terre chair ferme',
@@ -234,6 +266,7 @@ export const SYNONYMES: Record<string, string> = {
    */
   'beurre': 'beurre 82 mg doux',
   'farine': 'farine de ble tendre froment t55',
+  'farine blanche': 'farine de ble tendre froment t55',
   'riz': 'riz blanc cuit non sale',
   'pates': 'pates seches standard crues',
   'pate': 'pates seches standard crues',
@@ -248,6 +281,7 @@ export const SYNONYMES: Record<string, string> = {
   'sucre en poudre': 'sucre blanc',
   'creme': 'creme de lait 30 mg epaisse',
   'creme liquide': 'creme de lait 30 mg liquide',
+  'creme liquide entiere': 'creme de lait 30 mg liquide',
   'fromage frais': 'fromage blanc aliment moyen',
   'fromage blanc': 'fromage blanc aliment moyen',
   'yaourt': 'yaourt lait fermente ou specialite laitiere nature',
@@ -314,6 +348,10 @@ export const SYNONYMES: Record<string, string> = {
   // Sans précision, la forme de tous les jours : pas le pain de mie au son, ni l'épi de maïs cuit.
   'pain de mie': 'pain de mie courant',
   'mais doux': 'mais doux appertise egoutte',
+  // CIQUAL n'a ni l'un ni l'autre ; un mot commun choisissait le vinaigre de vin rouge et le piment frais
+  // (vérification du 17/12) : le vinaigre tout court, le piment séché moulu le plus proche.
+  'vinaigre de vin blanc': 'vinaigre',
+  'piment d espelette': 'poivre de cayenne piment',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -466,7 +504,7 @@ function score(
   // contre « Lait demi-écrémé, UHT ». Un bonus, jamais une pénalité.
   const dansLaQueue = recherche.filter(m => !c.has(m) && queue.has(m)).length
   if (dansLaQueue > 0) s *= 1 + 0.12 * dansLaQueue
-  if (contredit(etats, cible)) s *= CONTREDIT
+  if (contredit(etats, cible) || autreCouleur(recherche, cible)) s *= CONTREDIT
 
   return s
 }
@@ -496,11 +534,18 @@ export function rattacher(
 
   const etats = options.etats ?? []
   const demandePliee = [pliure(canonique), ...[...etats].sort().map(e => DEMANDE_PAR_ETAT[e] ?? '')].join(' ')
+  const parSynonyme = canonique !== nom
   let meilleur: AlimentIndexe | null = null
   let meilleurScore = 0
+  let meilleurComplet = false
   for (const a of index) {
     const s = score(recherche, a, options.prefereCru ?? true, demandePliee, etats)
-    if (s > meilleurScore) { meilleurScore = s; meilleur = a; continue }
+    if (s < SEUIL) continue
+    const complet = parSynonyme || nommeTout(recherche, a)
+    if (meilleurComplet && !complet) continue
+    if (s > meilleurScore || (complet && !meilleurComplet)) {
+      meilleurScore = s; meilleur = a; meilleurComplet = complet; continue
+    }
     /*
      * ⚠️ À score ÉGAL, le vainqueur dépendait de l'ordre de lecture de la base
      *    — c'est-à-dire de `gen_random_uuid()`. La même URL ingérée deux fois
@@ -528,6 +573,6 @@ export function rattacher(
   return {
     foodId: meilleur.id,
     nom: meilleur.name,
-    score: Number(Math.min(1, meilleurScore).toFixed(3)),
+    score: Number(Math.min(meilleurComplet ? 1 : DOUTE, meilleurScore).toFixed(3)),
   }
 }

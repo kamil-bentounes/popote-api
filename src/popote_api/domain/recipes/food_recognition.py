@@ -16,6 +16,7 @@ from typing import Final
 from uuid import UUID
 
 from popote_api.domain.recipes.ingredient_line import WrittenForm
+from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 
 THRESHOLD: Final = Decimal("0.34")  # sous ce score, on ne rattache pas ; réglé sur le corpus
 MAX_CANDIDATES: Final = 3
@@ -111,6 +112,21 @@ _QUALIFIERS: Final = frozenset(
 # « carotte » choisissait « Bœuf aux carottes » : le premier mot du nom est la chose, pas un complément.
 _LEADING_WORD_FACTOR: Final = 1.35
 _TAIL_WORD_BONUS: Final = 0.12  # « lait demi-écrémé » contre « Lait demi-écrémé, UHT »
+# Un mot écrit que l'aliment ne porte pas laisse un doute, quel que soit le score : « piment d'Espelette »
+# rendait « Piment, cru », « purée de pommes de terre » une compote de pommes, sûrs. Un aliment qui porte tous
+# les mots passe devant, un autre reste à confirmer. Ne comptent pas les mots qui ne nomment pas l'aliment :
+# un qualificatif (une couleur se juge à part), l'état de base, une spécification, l'état écrit
+# (`_contradicts`) ; ni ceux d'un synonyme, qui est une décision.
+_UNSURE_CEILING: Final = float(SURE_CONFIDENCE - _CONFIDENCE_STEP)
+_WRITTEN_FORM_WORD: Final = re.compile(
+    r"(?:pre)?cuite?|bouillie?|crue?|sec|seche|sechee?|deshydrate\w*|lyophilise\w*|concentre\w*|conserve"
+    r"|boite|appertise\w*|egoutte\w*|vegeta\w*"
+)
+# Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge.
+_COLOURS: Final[Mapping[str, str]] = {
+    "blanc": "blanc", "blanche": "blanc", "rouge": "rouge", "vert": "vert", "verte": "vert",
+    "jaune": "jaune", "noir": "noir", "noire": "noir",
+}  # fmt: skip
 
 # Les noms usuels que CIQUAL nomme autrement : courte, écrite à la main, étendue d'après la mesure. Elle
 # précède le rattachement sans le remplacer ; chaque ligne est une décision qu'on peut relire.
@@ -119,7 +135,9 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "fecule de mais": "amidon de mais",
     "cassonade": "sucre roux",
     "vergeoise": "sucre roux",
-    "butternut": "courge butternut",
+    # CIQUAL nomme la butternut « Courge doubeurre » : « courge butternut » rendait la courge générique.
+    "butternut": "courge doubeurre butternut",
+    "courge butternut": "courge doubeurre butternut",
     "potimarron": "courge potimarron",
     "gruyere": "emmental",
     "pomme de terre": "pomme de terre chair ferme",
@@ -152,6 +170,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « Pâté breton », « crème fraîche » « Crème de cassis ».
     "beurre": "beurre 82 mg doux",
     "farine": "farine de ble tendre froment t55",
+    "farine blanche": "farine de ble tendre froment t55",
     "riz": "riz blanc cuit non sale",
     "pates": "pates seches standard crues",
     "pate": "pates seches standard crues",
@@ -166,6 +185,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "sucre en poudre": "sucre blanc",
     "creme": "creme de lait 30 mg epaisse",
     "creme liquide": "creme de lait 30 mg liquide",
+    "creme liquide entiere": "creme de lait 30 mg liquide",
     "fromage frais": "fromage blanc aliment moyen",
     "fromage blanc": "fromage blanc aliment moyen",
     "yaourt": "yaourt lait fermente ou specialite laitiere nature",
@@ -200,6 +220,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # court à score égal), « maïs doux » l'épi cuit plutôt que la boîte (vérification du 15/12).
     "pain de mie": "pain de mie courant",
     "mais doux": "mais doux appertise egoutte",
+    # CIQUAL n'a ni l'un ni l'autre ; un mot commun choisissait le vinaigre de vin rouge et le piment frais
+    # (vérification du 17/12) : le vinaigre tout court, le piment séché moulu le plus proche.
+    "vinaigre de vin blanc": "vinaigre",
+    "piment d espelette": "poivre de cayenne piment",
     "lait": "lait entier uht",
     "sauce tomate": "tomate coulis appertise puree",
     "eau de fleur d oranger": "eau de fleur d oranger",
@@ -289,6 +313,7 @@ class _Entry:
     canned: bool
     concentrated: bool
     plant_based: bool
+    colours: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,6 +324,8 @@ class _Query:
     transformations: frozenset[int]
     composite: bool
     forms: frozenset[WrittenForm]
+    colours: frozenset[str]
+    by_synonym: bool
 
 
 class FoodIndex:
@@ -355,19 +382,30 @@ def recognize(
         transformations=frozenset(i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(demand)),
         composite=_COMPOSITE.search(demand) is not None,
         forms=forms,
+        colours=_colours(searched),
+        by_synonym=canonical != name,
     )
     scored = [
-        (score, entry.food)
+        (score, _names_every_word(query, entry), entry.food)
         for entry in index.sharing_a_word(query.word_set)
         if (score := _score(query, entry)) >= float(THRESHOLD)
     ]
     scored.sort(
-        key=lambda found: (-round(found[0], _TIE_DIGITS), len(found[1].name), found[1].name, found[1].id)
+        key=lambda found: (
+            not found[1],
+            -round(found[0], _TIE_DIGITS),
+            len(found[2].name),
+            found[2].name,
+            found[2].id,
+        )
     )
     if not scored:
         return None
     return Recognition(
-        tuple(Candidate(food.id, food.name, _confidence(score)) for score, food in scored[:MAX_CANDIDATES])
+        tuple(
+            Candidate(food.id, food.name, _confidence(score if complete else min(score, _UNSURE_CEILING)))
+            for score, complete, food in scored[:MAX_CANDIDATES]
+        )
     )
 
 
@@ -501,9 +539,30 @@ def _score(query: _Query, entry: _Entry) -> float:
     in_tail = sum(1 for word in query.words if word not in entry.head_set and word in entry.words)
     if in_tail:
         score *= 1 + _TAIL_WORD_BONUS * in_tail
-    if _contradicts(query.forms, entry):
+    if _contradicts(query.forms, entry) or _other_colour(query, entry):
         score *= _CONTRADICTED_FACTOR
     return score
+
+
+def _names_every_word(query: _Query, entry: _Entry) -> bool:
+    if query.by_synonym:
+        return True
+    return not _other_colour(query, entry) and all(
+        word in entry.words
+        or word in _QUALIFIERS
+        or word in _BASE_STATE
+        or _SPECIFICATION.fullmatch(word)
+        or _WRITTEN_FORM_WORD.fullmatch(word)
+        for word in query.words
+    )
+
+
+def _other_colour(query: _Query, entry: _Entry) -> bool:
+    return bool(query.colours and entry.colours and query.colours.isdisjoint(entry.colours))
+
+
+def _colours(words: Iterable[str]) -> frozenset[str]:
+    return frozenset(_COLOURS[word] for word in words if word in _COLOURS)
 
 
 def _contradicts(forms: frozenset[WrittenForm], entry: _Entry) -> bool:
@@ -544,6 +603,7 @@ def _entry(food: IndexedFood) -> _Entry:
         canned=_CANNED.search(folded) is not None,
         concentrated=_CONCENTRATED.search(folded) is not None,
         plant_based=_PLANT_BASED.search(folded) is not None,
+        colours=_colours(words),
     )
 
 

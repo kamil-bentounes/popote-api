@@ -72,8 +72,8 @@ _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.
 _MEASURE: Final = re.compile(
     # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
     r"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|cuill?[eè]?re?s?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
-    r"|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?"
-    r"|bouquets?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?"
+    r"|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
+    r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
     r"|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux",
     re.IGNORECASE,
@@ -82,7 +82,14 @@ _MAX_UNIT_WORDS: Final = 4
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids.
-_PIECES: Final = re.compile(r"^pi[èe]ces?\s+(?=d)", re.IGNORECASE)
+_PIECES: Final = re.compile(r"^pi[èe]ces?\s+", re.IGNORECASE)
+# cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du pluriel n'est pas une
+# parenthèse à ôter avec ce qu'elle contient, le mot qui la porte reste.
+_PLURAL_MARK: Final = re.compile(r"(?<=\w)\((?:e?s|x)\)", re.IGNORECASE)
+_MARKED_WORD: Final = re.compile(r"\S+\((?:e?s|x)\)\s", re.IGNORECASE)
+# « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant
+# une unité.
+_ARTICLE: Final = re.compile(r"une?\s+", re.IGNORECASE)
 
 _TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]s")
 _TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]c")
@@ -107,7 +114,7 @@ _PREPOSITION: Final = re.compile(r"^\s*(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re
 _PREPARATION: Final = re.compile(
     r"\b((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
     r"|coup[ée]e?s?(?:\s+en\s+\w+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
-    r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondue?s?|ramollie?s?|ti[èe]de"
+    r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
     r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))\b",
     re.IGNORECASE,
 )
@@ -123,8 +130,12 @@ _PART_OF_THE_NAME: Final = (
     ),
 )
 _ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
-# Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte.
+# Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte,
+# « huile d'olive ou beurre » de l'huile d'olive.
 _OTHER_WAY: Final = re.compile(r"\bou\b", re.IGNORECASE)
+# « 1 boîte de pois chiches (400 g) » : le poids du contenant écrit à côté de lui pèse la ligne.
+_CONTAINER_CONTENT: Final = re.compile(rf"\(\s*(?:environ\s+)?({_DECIMAL})\s*([^\s()]+)\s*\)", re.IGNORECASE)
+_CONTAINERS: Final = frozenset({"pot", "boîte", "conserve", "sachet", "paquet", "bouteille", "bocal"})
 _NOT: Final = r"(?<!\bnon )"
 _FORMS: Final = tuple(
     (form, re.compile(rf"{_NOT}\b(?:{pattern})\b", re.IGNORECASE))
@@ -144,6 +155,8 @@ _SPACES: Final = re.compile(r"\s+")
 
 def read_line(raw: str) -> ParsedLine:
     text = _SPACES.sub(" ", raw).strip()
+    marked_first_word = _MARKED_WORD.match(text) is not None
+    text = _PLURAL_MARK.sub("", text)
 
     if (_SECTION_OPENING.match(text) or _SECTION_TITLE.fullmatch(text)) and not _DIGIT.search(text):
         return ParsedLine(
@@ -160,6 +173,17 @@ def read_line(raw: str) -> ParsedLine:
             unit = None
         elif unit is None:
             rest = _PIECES.sub("", rest)
+        else:
+            rest = _without_repeated_unit(rest, unit)
+    elif (article := _ARTICLE.match(text)) and (counted := _leading_unit(text[article.end() :]))[1]:
+        quantity = Decimal(1)
+        rest, unit = counted
+    elif marked_first_word:
+        # « pincée(s) Sel » : une unité sans nombre ne dit pas combien, mais elle n'est pas l'aliment.
+        rest = _leading_unit(text)[0]
+    # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
+    if quantity == 1 and unit in _CONTAINERS and (content := _container_content(rest)):
+        quantity, unit = content
     rest = _PREPOSITION.sub("", rest, count=1)
 
     preparations: list[str] = []
@@ -172,7 +196,7 @@ def read_line(raw: str) -> ParsedLine:
         return ""
 
     name = _PREPARATION.sub(set_aside, rest)
-    name = _ALTERNATIVE.sub("", name)
+    name = _OTHER_WAY.split(_ALTERNATIVE.sub("", name), maxsplit=1)[0]
     name = _SPACES.sub(" ", _TRAILING_SEPARATOR.sub("", name)).strip()
 
     return ParsedLine(
@@ -184,6 +208,21 @@ def read_line(raw: str) -> ParsedLine:
         preparation=", ".join(preparations) or None,
         forms=_forms(text),
     )
+
+
+def _without_repeated_unit(rest: str, unit: str) -> str:
+    """« 1 gousse(s) Gousse(s) d'ail » : l'unité redite devant l'aliment n'en fait pas partie."""
+    again, repeated = _leading_unit(rest)
+    return again if repeated == unit and _PREPOSITION.match(again) else rest
+
+
+def _container_content(rest: str) -> tuple[Decimal, str] | None:
+    """Le poids ou le volume d'un contenant, écrit entre parenthèses ; jamais une autre façon (« ou… »)."""
+    for content in _CONTAINER_CONTENT.finditer(rest):
+        amount, written = _amount(content.group(1)), content.group(2)
+        if amount is not None and (_MASS.fullmatch(written) or _VOLUME.fullmatch(written)):
+            return amount, _normalized_unit(written)
+    return None
 
 
 def _forms(text: str) -> frozenset[WrittenForm]:
