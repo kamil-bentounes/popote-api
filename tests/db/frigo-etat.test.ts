@@ -587,13 +587,31 @@ describe('la fiche d’un plat : public.plat_detail (§ 9)', () => {
               slot_version: await versionDeLaCase(caseDuRepas) },
             cooked_on: '2026-11-14',
             allowed: { eat: true, freeze: 'yes', take_out: false, discard: true, correct: true, remove: true,
-              ate_expired: false } },
+              ate_expired: false },
+            take_out_releases_meal: false },
           { portion_id: congelee, version: await versionDeLaPart(congelee), for_person_id: null, grams: 400, kcal: 480,
             protein_g: 31, values_unknown: false, values_estimated: false, place: 'freezer', state: 'freezer', due_on: '2027-02-01',
             urgency: { code: 'freezer_until', until: '2027-02-01' }, planned_on: null, cooked_on: '2026-11-13',
             allowed: { eat: true, freeze: 'no', take_out: true, discard: true, correct: true, remove: true,
-              ate_expired: false } },
+              ate_expired: false },
+            take_out_releases_meal: false },
         ] })
+    }))
+
+  it('chaque part dit si « Sortir » lui retirerait son repas : seule une part congelée prévue le jour où, sortie, elle serait à jeter, ou après',
+    () => annule(async () => {
+      // Sortie ce dimanche, une part est à jeter mardi (`durees_de_garde().sortie`) : elle tient jusqu'à lundi soir.
+      const congelee = () => unePart({ due_on: '2027-02-01', location: 'congelateur' })
+      const lundiSoir = await congelee()
+      await uneCase(lundiSoir, { day: DEMAIN })
+      const mardiMidi = await congelee()
+      await uneCase(mardiMidi, { day: '2026-11-17', meal: 'dejeuner', personne: lea })
+      const libre = await congelee()
+      const auFrigo = await unePart({ due_on: '2026-11-20' })
+      await uneCase(auFrigo, { day: '2026-11-19' })
+      const { portions } = (await fiche(PLAT_1))!
+      const perd = new Map(portions.map((p: Etat) => [p.portion_id, p.take_out_releases_meal]))
+      expect(perd).toEqual(new Map([[lundiSoir, false], [mardiMidi, true], [libre, false], [auFrigo, false]]))
     }))
 
   it('les parts vont de la plus pressée à la moins pressée ; une part sur deux repas montre le premier', () =>
@@ -680,7 +698,7 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       await unePart({ due_on: '2026-11-19' })]
     const perimee = await unePart({ due_on: AUJOURDHUI })
     expect(await selection(PLAT_1, 'discard', 1)).toEqual({ portions: [
-      { portion_id: perimee, version: await versionDeLaPart(perimee), releases_meal: false }] })
+      { portion_id: perimee, version: await versionDeLaPart(perimee) }] })
     expect(ids(await selection(PLAT_1, 'discard', 2))).toEqual([perimee, bonnes[0]])
   }))
 
@@ -754,21 +772,8 @@ describe('les parts que le serveur choisit : public.selection_de_parts (§ 9)', 
       const demainMidi = await congelee(4)
       await uneCase(demainMidi, { day: DEMAIN, meal: 'dejeuner' })
       const libre = await congelee(5)
-      const choisies = (await selection(PLAT_1, 'take_out', 50))!.portions
-      expect(choisies.map((p: Etat) => [p.portion_id, p.releases_meal])).toEqual([
-        [libre, false], [demainMidi, false], [demainSoir, false], [mercredi, true], [mardi, true]])
+      expect(ids(await selection(PLAT_1, 'take_out', 50))).toEqual([libre, demainMidi, demainSoir, mercredi, mardi])
       expect(ids(await selection(PLAT_1, 'take_out', 2))).toEqual([libre, demainMidi])
-    }))
-
-  it('seule « Sortir » dit qu’une part perdrait son repas : les autres gestes disent eux-mêmes ce qu’ils vident',
-    () => annule(async () => {
-      const recette = await uneRecette(true)
-      const prevue = await unePart({ due_on: '2026-11-19', recette })
-      await uneCase(prevue, { day: '2026-11-18' })
-      for (const geste of ['eat', 'discard', 'freeze', 'correct', 'remove']) {
-        expect((await selection(PLAT_1, geste, 1))!.portions, geste)
-          .toEqual([{ portion_id: prevue, version: await versionDeLaPart(prevue), releases_meal: false }])
-      }
     }))
 
   it('« En manger » : deux parts prévues sur des repas qui finissent ensemble, celle de mon repas d’abord', () =>

@@ -176,6 +176,10 @@ class DishPortion(Sortie):
         description="Son jour de cuisson ; nul s'il n'est pas connu. Aucun repas d'avant ne la prend."
     )
     allowed: Allowed
+    take_out_releases_meal: bool = Field(
+        description="« Sortir » lui retirerait son repas prévu : sortie, elle serait à jeter avant. Faux "
+        "pour une part libre ou qui ne se sort pas ; les autres gestes vident tout repas prévu."
+    )
 
 
 class DishDetail(Sortie):
@@ -190,11 +194,6 @@ class DishDetail(Sortie):
 class SelectedPortion(Sortie):
     portion_id: UUID
     version: int = Field(ge=1)
-    releases_meal: bool = Field(
-        description="« Sortir » retirerait cette part du repas où elle est prévue : sortie, elle serait à "
-        "jeter avant. Toujours faux pour les autres gestes, dont la fiche dit elle-même les repas qu'ils "
-        "vident.",
-    )
 
 
 class Selection(Sortie):
