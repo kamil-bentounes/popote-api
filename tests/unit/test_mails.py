@@ -310,11 +310,16 @@ def test_le_code_de_reauthentification_a_son_objet_et_son_texte() -> None:
     enveloppe = textes.enveloppe_du_code(message)
     assert enveloppe.objet == textes.OBJET_DU_CODE_DE_REAUTH != textes.OBJET_DU_CODE
     assert len(enveloppe.objet) >= 10 and "123456" not in enveloppe.objet
+    geste = (
+        "Il confirme un geste sensible demandé depuis une session déjà ouverte, comme télécharger tes "
+        "données, quitter le foyer ou retirer une clé d’accès."
+    )
     assert enveloppe.texte == enroule(
-        "Ton code Popote est 123456. Il confirme un geste sensible (clé d’accès, suppression du compte) "
-        "demandé depuis une session déjà ouverte. Il est valable 10 minutes. Ne le donne à personne. "
+        f"Ton code Popote est 123456. {geste} Il est valable 10 minutes. Ne le donne à personne. "
         "Si ce n’est pas toi, ferme tes sessions dans « Mes appareils »."
     )
+    paragraphe = textes.contenu_du_code(message).paragraphes[0]
+    assert paragraphe == f"Voici ton code. {geste} Il est valable 10 minutes."
     assert textes.enveloppe_du_code(code()).objet == textes.OBJET_DU_CODE  # la connexion ne change pas
 
 
