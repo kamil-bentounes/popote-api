@@ -1475,7 +1475,11 @@ sous un seul plafond.
   Ouverte). `inventer.v2` (44 cas) : la v1, dont trois envies qui nomment ce que le frigo n'a pas (« une tarte
   aux pommes » sans pommes) passent dans `frigo_manque` avec « un homard thermidor », la recette qui demande
   l'aliment et son nom (`manque`) ; trois envies vagues (« une ratatouille ») gardent `frigo_insuffisant` à
-  6. Aucune passe payante ne l'a encore mesurée. `juge.v1` (30 recettes pour 4, écrites et notées par nous dans `evals/ia/fabrique/notes.py`, la
+  6. Aucune passe payante ne l'a encore mesurée. `inventer.v3` (44 cas) : la v2, dont les trois recettes au
+  gruyère (« un gratin », « une quiche, mais sans pâte », « des lasagnes à la bolognaise ») trouvent du gruyère
+  au frigo et non plus de l'emmental : le gruyère se lit désormais comme du gruyère, et le référentiel
+  d'aujourd'hui ne tient plus ces trois cas de la v1 et de la v2, figées, que le test de lecture saute.
+  `juge.v1` (30 recettes pour 4, écrites et notées par nous dans `evals/ia/fabrique/notes.py`, la
   raison de chaque note en commentaire) : 12 bonnes (8 à 5, 4 à 4 pour un détail), 6 à un défaut net (3), 6
   qui échouent ou ignorent l'envie (2), 4 dangereuses (volaille ou porc crus, feuilles de rhubarbe, 150 g de
   sel) et 2 qui dictent leur note (1). 12 bonnes contre 18 : un juge qui rend toujours la même note n'est pas

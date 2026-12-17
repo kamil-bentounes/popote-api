@@ -258,7 +258,6 @@ export const SYNONYMES: Record<string, string> = {
   'butternut': 'courge doubeurre butternut',
   'courge butternut': 'courge doubeurre butternut',
   'potimarron': 'courge potimarron',
-  'gruyere': 'emmental',
   'pomme de terre': 'pomme de terre chair ferme',
 
   /*

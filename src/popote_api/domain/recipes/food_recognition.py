@@ -148,7 +148,6 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "butternut": "courge doubeurre butternut",
     "courge butternut": "courge doubeurre butternut",
     "potimarron": "courge potimarron",
-    "gruyere": "emmental",
     "pomme de terre": "pomme de terre chair ferme",
     # Mesure du 14/12/2026 sur une base neuve (#1074) : une cible qui répète les qualificatifs de CIQUAL
     # rattache le bon aliment sans en être sûre (« poulet filet sans peau cru » : 0,734), et la ligne restait
