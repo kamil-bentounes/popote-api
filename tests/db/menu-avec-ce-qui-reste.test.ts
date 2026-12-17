@@ -112,6 +112,23 @@ describe('« Avec ce qui reste » (§ 6.2, § 9.1)', () => {
     expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([beef])
   }))
 
+  it('un aliment deviné sans certitude n’est pas un reste : la liste ne le prend pas au placard (0700)',
+    rolledBack(async () => {
+      await stock(500, 'g')
+      await owner.query(`update public.recipe_ingredient set state = 'to_confirm' where recipe_id = $1`, [hachis])
+
+      expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([])
+    }))
+
+  it('un aliment sûr sur une autre ligne de la recette reste un reste', rolledBack(async () => {
+    await stock(500, 'g')
+    await owner.query(
+      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, state)
+       values ($1, 1, 'du bœuf, peut-être', $2, 1, 'to_confirm')`, [hachis, beef])
+
+    expect(await leftoversForHachis(await samsSession(hoursAgo(1)))).toEqual([beef])
+  }))
+
   it('un article du placard sans quantité comparable reste un reste : on ne sait pas qu’il est pris',
     rolledBack(async () => {
       await stock(null, null)
