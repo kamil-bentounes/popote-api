@@ -82,6 +82,11 @@
       "grams": 125
     },
     {
+      "unit_label": "briquette",
+      "ciqual_subgroup": null,
+      "grams": 200
+    },
+    {
       "unit_label": "bol",
       "ciqual_subgroup": null,
       "grams": 350

@@ -195,6 +195,41 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(nom(analyser('75 g de gingembre frais').aliment)).toBe('Gingembre, racine crue')
     expect(nom('gingembre en poudre')).toBe('Gingembre, poudre')
   })
+
+  // Vérification finale du 17/12 : bien trouvés mais à confirmer, ou un voisin de nom en premier.
+  it('reconnaît sûrement l’aliment écrit, et pas un voisin de nom', () => {
+    const lu = (ligne: string) => {
+      const lue = analyser(ligne)
+      return rattacher(lue.aliment, index, { etats: lue.etats })
+    }
+    const sur = (ligne: string) => {
+      const trouve = lu(ligne)
+      return trouve && trouve.score >= 0.8 ? trouve.nom : null
+    }
+    expect(sur('2 tran. Jambon cru')).toBe('Jambon cru')
+    expect(sur('1/4 gou. Ail')).toBe('Ail, cru')
+    expect(sur('1/10 bou. Menthe')).toBe('Menthe, fraîche')
+    expect(sur('1 pinc. Paprika')).toBe('Paprika')
+    expect(sur('Filet de sole')).toBe('Sole, crue')
+    expect(sur('400 g de lieu noir sans la peau')).toBe('Lieu noir, cru')
+    expect(sur('4 oeufs moyens extra frais')).toBe('Oeuf, cru')
+    expect(sur('Œuf plein air')).toBe('Oeuf, cru')
+    expect(sur('1 pincée de muscade')).toBe('Noix de muscade')
+    expect(sur('1 c. à café de bicarbonate de sodium')).toBe('Bicarbonate de soude')
+    expect(sur('quelques brins de coriandre')).toBe('Coriandre, fraiche')
+    expect(lu('600 g de bourguignon')?.nom).toBe('Boeuf, à bourguignon ou pot-au-feu, cru')
+    expect(lu('800 g de boeuf à braiser')?.nom).toBe('Boeuf, à bourguignon ou pot-au-feu, cru')
+    expect(lu('30 g de beurre de noisettes')?.nom).toBe('Noisette')
+    expect(lu('1 boite 1/2 de petit pois fin étuvé')?.nom).toBe('Petits pois, appertisés, égouttés')
+    expect(lu('1 botte de petits oignons')?.nom).toBe('Oignon, cru')
+    expect(lu('1 briquette de crème liquide')?.nom).toBe('Crème de lait, 30% MG, semi-épaisse, UHT')
+    expect(lu('1 petit pot de crème')?.nom).toBe('Crème de lait, 30% MG, semi-épaisse, UHT')
+    expect(lu('1 c. à soupe de pâte d\'olive')?.nom).toBe('Tapenade')
+    expect(lu('Graines de courge')?.nom).toBe('Cucurbitacées, graine')
+    expect(lu('100 g de purée de fraise')?.nom).toBe('Fraise, crue')
+    expect(lu('Baie rose')?.nom).toBe('Epice (aliment moyen)')
+    expect(lu('1 c. à café de poivre vert')?.nom).toBe('Poivre noir, poudre')
+  })
 })
 
 // Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des
@@ -215,7 +250,7 @@ describe('un premier sans rival', () => {
   })
 
   it('reste à confirmer quand un autre le vaut, qu’il est préparé ou que sa tête dit autre chose', () => {
-    expect(lu('300 g Filet(s) de sole')?.score).toBeLessThan(0.8)
+    expect(lu('300 g de filet de saumon')?.score).toBeLessThan(0.8)
     expect(lu('10 g Harissa')?.score).toBeLessThan(0.8)
     expect(lu('2 pommes de terre non cuites')?.score).toBeLessThan(0.8)
     expect(lu('10 cl Crème allégée')?.score).toBeLessThan(0.8)
