@@ -2,9 +2,9 @@
  * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
  * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
- * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160, les compteurs et ce rayon
- * laissent les coches gardées d'une session rangée. Chaque cas joue dans une transaction annulée :
- * le banc ne laisse rien sur la pile partagée.
+ * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160 et 1193, les compteurs et ce rayon
+ * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé.
+ * Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -321,6 +321,48 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
         ['produce', [['Courgette', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
       expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
+    }))
+
+  it.each(['ready', 'cooking'] as const)(
+    'les coches gardées restent hors des compteurs quand une session aux courses finies (%s) les a vues naître',
+    (finished) => rolledBack(async () => {
+      const zucchini = await addFood(owner, 'Courgette', 'légumes')
+      const pepper = await addFood(owner, 'Poivron', 'légumes')
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      const ratatouille = await addRecipe(owner, sam.householdId, [{ food: zucchini, qty: 2 }])
+      const stuffed = await addRecipe(owner, sam.householdId, [{ food: pepper, qty: 3 }])
+      // Rangée d'abord : elle passe par « en cuisine », où une seule session du foyer peut être à la fois.
+      const stored = await addSession(owner, sam.householdId, 'stored', [{ recipe: ratatouille, servings: 4 }],
+        hoursAgo(1))
+      await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, minutesAgo(5)])
+      await addSession(owner, sam.householdId, finished, [{ recipe: stuffed, servings: 4 }], hoursAgo(2))
+      await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
+        at: minutesAgo(10) })
+      await check({ food: pepper, name: 'Poivron', taken: [{ amount: 3, unit: 'piece' }], by: lea,
+        at: minutesAgo(9) })
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }]), servings: 4 }],
+        minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
+        ['produce', [['Courgette', 'checked'], ['Poivron', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
+      expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
+    })())
+
+  it('après « J’ai fini », sans autres courses, les coches de la session prête comptent encore',
+    rolledBack(async () => {
+      const pepper = await addFood(owner, 'Poivron', 'légumes')
+      const stuffed = await addRecipe(owner, sam.householdId, [{ food: pepper, qty: 3 }])
+      await addSession(owner, sam.householdId, 'ready', [{ recipe: stuffed, servings: 4 }], hoursAgo(1))
+      await check({ food: pepper, name: 'Poivron', taken: [{ amount: 3, unit: 'piece' }], by: lea,
+        at: minutesAgo(9) })
+
+      expect(await readAs(sam.userId)).toMatchObject({
+        counts: { done: 1, total: 1 },
+        last_aisle_of_other: { person_id: lea, aisle: 'produce' },
+      })
     }))
 
   it('une ligne ajoutée à la main ou gardée par « Je repasserai », cochée, compte et dit où est l’autre',
