@@ -356,6 +356,57 @@ describe('la part qui attend, ensuite', () => {
   }))
 })
 
+describe('annuler la saisie ne rend à sa case qu’une part restée où elle était', () => {
+  it('mise « Au congélateur » à la saisie : le repas redevient prévu sans part, et elle reste libre au congélateur',
+    () => dans(async () => {
+      const soupe = await unePart()
+      await uneCase(lea, '2026-11-17', 'dejeuner', soupe.id)
+      const r = await note('2026-11-17', 'dejeuner', kebab, { fate: 'freezer' })
+
+      expect(await annule(r.entry.id)).toMatchObject({ status: 'ok', restored_planned: false })
+
+      expect(await laCase(lea, '2026-11-17', 'dejeuner')).toEqual({ state: 'prevu', portion_id: null })
+      expect(await laPart(soupe.id)).toMatchObject({ state: 'au_frais', location: 'congelateur' })
+    }))
+
+  it('mise « Au congélateur » plus tard, en réponse à la question : de même', () => dans(async () => {
+    const soupe = await unePart()
+    await uneCase(lea, '2026-11-17', 'dejeuner', soupe.id)
+    const r = await note('2026-11-17', 'dejeuner', kebab)
+    const { version } = await laPart(soupe.id)
+    expect(await repond({ portion: soupe.id, version, fate: 'freezer' })).toMatchObject({ status: 'ok' })
+
+    expect(await annule(r.entry.id)).toMatchObject({ status: 'ok', restored_planned: false })
+
+    expect(await laCase(lea, '2026-11-17', 'dejeuner')).toEqual({ state: 'prevu', portion_id: null })
+    expect(await laPart(soupe.id)).toMatchObject({ location: 'congelateur' })
+  }))
+
+  it('un « Rien » rattrapé, la part mise « Au congélateur » : de même', () => dans(async () => {
+    const soupe = await unePart()
+    const v = await uneCase(lea, '2026-11-17', 'dejeuner', soupe.id)
+    expect(await comme('select public.rattrape_un_repas($1, $2, $3, $4, $5, $6, $7) as r',
+      [randomUUID(), lea, '2026-11-17', 'lunch', v, 'nothing', 'freezer'])).toMatchObject({ status: 'ok' })
+    const { rows: [entry] } = await c.query(
+      `select id from public.meal_entry where person_id = $1 and day = '2026-11-17' and kind = 'nothing'`, [lea])
+
+    expect(await annule(entry.id)).toMatchObject({ status: 'ok', restored_planned: false })
+
+    expect(await laCase(lea, '2026-11-17', 'dejeuner')).toEqual({ state: 'prevu', portion_id: null })
+    expect(await laPart(soupe.id)).toMatchObject({ location: 'congelateur' })
+  }))
+
+  it('une part déjà congelée à la saisie, restée au congélateur, revient à sa case', () => dans(async () => {
+    const curry = await unePart({ location: 'congelateur', due_on: '2027-01-30' })
+    await uneCase(lea, '2026-11-17', 'dejeuner', curry.id)
+    const r = await note('2026-11-17', 'dejeuner', kebab)
+
+    expect(await annule(r.entry.id)).toMatchObject({ status: 'ok', restored_planned: true })
+
+    expect(await laCase(lea, '2026-11-17', 'dejeuner')).toEqual({ state: 'prevu', portion_id: curry.id })
+  }))
+})
+
 describe('répondre plus tard : `repond_a_une_part`', () => {
   /** Les lasagnes de Léa, mardi midi, notées « autre chose » sans réponse. */
   async function enAttenteDeReponse(part: Part = {}) {

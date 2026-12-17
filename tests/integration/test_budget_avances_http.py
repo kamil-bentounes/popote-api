@@ -555,19 +555,21 @@ def avance_du_mois(
     etat: str = "confirmed",
     il_y_a_minutes: int = 0,
     du_mois_passe: bool = False,
+    origine: str = "said",
 ) -> UUID:
     """Une avance de la place, dite par `dite_par`, aux lignes `(genre, libellé, centimes)` dans l'ordre dit.
 
     Elle compte dans le mois courant (ou le précédent) ; une ligne de charge fixe porte la charge du même nom.
+    `origine` : `personal_account` pour une opération du perso rangée « C'était pour le foyer ».
     """
     admin = monde.fabrique.admin
     ligne = admin.execute(
         "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
-        " mode, state, created_by, total_cents, created_at, cancelled_at)"
+        " mode, state, created_by, total_cents, created_at, cancelled_at, origin)"
         " select gen_random_uuid(), s.household_id, s.id, case when %(passe)s then m.mois"
         " else (public.maintenant() at time zone 'Europe/Paris')::date end, m.mois, 'reimburse', %(etat)s,"
         " %(par)s, %(total)s, now() - make_interval(mins => %(minutes)s),"
-        " case when %(etat)s = 'cancelled' then now() end"
+        " case when %(etat)s = 'cancelled' then now() end, %(origine)s"
         " from public.budget_seat s, lateral (select (public.budget_mois_courant()"
         " - case when %(passe)s then interval '1 month' else interval '0' end)::date as mois) as m"
         " where s.id = %(place)s returning id",
@@ -578,6 +580,7 @@ def avance_du_mois(
             "total": sum(centimes for _, _, centimes in lignes),
             "minutes": il_y_a_minutes,
             "place": place,
+            "origine": origine,
         },
     ).fetchone()
     assert ligne is not None
@@ -676,6 +679,17 @@ async def test_une_avance_qui_mele_postes_et_charges_est_une_avance(monde: Monde
     [lue] = await avances_lues(monde.sam)
 
     assert (lue["kind"], lue["label"], lue["amount"]) == ("advance", "Courses, Électricité", euros(5700))
+
+
+async def test_une_operation_du_perso_pour_le_foyer_est_une_avance_meme_sur_des_postes(monde: Monde) -> None:
+    """Elle n'a pas été dite à la main : le joint doit ce que le perso a payé, comme pour une charge fixe."""
+    await budget_pose_et_accepte(monde)
+    lignes = [("post", "Courses", 250)]
+    avance_du_mois(monde, await monde.sam.ma_place(), monde.sam, lignes, origine="personal_account")
+
+    [lue] = await avances_lues(monde.sam)
+
+    assert (lue["kind"], lue["label"], lue["amount"]) == ("advance", "Courses", euros(250))
 
 
 async def test_le_point_du_mois_valide_ferme_l_annulation(monde: Monde) -> None:

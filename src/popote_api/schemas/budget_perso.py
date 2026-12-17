@@ -31,7 +31,10 @@ class ChargeFixeAttendue(Sortie):
 
 
 class PasPrevu(Sortie):
-    total: Montant = Field(description="Les opérations validées « Pas prévu », avoirs déduits.")
+    total: Montant = Field(
+        description="Les opérations validées « Pas prévu », avoirs déduits : positif, dépensé ; négatif, "
+        "plus reçu que dépensé."
+    )
     count: int
 
 
