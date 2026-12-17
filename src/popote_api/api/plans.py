@@ -88,13 +88,14 @@ select c.person_id, c.display_name as name
  order by c.rank
 """
 # La dernière session dont un cuisinier resterait, au sens de `COOKS` ; lue pour une session sans équipage.
+# La dernière créée ou lancée : une session créée plus tôt mais cuite après a l'équipage le plus récent.
 LAST_SESSION: Final[LiteralString] = """
 select c.session_id
   from public.cook_session_cook c
   join public.cook_session s on s.id = c.session_id
   left join public.user_profile p on p.id = c.person_id
  where p.id is not null or (c.person_id is null and c.display_name is not null)
- order by s.created_at desc, s.id desc
+ order by greatest(s.created_at, s.started_at) desc, s.id desc
  limit 1
 """
 APPLIANCES: Final[LiteralString] = """

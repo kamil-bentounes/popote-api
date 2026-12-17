@@ -25,7 +25,7 @@ from uuid import UUID
 from popote_api.domain.moment import Repas
 
 PortionState = Literal["taken_out", "fridge", "freezer"]
-Freezability = Literal["yes", "check", "no"]
+Freezability = Literal["yes", "check", "no", "too_late"]
 # « Pour lui », « pour personne », « la part de l'autre » : la carte dit le dernier cas.
 Kind = Literal["own", "none", "other"]
 

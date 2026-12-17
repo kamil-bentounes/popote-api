@@ -4,7 +4,8 @@ plan C7a).
 `propose` place les barquettes : au frigo, pour chacun, les repas prévus avant la limite du frigo
 (deux sans rien de prévu), en alternant les recettes ; au congélateur, le reste. Une recette qui ne se
 congèle pas, ou dont on ne le sait pas, reste au frigo. `warnings_for` le dit quand quelqu'un en garde au
-frigo plus que de repas pour les manger à temps, d'après les places proposées ou choisies.
+frigo plus que de repas pour les manger à temps, d'après les places proposées ou choisies. Cuit il y a plus
+de deux jours, il est trop tard pour congeler (`freeze_allowed`) : tout va au frigo (`all_in_the_fridge`).
 
 `pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
 la mesure du placard (grammes arrondis au gramme, ou pièces, gousses, pots… arrondis vers le bas, sur la
@@ -26,6 +27,8 @@ from uuid import UUID
 FRIDGE_DAYS: Final = 4
 FREEZER_DAYS: Final = 90
 DAYS_BACK: Final = 3
+# « Congeler » n'est offert que jusqu'au jour de cuisson + 2 jours : `private.durees_de_garde().congeler`.
+FREEZE_DAYS: Final = 2
 FRIDGE_WITHOUT_PLAN: Final = 2
 
 # Les mesures de la liste (`private.cuisiner_en_unite_de_liste`, 0371) en grammes, un millilitre pour un
@@ -173,6 +176,10 @@ def cooked_on_allowed(cooked_on: date, today: date) -> bool:
     return today - timedelta(days=DAYS_BACK) <= cooked_on <= today
 
 
+def freeze_allowed(cooked_on: date, today: date) -> bool:
+    return today <= cooked_on + timedelta(days=FREEZE_DAYS)
+
+
 def fridge_until(cooked_on: date) -> date:
     """La limite d'une barquette au frigo : elle se périme ce jour-là à 0 h."""
     return cooked_on + timedelta(days=FRIDGE_DAYS)
@@ -205,6 +212,10 @@ def propose(batches: Sequence[Batch], planned: Mapping[UUID, int]) -> tuple[Plac
         Placement(batch.recipe_id, batch.person_id, kept, batch.count - kept)
         for batch, kept in zip(batches, fridge, strict=True)
     )
+
+
+def all_in_the_fridge(batches: Sequence[Batch]) -> tuple[Placement, ...]:
+    return tuple(Placement(batch.recipe_id, batch.person_id, batch.count, 0) for batch in batches)
 
 
 def warnings_for(

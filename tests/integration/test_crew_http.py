@@ -161,6 +161,35 @@ async def test_a_new_session_opens_on_the_choices_of_the_last_one_still_in_the_h
     assert response.json()["appliances"] == _catalogue(four=(1, False), autocuiseur=(1, True))
 
 
+async def test_the_last_session_is_the_one_launched_last_not_the_one_created_last(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    household = fabrique.foyer()
+    me = fabrique.personne(household).id
+    partner = fabrique.personne(household).id
+    launched_last = _session(fabrique, household, days_ago=3)
+    _cook(fabrique, launched_last, 1, person=me)
+    _cook(fabrique, launched_last, 2, person=partner)
+    created_last = _session(fabrique, household, days_ago=2)
+    _cook(fabrique, created_last, 1, name="Marie-Christine")
+    for session, hours_ago in ((created_last, 30), (launched_last, 1)):
+        fabrique.admin.execute(
+            "update public.cook_session set started_at = %s where id = %s",
+            (datetime.now(UTC) - timedelta(hours=hours_ago), session),
+        )
+    session = _session(fabrique, household)
+
+    response = await application.get(
+        f"/api/v1/cooking-sessions/{session}/crew", headers=cookie(fabrique.session(me))
+    )
+
+    assert response.json()["source"] == "last_session"
+    assert response.json()["cooks"] == [
+        {"person_id": str(me), "name": None},
+        {"person_id": str(partner), "name": None},
+    ]
+
+
 async def test_an_appliance_taken_while_cooking_last_time_is_on_again(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:

@@ -91,6 +91,11 @@ NO_VALUES: Final = dressing.Nutrients(
 COOKED_ON_INVALID: Final = Probleme(
     422, "cuit_le_invalide", "« Cuit le » : aujourd'hui, ou l'un des trois jours d'avant."
 )
+FREEZE_TOO_LATE: Final = Probleme(
+    422,
+    "congeler_trop_tard",
+    "Trop tard pour congeler : cuit il y a plus de deux jours, tout se range au frigo.",
+)
 INVALID_STORAGE: Final = Probleme(
     422,
     "rangement_invalide",
@@ -125,8 +130,10 @@ REFUSALS: Final[dict[str, Probleme]] = {
         "sans rien de prévu, en alternant les recettes ; au congélateur, le reste ; ou les places "
         "choisies par `PUT …/storage-placements` tant que le nombre et le partage n'ont pas changé. Une "
         "recette qui ne se congèle pas, ou dont on ne le sait pas, reste au frigo, avec `warnings` quand "
-        "quelqu'un en garde au frigo plus que de repas pour les manger à temps. `pantry` : ce que la "
-        "session a pris au placard, aliment par aliment, et le nombre d'aliments qui ne se comptent pas. "
+        "quelqu'un en garde au frigo plus que de repas pour les manger à temps. Cuit il y a plus de deux "
+        "jours, il est trop tard pour congeler : `freezer_offered` est faux, tout est au frigo, sans "
+        "`warnings`. `pantry` : ce que la session a pris au placard, aliment par aliment, et le nombre "
+        "d'aliments qui ne se comptent pas. "
         "`cooked_on` : aujourd'hui par défaut, trois jours en arrière au plus (`422 cuit_le_invalide`). "
         "`409 pesee_requise` (avec `recipe_ids`) tant qu'un plat sans poids n'est pas pesé ; "
         "`409 session_etat_incompatible` (avec `state`) hors du rangement ; `404 session_introuvable` hors "
@@ -151,8 +158,13 @@ async def get_cooking_storage_preview(
     _require_weights(read)
     cursor = member.personne.curseur
     batches = await _batches(cursor, read)
-    planned = await _planned(cursor, *rangement.meal_days(cooked_on, today))
-    placements = _chosen(read) or rangement.propose(batches, planned)
+    freezer_offered = rangement.freeze_allowed(cooked_on, today)
+    placements = rangement.all_in_the_fridge(batches)
+    warnings: tuple[rangement.NotFreezable, ...] = ()
+    if freezer_offered:
+        planned = await _planned(cursor, *rangement.meal_days(cooked_on, today))
+        placements = _chosen(read) or rangement.propose(batches, planned)
+        warnings = rangement.warnings_for(batches, placements, planned)
     card = await pantry_card(cursor, read.rows, read.lines)
     return StoragePreview(
         version=read.version,
@@ -160,6 +172,7 @@ async def get_cooking_storage_preview(
         to_eat_before=ToEatBefore(
             fridge=rangement.last_fridge_day(cooked_on), freezer=rangement.last_freezer_day(cooked_on)
         ),
+        freezer_offered=freezer_offered,
         placements=[
             StoragePlacement(
                 recipe_id=placement.recipe_id,
@@ -177,7 +190,7 @@ async def get_cooking_storage_preview(
                 until=rangement.last_fridge_day(cooked_on),
                 known=warning.known,
             )
-            for warning in rangement.warnings_for(batches, placements, planned)
+            for warning in warnings
         ],
         pantry=pantry_view(card),
     )
@@ -243,7 +256,9 @@ async def set_cooking_storage_placements(
         "`409 dressage_change` (avec `dressing`, le "
         "dressage à jour, et `changed_by`, le prénom de l'autre qui l'a changé, nul s'il est inconnu ou si "
         "c'est soi) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
-        "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
+        "quand `placements` ne range pas chaque barquette une fois ; `422 congeler_trop_tard` quand "
+        "`placements` met au congélateur un plat cuit il y a plus de deux jours ; "
+        "`422 correction_hors_carte` ; "
         "`422 correction_au_dela_du_placard` (il en resterait plus que le placard n'en avait) ; "
         "`422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec "
         "`recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
@@ -266,7 +281,15 @@ async def post_cooking_storage(
         if read.version != storage.dressing_version:
             raise await _dressing_changed(base, member, session_id)
         _require_weights(read)
-        lots = _lots(read, _placements(read, storage.placements))
+        today = aujourdhui_a_paris()
+        if not rangement.cooked_on_allowed(storage.cooked_on, today):
+            raise COOKED_ON_INVALID
+        placements = _placements(read, storage.placements)
+        if not rangement.freeze_allowed(storage.cooked_on, today) and any(
+            placement.freezer for placement in placements.values()
+        ):
+            raise FREEZE_TOO_LATE
+        lots = _lots(read, placements)
         if storage.touch_pantry:
             debits = pantry_debits(await pantry_card(member.personne.curseur, read.rows, read.lines), storage)
     async with base.connexion() as cursor:

@@ -365,6 +365,45 @@ async def test_rien_a_placer_dit_ce_qui_reste_libre_et_ce_qui_ne_tiendra_pas(foy
     ]
 
 
+async def test_trop_tard_pour_congeler_ne_se_dit_pas_ne_se_congele_pas(foyer: Foyer) -> None:
+    """Cuites il y a trois jours (bonnes encore un jour) : la date seule empêche « Congèle-les », et le
+    dit ; une recette qui ne se congèle pas reste `no` (spec Semaine et Frigo § 4.2 et § 5.1)."""
+    for personne in (foyer.sam, foyer.lea):
+        await foyer.regle(personne, reglage(lunch=False, dinner=False))
+    gateau = foyer.fabrique.recette(foyer.foyer, titre="Gâteau marbré")
+    tarte = foyer.fabrique.recette(foyer.foyer, titre="Tarte")
+    gratin = foyer.fabrique.recette(foyer.foyer, titre="Gratin")
+    foyer.fabrique.admin.execute("update public.recipe set freezable = true where id = %s", (tarte,))
+    foyer.fabrique.admin.execute("update public.recipe set freezable = false where id = %s", (gratin,))
+    parts = {
+        "gâteau": foyer.parts("Gâteau marbré", 1, dans=1, recette=gateau),
+        "tarte": foyer.parts("Tarte aux pommes", 1, dans=1, recette=tarte),
+        "omelette": foyer.parts("Omelette", 1, dans=1),
+        "gratin": foyer.parts("Gratin dauphinois", 1, dans=1, recette=gratin),
+        "lasagnes": foyer.parts("Lasagnes", 1, dans=2),
+    }
+    cuites = [ids[0] for nom, ids in parts.items() if nom != "lasagnes"]
+    foyer.fabrique.admin.execute(
+        "update public.portion set cooked_on = private.jour_de_paris(public.maintenant()) - 3"
+        " where id = any(%s)",
+        (cuites,),
+    )
+    plats = {
+        str(foyer.colonne("select dish_id from public.portion where id = %s", ids[0])): nom
+        for nom, ids in parts.items()
+    }
+
+    corps = (await foyer.propose(foyer.sam)).json()
+
+    assert {plats[w["dish"]["dish_id"]]: w["freezable"] for w in corps["wont_last"]} == {
+        "gâteau": "too_late",
+        "tarte": "too_late",
+        "omelette": "too_late",
+        "gratin": "no",
+        "lasagnes": "check",
+    }
+
+
 async def test_un_plat_demande_ne_place_que_ses_parts_et_ne_repond_pas_aux_neuves(foyer: Foyer) -> None:
     await soirs_seuls(foyer, foyer.sam, foyer.lea)
     lasagnes = foyer.parts("Lasagnes aux légumes", 2, dans=3)

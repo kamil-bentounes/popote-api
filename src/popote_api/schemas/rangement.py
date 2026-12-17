@@ -61,6 +61,10 @@ class StoragePreview(Sortie):
     version: int = Field(description="La version du dressage proposée : à rendre dans `dressing_version`.")
     cooked_on: Jour
     to_eat_before: ToEatBefore
+    freezer_offered: bool = Field(
+        description="Faux quand la cuisson date de plus de deux jours : trop tard pour congeler, tout va au "
+        "frigo."
+    )
     placements: list[StoragePlacement] = Field(
         description="Pour chaque recette, dans l'ordre du menu, et chaque personne, dans l'ordre du foyer : "
         "les places choisies par `PUT …/storage-placements`, sinon celles que Popote propose."

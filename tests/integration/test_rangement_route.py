@@ -162,6 +162,7 @@ class TestThePreview:
                 "fridge": (today() + timedelta(days=3)).isoformat(),
                 "freezer": (today() + timedelta(days=89)).isoformat(),
             },
+            "freezer_offered": True,
             "placements": [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)],
             "warnings": [],
             "pantry": None,
@@ -173,13 +174,42 @@ class TestThePreview:
         sam = table.eater()
         recipe = table.rice_and_chicken(freezable=True)
         session = table.to_store(recipe)
-        cooked_on = today() - timedelta(days=3)
-        plan_meals(table, sam, today(), today() + timedelta(days=1))
+        cooked_on = today() - timedelta(days=2)
+        plan_meals(table, sam, today() + timedelta(days=1), today() + timedelta(days=2))
 
         response = await preview(application, sam, session, cooked_on)
 
         assert response.json()["placements"] == [placement(recipe, sam, 1, 3)]
-        assert response.json()["to_eat_before"]["fridge"] == today().isoformat()
+        assert response.json()["to_eat_before"]["fridge"] == (today() + timedelta(days=1)).isoformat()
+
+    async def test_cooked_three_days_ago_it_is_too_late_to_freeze_and_all_stays_in_the_fridge(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Spec Semaine et Frigo § 4.2 : « Congeler n'est offert que jusqu'au jour de cuisson + 2 jours » ;
+        même une place choisie au congélateur revient au frigo, sans l'avertissement d'une recette qui ne se
+        congèle pas."""
+        sam, lea = table.eater(), table.eater()
+        freezes, unknown = table.rice_and_chicken(freezable=True), table.rice_and_chicken("Gâteau marbré")
+        session = table.to_store(freezes, unknown)
+        chosen = [
+            placement(freezes, sam, 0, 2),
+            placement(freezes, lea, 2, 0),
+            placement(unknown, sam, 2, 0),
+            placement(unknown, lea, 2, 0),
+        ]
+        assert (await place(application, sam, session, chosen)).status_code == 200
+
+        late = (await preview(application, sam, session, today() - timedelta(days=3))).json()
+        in_time = (await preview(application, sam, session, today() - timedelta(days=2))).json()
+
+        assert (late["freezer_offered"], late["warnings"]) == (False, [])
+        assert late["placements"] == [
+            placement(freezes, sam, 2, 0),
+            placement(freezes, lea, 2, 0),
+            placement(unknown, sam, 2, 0),
+            placement(unknown, lea, 2, 0),
+        ]
+        assert (in_time["freezer_offered"], in_time["placements"]) == (True, chosen)
 
     async def test_a_recipe_that_may_not_freeze_stays_in_the_fridge_with_a_warning(
         self, application: httpx.AsyncClient, table: Table
@@ -654,6 +684,26 @@ class TestStoringEverything:
         assert {p["expires_at"].astimezone(PARIS).date() for p in portions_of(table, session)} == {
             today() + timedelta(days=1)
         }
+
+    async def test_a_container_frozen_more_than_two_days_after_cooking_stores_nothing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        cooked_on = today() - timedelta(days=3)
+        body = await as_proposed(
+            application,
+            sam,
+            session,
+            cooked_on=cooked_on.isoformat(),
+            placements=[placement(recipe, sam, 3, 1)],
+        )
+
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (422, "congeler_trop_tard")
+        assert portions_of(table, session) == []
 
 
 class TestThePlaces:
