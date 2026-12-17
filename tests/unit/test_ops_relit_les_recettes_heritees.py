@@ -59,6 +59,7 @@ DURATIONS = [
     DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
     DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
     DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+    DurationRow("découvrir", None, Decimal("0.5"), StepNature.HANDS, scales_with_weight=False),
 ]
 RECIPE = uuid4()
 
@@ -248,6 +249,25 @@ class TestStepReading:
             Decimal(1),
             "defaut",
         )
+
+    def test_a_dated_duration_read_again_as_a_gesture_of_seconds_counts_a_minute(
+        self, references: script.References
+    ) -> None:
+        """« Au bout de ces 3 heures, découvrez » : la lecture d'aujourd'hui y lit une demi-minute, que la
+        relecture laissait aux trois heures écrites du Chapon (verif-monde-recettes, tour 6). Comme le
+        brouillon, elle arrondit à une minute."""
+        step = legacy_step(
+            "Au bout de ces 3 heures, découvrez (ou sortez du sac).",
+            verb=None,
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(180),
+            duration_source="declaree",
+        )
+
+        reading = _reread(references, step, None)
+
+        assert reading == script.StepReading("découvrir", "actif", None, Decimal(1), "defaut", None)
 
     def test_a_duration_written_per_crepe_counts_every_crepe(self, references: script.References) -> None:
         step = legacy_step("Cuire ainsi toutes les crêpes à feu doux. Compter 2 minutes par crêpe.")
