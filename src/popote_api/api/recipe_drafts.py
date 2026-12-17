@@ -57,7 +57,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
-from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin, load_type_of
 from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
@@ -201,7 +201,22 @@ BEING_COOKED: Final = Probleme(
     "recette_en_cuisine",
     "Cette recette est en train de cuire : garde la correction une fois la session finie ou arrêtée.",
 )
-QUANTITY_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
+# Une cuillère mesure un gras, une sauce ou du sucre (« L'huile : quelle quantité ? ») ; un vrai ingrédient se
+# pèse : des cuillères de lentilles ne disent rien.
+_SPOONED_SUBGROUPS: Final = frozenset(
+    {
+        "huiles et graisses végétales",
+        "huiles de poissons",
+        "beurres",
+        "margarines",
+        "autres matières grasses",
+        "sauces",
+        "condiments",
+        "sucres, miels et assimilés",
+    }
+)
+_SPOON_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
+_GRAM_CHOICES: Final = (QuantityChoice(quantity=100, unit="g"), QuantityChoice(quantity=200, unit="g"))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -332,7 +347,12 @@ def _question(
                 choices=[choice for choice in choices if choice is not None],
             )
         case QuestionKind.QUANTITY:
-            return QuantityQuestion(id=question.id, ingredient_id=subject, choices=list(QUANTITY_CHOICES))
+            recognized = None if line.food_id is None else references.foods.get(line.food_id)
+            return QuantityQuestion(
+                id=question.id,
+                ingredient_id=subject,
+                choices=quantity_choices(None if recognized is None else recognized.subgroup),
+            )
         case QuestionKind.MEASURE_WEIGHT:
             return MeasureWeightQuestion(id=question.id, ingredient_id=subject)
     # Un poids ne se demande que pour une ligne reconnue avec assez de confiance : l'aliment est connu.
@@ -348,6 +368,10 @@ def _question(
         container=container,
         choices=list(CONTAINER_CHOICES[container]),
     )
+
+
+def quantity_choices(subgroup: str | None) -> list[QuantityChoice]:
+    return list(_SPOON_CHOICES if subgroup in _SPOONED_SUBGROUPS else _GRAM_CHOICES)
 
 
 def _values(
@@ -392,6 +416,7 @@ def _step(step: StoredStep, checks: Sequence[CheckCode]) -> DraftStep:
         text=step.text,
         nature=step.nature,
         minutes=step.minutes,
+        hands_minutes=step.hands_minutes,
         time_origin=step.time_origin,
         appliance_type=step.appliance_type,
         temperature_c=step.temperature_c,
@@ -514,10 +539,12 @@ def _read_by_hand(before: StoredStep | None, step: StoredStep, read: ReadRecipeS
         taken.pop("minutes", None)
     if "minutes" in taken:
         taken["time_origin"] = text.time_origin
+    nature = taken.get("nature", step.nature)
     return step.model_copy(
         update=taken
         | {
-            "scale_rule": step.scale_rule if taken.get("nature", step.nature) == step.nature else None,
+            "scale_rule": step.scale_rule if nature == step.nature else None,
+            "hands_minutes": text.hands_minutes if nature is StepNature.ALONE else None,
             "verb": text.verb,
             "cooks": text.cooks,
             "verified": step.verified
@@ -628,6 +655,10 @@ def _edited_step(read: StoredStep | None, edit: StepEdit) -> StoredStep:
         verb=read.verb,
         cooks=read.cooks,
         verified=read.verified and same_checked,
+        # Un texte réécrit se relit, gestes compris (`with_written_steps_read`).
+        hands_minutes=read.hands_minutes
+        if read.text == edit.text and edit.nature is StepNature.ALONE
+        else None,
     )
 
 
@@ -771,6 +802,7 @@ def recipe_to_keep(
                 "scale_rule": step.scale_rule,
                 "appliance_type": step.appliance_type,
                 "temperature_c": step.temperature_c,
+                "hands_minutes": step.hands_minutes,
                 "needs_check": bool(codes),
             }
             for rank, (step, codes) in enumerate(zip(content.steps, assessment.checks, strict=True), 1)

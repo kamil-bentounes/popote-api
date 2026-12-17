@@ -151,12 +151,13 @@ class Kitchen:
         temperature: int | None = None,
         gestures: int | None = None,
         verb: str | None = None,
+        hands: int | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, appliance_type, temperature_c, gesture_min, verb)"
-            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s, %s)",
-            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures, verb),
+            " load_type, appliance_type, temperature_c, gesture_min, verb, hands_min)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures, verb, hands),
         )
 
     def dependency(self, recipe: UUID, before: int, after: int) -> None:
@@ -739,6 +740,38 @@ async def test_the_tile_and_the_sheet_give_the_same_time_for_you(
         sheets[str(recipe)] = response.json()["times"]["for_you"]
 
     assert tiles == sheets == {str(timed): 11, str(alone): None}
+
+
+async def test_the_gestures_before_a_wait_count_for_you_on_the_tile_the_sheet_and_in_all(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """Couper et verser avant d'enfourner : 6 minutes à tes mains, puis 40 sans toi (verif-monde-recettes)."""
+    member = _member(fabrique)
+    word = _token()
+    recipe = kitchen.recipe(f"Gratin {word}", household=member.household)
+    kitchen.step(recipe, 0, "Mélanger.", minutes=5, load_type="actif")
+    kitchen.step(
+        recipe,
+        1,
+        "Coupez, versez la crème et enfournez 40 min.",
+        minutes=40,
+        load_type="passif",
+        appliance="four",
+        verb="enfourner",
+        hands=6,
+    )
+
+    page = await _page(application, member, q=word)
+    sheet = await _sheet(application, member, recipe)
+    doubled = await _sheet(application, member, recipe, servings=8)
+
+    assert sheet.status_code == 200, sheet.text
+    assert [item["active_min"] for item in page["items"]] == [11]
+    assert sheet.json()["times"] == {"for_you": 11, "in_all": 51}
+    assert kitchen.in_all(recipe) == 51
+    steps = [(step["minutes"], step["hands_minutes"]) for step in sheet.json()["steps"]]
+    assert steps == [(5, None), (40, 6)]
+    assert doubled.json()["steps"][1]["hands_minutes"] == 12
 
 
 async def test_the_base_keeps_the_time_in_all_the_sheet_gives(

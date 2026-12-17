@@ -122,6 +122,17 @@ def test_a_step_of_another_nature_loses_its_scale_rule() -> None:
     assert (step.scale_rule, step.verified) == (None, True)
 
 
+def test_a_step_keeps_its_gestures_while_it_is_left_alone_with_the_same_text() -> None:
+    baked = READ_STEP.model_copy(update={"nature": StepNature.ALONE, "hands_minutes": 6})
+    read = READ.model_copy(update={"steps": [baked]})
+
+    longer = apply_edit(read, _edit(step=_step(nature="alone", minutes=45))).steps[0]
+    watched = apply_edit(read, _edit(step=_step(nature="watch"))).steps[0]
+
+    assert (longer.hands_minutes, longer.minutes) == (6, 45)
+    assert watched.hands_minutes is None
+
+
 def test_a_new_step_has_its_duration_said_or_none() -> None:
     timed = apply_edit(READ, _edit(step=_step(id=uuid4()))).steps[0]
     untimed = apply_edit(READ, _edit(step=_step(id=uuid4(), minutes=None))).steps[0]
@@ -141,6 +152,7 @@ READER = StepReader(
         DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
         DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
         DurationRow("laisser reposer", None, Decimal(30), StepNature.ALONE, scales_with_weight=False),
+        DurationRow("couper", None, Decimal(3), StepNature.HANDS, scales_with_weight=False),
     ],
     aliases={},
     non_actions=["^c.est pr[êe]t\\b"],
@@ -163,6 +175,34 @@ def test_a_step_written_by_hand_says_its_duration_like_a_read_one() -> None:
         TimeOrigin.WRITTEN,
         "four",
         180,
+    )
+
+
+def test_a_step_rewritten_by_hand_reads_its_gestures_again() -> None:
+    """« Coupez…, enfournez 40 min » : 40 min sans toi après les gestes, pas 40 min de gestes (verif-banc)."""
+    baked = READ_STEP.model_copy(update={"nature": StepNature.ALONE, "hands_minutes": 9})
+    read = READ.model_copy(update={"steps": [baked]})
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+
+    def rewritten(text: str) -> StoredStep:
+        edit = _edit(step=_step(text=text, nature="alone"))
+        return with_written_steps_read(read, apply_edit(read, edit), READER).steps[0]
+
+    def written(text: str) -> StoredStep:
+        return _written(_step(id=uuid4(), text=text, **bare))
+
+    cut = written("Couper les pommes de terre et enfourner 40 minutes.")
+    assert (cut.nature, cut.minutes, cut.time_origin, cut.hands_minutes) == (
+        StepNature.ALONE,
+        40,
+        TimeOrigin.WRITTEN,
+        3,
+    )
+    assert rewritten("Couper le poulet et cuire 40 minutes.").hands_minutes == 3
+    assert rewritten("Cuire 40 minutes.").hands_minutes is None
+    assert (rewritten("Couper le pain.").nature, rewritten("Couper le pain.").hands_minutes) == (
+        StepNature.HANDS,
+        None,
     )
 
 

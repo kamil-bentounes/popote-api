@@ -39,7 +39,10 @@ rattachement rend le même aliment et la même confiance que `aliment.ts`, plus
 deux autres candidats : `tests/fixtures/generees/reconnaissance.mts` fige les
 réponses de l'original. La lecture de ligne corrige quatre défauts de
 `ingredient.ts`, écrits dans ses tests : « 11/2 », les accents en bord de mot,
-« fond de veau » et « crème fraîche ».
+« fond de veau » et « crème fraîche ». Elle lit aussi, pour une ligne écrite à
+la main, la quantité placée après le nom (« Salade verte, 100 g ») quand une
+unité la suit et finit la ligne ; sans unité, le nombre reste dans le nom
+(« Chocolat noir 70 »).
 
 ## Mesuré sur 25 recettes réelles
 

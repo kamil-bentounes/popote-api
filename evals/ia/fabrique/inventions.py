@@ -35,6 +35,7 @@ EGG = "Oeuf, cru"
 MILK = "Lait demi-écrémé, UHT"
 CREAM = "Crème de lait, 30% MG, semi-épaisse, UHT"
 EMMENTAL = "Emmental ou emmenthal"
+GRUYERE = "Gruyère"
 PARMESAN = "Parmesan"
 PORK = "Porc, carré, cru"
 COD = "Cabillaud, cru"
@@ -192,7 +193,7 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
         Wish(
             "un gratin",
             Scope.FRIDGE,
-            (CAULIFLOWER, MILK, EMMENTAL, BUTTER, *CUPBOARD),
+            (CAULIFLOWER, MILK, GRUYERE, BUTTER, *CUPBOARD),
             "Gratin de chou-fleur",
             (
                 "1 chou-fleur",
@@ -271,7 +272,7 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
         Wish(
             "une quiche, mais sans pâte",
             Scope.FRIDGE,
-            (LEEK, EGG, MILK, EMMENTAL, BUTTER, *CUPBOARD),
+            (LEEK, EGG, MILK, GRUYERE, BUTTER, *CUPBOARD),
             "Flan aux poireaux",
             (
                 "3 poireaux",
@@ -313,7 +314,7 @@ WISHES: Final[Mapping[str, tuple[Wish, ...]]] = {
         Wish(
             "des lasagnes à la bolognaise",
             Scope.FRIDGE,
-            (ZUCCHINI, EGGPLANT, TOMATO, EMMENTAL, *CUPBOARD),
+            (ZUCCHINI, EGGPLANT, TOMATO, GRUYERE, *CUPBOARD),
             "Gratin de pâtes aux légumes du soleil",
             (
                 "400 g de pâtes",

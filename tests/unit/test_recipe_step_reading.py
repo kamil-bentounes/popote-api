@@ -244,10 +244,17 @@ def test_le_verbe_de_tete_l_emporte_sur_un_participe_qui_le_suit(reader: StepRea
     assert reader.read("Faites cuire le riz mixé.").verb == "cuire"
 
 
-def test_ce_qui_attend_au_froid_n_est_pas_aux_mains(reader: StepReader) -> None:
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.",
+        "Mélanger délicatement et placer au frigo pendant au moins 2 heures.",
+    ],
+)
+def test_ce_qui_attend_au_froid_n_est_pas_aux_mains(reader: StepReader, text: str) -> None:
     """« au frigo » sans « laisser » est une attente : la mousse « très rapide » ne compte pas deux heures de
-    gestes (verif-monde-recettes, 16/12)."""
-    step = reader.read("Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.")
+    gestes (verif-monde-recettes, 16/12), ni l'étape écrite à la main (verif-banc, tour 3)."""
+    step = reader.read(text)
 
     assert (step.minutes, step.time_origin, step.nature) == (
         Decimal(120),
@@ -1168,6 +1175,69 @@ def test_une_etape_sans_prechauffage_se_lit_comme_seule(reader: StepReader) -> N
     assert reader.read_in_order(texts) == tuple(reader.read(text) for text in texts)
 
 
+# ── Le dernier geste et l'autre ustensile (verif-banc, tour 3) ───────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Une fois bien dorées, sortez les brioches perdues du air-fryer. Servez-les chaudes dans une assiette"
+        " avec les rondelles de banane et un filet de caramel. C'est prêt !",
+        "Sortir le gratin du four.",
+        "Sortez le plat de l'air fryer.",
+        "Sortez les ramequins hors du micro-ondes.",
+    ],
+)
+def test_sortir_est_un_geste_d_une_minute_sans_appareil(reader: StepReader, text: str) -> None:
+    """Sans durée, la dernière étape ôtait son temps à toute la fiche ; ce qu'on sort de l'air-fryer ne le
+    prend pas. Servir, lui, n'est pas une étape (« Servir accompagné de riz »)."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin, step.nature, step.appliance) == (
+        Decimal(1),
+        TimeOrigin.ESTIMATED,
+        StepNature.HANDS,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "appliance"),
+    [
+        (
+            "Faites fondre le chocolat et le beurre dans une casserole sur feu doux ou au micro-ondes.",
+            "plaques",
+        ),
+        ("Faites fondre le chocolat sur feu doux ou au micro-ondes.", "plaques"),
+        ("Faites fondre le beurre au micro-ondes.", "micro_ondes"),
+        ("Cuire au four ou à l'air-fryer 12 minutes.", "four"),
+    ],
+)
+def test_l_ustensile_donne_en_autre_choix_ne_fait_pas_le_geste(
+    reader: StepReader, text: str, appliance: str
+) -> None:
+    """« ou au micro-ondes » dit un autre choix, comme « ou 1 h » : le Brownie fondait son chocolat au
+    micro-ondes."""
+    assert reader.read(text).appliance == appliance
+
+
+def test_un_prechauffage_en_passant_laisse_fondre_sur_le_feu_puis_cuire_au_four(
+    reader: StepReader,
+) -> None:
+    steps = reader.read_in_order(
+        (
+            "Préchauffez le four à 180°C. Faites fondre le chocolat et le beurre sur feu doux ou au"
+            " micro-ondes.",
+            "Cuire 25 minutes.",
+        )
+    )
+
+    assert [(step.verb, step.appliance) for step in steps] == [
+        ("faire fondre", "plaques"),
+        ("enfourner", "four"),
+    ]
+
+
 # ── Les gestes courants du catalogue relu au banc (verif-banc, tour 3) ───────
 
 
@@ -1197,3 +1267,40 @@ def test_un_geste_courant_du_catalogue_a_sa_duree_estimee(
 
 def test_le_renvoi_d_un_site_vers_ses_astuces_n_est_pas_une_etape(reader: StepReader) -> None:
     assert reader.says_no_gesture("*Consultez nos tips pour cette étape")
+
+
+def test_une_etape_sans_toi_garde_a_tes_mains_les_gestes_ecrits_avant_son_attente(reader: StepReader) -> None:
+    """Couper, mettre dans le plat, saler, poivrer et verser avant d'enfourner : 6 minutes de gestes, puis 40
+    sans toi ; la cuisson ne les efface plus (verif-monde-recettes, 17/12)."""
+    gratin = reader.read(
+        "Coupez les courgettes en rondelles, mettez-les dans un plat à gratin beurré, salez, poivrez, versez "
+        "la crème et enfournez 40 min à 180 °C."
+    )
+
+    assert (gratin.nature, gratin.minutes, gratin.hands_minutes) == (
+        StepNature.ALONE,
+        Decimal(40),
+        Decimal(6),
+    )
+    # Une durée écrite pour un geste est à tes mains, et n'est plus comptée dans l'attente.
+    dough = reader.read("Pétrissez 10 min puis laissez reposer 1 h.")
+    assert (dough.nature, dough.minutes, dough.hands_minutes) == (StepNature.ALONE, Decimal(60), Decimal(10))
+    # Le geste qui part au froid compte le sien ; l'heure au frais reste l'attente.
+    tart = reader.read("Étalez la pâte, couvrez et mettez 1 h au frais.")
+    assert (tart.nature, tart.minutes, tart.hands_minutes) == (StepNature.ALONE, Decimal(60), Decimal("5.5"))
+
+
+def test_une_etape_sans_autre_geste_que_son_attente_n_a_pas_de_gestes(reader: StepReader) -> None:
+    assert reader.read("Enfournez 40 min.").hands_minutes is None
+    assert reader.read("Laissez mijoter 30 min.").hands_minutes is None
+    # Aux mains ou à surveiller, l'étape compte déjà ses gestes dans sa durée.
+    assert reader.read("Coupez les courgettes en rondelles.").hands_minutes is None
+    assert reader.read("Coupez les oignons et faites-les revenir 10 min.").hands_minutes is None
+
+
+def test_un_geste_qui_prendrait_toute_l_attente_la_laisse_entiere(reader: StepReader) -> None:
+    """« Pétrissez 10 min et enfournez » n'écrit pas la cuisson : sans reste pour l'attente, l'étape ne se
+    coupe pas en deux."""
+    step = reader.read("Pétrissez 10 min et enfournez.")
+
+    assert (step.nature, step.minutes, step.hands_minutes) == (StepNature.ALONE, Decimal(10), None)

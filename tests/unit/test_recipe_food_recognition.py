@@ -687,11 +687,20 @@ def test_la_viande_des_grisons_reste_elle_meme(index: FoodIndex) -> None:
 
 
 @pytest.mark.parametrize("raw", ["1 Bouquet garni", "1 bouquet garni", "Bouquet garni"])
-def test_un_bouquet_garni_est_une_herbe_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
+def test_un_bouquet_garni_est_des_herbes_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
     found = _read(raw, index)
 
     assert found is not None
-    assert found.candidates[0].name == "Thym, frais"
+    assert found.candidates[0].name == "Herbes aromatiques fraîches (aliment moyen)"
+
+
+# Vérification du 17/12 (tour 5) : « gruyère » se lisait Emmental, alors que CIQUAL a le gruyère.
+@pytest.mark.parametrize("raw", ["200 g de gruyère râpé", "100 g de gruyère", "1 poignée gruyère râpé"])
+def test_le_gruyere_est_du_gruyere(index: FoodIndex, raw: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Gruyère"
 
 
 @pytest.mark.parametrize(

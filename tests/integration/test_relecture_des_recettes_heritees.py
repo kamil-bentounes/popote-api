@@ -31,7 +31,7 @@ select i.food_id, i.confidence, i.resolution_source, i.grams_reference, f.name, 
  where i.id = %s
 """
 STEP = """
-select verb, load_type, appliance_type, duration_min, duration_source, temperature_c, gesture_min
+select verb, load_type, appliance_type, duration_min, duration_source, temperature_c, gesture_min, hands_min
   from public.recipe_step
  where id = %s
 """
@@ -152,6 +152,7 @@ def test_writing_relinks_the_wrong_line_and_recomputes_the_values(admin: Connect
         "duration_source": "defaut",
         "temperature_c": None,
         "gesture_min": Decimal(1),
+        "hands_min": None,
     }
     assert report == {
         "recipes": 1,
@@ -169,6 +170,25 @@ def test_writing_relinks_the_wrong_line_and_recomputes_the_values(admin: Connect
     assert version_before is not None and version_after is not None
     assert version_after["version"] > version_before["version"]  # l'ETag de la fiche change
     assert _guards_enabled(admin)
+
+
+def test_the_gestures_written_before_a_wait_are_written_apart(admin: Connection, legacy: Legacy) -> None:
+    """« Versez…, enfournez 30 minutes » : verser reste à tes mains, la cuisson est sans toi (verif-monde)."""
+    admin.execute(
+        "update public.recipe_step set text = 'Versez le tout dans un plat et enfournez 30 minutes.',"
+        " duration_min = 30, duration_source = 'declaree' where id = %s",
+        (legacy.misread,),
+    )
+
+    script.reread_batch(admin, script.load_references(admin), [legacy.recipe], write=True)
+
+    step = _step(admin, legacy.misread)
+    assert (step["verb"], step["load_type"], step["duration_min"], step["hands_min"]) == (
+        "enfourner",
+        "passif",
+        Decimal(30),
+        Decimal(1),
+    )
 
 
 def test_a_second_pass_writes_nothing(admin: Connection, legacy: Legacy) -> None:

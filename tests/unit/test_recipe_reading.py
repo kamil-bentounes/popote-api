@@ -540,6 +540,19 @@ def test_une_etape_ecrite_garde_sa_duree_et_l_estimee_est_marquee() -> None:
     assert mixed.nature is StepNature.HANDS
 
 
+def test_une_etape_sans_toi_porte_ses_gestes_a_la_minute() -> None:
+    reading = read_recipe(
+        _written(steps=("Couper le poulet, mélanger et enfourner 35 minutes à 180 °C.",)),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    [baked] = reading.steps
+    assert (baked.nature, baked.minutes, baked.hands_minutes) == (StepNature.ALONE, 35, 8)
+
+
 def test_une_etape_porte_son_verbe_et_se_lit_apres_celles_qui_la_precedent() -> None:
     """Le verbe dit le préchauffage à la fiche ; « Cuire 45 minutes » après lui cuit au four (l.560)."""
     reader = StepReader(
@@ -591,6 +604,7 @@ def test_un_geste_que_le_referentiel_ne_connait_pas_reste_une_etape_dont_la_dure
         appliance=None,
         temperature_c=None,
         cooks=None,
+        hands_minutes=None,
     )
     assert (served.text, served.nature, served.minutes) == ("Servir aussitôt.", StepNature.HANDS, None)
 

@@ -1,5 +1,6 @@
 """Recettes inventées pour les tests du plan : lasagnes (4 parts), curry (4), gratin (2)."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 from hypothesis import strategies as st
@@ -23,6 +24,7 @@ def step(
     food: str | None = None,
     gesture: str | None = None,
     cut: str | None = None,
+    hands: int | None = None,
 ) -> RecipeStep:
     return RecipeStep(
         rank=rank,
@@ -36,6 +38,7 @@ def step(
         food=food,
         gesture=gesture,
         cut=cut,
+        hands=None if hands is None else Decimal(hands),
     )
 
 
@@ -138,3 +141,23 @@ def menus(draw: st.DrawFn) -> list[tuple[Recipe, int]]:
             )
         recipes.append((Recipe(f"r{index}", draw(st.integers(1, 8)), tuple(steps)), draw(st.integers(1, 20))))
     return recipes
+
+
+@st.composite
+def menus_with_gestures_before_waits(draw: st.DrawFn) -> list[tuple[Recipe, int]]:
+    """Les menus de `menus`, où une étape sans toi peut commencer par des gestes."""
+    return [
+        (
+            replace(
+                recipe,
+                steps=tuple(
+                    replace(written, hands=Decimal(draw(st.integers(1, 12))))
+                    if written.nature is ALONE and draw(st.booleans())
+                    else written
+                    for written in recipe.steps
+                ),
+            ),
+            servings,
+        )
+        for recipe, servings in draw(menus())
+    ]

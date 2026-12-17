@@ -205,6 +205,7 @@ def _recipe_step(
         food=step["food"] or named_food(step["text"], foods),
         gesture=step["gesture"],
         cut=step["cut"] or written_cut(step["text"]),
+        hands=None if step["hands_minutes"] is None else Decimal(str(step["hands_minutes"])),
     )
 
 

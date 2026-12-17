@@ -254,6 +254,12 @@ _MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
 }
 
 
+# Les versions figées que le référentiel d'aujourd'hui ne tient plus : une recette au gruyère tenue par
+# l'emmental du frigo, avant que le gruyère se lise comme du gruyère (#1612). Leurs cas restent ce qu'ils ont
+# mesuré ; la version suivante les reprend.
+_FROZEN_BEFORE_THE_REFERENTIAL: Final = frozenset({("inventer", 1), ("inventer", 2)})
+
+
 def _datasets() -> list[Dataset]:
     return [load_dataset(path) for path in sorted(DATASETS.glob("*.jsonl"))]
 
@@ -323,6 +329,8 @@ def _reader(dataset: Dataset, directory: Path) -> Callable[[Case], object]:
 
 def test_chaque_cas_se_lit_par_le_sujet_de_son_jeu(tmp_path: Path) -> None:
     for dataset in _datasets():
+        if (dataset.name, dataset.version) in _FROZEN_BEFORE_THE_REFERENTIAL:
+            continue
         read = _reader(dataset, tmp_path / dataset.name)
         for case in dataset.cases:
             read(case)

@@ -130,11 +130,18 @@ class StoredStep(Entree):
     verified: bool = Field(
         default=False, description="La personne a relu l'étape « à vérifier » et la garde."
     )
+    hands_minutes: Minutes | None = Field(
+        default=None,
+        description="Une étape sans toi : les gestes écrits avant son attente, hors de `minutes`.",
+    )
 
     @model_validator(mode="after")
     def _timed_with_origin(self) -> Self:
         if (self.minutes is None) != (self.time_origin is None):
             msg = "Une durée a son origine, et seulement une durée."
+            raise ValueError(msg)
+        if self.hands_minutes is not None and self.nature is not StepNature.ALONE:
+            msg = "Seule une étape sans toi a des gestes à part."
             raise ValueError(msg)
         return self
 
@@ -481,6 +488,9 @@ class DraftStep(Sortie):
     text: str
     nature: StepNature | None
     minutes: int | None
+    hands_minutes: int | None = Field(
+        description="Une étape sans toi : les gestes écrits avant son attente (`minutes`). Nulle sans gestes."
+    )
     time_origin: TimeOrigin | None = Field(
         description="`estimated` : « estimé » ; nulle : « combien de temps ? »."
     )

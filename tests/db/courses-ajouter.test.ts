@@ -179,6 +179,46 @@ describe('ajouter un article (§ 9.3)', () => {
       expect(await lineOf('label:gnorbutte-douce')).toMatchObject({ aisle: 'other' })
     }))
 
+  it('un nom que CIQUAL écrit après l’animal se lit après sa virgule (« Boeuf, steak haché… », verif-banc)',
+    rolledBack(async () => {
+      const meat = 'viandes, œufs, poissons et assimilés'
+      await addFood(owner, 'Gnorbœuf, plimsteak broyé 5% MG, cru', 'viandes crues', meat)
+      await addFood(owner, 'Zorveau, plimsteak broyé 15% MG, cru', 'viandes crues', meat)
+      await addFood(owner, 'Gnorbœuf, plimsteak broyé, cuit', 'viandes cuites', meat)
+      await addFood(owner, 'Gnorbœuf, zorbillette', 'glaces', 'glaces et sorbets')
+      await add('plimsteak broyé')
+      await add('zorbille')
+      expect(await lineOf('label:plimsteak-broye')).toMatchObject({ label: 'Plimsteak broyé', aisle: 'butcher_fish' })
+      // Après la virgule aussi, le nom se lit en mots entiers : « zorbillette » n’est pas « zorbille ».
+      expect(await lineOf('label:zorbille')).toMatchObject({ aisle: 'other' })
+    }))
+
+  it('un nom qu’un aliment commence ne se cherche pas après la virgule', rolledBack(async () => {
+    await addFood(owner, 'Gnorbu frais', 'légumes', VEGETABLES)
+    await addFood(owner, 'Zorveau, gnorbu frais, cru', 'viandes crues', 'viandes, œufs, poissons et assimilés')
+    await addFood(owner, 'Plimbœuf, gnorbu frais, cru', 'viandes crues', 'viandes, œufs, poissons et assimilés')
+    await add('gnorbu frais')
+    expect(await lineOf('label:gnorbu-frais')).toMatchObject({ aisle: 'produce' })
+  }))
+
+  it('un aliment que CIQUAL ne classe pas se range par son nom : farines et amidons à l’épicerie, pâtes à tarte au '
+    + 'frais (verif-banc)', rolledBack(async () => {
+    const unclassified = ['Farine de zorba T55 (pour pains)', 'Fécule de zorbaterre', 'Amidon de zorbamaïs',
+      'Flocon de zorbavoine', 'Pâte zorbisée, crue', 'Pâte zorbisée, surgelée, crue',
+      'Feuille de brick zorbée, cuite à sec', 'Zorbadessert (aliment moyen)']
+    for (const name of unclassified) await addFood(owner, name)
+    for (const name of ['Farine de zorba', 'Fécule de zorbaterre', 'Amidon de zorbamaïs', 'Flocon de zorbavoine',
+      'Pâte zorbisée, crue', 'Pâte zorbisée, surgelée', 'Feuille de brick zorbée', 'Zorbadessert']) await add(name)
+    expect(await lineOf('label:farine-de-zorba')).toMatchObject({ aisle: 'dry_savory' })
+    expect(await lineOf('label:fecule-de-zorbaterre')).toMatchObject({ aisle: 'dry_savory' })
+    expect(await lineOf('label:amidon-de-zorbamais')).toMatchObject({ aisle: 'dry_savory' })
+    expect(await lineOf('label:flocon-de-zorbavoine')).toMatchObject({ aisle: 'dry_savory' })
+    expect(await lineOf('label:pate-zorbisee-crue')).toMatchObject({ aisle: 'chilled' })
+    expect(await lineOf('label:pate-zorbisee-surgelee')).toMatchObject({ aisle: 'frozen' })
+    expect(await lineOf('label:feuille-de-brick-zorbee')).toMatchObject({ aisle: 'chilled' })
+    expect(await lineOf('label:zorbadessert')).toMatchObject({ aisle: 'other' })
+  }))
+
   it('les premiers mots d’un article du catalogue donnent sa catégorie, le nom dit reste le sien',
     rolledBack(async () => {
       await owner.query(

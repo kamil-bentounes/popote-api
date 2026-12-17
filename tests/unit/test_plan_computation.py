@@ -63,6 +63,7 @@ def read_step(recipe_step: RecipeStep) -> dict[str, Any]:
         "cut": recipe_step.cut,
         "text": "",
         "household_minutes": None,
+        "hands_minutes": None if recipe_step.hands is None else int(recipe_step.hands),
     }
 
 
@@ -308,6 +309,24 @@ def test_a_posed_step_names_the_steps_it_waits_for() -> None:
     assert steps["lasagna:5:exit"]["depends_on"] == ["lasagna:5"]
     assert steps["lasagna:6"]["depends_on"] == ["lasagna:5:exit"]
     assert steps["lasagna:1"]["depends_on"] == []
+
+
+def test_a_cook_does_the_gestures_written_before_a_wait_and_leaves_it_alone() -> None:
+    """« Coupez les courgettes et enfournez 40 min » : les 10 minutes de gestes, doublées pour quatre,
+    retiennent un cuisinier ; la cuisson commence à leur fin, sans lui. Les gestes viennent de l'étape de la
+    recette : la cuisine en lit le texte."""
+    tian = Recipe("tian", 2, (step(1, ALONE, 40, appliance="four", temperature=180, hands=10),))
+
+    steps = {
+        posed["id"]: posed
+        for posed in compute(inputs_of([(tian, 4)], cooks=(1,), appliances={"four": 2}))["steps"]
+    }
+
+    gestures, baking = steps["tian:1:hands"], steps["tian:1"]
+    assert (gestures["nature"], gestures["cook"], gestures["duration"]) == (HANDS, 1, 20)
+    assert gestures["origin_step_ids"] == ["tian:1:hands"]
+    assert (baking["cook"], baking["duration"], baking["start"]) == (None, 40, gestures["start"] + 20)
+    assert baking["link"] == {"before": "tian:1:hands", "kind": "launch", "max_gap": 0}
 
 
 def test_the_oven_lit_for_another_temperature_waits_for_the_dishes_before_it() -> None:
