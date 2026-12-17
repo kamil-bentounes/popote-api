@@ -250,7 +250,7 @@ describe('en manger : le repas montré est noté', () => {
 
       expect(r).toMatchObject({ status: 'ok', lost_meals: [{ day: '2026-11-23', meal: 'dinner', person_id: lea }],
         replacement_offers: [{ portion_id: libre.id, day: '2026-11-23', meal: 'dinner', person_id: lea,
-          dish_id: libre.dish_id, short_name: 'Lasagnes bolognaise' }] })
+          dish_id: libre.dish_id, short_name: 'Lasagnes à la bolognaise' }] })
       expect(await laCase(lea, '2026-11-23', 'diner')).toEqual({ state: 'prevu', portion_id: null })
       const { rows } = await c.query(`select owner_id, taken_by from public.portion_taken_notice
         where household_id = $1`, [sam.householdId])
