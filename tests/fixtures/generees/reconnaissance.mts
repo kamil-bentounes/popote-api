@@ -60,6 +60,13 @@ const LIGNES = [
   '2 oeufs battus', 'Viande hachée au bœuf', "Jaune d'œuf(s)", '2 pièce(s) Deux oignons',
   '1 pièce(s) Gousse(s) de vanille', 'Sel et poivre', 'Poivre et sel', '1 paquet(s) Chair de tomates',
   '1 sachet(s) Salade en sachet', '75 g de gingembre frais', '1 c. à café de gingembre en poudre', '2 cs de tahini',
+  // Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : un premier sans rival est sûr, pas les autres.
+  '600 g de filet mignon de porc', '1 pièce(s) Feuille de laurier', "1 pièce(s) Tête d'ail", '1 belle aubergine',
+  '1/2 bouquet persil plat', "2 cuillères à soupe de miel d'acacia", 'Cacao amer (type Van Houten)',
+  '1 sachet(s) Graines de tournesol', '2 Blancs de poireaux', "125 g d'abricots demi-secs",
+  '1 c. à soupe Zeste(s)s de citron(s)', '50 g de beurre mou en dés', '10 g Harissa', '1 sachet(s) Noix concassées',
+  '10 cl Crème allégée', '1 cuillère à soupe de poivre vert frais', '1 pièce(s) Demi-baguette',
+  "Une poignée d'amandes effilées", '300 g Filet(s) de sole',
 ]
 
 const attendus = [

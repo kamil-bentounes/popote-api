@@ -1740,7 +1740,7 @@
  {
   "etape": "Laissez tremper les pois chiches une nuit.",
   "action": true,
-  "verbe": "tremper",
+  "verbe": "laisser tremper",
   "appareil": null,
   "duree": 120,
   "source_duree": "defaut",
@@ -2113,14 +2113,14 @@
  },
  {
   "etape": "Filtrez le bouillon.",
-  "action": false,
-  "verbe": null,
+  "action": true,
+  "verbe": "filtrer",
   "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "duree": 2,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Nappez de sauce.",
@@ -2168,14 +2168,14 @@
  },
  {
   "etape": "Retournez à mi-cuisson.",
-  "action": false,
-  "verbe": null,
+  "action": true,
+  "verbe": "retourner",
   "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "duree": 1,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Retirez du feu.",
@@ -2388,14 +2388,14 @@
  },
  {
   "etape": "Faites caraméliser les oignons.",
-  "action": false,
-  "verbe": null,
-  "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "action": true,
+  "verbe": "caraméliser",
+  "appareil": "plaques",
+  "duree": 8,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "bloquant"
  },
  {
   "etape": "Faites gratiner 5 minutes.",
@@ -2653,7 +2653,7 @@
  {
   "etape": "Faites tremper 12 heures.",
   "action": true,
-  "verbe": "tremper",
+  "verbe": "laisser tremper",
   "appareil": null,
   "duree": 720,
   "source_duree": "declaree",
@@ -2961,9 +2961,9 @@
  {
   "etape": "Recouvrez de papier sulfurisé et réservez une nuit au réfrigérateur.",
   "action": true,
-  "verbe": "réfrigérer",
+  "verbe": "couvrir",
   "appareil": null,
-  "duree": 60,
+  "duree": 0.5,
   "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
@@ -3015,14 +3015,14 @@
  },
  {
   "etape": "Placez la volaille dans la rôtissoire.",
-  "action": false,
-  "verbe": null,
+  "action": true,
+  "verbe": "mettre",
   "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "duree": 1,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Une pâte bien battue.",

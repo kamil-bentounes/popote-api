@@ -138,10 +138,12 @@ def test_a_new_step_has_its_duration_said_or_none() -> None:
 READER = StepReader(
     durations=[
         DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+        DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
+        DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
         DurationRow("laisser reposer", None, Decimal(30), StepNature.ALONE, scales_with_weight=False),
     ],
     aliases={},
-    non_actions=[],
+    non_actions=["^c.est pr[êe]t\\b"],
 )
 
 
@@ -211,3 +213,54 @@ def test_a_said_duration_gives_way_to_a_written_one_but_not_to_an_estimate() -> 
         8,
         TimeOrigin.WRITTEN,
     )
+
+
+def test_a_step_written_after_a_preheat_bakes_in_the_oven_and_each_step_keeps_its_verb() -> None:
+    """Le verbe dit le préchauffage à la fiche : « Cuire 45 minutes » écrit après lui cuit au four (l.560)."""
+    preheat = READ_STEP.model_copy(
+        update={"id": uuid4(), "text": "Préchauffer le four.", "verb": "préchauffer"}
+    )
+    read = READ.model_copy(update={"steps": [preheat, READ_STEP]})
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[_step(id=preheat.id, text="Préchauffer le four."), _step(text="Cuire 45 minutes.", **bare)],
+    )
+
+    kept, baked = with_written_steps_read(read, apply_edit(read, edit), READER).steps
+
+    assert kept.verb == "préchauffer"
+    assert (baked.verb, baked.appliance_type, baked.minutes, baked.nature) == (
+        "enfourner",
+        "four",
+        45,
+        StepNature.ALONE,
+    )
+
+
+def test_a_step_rewritten_without_a_gesture_loses_its_verb() -> None:
+    """Un verbe resté d'un ancien texte dirait un préchauffage que l'étape ne fait plus."""
+    read = READ.model_copy(update={"steps": [READ_STEP.model_copy(update={"verb": "préchauffer"})]})
+
+    step = with_written_steps_read(
+        read, apply_edit(read, _edit(step=_step(text="Pour la sauce :"))), READER
+    ).steps[0]
+
+    assert (step.text, step.verb) == ("Pour la sauce :", None)
+
+
+def test_a_step_written_by_hand_that_says_no_gesture_leaves_the_draft_as_from_a_read_text() -> None:
+    """« C'est prêt » n'est pas une étape : gardée, elle demandait sa durée et ôtait son temps à la fiche."""
+    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[_step(), _step(id=uuid4(), text="C'est prêt !", **bare)],
+    )
+
+    steps = with_written_steps_read(READ, apply_edit(READ, edit), READER).steps
+
+    assert [step.id for step in steps] == [READ_STEP.id]

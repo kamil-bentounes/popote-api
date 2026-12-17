@@ -48,6 +48,22 @@ def test_lit_les_cuilleres_abregees_sans_accent(raw: str, unit: str, name: str) 
     assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)
 
 
+@pytest.mark.parametrize(
+    ("raw", "unit", "name"),
+    [
+        ("2 cuil. à soupe de sauce soja", "c. à soupe", "sauce soja"),
+        ("1 cuil. à café de cumin", "c. à café", "cumin"),
+        ("2 cuil à soupe d'huile", "c. à soupe", "huile"),
+    ],
+)
+def test_lit_la_cuillere_abregee_en_cuil(raw: str, unit: str, name: str) -> None:
+    """cuisine actuelle et HelloFresh écrivent « cuil. à soupe » : lue sans unité, la ligne demandait
+    « laquelle ? »."""
+    line = read_line(raw)
+
+    assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)
+
+
 def test_lit_un_compte_sans_unite() -> None:
     eggs = read_line("3 œufs")
     garlic = read_line("2 gousses d'ail")
@@ -310,3 +326,51 @@ def test_battu_est_une_preparation() -> None:
     line = read_line("2 oeufs battus")
 
     assert (line.quantity, line.name, line.preparation) == (Decimal(2), "oeufs", "battus")
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("1 boite 1/2 de petit pois fin étuvé", Decimal("1.5"), "boîte", "petit pois fin étuvé"),
+        ("2 sachets ½ de levure", Decimal("2.5"), "sachet", "levure"),
+    ],
+)
+def test_la_fraction_ecrite_apres_l_unite_complete_le_nombre(
+    raw: str, quantity: Decimal, unit: str, name: str
+) -> None:
+    """« 1 boite 1/2 » est une boîte et demie : la demie ne reste pas dans le nom, où elle trompait
+    l'aliment."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "name"),
+    [
+        ("1,5 boîte 1/2 de petits pois", Decimal("1.5"), "1/2 de petits pois"),
+        ("1 boîte 3/2 de petits pois", Decimal(1), "3/2 de petits pois"),
+    ],
+)
+def test_seule_une_fraction_sous_un_complete_un_nombre_entier(raw: str, quantity: Decimal, name: str) -> None:
+    """Après un nombre déjà décimal, ou au-delà de un, la fraction n'est pas une demie à ajouter : la ligne
+    reste telle quelle."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.name) == (quantity, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("- 2 oeufs", Decimal(2), None, "oeufs"),
+        ("-3 flûtes de rosé", Decimal(3), None, "flûtes de rosé"),
+        ("• 200 g de farine", Decimal(200), "g", "farine"),
+        ("\u2013 1 c. à soupe d'huile", Decimal(1), "c. à soupe", "huile"),
+    ],
+)
+def test_la_puce_d_une_liste_n_est_pas_lue(raw: str, quantity: Decimal, unit: str | None, name: str) -> None:
+    """Collée d'une liste, la ligne garde sa puce : elle cachait le nombre, et restait dans le nom."""
+    line = read_line(raw)
+
+    assert (line.raw, line.quantity, line.unit, line.name) == (raw, quantity, unit, name)

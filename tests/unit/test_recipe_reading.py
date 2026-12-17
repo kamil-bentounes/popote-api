@@ -540,6 +540,29 @@ def test_une_etape_ecrite_garde_sa_duree_et_l_estimee_est_marquee() -> None:
     assert mixed.nature is StepNature.HANDS
 
 
+def test_une_etape_porte_son_verbe_et_se_lit_apres_celles_qui_la_precedent() -> None:
+    """Le verbe dit le préchauffage à la fiche ; « Cuire 45 minutes » après lui cuit au four (l.560)."""
+    reader = StepReader(
+        durations=[
+            DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+            DurationRow("cuire", "casserole", Decimal(12), StepNature.ALONE, scales_with_weight=False),
+            DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
+        ],
+        aliases={},
+        non_actions=[],
+    )
+
+    reading = read_recipe(
+        _written(steps=("Préchauffer le four à 180 °C.", "Cuire 45 minutes.")), FOODS, reader, NOTHING_LEARNED
+    )
+
+    assert not isinstance(reading, Failure)
+    assert [(step.verb, step.appliance, step.minutes) for step in reading.steps] == [
+        ("préchauffer", "four", 12),
+        ("enfourner", "four", 45),
+    ]
+
+
 def test_ce_qui_n_est_pas_un_geste_n_est_pas_une_etape() -> None:
     reading = read_recipe(
         _written(steps=("Mélanger.", "Bon appétit !", "Pour la garniture :")), FOODS, STEPS, NOTHING_LEARNED
@@ -561,6 +584,7 @@ def test_un_geste_que_le_referentiel_ne_connait_pas_reste_une_etape_dont_la_dure
     _, whisked, served = reading.steps
     assert whisked == ReadRecipeStep(
         text="Monter les blancs en neige.",
+        verb=None,
         nature=StepNature.HANDS,
         minutes=None,
         time_origin=None,

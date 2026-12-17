@@ -127,7 +127,7 @@ RENOMME: Final[LiteralString] = (
     " from public.renomme_le_foyer(%s, %s)"
 )
 REGLE_LA_COULEUR: Final[LiteralString] = (
-    "select o_status as status, o_colors as colors from public.regle_la_couleur(%s, %s)"
+    "select o_status as status, o_colors as colors from public.regle_la_couleur(%s, %s, %s)"
 )
 # Sous la RLS de la personne : `user_profile` ne rend que son foyer.
 LIT_LA_CARTE_DU_FOYER: Final[LiteralString] = (
@@ -213,12 +213,17 @@ async def renomme_le_foyer(
     description=(
         "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà "
         "à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas "
-        "d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre "
-        "foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages."
+        "d'échange). Avec `expected_color_slot`, la couleur lue : si elle a changé depuis, `409 "
+        "couleur_changee` avec la grille, rien n'est écrit. Reprendre la même couleur ne change rien, même "
+        "lue avant. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 "
+        "membre_introuvable`. Rend la grille et le correctif des réglages."
     ),
     response_model=ColorsSet,
     responses={
-        409: {"model": ColorTaken, "description": "La couleur est à l'autre membre (`colors`)."},
+        409: {
+            "model": ColorTaken,
+            "description": "La couleur est à l'autre membre, ou a changé depuis sa lecture (`colors`).",
+        },
         **reponses_erreur(403, 404, 422),
     },
 )
@@ -228,7 +233,7 @@ async def choisit_la_couleur(
     membre: PersonneDuFoyer,
 ) -> ColorsSet:
     curseur = membre.personne.curseur
-    await curseur.execute(REGLE_LA_COULEUR, (member_id, corps.color_slot))
+    await curseur.execute(REGLE_LA_COULEUR, (member_id, corps.color_slot, corps.expected_color_slot))
     ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # la fonction rend toujours une ligne
     match ligne["status"]:
@@ -240,6 +245,13 @@ async def choisit_la_couleur(
                 409,
                 "couleur_prise",
                 "Cette couleur est déjà prise dans le foyer.",
+                extensions={"colors": ligne["colors"]},
+            )
+        case "couleur_changee":
+            raise Probleme(
+                409,
+                "couleur_changee",
+                "Cette couleur a changé depuis que tu l'as lue.",
                 extensions={"colors": ligne["colors"]},
             )
         case "membre_introuvable":

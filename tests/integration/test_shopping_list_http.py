@@ -229,6 +229,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "checked_by": str(lea.person),
                         "added_by": None,
                         "needs": [],
+                        "needed": [{"amount": 2.0, "unit": "piece"}],
                         "for": for_risotto,
                         "recurring": False,
                         "last_price_age_days": None,
@@ -250,6 +251,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "checked_by": None,
                         "added_by": None,
                         "needs": [{"session_id": str(session), "amount": 300.0, "unit": "g"}],
+                        "needed": [{"amount": 300.0, "unit": "g"}],
                         "for": for_risotto,
                         "recurring": False,
                         "last_price_age_days": 0,
@@ -1548,6 +1550,25 @@ async def test_doing_without_an_ingredient_that_counts_asks_to_remove_the_recipe
         "ready_sessions": [],
     }
     assert key in _lines((await application.get(URL, headers=sam.headers)).json())
+
+
+async def test_sam_does_without_an_ingredient_that_counts_and_keeps_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh = _ciqual(fabrique, "20057")
+    shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    response = await application.post(
+        _not_found_url(key),
+        json={"choice": "without_anyway"},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "removed"
+    assert key not in _lines((await application.get(URL, headers=sam.headers)).json())
 
 
 async def test_doing_without_an_item_added_by_hand_removes_it(

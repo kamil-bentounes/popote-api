@@ -5,6 +5,7 @@ Ce qu'il compte est éprouvé dans `test_budget_point.py` ; ici, la route. Le bu
 """
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -66,7 +67,15 @@ async def test_le_point_se_lit_a_deux_avec_les_memes_chiffres(duo: Foyers, lecte
     ]
     assert point["choices"] == {"pay_more": None, "cover_from_cushion": False}
     assert (point["decision"], point["figures_read_at"], point["figures_outdated"]) == (None, None, False)
-    assert (await lecteurs.lea.lit(f"{REVIEWS}/2026-11")).json() == point
+    vu_par_lea = (await lecteurs.lea.lit(f"{REVIEWS}/2026-11")).json()
+
+    # Les virements qui manquent se disent à chacun, le sien d'abord ; tout le reste est commun.
+    def manquants(lu: dict[str, Any]) -> list[tuple[bool, dict[str, Any]]]:
+        return [(v["person"]["is_me"], v["amount"]) for v in lu.pop("missing_transfers")]
+
+    assert manquants(point) == [(True, euros(95100)), (False, euros(51200))]
+    assert manquants(vu_par_lea) == [(True, euros(51200)), (False, euros(95100))]
+    assert vu_par_lea == point
 
 
 async def test_le_point_relu_sans_changement_rend_304(lecteurs: Lecteurs) -> None:

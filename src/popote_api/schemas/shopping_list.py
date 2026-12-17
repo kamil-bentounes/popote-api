@@ -84,6 +84,10 @@ class ShoppingLine(Sortie):
         description="Les sessions que la ligne retient encore ; une session qu'elle couvre déjà (cochée, au "
         "placard, « Je les ai déjà », « Je repasserai ») n'y est plus."
     )
+    needed: list[Quantity] = Field(
+        description="Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui "
+        "fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi."
+    )
     for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
     recurring: bool = Field(description="« Le remettre à chaque fois ».")
     last_price_age_days: int | None = Field(
@@ -294,8 +298,10 @@ class AtHomeOut(Sortie):
 
 
 class NotFoundChoice(Entree):
-    choice: Literal["replace", "later", "without"] = Field(
-        description="`replace` : un remplaçant ; `later` : « Je repasserai » ; `without` : « On fait sans »."
+    choice: Literal["replace", "later", "without", "without_anyway"] = Field(
+        description="`replace` : un remplaçant ; `later` : « Je repasserai » ; "
+        "`without` : « On fait sans » ; "
+        "`without_anyway` : « Non, je le fais sans », la recette gardée sans l'ingrédient qui compte."
     )
 
 

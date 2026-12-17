@@ -62,8 +62,8 @@ class Recipes:
         catalogue = household is None
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings, visibility,"
-            " source_url, source_name, license_note)"
-            " values (%s, %s, %s, %s, 4, 'privee', %s, %s, %s)",
+            " source_url, source_name, license_note, plannable)"
+            " values (%s, %s, %s, %s, 4, 'privee', %s, %s, %s, true)",
             (
                 recipe,
                 title,
@@ -101,12 +101,22 @@ class Recipes:
         )
 
     def step(
-        self, recipe: UUID, ordinal: int, text: str, *, minutes: int, confidence: float | None = None
+        self,
+        recipe: UUID,
+        ordinal: int,
+        text: str,
+        *,
+        minutes: int,
+        confidence: float | None = None,
+        verb: str | None = None,
+        load_type: str = "actif",
+        appliance: str | None = None,
     ) -> UUID:
         return self._id(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, confidence) values (%s, %s, %s, %s, 'declaree', 'actif', %s) returning id",
-            (recipe, ordinal, text, minutes, confidence),
+            " load_type, confidence, verb, appliance_type)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s) returning id",
+            (recipe, ordinal, text, minutes, load_type, confidence, verb, appliance),
         )
 
     def chain(self, *steps: UUID) -> None:
@@ -326,16 +336,62 @@ async def test_a_catalogue_recipe_is_copied_for_the_household_alone(
     )  # fmt: skip
 
 
+async def test_a_step_rewritten_after_a_preheat_bakes_while_the_gestures_are_done(
+    application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
+) -> None:
+    """La quiche de verif-monde-recettes (17/12) : « Cuire 45 minutes » après « Préchauffer le four » cuit au
+    four, et les gestes se font pendant qu'il chauffe : 20 + 45 min en tout, pas 12 + 20 + 45."""
+    sam = _member(fabrique)
+    recipe = recipes.recipe(sam.household, title="Quiche")
+    preheat = recipes.step(
+        recipe,
+        1,
+        "Préchauffer le four.",
+        minutes=12,
+        verb="préchauffer",
+        load_type="passif",
+        appliance="four",
+    )
+    fill = recipes.step(recipe, 2, "Garnir la pâte.", minutes=20)
+    bake = recipes.step(
+        recipe, 3, "Cuire.", minutes=45, verb="cuire", load_type="passif", appliance="plaques"
+    )
+    recipes.chain(preheat, fill, bake)
+    draft = uuid4()
+
+    await _correct(application, sam, recipe, draft, recipes.version(recipe))
+    read = await _draft(application, sam, draft)
+    fields = ("id", "text", "nature", "minutes", "appliance_type", "temperature_c")
+    steps = [{field: step[field] for field in fields} for step in read["steps"][:2]]
+    steps.append({"id": str(bake), "text": "Cuire 45 minutes."})
+    edited = await _edit(
+        application,
+        sam,
+        draft,
+        {"title": "Quiche", "servings": 4, "ingredients": [], "steps": steps},
+        version=1,
+    )
+    kept = await _keep(application, sam, draft, edited)
+    sheet = await _sheet(application, sam, recipe)
+    stored = fabrique.admin.execute(
+        "select verb, appliance_type from public.recipe_step where recipe_id = %s order by ordinal", (recipe,)
+    ).fetchall()
+
+    assert kept.status_code == 200, kept.text
+    assert stored == [("préchauffer", "four"), (None, None), ("enfourner", "four")]
+    assert sheet["times"]["in_all"] == 65
+
+
 async def test_a_correction_shows_the_values_its_copy_will_show(
     application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
 ) -> None:
-    """Corrigée sans rien y changer, une recette garde ses valeurs, même d'une ligne qu'aucune mesure ne
-    pèse ; ses parts changées, le brouillon dit déjà les valeurs de la copie gardée."""
+    """Corrigée sans rien y changer, une recette garde ses valeurs, même d'une ligne que la recette pesait
+    autrement que les mesures ; ses parts changées, le brouillon dit déjà les valeurs de la copie gardée."""
     sam = _member(fabrique)
     soda, cream = recipes.food("Bicarbonate"), recipes.food("Crème")
     catalogue = recipes.recipe(None, title="Pancakes")
     spoons = recipes.line(
-        catalogue, 1, "2 c. à café de bicarbonate", quantity=2, unit="c. à café", food=soda, grams=10
+        catalogue, 1, "2 c. à café de bicarbonate", quantity=2, unit="c. à café", food=soda, grams=12
     )
     pot = recipes.line(catalogue, 2, "1 pot de crème", quantity=1, unit="pot", food=cream, grams=125)
     mix = recipes.step(catalogue, 1, "Mélanger.", minutes=5, confidence=0.95)

@@ -7,6 +7,7 @@ ne change pas une cuisine commencée. La cuisine les rend à l'échelle, au cent
 cas a son foyer neuf.
 """
 
+import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -38,8 +39,20 @@ def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClien
 
 
 @pytest.fixture
-def food(fabrique: Fabrique) -> dict[str, Any]:
-    return one(fabrique, "select id, name from public.food order by id limit 1")
+def food(fabrique: Fabrique) -> Iterator[dict[str, Any]]:
+    """Un aliment du référentiel, que la liste de courses dit par son nom de tous les jours."""
+    butter = one(
+        fabrique,
+        "insert into public.food (source, source_code, name) values ('ciqual', %s, %s) returning id, name",
+        f"test-{secrets.token_hex(8)}",
+        "Beurre à 82% MG, doux",
+    )
+    yield butter | {"everyday_name": "Beurre"}
+    fabrique.admin.execute(
+        "update public.recipe_ingredient set food_id = null where food_id = %s", (butter["id"],)
+    )
+    fabrique.admin.execute("update public.recipe_step set food_id = null where food_id = %s", (butter["id"],))
+    fabrique.admin.execute("delete from public.food where id = %s", (butter["id"],))
 
 
 def ingredient(
@@ -107,7 +120,9 @@ def line(
         "text": text,
         "quantity": quantity,
         "unit": unit,
-        "food": None if food is None else {"id": str(food["id"]), "name": food["name"]},
+        "food": None
+        if food is None
+        else {"id": str(food["id"]), "name": food["name"], "everyday_name": food["everyday_name"]},
     }
 
 
