@@ -24,9 +24,9 @@ REFUSEE = "6f1d2c3b-4a5e-4f60-9a7b-8c9d0e1f2a3b"
 BULLE: list[tuple[str, dict[str, Any]]] = [
     ("paused", {"etat": "paused"}),
     ("bank_access_expiring", {"acces": "renew", "jours": 5}),
+    ("proposal_refused", {"refus_a_lire": REFUSEE}),
     ("share_to_confirm", {"part_a_confirmer": True}),
     ("plan_change_to_answer", {"changement_a_repondre": True}),
-    ("proposal_refused", {"refus_a_lire": REFUSEE}),
     ("month_review", {"point": {"month": "2026-10", "months": 1}}),
     ("transfer_due", {"virements": [MA_PART]}),
     ("transfer_announced", {"virements": [{**MA_PART, "state": "announced"}]}),
