@@ -8219,7 +8219,7 @@
             "$ref": "#/components/schemas/DishSummary"
           },
           "portions": {
-            "description": "Ses parts vivantes, les plus pressées d'abord.",
+            "description": "Ses parts vivantes, les plus pressées d'abord ; à date égale, les libres, puis les prévues dans l'ordre de leur repas.",
             "items": {
               "$ref": "#/components/schemas/DishPortion"
             },
@@ -73604,7 +73604,7 @@
     },
     "/api/v1/dishes/{dish_id}/selections": {
       "get": {
-        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler », « Il y en a moins » et « Sortir » prennent les libres, puis le repas le plus lointain d'abord. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
         "operationId": "get_dish_selection",
         "parameters": [
           {
