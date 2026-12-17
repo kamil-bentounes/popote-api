@@ -43,7 +43,7 @@ class Line:
     food: Food | None  # `None` : pas reconnu, ou un aliment que le référentiel n'a plus
     confidence: Decimal
     counted: bool
-    grams_reference: Decimal | None  # ceux de la recette corrigée, tant que la ligne pèse la même chose
+    grams_reference: Decimal | None  # de la recette corrigée ou dits par le foyer, tant qu'elle pèse pareil
 
 
 @dataclass(frozen=True)

@@ -169,6 +169,36 @@ async def test_writing_it_myself_opens_an_empty_draft_without_any_quota(
     assert spent == (0, 0)
 
 
+@pytest.mark.parametrize(
+    ("text", "unit", "choices"),
+    [
+        ("1 boîte de petits pois", "boîte", [200, 400, 800]),
+        ("1 conserve de petits pois", "conserve", [200, 400, 800]),
+        ("1 pot de petits pois", "pot", [125, 150, 200]),
+    ],
+)
+async def test_a_container_is_asked_at_its_own_scale(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, text: str, unit: str, choices: list[int]
+) -> None:
+    """« Une boîte, c'est combien ? » proposait les poids d'un pot (verif-monde-recettes, 17/12)."""
+    sam = _member(fabrique)
+    peas = foods.add("Petits pois, appertisés, égouttés")
+    draft, line = uuid4(), uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    body = {
+        "title": "Petits pois",
+        "servings": 2,
+        "ingredients": [{"id": str(line), "text": text, "quantity": 1, "unit": unit, "food_id": str(peas)}],
+    }
+
+    written = await _put(application, sam, draft, body, version=2)
+    shown = await _get(application, sam, draft)
+
+    assert written.status_code == 200, written.text
+    assert shown["questions"][0]["kind"] == "container_weight"
+    assert shown["questions"][0]["choices"] == choices
+
+
 async def test_a_container_learned_by_the_household_is_no_longer_asked(
     application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
 ) -> None:

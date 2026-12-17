@@ -17,6 +17,7 @@ du foyer.
 Les bornes sont celles de la spec § 4.2 : un brouillon qui les passe est refusé, jamais tronqué.
 """
 
+from collections.abc import Mapping
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
@@ -103,8 +104,8 @@ class StoredIngredient(Entree):
         default=None,
         ge=0,
         allow_inf_nan=False,
-        description="Le poids que la recette corrigée donnait à la ligne : il vaut tant qu'elle dit la même "
-        "quantité du même aliment.",
+        description="Le poids que la recette corrigée donnait à la ligne, ou que le foyer a dit pour elle : "
+        "il vaut tant qu'elle dit la même quantité du même aliment.",
     )
 
 
@@ -353,7 +354,17 @@ class DraftAnswer(Entree):
 # ── Ce que le brouillon montre ────────────────────────────────────────────────
 
 SERVINGS_CHOICES: Final = (2, 4, 6, 8)
-CONTAINER_CHOICES: Final = (125, 150, 200)
+# En grammes, à l'échelle de chaque contenant : une boîte de légumes pèse 400 g, pas un pot de yaourt (boîtes
+# 1/4, 1/2 et 4/4).
+CONTAINER_CHOICES: Final[Mapping[Container, tuple[int, ...]]] = {
+    Container.POT: (125, 150, 200),
+    Container.BOX: (200, 400, 800),
+    Container.CAN: (200, 400, 800),
+    Container.BAG: (10, 100, 200),
+    Container.PACK: (250, 500, 1000),
+    Container.BOTTLE: (500, 750, 1000),
+    Container.JAR: (200, 350, 500),
+}
 DURATION_CHOICES: Final = (10, 30, 60)
 SPOON: Final = "c. à soupe"
 
