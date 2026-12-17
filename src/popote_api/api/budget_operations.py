@@ -116,7 +116,7 @@ REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
 LIT_LES_OPERATIONS: Final[LiteralString] = """
     select o.id, o.version, o.op_date, o.counted_month, o.amount_cents, o.label, o.state, o.label_kind,
            o.charge_id, c.label as charge_label, o.transfer_seat_id,
-           coalesce(u.display_name, s.display_name) as seat_name, o.estimated,
+           coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.label_chosen,
            coalesce(o.household_question, case when o.state = 'to_tell' and exists (
              select 1 from public.budget_advance_line l join public.budget_advance a on a.id = l.advance_id
               where l.id = o.conflict_advance_line_id and a.state <> 'cancelled') then 'double_payment' end)
@@ -201,6 +201,7 @@ def operation_de_la_ligne(ligne: dict[str, Any]) -> Operation:
         else None,
         status="validated" if ligne["state"] == "validated" else "to_sort",
         estimated=ligne["estimated"],
+        chosen=ligne["label_chosen"],
         question=ligne["household_question"],
         validated_at=ligne["validated_at"],
         validated_by=PersonneNommee(first_name=ligne["validator_name"], is_me=ligne["validated_by_me"])

@@ -166,6 +166,7 @@ async def test_la_liste_rend_les_operations_du_joint_la_plus_recente_d_abord(foy
         },
         "status": "validated",
         "estimated": False,
+        "chosen": False,
         "question": None,
         "validated_at": validee["validated_at"],
         "validated_by": {"first_name": "Léa", "is_me": False},
@@ -308,6 +309,34 @@ async def test_corriger_une_etiquette_la_pose_et_retient_le_libelle(foyer: Foyer
     assert regle["created_by"] == {"first_name": "Sam", "is_me": True}
     retenues = (await foyer.monde.lea.lit("/api/v1/budget/label-rules")).json()["items"]
     assert [r["id"] for r in retenues] == [regle["id"]]
+
+
+async def test_une_charge_fixe_choisie_a_la_main_ne_se_dit_pas_reconnue(foyer: Foyer) -> None:
+    # Spec Budget § 8 : « charge du mois » dit que Popote a reconnu la charge, jamais une étiquette choisie.
+    monde = foyer.monde
+    reconnue = foyer.operation(
+        "2026-12-01", -6900, "PRLV EDF 0423", etat="proposed", genre="fixed", cible=foyer.edf
+    )
+    a_dire = foyer.operation("2026-12-02", -3611, "OPERATION SECOND 11")
+    salle = _charge_a_moi(monde, foyer.id, foyer.place_sam, "Salle de sport", "fixed")
+    perso = foyer.operation("2026-12-03", -2990, "PRLV FITNESS PARK", titulaire=monde.sam)
+
+    for operation, charge in ((a_dire, foyer.edf), (perso, salle)):
+        reponse = await monde.sam.ecrit(
+            "PATCH",
+            f"{OPERATIONS}/{operation}",
+            {"label": {"kind": "fixed", "charge_id": str(charge)}, "remember_rule": False},
+            **si_match(1),
+        )
+        assert reponse.status_code == 200
+        assert reponse.json()["operation"]["chosen"] is True
+
+    lues = (await monde.sam.lit(f"{OPERATIONS}?status=to_sort")).json()["items"]
+    assert {o["id"]: (o["label"]["kind"], o["chosen"]) for o in lues} == {
+        str(reconnue): ("fixed", False),
+        str(a_dire): ("fixed", True),
+        str(perso): ("fixed", True),
+    }
 
 
 async def test_la_regle_retenue_est_celle_du_libelle_meme_quand_le_foyer_en_a_d_autres(foyer: Foyer) -> None:
