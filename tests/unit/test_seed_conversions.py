@@ -73,6 +73,30 @@ def test_une_base_neuve_pese_les_liquides_et_les_viandes_de_base(
 
 
 @pytest.mark.parametrize(
+    ("line", "food", "grams"),
+    [
+        ("16 unité saint-jacques", "Coquille Saint-Jacques, noix, crue", "320"),
+        ("2 pommes", "Pomme, pulpe, crue", "300"),
+        ("1 yaourt nature", "Yaourt ou spécialité laitière nature (aliment moyen)", "125"),
+        ("1 pâte feuilletée", "Pâte feuilletée, matière grasse végétale, crue", "230"),
+        ("1 pâte feuilletée pur beurre", "Pâte feuilletée pur beurre, crue", "230"),
+        ("1 Saumon (frais)", "Saumon, cru, sauvage", "130"),
+        ("1 pièce(s) Camembert", "Camembert, sans précision", "250"),
+        ("6 Tortillas", "Tortilla souple (à garnir), à base de blé", "240"),
+        ("1/2 Potimarron", "Courge hokkaïdo, pulpe, crue", "600"),
+        ("16 biscuits à la cuillère", "Biscuit sec aux oeufs à la cuillère (cuiller) ou Boudoir", "96"),
+        ("1 Pamplemousse", "Pomelo (dit Pamplemousse), pulpe, cru", "250"),
+    ],
+)
+def test_une_base_neuve_pese_les_pieces_courantes_du_catalogue(
+    referential: Referential, line: str, food: str, grams: str
+) -> None:
+    """Vérification finale du 17/12 : ces lignes comptées à la pièce demandaient à chaque foyer « une pièce,
+    c'est combien ? », et la fiche restait sans valeurs."""
+    assert _weighed(line, referential) == (food, LineState.RECOGNIZED, Decimal(grams))
+
+
+@pytest.mark.parametrize(
     "step", ["Mixez le tout.", "Dans un mixeur, versez le lait et la banane. Mixez.", "Mixez 30 secondes."]
 )
 def test_mixer_prend_les_mains(referential: Referential, step: str) -> None:

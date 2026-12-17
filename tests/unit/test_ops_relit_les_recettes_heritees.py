@@ -60,6 +60,7 @@ DURATIONS = [
     DurationRow("enfourner", "four", Decimal(25), StepNature.ALONE, scales_with_weight=False),
     DurationRow("préchauffer", "four", Decimal(12), StepNature.ALONE, scales_with_weight=False),
     DurationRow("découvrir", None, Decimal("0.5"), StepNature.HANDS, scales_with_weight=False),
+    DurationRow("faire revenir", "poele", Decimal(6), StepNature.WATCH, scales_with_weight=False),
 ]
 RECIPE = uuid4()
 
@@ -98,6 +99,8 @@ def legacy_step(text: str, **columns: Any) -> dict[str, Any]:
         "duration_min": Decimal(8),
         "duration_source": "defaut",
         "hands_min": None,
+        "temperature_c": None,
+        "temperature_source": None,
         "edited_by_household_id": None,
     } | columns
 
@@ -191,6 +194,8 @@ class TestStepReading:
             duration_min=Decimal(1),
             duration_source="defaut",
             hands_min=None,
+            temperature_c=None,
+            temperature_source=None,
         )
 
     def test_a_written_duration_replaces_an_estimated_one(self, references: script.References) -> None:
@@ -207,7 +212,9 @@ class TestStepReading:
         reading = _reread(references, step, None)
 
         assert reading is not None
-        assert reading == script.StepReading("verser", "actif", None, Decimal(3), "declaree", None)
+        assert reading == script.StepReading(
+            "verser", "actif", None, Decimal(3), "declaree", None, None, None
+        )
 
     def test_the_gestures_written_before_a_wait_are_kept_apart(self, references: script.References) -> None:
         """La cuisson ne les efface plus : verser, puis 30 minutes sans toi (verif-monde-recettes, 17/12)."""
@@ -216,7 +223,7 @@ class TestStepReading:
         reading = _reread(references, step, None)
 
         assert reading == script.StepReading(
-            "enfourner", "passif", "four", Decimal(30), "declaree", Decimal(1)
+            "enfourner", "passif", "four", Decimal(30), "declaree", Decimal(1), None, None
         )
 
     def test_a_written_duration_read_again_replaces_the_one_misread(
@@ -274,7 +281,9 @@ class TestStepReading:
 
         reading = _reread(references, step, None)
 
-        assert reading == script.StepReading("découvrir", "actif", None, Decimal(1), "defaut", None)
+        assert reading == script.StepReading(
+            "découvrir", "actif", None, Decimal(1), "defaut", None, None, None
+        )
 
     def test_a_duration_written_per_crepe_counts_every_crepe(self, references: script.References) -> None:
         step = legacy_step("Cuire ainsi toutes les crêpes à feu doux. Compter 2 minutes par crêpe.")
@@ -304,6 +313,8 @@ class TestStepReading:
             duration_min=Decimal(120),
             duration_source="declaree",
             hands_min=None,
+            temperature_c=None,
+            temperature_source=None,
         )
 
     @pytest.mark.parametrize(
@@ -322,10 +333,55 @@ class TestStepReading:
             duration_min=Decimal(1),
             duration_source="defaut",
             hands_min=None,
+            temperature_c=None,
+            temperature_source=None,
         )
 
     def test_a_sentence_without_a_gesture_takes_no_minute(self, references: script.References) -> None:
         assert _reread(references, kept_without_duration("Bon appétit !"), None) is None
+
+    def test_the_oven_temperature_leaves_a_step_read_again_on_the_burners(
+        self, references: script.References
+    ) -> None:
+        """La première lecture donnait l'étape, et ses 200 °C, au four préchauffé en passant ; relue sur les
+        plaques, l'étape les gardait : « Plaques, 200 °C » (Saumon crousti, verif-monde-recettes, tour 7)."""
+        step = legacy_step(
+            "Préchauffez le four à 200°C. Dans une casserole d'eau bouillante salée, faites cuire le riz.",
+            verb="préchauffer",
+            duration_min=Decimal(12),
+            temperature_c=200,
+            temperature_source="declaree",
+        )
+
+        reading = _reread(references, step, None)
+
+        assert reading is not None
+        assert (reading.appliance_type, reading.temperature_c, reading.temperature_source) == (
+            "plaques",
+            None,
+            None,
+        )
+
+    def test_a_temperature_the_step_read_again_does_not_contradict_stays(
+        self, references: script.References
+    ) -> None:
+        step = legacy_step(
+            "Enfournez pour 25 minutes.",
+            verb="enfourner",
+            duration_min=Decimal(25),
+            duration_source="declaree",
+            temperature_c=180,
+            temperature_source="defaut",
+        )
+
+        reading = _reread(references, step, None)
+
+        assert reading is not None
+        assert (reading.appliance_type, reading.temperature_c, reading.temperature_source) == (
+            "four",
+            180,
+            "defaut",
+        )
 
     @pytest.mark.parametrize(
         "columns",
@@ -411,7 +467,13 @@ class TestPlan:
 
     def test_each_step_is_read_after_the_ones_before(self, references: script.References) -> None:
         """« Cuire 45 minutes » après « Préchauffer le four » cuit au four, pas sur les plaques (l.560)."""
-        preheat = legacy_step("Préchauffer le four à 180 °C.", verb="préchauffer", duration_min=Decimal(12))
+        preheat = legacy_step(
+            "Préchauffer le four à 180 °C.",
+            verb="préchauffer",
+            duration_min=Decimal(12),
+            temperature_c=180,
+            temperature_source="declaree",
+        )
         bake = legacy_step(
             "Cuire 45 minutes.",
             verb="cuire",
@@ -430,8 +492,79 @@ class TestPlan:
                 duration_min=Decimal(45),
                 duration_source="declaree",
                 hands_min=None,
+                temperature_c=None,
+                temperature_source=None,
             )
         }
+
+    def test_the_temperature_of_an_oven_preheated_in_passing_goes_to_the_step_that_bakes(
+        self, references: script.References
+    ) -> None:
+        """Le Cassoulet disait « Plaques, 150 °C » à côté de « Four » (verif-monde-recettes, tour 7)."""
+        browned = legacy_step(
+            "Faites revenir la poitrine dans une casserole chaude. Préchauffez le four à 150°C.",
+            verb="faire revenir",
+            load_type="bloquant",
+            duration_min=Decimal(6),
+            temperature_c=150,
+            temperature_source="declaree",
+        )
+        baked = legacy_step(
+            "Enfournez pour 3 heures.",
+            verb="enfourner",
+            duration_min=Decimal(180),
+            duration_source="declaree",
+        )
+
+        plan = references.plan(RECIPE, None, [], [browned, baked], None)
+
+        temperatures = {
+            step_id: (reading.appliance_type, reading.temperature_c, reading.temperature_source)
+            for step_id, reading in plan.changed_steps.items()
+        }
+        assert temperatures == {
+            browned["id"]: ("plaques", None, None),
+            baked["id"]: ("four", 150, "declaree"),
+        }
+
+    def test_a_note_kept_as_a_step_leaves_the_recipe(self, references: script.References) -> None:
+        """« *Consultez nos astuces pour cette étape », gardée par une ingestion d'avant, restait une étape
+        numérotée et sans minutes, qui taisait le temps de toute la recette (Riz sauté, Chapon de Noël,
+        verif-monde-recettes, tour 7) : l'ingestion d'aujourd'hui ne la garde pas, la relecture non plus."""
+        note = kept_without_duration("Bon appétit !")
+
+        plan = references.plan(
+            RECIPE, None, [], [legacy_step("Versez le lait."), note, legacy_step("Versez la crème.")], None
+        )
+
+        assert (plan.dropped_steps, plan.held_steps) == ((note["id"],), 0)
+        assert note["id"] not in plan.changed_steps
+
+    def test_a_note_stays_while_a_session_holds_the_recipe(self, references: script.References) -> None:
+        """Le plan d'une session lit chaque étape par son rang : la retirer décalerait les suivantes."""
+        note = kept_without_duration("Bon appétit !")
+
+        plan = references.plan(RECIPE, None, [], [legacy_step("Versez le lait."), note], None, held=True)
+
+        assert (plan.dropped_steps, plan.held_steps) == ((), 1)
+
+    @pytest.mark.parametrize(
+        "columns", [{"edited_by_household_id": uuid4()}, {"duration_source": "confirmee"}]
+    )
+    def test_a_note_a_household_or_a_person_settled_stays(
+        self, references: script.References, columns: dict[str, Any]
+    ) -> None:
+        note = kept_without_duration("Bon appétit !") | columns
+
+        plan = references.plan(RECIPE, None, [], [legacy_step("Versez le lait."), note], None)
+
+        assert (plan.dropped_steps, plan.held_steps) == ((), 0)
+
+    def test_a_recipe_made_only_of_notes_keeps_them(self, references: script.References) -> None:
+        """Une recette sans aucune étape ne se lirait plus : ses notes restent."""
+        plan = references.plan(RECIPE, None, [], [kept_without_duration("Bon appétit !")], None)
+
+        assert plan.dropped_steps == ()
 
     def test_a_second_pass_on_the_steps_changes_nothing(self, references: script.References) -> None:
         step = legacy_step("Versez le tout dans un plat à gratin. Tassez.")

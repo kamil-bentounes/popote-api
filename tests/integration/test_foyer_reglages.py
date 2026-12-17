@@ -151,7 +151,7 @@ async def test_l_etiquette_change_avec_le_nom_et_avec_une_couleur(
 # ── Renommer ────────────────────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("nom", ["A", "a" * MAX_LENGTH])
+@pytest.mark.parametrize("nom", ["A", "a" * MAX_LENGTH, "La cantine \U0001f469\u200d\U0001f373"])
 async def test_un_nom_d_un_a_quarante_caracteres_est_pris_et_suivi_par_name(
     application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, nom: str
 ) -> None:
@@ -187,6 +187,7 @@ async def test_le_nom_est_rendu_en_nfc_sans_blancs_autour_et_le_html_tel_quel(
         "a" * (MAX_LENGTH + 1),
         "Chez\u202enous",
         "Chez\tnous",
+        "Marc\u200d",
         "voir https://piege.example",
         # Ni l'un ni l'autre ne s'écrit dans un `text` : refusés avant la base, pas en 500.
         "Chez\x00nous",
@@ -478,6 +479,16 @@ def test_la_regle_du_nom_est_celle_du_domaine_sur_chaque_caractere(fabrique: Fab
         "a" * MAX_LENGTH,
         "a" * (MAX_LENGTH + 1),
         "e\u0301" * 40,
+        # Le liant U+200D : admis entre deux emojis seulement.
+        "A\U0001f469\u200d\U0001f373b",
+        "\U0001f3f3\ufe0f\u200d\U0001f308",
+        "\U0001f9d1\U0001f3fd\u200d\U0001f373",
+        "\U0001f43b\u200d\u2744\ufe0f",
+        "\U0001f372\u200d",
+        "\u200d\U0001f372",
+        "A\u200d\U0001f372",
+        "\U0001f372\u200dA",
+        "\U0001f372\u200d\u200d\U0001f372",
     ]
     candidats = [unicodedata.normalize("NFC", ecrit).strip() for ecrit in ecrits]
     lignes = fabrique.admin.execute(

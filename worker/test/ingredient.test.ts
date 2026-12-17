@@ -72,6 +72,18 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(r.preparation).toMatch(/hach/)
   })
 
+  it('lit l’adverbe et la taille avec la préparation, avant ou après', () => {
+    for (const [ligne, aliment, preparation] of [
+      ['1 oignon, haché finement', 'oignon', 'haché finement'],
+      ['1 œuf, battu légèrement', 'œuf', 'battu légèrement'],
+      ['2 oeufs légèrement battus', 'oeufs', 'légèrement battus'],
+      ['4 gousses d’ail, râpées finement', 'ail', 'râpées finement'],
+      ['1 clémentine, coupée en fines rondelles', 'clémentine', 'coupée en fines rondelles'],
+    ]) {
+      expect(a(ligne), ligne).toMatchObject({ aliment, preparation })
+    }
+  })
+
   it('garde « frais » ou « haché » quand CIQUAL en fait le nom de l’aliment', () => {
     for (const [ligne, aliment] of [
       ['20 cl de crème fraîche', 'crème fraîche'],

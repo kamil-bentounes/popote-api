@@ -20,6 +20,7 @@ pytestmark = pytest.mark.integration
 
 LE_3_NOVEMBRE = "2026-11-03 10:00:00+01"
 LE_6_NOVEMBRE = "2026-11-06 10:00:00+01"
+LE_3_DECEMBRE = "2026-12-03 10:00:00+01"
 COUVERT = "both_received_covered"
 
 
@@ -199,6 +200,22 @@ def test_sans_banque_le_gardé_reporté_compte_celui_d_un_poste_annuel(duo: Foye
     recu = montant(transferts["transfers"][0]["received"])
     # La mensualité d'octobre de Vacances est restée sur le joint : elle est reportée avec le virement reçu.
     assert montant(transferts["to_finish"]["balance"]) == recu + 10000
+
+
+def test_sans_banque_le_solde_ne_compte_pas_un_virement_en_retard_avant_son_annonce(duo: Foyers) -> None:
+    # Les virements de novembre ne sont jamais arrivés : le 3 décembre, le joint n'a pas cet argent (§ 4).
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    b1 = etat(duo, duo.sam, LE_3_DECEMBRE)
+    sam, lea = (int(v["amount"]["amount_cents"]) for v in b1["late_transfers"])
+    sans_les_retards = montant(b1["to_finish"]["balance"])
+    assert sans_les_retards is not None
+
+    annonce(duo, 2)
+    assert montant(etat(duo, duo.sam, LE_3_DECEMBRE)["to_finish"]["balance"]) == sans_les_retards + lea
+    annonce(duo, 1)
+    assert montant(etat(duo, duo.sam, LE_3_DECEMBRE)["to_finish"]["balance"]) == sans_les_retards + lea + sam
 
 
 def test_sans_banque_et_sans_virement_le_bloc_n_a_pas_encore_de_solde(duo: Foyers) -> None:
