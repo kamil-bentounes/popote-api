@@ -30,8 +30,8 @@ MIX = StoredStep(
     id=uuid4(), text="Mélanger.", nature=StepNature.HANDS, minutes=5, time_origin=TimeOrigin.WRITTEN
 )
 BAKE = StoredStep(
-    id=uuid4(), text="Cuire.", nature=StepNature.ALONE, minutes=30, time_origin=TimeOrigin.ESTIMATED,
-    scale_rule=ScaleRule.FIXED, appliance_type="four", temperature_c=400,
+    id=uuid4(), text="Cuire.", verb="enfourner", nature=StepNature.ALONE, minutes=30,
+    time_origin=TimeOrigin.ESTIMATED, scale_rule=ScaleRule.FIXED, appliance_type="four", temperature_c=400,
 )  # fmt: skip
 STIR = StoredStep(id=uuid4(), text="Surveiller la sauce.", nature=StepNature.WATCH)
 GRATIN = DraftContent(
@@ -97,11 +97,11 @@ def test_the_recipe_keeps_each_line_and_step_as_the_draft_shows_them() -> None:
              "quantity": None, "unit": None, "grams": None, "confidence": 1.0, "state": "not_recognized"},
         ],
         "steps": [
-            {"id": str(MIX.id), "rank": 1, "text": "Mélanger.", "load_type": "actif", "minutes": 5,
-             "time_origin": "written", "scale_rule": None, "appliance_type": None, "temperature_c": None,
-             "needs_check": False},
-            {"id": str(BAKE.id), "rank": 2, "text": "Cuire.", "load_type": "passif", "minutes": 30,
-             "time_origin": "estimated", "scale_rule": "fixed", "appliance_type": "four",
+            {"id": str(MIX.id), "rank": 1, "text": "Mélanger.", "verb": None, "load_type": "actif",
+             "minutes": 5, "time_origin": "written", "scale_rule": None, "appliance_type": None,
+             "temperature_c": None, "needs_check": False},
+            {"id": str(BAKE.id), "rank": 2, "text": "Cuire.", "verb": "enfourner", "load_type": "passif",
+             "minutes": 30, "time_origin": "estimated", "scale_rule": "fixed", "appliance_type": "four",
              "temperature_c": 400, "needs_check": True},
         ],
         "nutrition": {"grams": 320.0, "kcal": 412.0, "protein_g": 21.5, "fiber_g": 4.2, "carb_g": 30.0,

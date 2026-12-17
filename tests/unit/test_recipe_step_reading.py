@@ -902,3 +902,91 @@ def test_une_duree_ecrite_qui_ne_compte_pas_se_voit(reader: StepReader) -> None:
     """« Au bout de 2h » écrit une durée, que l'étape ne dure pas : la relecture du catalogue le sait."""
     assert reader.writes_a_duration("Au bout de 2h gratter le mélange.")
     assert not reader.writes_a_duration("Gratter le mélange.")
+
+
+QUICHE = (
+    "Préchauffer le four à 180°C.",
+    "Battre les œufs avec la crème et verser sur les lardons.",
+    "Cuire 45 à 50 min.",
+)
+
+
+def test_cuire_dans_le_four_prechauffe_est_enfourner(reader: StepReader) -> None:
+    """La quiche lue sur les plaques mettait son préchauffage en série avec la cuisson (l.560)."""
+    baked = reader.read_in_order(QUICHE)[2]
+
+    assert (baked.verb, baked.appliance, baked.nature, baked.minutes, baked.time_origin) == (
+        "enfourner",
+        "four",
+        StepNature.ALONE,
+        Decimal("47.5"),
+        TimeOrigin.WRITTEN,
+    )
+
+
+@pytest.mark.parametrize(
+    "cooked",
+    [
+        "Cuire les pâtes 10 minutes dans l'eau bouillante salée.",
+        "Cuire les lardons 5 minutes à la poêle.",
+        "Verser le tapioca et cuire à petit feu environ 6 à 8 minutes.",
+    ],
+    ids=["eau", "poele", "feu"],
+)
+def test_ce_qui_cuit_dans_l_eau_ou_dans_un_ustensile_nomme_reste_sur_le_feu(
+    reader: StepReader, cooked: str
+) -> None:
+    step = reader.read_in_order(("Préchauffer le four à 200 °C.", cooked))[1]
+
+    assert (step.verb, step.appliance) == ("cuire", "plaques")
+
+
+def test_un_four_qui_a_servi_ne_cuit_plus_ce_qui_ne_le_nomme_pas(reader: StepReader) -> None:
+    steps = reader.read_in_order(
+        ("Préchauffer le four à 200 °C.", "Enfourner la pâte 10 minutes.", "Cuire la sauce 5 minutes.")
+    )
+
+    assert (steps[2].verb, steps[2].appliance) == ("cuire", "plaques")
+
+
+def test_un_prechauffage_en_passant_chauffe_le_four_de_l_etape_suivante(reader: StepReader) -> None:
+    steps = reader.read_in_order(("Préchauffer le four à 180 °C. Beurrer le moule.", "Cuire 30 minutes."))
+
+    assert (steps[1].verb, steps[1].appliance) == ("enfourner", "four")
+
+
+MADELEINES = (
+    "Préchauffer le four à 220 °C. Remplir les alvéoles aux trois quarts. Enfourner.",
+    "Faire cuire à 220 °C pendant 5 à 7 minutes, puis baisser à 180 °C et cuire 5 à 7 minutes. Au sortir "
+    "du four, démouler.",
+)
+
+
+def test_une_cuisson_ecrite_a_l_etape_suivante_ne_se_compte_qu_une_fois(reader: StepReader) -> None:
+    """« Enfourner. » estimé 25 min, puis « Faire cuire… » écrit : les madeleines cuisaient deux fois
+    (l.564)."""
+    filled, baked = reader.read_in_order(MADELEINES)
+
+    assert (filled.verb, filled.nature, filled.time_origin) == (
+        "remplir",
+        StepNature.HANDS,
+        TimeOrigin.ESTIMATED,
+    )
+    assert (baked.verb, baked.appliance, baked.minutes, baked.time_origin) == (
+        "enfourner",
+        "four",
+        Decimal(12),
+        TimeOrigin.WRITTEN,
+    )
+
+
+def test_enfourner_seul_reste_le_geste_de_son_etape(reader: StepReader) -> None:
+    put_in, _ = reader.read_in_order(("Enfourner.", "Cuire 12 minutes."))
+
+    assert put_in.verb == "enfourner"
+
+
+def test_une_etape_sans_prechauffage_se_lit_comme_seule(reader: StepReader) -> None:
+    texts = ("Couper les oignons.", "Cuire 10 minutes.", "Enfourner 20 minutes.", "Laisser reposer.")
+
+    assert reader.read_in_order(texts) == tuple(reader.read(text) for text in texts)

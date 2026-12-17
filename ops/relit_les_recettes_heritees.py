@@ -59,7 +59,7 @@ from popote_api.domain.recipes.durations import StepNature, TimeOrigin, load_typ
 from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
 from popote_api.domain.recipes.ingredient_line import LineShape, read_line
 from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, weigh
-from popote_api.domain.recipes.step_reading import StepReader
+from popote_api.domain.recipes.step_reading import ReadStep, StepReader
 from popote_api.schemas.recipe_drafts import STEP_MINUTES_MAX
 
 VARIABLE: Final = "POPOTE_ADMIN_DSN"
@@ -219,13 +219,12 @@ class References:
         )
         return Reading(food_id=food_id, confidence=recognition.confidence, source="reference", grams=grams)
 
-    def step_reading(self, step: Mapping[str, Any], servings: int | None) -> StepReading | None:
-        """L'étape relue ; `None` si elle se garde : changée par un foyer, durée dite par une personne ou lue
-        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas. `servings` compte les
-        crêpes d'une durée écrite par crêpe."""
+    def step_reading(self, step: Mapping[str, Any], read: ReadStep) -> StepReading | None:
+        """L'étape relue (`read`, sa lecture dans la recette) ; `None` si elle se garde : changée par un
+        foyer, durée dite par une personne ou lue par un autre lecteur, ou verbe que la lecture d'aujourd'hui
+        ne connaît pas."""
         if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
             return None
-        read = self.steps.read(step["text"], servings)
         # Sans verbe connu, la lecture ne dit qu'une attente (« au frigo 2 heures ») ; le reste se garde.
         if read.verb is None and read.nature is not StepNature.ALONE:
             return None
@@ -289,8 +288,10 @@ class References:
             after.append(line)
         kept_steps = 0
         changed_steps: dict[UUID, StepReading] = {}
-        for step in steps:
-            step_reading = self.step_reading(step, servings)
+        # Les étapes arrivent dans l'ordre de la recette : chacune se lit après celles qui la précèdent.
+        readings = self.steps.read_in_order([step["text"] for step in steps], servings)
+        for step, read in zip(steps, readings, strict=True):
+            step_reading = self.step_reading(step, read)
             if step_reading is None:
                 kept_steps += 1
             elif asdict(step_reading) != {column: step[column] for column in STEP_COLUMNS}:
