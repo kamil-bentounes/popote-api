@@ -387,6 +387,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
+    # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.
+    "private.budget_tenu_pour_recu(jsonb, boolean)": set(),
     # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
     "private.budget_creneau(timestamptz)": set(),
     "private.budget_lectures_dues(timestamptz)": set(),
@@ -1036,6 +1038,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # Le journal part avec le profil (0933) : un déclencheur, que personne n'appelle.
+    "private.oublie_les_objectifs_du_profil()": set(),
     # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
     "private.objectif_en_vigueur(uuid, uuid, date)": set(),
     "private.objectif_en_attente(uuid, uuid, date)": set(),
