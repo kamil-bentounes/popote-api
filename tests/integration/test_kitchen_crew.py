@@ -20,6 +20,7 @@ from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
 from _plan import one, wait_until_blocked
+from test_failed_step import failed, set_step, timers
 from test_kitchen_cards import NOW, cook_ids, launched, read, step, timer
 from test_offline_gestures import offline
 from test_plan_current_http import household_of
@@ -639,6 +640,26 @@ class TestTheReturn:
         assert replan_reasons(fabrique, session) == ["retour"]
         assert steps_and_timers(fabrique, session) == before
         assert taken(fabrique, member, session) == []
+
+    def test_a_step_that_cooks_alone_redone_while_the_oven_was_taken_starts_on_its_return(
+        self, fabrique: Fabrique
+    ) -> None:
+        """« Raté », « Refaire » pendant la panne n'a pas pu relancer le minuteur : le retour le relance."""
+        session, member, _ = crew(fabrique)
+        fabrique.admin.execute(
+            "update public.cook_step_state set recipe_ids = %s where session_id = %s and step_id = 'bake'",
+            ([menu_recipe(fabrique, session)], session),
+        )
+        set_step(fabrique, session, "chop", "done", NOW)
+        set_step(fabrique, session, "rest", "done", NOW)
+        timer(fabrique, session, "bake", ends_at=LATER)
+        outage(fabrique, member, session, "four")
+        assert failed(fabrique, member, session, "bake", "redo")["status"] == "ok"
+        assert [entry[:2] for entry in timers(fabrique, session)] == [("bake", "cancelled")]
+
+        given_back(fabrique, member, session, "four")
+
+        assert timers(fabrique, session)[-1] == ("bake", "running", LATER, LATER + timedelta(minutes=10))
 
     def test_an_appliance_already_there_changes_nothing(self, fabrique: Fabrique) -> None:
         session, member, _ = started(fabrique)
