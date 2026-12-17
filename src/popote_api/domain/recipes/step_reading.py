@@ -10,20 +10,32 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - une durée, une température ou des grammes ne s'écrivent qu'en chiffres 0 à 9 ;
 - un verbe du référentiel est un texte, pas un motif : ses caractères spéciaux sont échappés ;
 - un verbe en -er ne se lit pas dans le nom qui porte son radical (« plat à gratin » n'est pas « gratiner ») ;
-- deux verbes à appareil en tête de phrase : le premier écrit est le geste (« mixez le cabillaud cuit » est
-  mixer, pas cuire) ;
+- le geste se lit en tête de proposition (après un point, une virgule, « et » ou « puis ») : le verbe à
+  appareil, puis dans une attente le verbe qui attend, puis le premier écrit (« mixez le cabillaud cuit » est
+  mixer, pas cuire ; « salez et poivrez » est saler) ; un appareil nommé plus loin ne fait pas le geste
+  (« coupez le reblochon… il gratinera pendant la cuisson ») ;
+- un préchauffage dit en passant laisse le geste aux autres verbes de l'étape ; « pendant ce temps » et « en
+  attendant » ne disent ni une attente ni un geste ;
+- un verbe lu dans un verbe plus long n'est pas le geste (« dorer à l'œuf » est badigeonner), ni un verbe en
+  -re à la 3e personne (« le fond qui vous attend ») ;
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue ;
-- ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures ») ;
+- ce qui va au froid attend, même sans « laisser » (« mettre dans le frigo 2 heures », « placer au frai »),
+  comme « attendre » et « patienter » ; un geste écrit avant l'attente ne l'annule pas, mais une attente sans
+  durée écrite, hors de la proposition du geste (« étaler…, et mettre le tout au frigo »), laisse l'étape à
+  tes mains ;
 - cuire à la poêle, au gaufrier ou des deux côtés se surveille, comme ce qui se retourne ou se remue sur le
-  feu ;
+  feu, ce qui se remue « tout en remuant » ou « sans cesser de fouetter », et ce qu'on cuit « en
+  surveillant » hors du four ou d'un robot ;
+- « 45 min au four », sans verbe, est enfourner ;
 - un participe qui dit un état n'est pas le geste (« lorsque le rôti est cuit, le sortir »), ni l'état visé
   (« jusqu'à ce que le mélange blanchisse »), ni le froid d'où l'on sort un aliment (« sortez le beurre du
   réfrigérateur ») ;
 - un nom qui porte le radical d'un verbe en -er, après un article, n'est pas ce verbe (« les tranches ») ;
 - les durées d'une étape s'ajoutent, sauf celle qui date l'étape (« au bout des 25 minutes »), qui revient
-  (« toutes les 5 minutes ») ou qui est l'autre choix (« ou 1 h ») ; « 20 ou 25 minutes » en vaut le milieu ;
-  une durée par crêpe compte chaque crêpe ;
+  (« toutes les 5 minutes »), qui est l'autre choix (« ou 1 h ») ou une borne (« sans dépasser 2 heures ») ;
+  « 20 ou 25 minutes » et « 1 h 15 à 1 h 30 » en valent le milieu ; « quelques heures » en vaut deux et
+  « quelques minutes » cinq ; une durée par crêpe compte chaque crêpe ;
 - une nuit est une durée ; « air-fryer » s'écrit aussi avec un trait d'union, « sous pression » dit
   l'autocuiseur ;
 - une attente entre parenthèses ne fait pas attendre l'étape (« déposer le beurre (laisser le refroidir) ») ;
@@ -32,7 +44,7 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
@@ -42,9 +54,19 @@ from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 # « saler » donne « sal », et un préfixe aussi court attrape « saladier » : sous cette longueur, les formes
 # du verbe s'énumèrent.
 _SHORT_STEM: Final = 5
-# L'impératif est en tête de phrase : un verbe lu là décrit le geste, plus loin il peut décrire un aliment
-# (« les poivrons coupés en lanières »).
+# L'impératif est en tête de proposition : un verbe lu là décrit le geste, plus loin il peut décrire un
+# aliment (« les poivrons coupés en lanières »). Une phrase enchaîne ses gestes après un point, une virgule,
+# « puis » ou « et ».
 _HEAD_WORDS: Final = 4
+_CLAUSE_BREAK: Final = re.compile(r"[.;:!?,]|\b(?:puis|et)\b")
+# Passé le premier mot d'une proposition, un verbe n'est le geste qu'à l'infinitif ou à l'impératif
+# (« faites-le dorer ») : « les mini poireaux cuits » décrit un aliment.
+_INFINITIVE_OR_IMPERATIVE: Final = re.compile(r"(?:er|ir|re|ez|faites)$")
+# Préchauffer en passant laisse faire les gestes de la même étape pendant que l'appareil chauffe.
+_PREHEATING_VERB: Final = "préchauffer"
+# « 45 min au four », sans verbe : le four cuit seul.
+_IN_THE_OVEN: Final = re.compile(r"\bau\s+four\b")
+_BAKING_VERB: Final = "enfourner"
 _GRAMS_PER_STEP: Final = Decimal(250)
 _MAXIMUM_FACTOR: Final = Decimal(3)
 _TENTH: Final = Decimal("0.1")
@@ -71,17 +93,20 @@ _WRITTEN_APPLIANCES: Final = tuple(
     )
 )
 
-# « 1 h 30 », « 10 à 15 minutes » ou « 20 ou 25 minutes », « 25 min », puis les durées écrites en toutes
-# lettres mais sans ambiguïté ; « quelques minutes » en a une : on ne devine pas. À la même place, la plus
-# longue écriture d'abord.
+# « 1 h 15 à 1 h 30 », « 1 h 30 », « 10 à 15 minutes » ou « 20 ou 25 minutes », « 25 min », puis les durées
+# écrites en toutes lettres. À la même place, la plus longue écriture d'abord.
 _DURATION: Final = re.compile(
-    r"(?P<hours>[0-9]+)\s*h(?:eures?)?\s*(?P<and_minutes>[0-9]{1,2})\b"
+    r"(?P<low_hours>[0-9]+)\s*h(?:eures?)?\s*(?P<low_minutes>[0-9]{1,2})?\s*(?:a|-|ou)"
+    r"\s*(?P<high_hours>[0-9]+)\s*h(?:eures?)?\s*(?P<high_minutes>[0-9]{1,2})?\b"
+    r"|(?P<hours>[0-9]+)\s*h(?:eures?)?\s*(?P<and_minutes>[0-9]{1,2})\b"
     r"|(?P<low>[0-9]+)\s*(?:a|-|et|ou)\s*(?P<high>[0-9]+)\s*(?P<span_unit>min|minutes?|h|heures?)\b"
     r"|(?P<amount>[0-9]+(?:[.,][0-9]+)?)\s*(?P<unit>min|minutes?|mn|h|heures?|secondes?|sec)\b"
     r"|\b(?P<half_hour>une?\s+demi[-\s]heure)\b"
     r"|\b(?P<quarter_hour>un\s+quart\s+d.?\s*heure)\b"
     r"|\b(?P<one_hour>une\s+heure)\b"
     r"|\b(?P<night>(?:une|1|la)\s+nuit)\b"
+    r"|\b(?P<some_hours>quelques\s+heures)\b"
+    r"|\b(?P<some_minutes>quelques\s+minutes)\b"
 )
 _WORDED_MINUTES: Final = {
     "half_hour": Decimal(30),
@@ -89,16 +114,21 @@ _WORDED_MINUTES: Final = {
     "one_hour": Decimal(60),
     # Ce qui passe la nuit au frais y reste huit heures au moins.
     "night": Decimal(480),
+    # « Quelques heures au frigo » se lit au moins deux heures : sans durée, l'étape en comptait une ou vingt.
+    "some_hours": Decimal(120),
+    # Et « quelques minutes » cinq : sans durée, le repos d'une levure en comptait trente.
+    "some_minutes": Decimal(5),
 }
-# Une durée qui date l'étape (« au bout des 25 minutes »), qui revient (« toutes les 5 minutes ») ou qui est
-# l'autre choix (« ou 1 h ») ne s'ajoute pas à ce que dure l'étape.
+# Une durée qui date l'étape (« au bout des 25 minutes »), qui revient (« toutes les 5 minutes »), qui est
+# l'autre choix (« ou 1 h ») ou une borne (« sans dépasser 2 heures ») ne s'ajoute pas à ce que dure l'étape.
 _NOT_THE_STEP_LENGTH_BEFORE: Final = re.compile(
-    r"(?:\bau\s+bout\s+(?:de|des|du|d)|\bapres|\btou(?:te)?s\s+les|\bou)\W*$"
+    r"(?:\bau\s+bout\s+(?:de|des|du|d)|\bapres|\btou(?:te)?s\s+les|\bou|\bsans\s+depasser)\W*$"
 )
 _NOT_THE_STEP_LENGTH_AFTER: Final = re.compile(r"\W*avant\s+la\s+fin\b")
 # La poêle ou le gaufrier ne cuit qu'une pièce à la fois : « 2 minutes par crêpe » se répète pour chacune.
 _PER_PIECE: Final = re.compile(r"\s*(?:par|pour\s+chaque)\s+(?:crepe|galette|gaufre|pancake|blini)s?\b")
-_DEGREES: Final = re.compile(r"([0-9]{2,3})\s*°?\s*c\b|\b([0-9]{2,3})\s*degres?")
+# « 225 ° » ou « 180° » sont des degrés Celsius ; « 350 °F » n'en est pas.
+_DEGREES: Final = re.compile(r"([0-9]{2,3})\s*(?:°(?!\s*f\b)|c\b)|\b([0-9]{2,3})\s*degres?")
 _THERMOSTAT: Final = re.compile(r"\bth(?:ermostat)?\.?\s*([0-9]{1,2})\b")
 # Le thermostat français vaut 30 °C par cran : une convention, universelle dans les recettes.
 _DEGREES_PER_NOTCH: Final = 30
@@ -111,13 +141,18 @@ _WAITING: Final = re.compile(
     r"\b(laisse[rz]?|laissant|reserve[rz]?|patiente[rz]?)\b.{0,40}\b(repose|reposer|refroidi|refroidir|decongel"
     r"|tiedir|lever|pousser|mariner|macerer|infuser|prendre|figer|durcir|degorger|dessale|tremper|au frais"
     r"|au froid|au refrigerateur|au frigo|a temperature ambiante)"
+    r"|\b(?:attendre|attendez|patienter|patientez)\b"
 )
 _WAITING_HEADER: Final = re.compile(r"^\s*(repos|attente|temps de (repos|pousse|levee|pause))\b")
 # Au froid, on attend, que la phrase dise « laisser » ou non : « mettre dans le frigo 2 heures ».
 _IN_THE_COLD: Final = re.compile(
-    r"\b(?:au|dans\s+(?:le|un))\s+(?:frigo|refrigerateur|congelateur)\b|\bau\s+(?:frais|froid)\b"
+    r"\b(?:au|dans\s+(?:le|un))\s+(?:frigo|refrigerateur|congelateur)\b|\bau\s+(?:frais?|froid)\b"
 )
+# Un geste qui suit l'attente la rompt ; celui qui la précède est fait avant (« mélanger, puis laisser
+# reposer »).
 _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arros|retourn|verifi)")
+# « Pendant ce temps » ou « en attendant » disent quand vient le geste, ni une attente ni un verbe.
+_MEANWHILE: Final = re.compile(r"\bpendant\s+ce\s+temps\b|\ben\s+attendant\b")
 # « (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer un ingrédient, pas l'étape.
 _ASIDE: Final = re.compile(r"\([^)]*\)")
 # Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
@@ -131,8 +166,18 @@ _FLIPPED: Final = re.compile(
 )
 # Ce qu'on fait rissoler en remuant se surveille ; ce qu'on « laisse mijoter en remuant » ne se remue que de
 # temps en temps.
-_STIRRED: Final = re.compile(r"\ben\s+(?:remuant|melangeant|tournant)\b|\bremue[rz]?\b")
+_STIRRED: Final = re.compile(r"\ben\s+(?:remuant|melangeant|tournant|fouettant)\b|\bremue[rz]?\b")
 _LEFT_TO_COOK: Final = re.compile(r"\blaisse[rz]?\b")
+# … sauf « tout en remuant » ou « sans cesser de fouetter », qui ne laissent pas le feu.
+_STIRRED_THROUGHOUT: Final = re.compile(
+    r"\btout\s+en\s+(?:remuant|melangeant|tournant|fouettant)\b"
+    r"|\bsans\s+(?:cesser|arreter|s\W?arreter)\s+de\s+(?:remuer|melanger|tourner|fouetter)\b"
+)
+# Ce qu'on surveille sur le feu ou sans appareil ne se fait pas sans toi ; au four, on jette un œil.
+_WATCHED: Final = re.compile(r"\ben\s+surveillant\b|\bsurveille[rz]\b")
+_UNATTENDED_APPLIANCES: Final = frozenset(
+    {"four", "air_fryer", "micro_ondes", "autocuiseur", "robot_cuiseur"}
+)
 # « Lorsque le rôti est cuit » dit quand vient le geste, pas une cuisson : le participe qui suit un état ne se
 # lit pas comme un verbe.
 _STATE: Final = re.compile(
@@ -182,8 +227,8 @@ class _Verb:
     uses_appliance: bool
     noun_forms: frozenset[str]  # celles d'un verbe en -er qu'un nom partage (« tranche », « tranches »)
 
-    def gesture(self, text: str) -> re.Match[str] | None:
-        """Le premier endroit où le verbe se lit comme un geste, pas comme le nom qui porte son radical."""
+    def gestures(self, text: str) -> Iterator[re.Match[str]]:
+        """Les endroits où le verbe se lit comme un geste, pas comme le nom qui porte son radical."""
         for match in self.pattern.finditer(text):
             word = _WORD.match(text, match.start())
             if (
@@ -191,8 +236,10 @@ class _Verb:
                 or word[0] not in self.noun_forms
                 or not _DETERMINER.search(text, 0, match.start())
             ):
-                return match
-        return None
+                yield match
+
+    def gesture(self, text: str) -> re.Match[str] | None:
+        return next(self.gestures(text), None)
 
 
 class StepReader:
@@ -207,6 +254,11 @@ class StepReader:
         # Sans minuscules : `\S` deviendrait `\s` ; la casse, l'option la porte.
         self._non_actions = tuple(re.compile(_unaccented(pattern), re.IGNORECASE) for pattern in non_actions)
         with_appliance = {row.verb for row in self._durations if row.appliance_type is not None}
+        self._waiting_verbs = frozenset(
+            row.verb
+            for row in self._durations
+            if row.nature is StepNature.ALONE and row.appliance_type is None
+        )
         verbs = dict.fromkeys([*(row.verb for row in self._durations), *self._aliases])
         self._verbs = tuple(
             _Verb(
@@ -223,7 +275,11 @@ class StepReader:
         if self.says_no_gesture(text):
             return _NOT_AN_ACTION
         folded = _fold(text.strip())
-        verb = self._verb(folded)
+        gestures = _MEANWHILE.sub(" ", folded)
+        waiting = _is_waiting(_ASIDE.sub(" ", gestures))
+        verb, clause = self._verb(gestures, waiting) or (None, "")
+        if verb is None and _IN_THE_OVEN.search(folded):
+            verb = _BAKING_VERB
         written_appliance = next(
             (appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(folded)), None
         )
@@ -239,11 +295,13 @@ class StepReader:
         else:
             minutes, origin = None, None
         appliance = written_appliance or _catalogue_appliance(None if row is None else row.appliance_type)
-        if _is_waiting(_ASIDE.sub(" ", folded)):
+        # Une attente sans durée écrite, hors de la proposition du geste (« étaler…, et mettre le tout au
+        # frigo »), ne compte pas : les minutes sont celles du geste, qui reste à toi.
+        if waiting and (written_minutes is not None or _is_waiting(clause)):
             nature = StepNature.ALONE
         elif row is None:
             nature = StepNature.HANDS
-        elif _is_watched_cooking(row, appliance, folded):
+        elif _is_watched(row, appliance, folded):
             nature = StepNature.WATCH
         else:
             nature = row.nature
@@ -263,28 +321,34 @@ class StepReader:
         folded = _fold(text.strip())
         return not folded or any(pattern.search(folded) for pattern in self._non_actions)
 
-    def _verb(self, folded: str) -> str | None:
-        """Le verbe qui mobilise un appareil gagne (« ajoutez le poulet et faites-le dorer » occupe la poêle),
-        puis celui de tête de phrase. Deux verbes à appareil en tête : le premier écrit est l'impératif, celui
-        qui le suit décrit un aliment (« mixez le cabillaud cuit »)."""
+    def _verb(self, folded: str, waiting: bool) -> tuple[str, str] | None:
+        """Le geste se lit en tête de proposition : le verbe qui mobilise un appareil (« ajoutez le poulet et
+        faites-le dorer » occupe la poêle), puis dans une attente le verbe qui attend (« couvrez…, puis
+        laissez reposer »), puis le premier écrit. Faute de verbe en tête, le plus long lu ailleurs. Un
+        préchauffage dit en passant laisse le geste aux autres verbes de l'étape. Rendu avec la proposition où
+        il se lit."""
         gestures = _OUT_OF_THE_COLD.sub(" ", _TARGET_STATE.sub(" ", _STATE.sub(" ", folded)))
-        head = " ".join(re.split(r"\s+", gestures)[:_HEAD_WORDS])
-        found = [verb for verb in self._verbs if verb.gesture(gestures)]
-        at_head = [verb for verb in found if verb.gesture(head)]
-        chosen = next(
-            (
-                verb
-                for candidates in (
-                    _in_written_order([verb for verb in at_head if verb.uses_appliance], head),
-                    [verb for verb in found if verb.uses_appliance],
-                    at_head,
-                    found,
-                )
-                for verb in candidates
-            ),
-            None,
-        )
-        return None if chosen is None else chosen.canonical
+        found = _outermost({verb: match for verb in self._verbs if (match := verb.gesture(gestures))})
+        heads = _clause_heads(gestures)
+        positions = {
+            verb: position
+            for verb in found
+            if (position := _head_position(verb, gestures, heads)) is not None
+        }
+        at_heads = sorted(positions, key=positions.__getitem__)
+        candidates = [
+            *(verb for verb in at_heads if verb.uses_appliance),
+            *(verb for verb in at_heads if waiting and verb.canonical in self._waiting_verbs),
+            *at_heads,
+            *found,
+        ]
+        chosen = next(iter(candidates), None)
+        if chosen is None:
+            return None
+        if chosen.canonical == _PREHEATING_VERB:
+            chosen = next((verb for verb in candidates if verb.canonical != _PREHEATING_VERB), chosen)
+        position = positions.get(chosen, found[chosen].start())
+        return chosen.canonical, _clause_around(gestures, position)
 
     def _row(self, verb: str | None, written_appliance: str | None) -> DurationRow | None:
         """Ce qui est écrit prime sur ce que le référentiel suppose : l'appareil écrit choisit la ligne."""
@@ -296,11 +360,53 @@ class StepReader:
         return next((row for row in rows if row.appliance_type is None), rows[0] if rows else None)
 
 
-def _in_written_order(verbs: Iterable[_Verb], text: str) -> list[_Verb]:
-    """Ceux qui se lisent dans `text`, dans l'ordre où ils y sont écrits ; au même endroit, l'ordre reçu (le
-    plus long d'abord)."""
-    positions = [(match.start(), verb) for verb in verbs if (match := verb.gesture(text))]
-    return [verb for _, verb in sorted(positions, key=lambda position_and_verb: position_and_verb[0])]
+def _outermost(matches: Mapping[_Verb, re.Match[str]]) -> dict[_Verb, re.Match[str]]:
+    """« dorer à l'œuf » se lit badigeonner, pas dorer : un verbe lu dans un verbe plus long n'est pas le
+    geste. L'ordre reçu est gardé."""
+    return {
+        verb: match
+        for verb, match in matches.items()
+        if not any(
+            other.start() <= match.start()
+            and match.end() <= other.end()
+            and other.end() - other.start() > match.end() - match.start()
+            for other in matches.values()
+        )
+    }
+
+
+def _clause_heads(text: str) -> list[tuple[int, int]]:
+    """Le début et la fin des premiers mots de chaque proposition."""
+    heads: list[tuple[int, int]] = []
+    start = 0
+    for end, next_start in (
+        *((boundary.start(), boundary.end()) for boundary in _CLAUSE_BREAK.finditer(text)),
+        (len(text), len(text)),
+    ):
+        words = list(_WORD.finditer(text, start, end))
+        if words:
+            heads.append((words[0].start(), words[:_HEAD_WORDS][-1].end()))
+        start = next_start
+    return heads
+
+
+def _clause_around(text: str, position: int) -> str:
+    starts = [boundary.end() for boundary in _CLAUSE_BREAK.finditer(text, 0, position)]
+    end = _CLAUSE_BREAK.search(text, position)
+    return text[starts[-1] if starts else 0 : len(text) if end is None else end.start()]
+
+
+def _head_position(verb: _Verb, text: str, heads: Sequence[tuple[int, int]]) -> int | None:
+    """Où le verbe se lit d'abord comme le geste d'une proposition : son premier mot, ou un infinitif ou un
+    impératif parmi les premiers."""
+    for match in verb.gestures(text):
+        word = _WORD.match(text, match.start())
+        for first, end in heads:
+            if first <= match.start() < end and (
+                match.start() == first or (word is not None and _INFINITIVE_OR_IMPERATIVE.search(word[0]))
+            ):
+                return match.start()
+    return None
 
 
 def _fold(text: str) -> str:
@@ -350,9 +456,11 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
         if len(stem) < _SHORT_STEM:
             return _short_forms(stem, words[0])
         # Un verbe en -er ne s'écrit jamais réduit à son radical : « gratin » est le plat, pas « gratiner ».
-        ending = r"\w" if words[0].endswith("er") else ""
+        # Un verbe en -re qui l'est parle à la 3e personne (« le fond qui vous attend ») : pas le geste.
+        ending = r"\w" if words[0].endswith(("er", "re")) else ""
         return re.compile(rf"\b{re.escape(stem)}{ending}")
-    rest = r"\S*\s+".join(re.escape(re.sub(r"er$", "", word)) for word in words[1:])
+    # « dorer à l'œuf » s'écrit avec l'une ou l'autre apostrophe.
+    rest = r"\S*\s+".join(re.escape(re.sub(r"er$", "", word)).replace("'", "['’]") for word in words[1:])
     return re.compile(rf"\b{re.escape(stem)}\S*\s+(?:\w+\s+){{0,2}}{rest}")
 
 
@@ -373,6 +481,10 @@ def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
 
 
 def _minutes(match: re.Match[str]) -> Decimal:
+    if match["low_hours"] is not None:
+        low = int(match["low_hours"]) * 60 + int(match["low_minutes"] or 0)
+        high = int(match["high_hours"]) * 60 + int(match["high_minutes"] or 0)
+        return Decimal(low + high) / 2
     if match["hours"] is not None:
         return Decimal(int(match["hours"]) * 60 + int(match["and_minutes"]))
     if match["low"] is not None:
@@ -417,14 +529,23 @@ def _catalogue_appliance(appliance_type: str | None) -> str | None:
 
 
 def _is_waiting(folded: str) -> bool:
-    if not (_WAITING.search(folded) or _WAITING_HEADER.search(folded) or _IN_THE_COLD.search(folded)):
-        return False
-    return not _HANDS_STILL_BUSY.search(folded)
+    starts = [
+        match.start()
+        for pattern in (_WAITING, _WAITING_HEADER, _IN_THE_COLD)
+        if (match := pattern.search(folded))
+    ]
+    return bool(starts) and not _HANDS_STILL_BUSY.search(folded, min(starts))
 
 
-def _is_watched_cooking(row: DurationRow, appliance: str | None, folded: str) -> bool:
+def _is_watched(row: DurationRow, appliance: str | None, folded: str) -> bool:
+    if row.nature is StepNature.ALONE and appliance not in _UNATTENDED_APPLIANCES and _WATCHED.search(folded):
+        return True
     if appliance != _ON_THE_HEAT:
         return False
-    if _FLIPPED.search(folded) or (_STIRRED.search(folded) and not _LEFT_TO_COOK.search(folded)):
+    if (
+        _FLIPPED.search(folded)
+        or _STIRRED_THROUGHOUT.search(folded)
+        or (_STIRRED.search(folded) and not _LEFT_TO_COOK.search(folded))
+    ):
         return True
     return row.verb == _COOKING_VERB and _PAN.search(folded) is not None

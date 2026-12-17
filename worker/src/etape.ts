@@ -189,10 +189,10 @@ function dureeEcrite(texte: string): number | null {
   return null
 }
 
-/** « 180 °C », « th. 6 », « thermostat 7 ». */
+/** « 180 °C », « 225 ° », « th. 6 », « thermostat 7 » ; « 350 °F » n'est pas en Celsius. */
 function temperatureEcrite(texte: string): number | null {
   const t = pliure(texte)
-  const degres = t.match(/(\d{2,3})\s*°?\s*c\b|\b(\d{2,3})\s*degres?/)
+  const degres = t.match(/(\d{2,3})\s*(?:°(?!\s*f\b)|c\b)|\b(\d{2,3})\s*degres?/)
   if (degres) return Number(degres[1] ?? degres[2])
   const thermostat = t.match(/\bth(?:ermostat)?\.?\s*(\d{1,2})\b/)
   // Le thermostat français vaut 30 °C par cran. C'est une convention, pas une
@@ -292,7 +292,9 @@ const SUITES_DE_NOM = new Set(['et', 'ou', 'de', 'd'])
 
 type Formes = { partout: RegExp; enTete: RegExp; apresEn: RegExp }
 /** `suite` : les mots qui suivent le verbe d'un geste de plusieurs mots, pliés et sans « er ». */
-type Geste = { canonique: string; ligne: LigneDuree; tete: string; formes: Formes; suite: string[] }
+/** `ligne` est nulle pour un verbe de plusieurs mots qui n'est pas de main : il ne compte
+ * aucune minute, mais ses mots ne sont plus à lire (« laissez monter » ne monte rien). */
+type Geste = { canonique: string; ligne: LigneDuree | null; tete: string; formes: Formes; suite: string[] }
 
 /**
  * Les verbes de MAIN du référentiel : ceux qui n'occupent aucun appareil et ne
@@ -310,11 +312,12 @@ function indexGestes(ref: Referentiel): Geste[] {
   const gestes: Geste[] = []
   for (const verbe of verbes) {
     const canonique = ref.alias[verbe] ?? verbe
-    const ligne = mains.get(canonique)
-    if (!ligne) continue
+    const ligne = mains.get(canonique) ?? null
     // « séparer les blancs », « retirer du feu » : le premier mot se conjugue
-    // comme les autres verbes, les suivants le suivent de près.
-    const [premier, ...suite] = pliure(verbe).split(/\s+/)
+    // comme les autres verbes, les suivants le suivent de près. « l’œuf » et
+    // « l'œuf » se découpent pareil.
+    const [premier, ...suite] = pliure(verbe).match(/\p{L}+/gu) ?? []
+    if (!premier || (!ligne && suite.length === 0)) continue
     const tete = radical(verbe)
     const f = formesDeGeste(premier)
     gestes.push({
@@ -327,7 +330,8 @@ function indexGestes(ref: Referentiel): Geste[] {
       },
     })
   }
-  return gestes
+  // Le plus long d'abord : les mots qu'il lit ne se relisent pas pour un plus court.
+  return gestes.sort((x, y) => y.suite.length - x.suite.length)
 }
 
 /** Les pronoms qu'on enjambe pour lire ce qui précède un verbe : « sans LES éplucher ». */
@@ -435,29 +439,34 @@ function formeDemandee(p: Proposition, i: number, f: Formes): boolean {
 }
 
 /** Les mots d'un geste de plusieurs mots suivent son verbe, à deux mots d'écart au plus. */
-function suiteLue(mots: Mot[], depuis: number, suite: string[]): boolean {
-  if (suite.length === 0) return true
+/** L'indice du mot qui suit la suite lue, ou -1 si elle n'y est pas. */
+function finDeSuite(mots: Mot[], depuis: number, suite: string[]): number {
+  if (suite.length === 0) return depuis
   for (let ecart = 0; ecart <= 2; ecart++) {
     const debut = depuis + ecart
     if (debut + suite.length > mots.length) break
-    if (suite.every((s, n) => mots[debut + n].plie.startsWith(s))) return true
+    if (suite.every((s, n) => mots[debut + n].plie.startsWith(s))) return debut + suite.length
   }
-  return false
+  return -1
 }
 
 /**
- * Le verbe est-il CONJUGUÉ dans le texte, sous une forme qui demande le geste ?
+ * Les mots de chaque endroit où le verbe est CONJUGUÉ, sous une forme qui
+ * demande le geste ; un mot se désigne par « proposition:rang ».
  *
  * Un infinitif nié ou remis à plus tard ne le demande pas ici : « sans les
  * éplucher », « laissez refroidir avant de démouler » — le démoulage a son étape.
  */
-function conjugue(propositions: Proposition[], g: Geste): boolean {
-  for (const p of propositions) {
+function motsLus(propositions: Proposition[], g: Geste): string[][] {
+  const lectures: string[][] = []
+  propositions.forEach((p, n) => {
     for (let i = 0; i < p.mots.length; i++) {
-      if (formeDemandee(p, i, g.formes) && suiteLue(p.mots, i + 1, g.suite)) return true
+      if (!formeDemandee(p, i, g.formes)) continue
+      const fin = finDeSuite(p.mots, i + 1, g.suite)
+      if (fin >= 0) lectures.push(Array.from({ length: fin - i }, (_, k) => `${n}:${i + k}`))
     }
-  }
-  return false
+  })
+  return lectures
 }
 
 let cacheRefGestes: Referentiel | null = null
@@ -487,9 +496,13 @@ export function gestesMin(brut: string, ref: Referentiel): number | null {
   const propositions = propositionsDe(texte, plie)
   const quantite = quantiteEcrite(texte, plie)
   const minutes = new Map<string, number>()
+  const lus = new Set<string>()
   for (const g of cacheGestes) {
     // Le radical n'est pas dans le texte : inutile de lire mot à mot.
-    if (minutes.has(g.canonique) || !plie.includes(g.tete) || !conjugue(propositions, g)) continue
+    if (!plie.includes(g.tete)) continue
+    const libres = motsLus(propositions, g).filter(mots => !mots.some(m => lus.has(m)))
+    for (const m of libres.flat()) lus.add(m)
+    if (!g.ligne || libres.length === 0 || minutes.has(g.canonique)) continue
     const facteur = g.ligne.scaling === 'lineaire_plafonne' && quantite
       ? Math.min(3, Math.max(1, quantite / 250))
       : 1

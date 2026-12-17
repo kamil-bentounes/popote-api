@@ -72,7 +72,8 @@ describe('sur de vraies pages', () => {
     }
   })
 
-  it('date toute étape au verbe reconnu ; un geste inconnu reste, sans durée inventée', () => {
+  // Un geste inconnu qui reste sans durée : `ingere.test.ts`, aucune de ces pages n'en a plus.
+  it('date toute étape au verbe reconnu, un geste courant compris', () => {
     for (const b of brutes()) {
       const r = preparer(b, CTX)
       const sansDuree = r.etapes.filter(e => e.verb !== null && e.duration_min === null)
@@ -81,8 +82,9 @@ describe('sur de vraies pages', () => {
     const flans = preparer(brutes().find(b => b.titre?.startsWith('Flans salés'))!, CTX)
     expect(flans.etapes[0]).toMatchObject({
       text: 'Mettre le fromage frais dans un saladier et l\'écraser à la fourchette.',
-      verb: null,
-      duration_min: null,
+      verb: 'mettre',
+      duration_min: 1,
+      duration_source: 'defaut',
     })
   })
 
