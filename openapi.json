@@ -19656,6 +19656,18 @@
             "description": "Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon.",
             "title": "Display Name"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom d'un cuisinier sans compte, pour tout le foyer ; nul pour un membre.",
+            "title": "Name"
+          },
           "person_id": {
             "anyOf": [
               {
@@ -19674,6 +19686,7 @@
           "cook_id",
           "person_id",
           "display_name",
+          "name",
           "current"
         ],
         "title": "OtherCook",

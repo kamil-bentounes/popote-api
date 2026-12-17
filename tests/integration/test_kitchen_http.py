@@ -91,6 +91,7 @@ class TestReading:
                 "cook_id": str(guest),
                 "person_id": None,
                 "display_name": "Invité 2",
+                "name": "Invité 2",
                 "current": {"step_id": "guest", "label_code": None, "text": "Étape guest"},
             }
         ]
