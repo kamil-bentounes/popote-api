@@ -101,6 +101,13 @@ def legacy_step(text: str, **columns: Any) -> dict[str, Any]:
     } | columns
 
 
+def kept_without_duration(text: str) -> dict[str, Any]:
+    """Une étape que l'ingestion garde sans en connaître le verbe : aux mains, sans durée."""
+    return legacy_step(
+        text, verb=None, load_type="actif", appliance_type=None, duration_min=None, duration_source=None
+    )
+
+
 def _reread(
     references: script.References, step: dict[str, Any], servings: int | None
 ) -> script.StepReading | None:
@@ -278,6 +285,27 @@ class TestStepReading:
             duration_source="declaree",
             hands_min=None,
         )
+
+    @pytest.mark.parametrize(
+        "text",
+        ["Faire des dessins avec la fourchette.", "Pendant les deux dernières heures, laissez à découvert."],
+    )
+    def test_a_gesture_without_a_known_verb_nor_a_duration_takes_an_estimated_minute(
+        self, references: script.References, text: str
+    ) -> None:
+        """Une seule étape sans minutes taisait le temps de la fiche et de la carte (verif-monde-recettes,
+        Tourte solognote, Chapon de Noël) : le catalogue n'a personne à qui demander la durée."""
+        assert _reread(references, kept_without_duration(text), None) == script.StepReading(
+            verb=None,
+            load_type="actif",
+            appliance_type=None,
+            duration_min=Decimal(1),
+            duration_source="defaut",
+            hands_min=None,
+        )
+
+    def test_a_sentence_without_a_gesture_takes_no_minute(self, references: script.References) -> None:
+        assert _reread(references, kept_without_duration("Bon appétit !"), None) is None
 
     @pytest.mark.parametrize(
         "columns",

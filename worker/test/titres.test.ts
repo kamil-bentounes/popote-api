@@ -43,6 +43,14 @@ describe('les titres réels', () => {
   it('ôte la marque du robot que jow.fr colle au plat', () => {
     expect(titrePropre('Soupe de lentilles & patates douces - CookExpert')).toBe('Soupe de lentilles & patates douces')
     expect(titrePropre('Risotto aux champignons - Cook Expert')).toBe('Risotto aux champignons')
+    expect(titrePropre('Bouillon de la Mamma - Digicook')).toBe('Bouillon de la Mamma')
+  })
+
+  it('ôte la marque du distributeur que jow.fr sème dans le plat', () => {
+    expect(titrePropre('Bouillon de légumes U façon ramen, oeufs U Bleu-Blanc-Cœur pochés et croûtons U'))
+      .toBe('Bouillon de légumes façon ramen, oeufs pochés et croûtons')
+    expect(titrePropre('Brochettes de poulet en U')).toBe('Brochettes de poulet en U')
+    expect(titrePropre('Ultra moelleux au chocolat')).toBe('Ultra moelleux au chocolat')
   })
 
   it('ôte « Recette express de… » et ses semblables en tête', () => {

@@ -20,9 +20,10 @@ de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce c
 lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée : la durée
 qu'elle lit écrite remplace l'ancienne, une estimation ne remplace pas une durée écrite. Une étape sans toi
 garde aussi à part les gestes écrits avant son attente (« coupez…, enfournez 40 min »). Une étape sans verbe
-connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu, ou
-qu'un foyer a changée, ou dont la durée a été dite par une personne ou lue par un autre lecteur, reste telle
-quelle.
+connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu reste
+telle quelle, sauf la durée qui lui manque : une minute estimée, comme un geste court, car une seule étape
+sans minutes tait le temps de toute la recette. Une étape qu'un foyer a changée, ou dont la durée a été dite
+par une personne ou lue par un autre lecteur, reste telle quelle.
 
 Avec `--recette` (autant de fois qu'il le faut), seules les recettes du catalogue nommées sont relues :
 `npm run ingest` relit ainsi celles qu'il vient d'écrire, pour que liste et fiche disent les mêmes valeurs.
@@ -70,6 +71,8 @@ DEFAULT_BATCH: Final = 50
 REREAD_SOURCES: Final = frozenset({None, "reference", "aucune"})
 # `confirmee` est dite par une personne, `llm` vient d'un autre lecteur.
 REREAD_STEP_SOURCES: Final = frozenset({None, "defaut", "declaree"})
+# Ce que dure un geste court du référentiel (ajouter, mettre, verser) : celle d'un geste qu'il ne connaît pas.
+UNKNOWN_GESTURE_MINUTES: Final = Decimal(1)
 
 FOODS: Final[LiteralString] = """
 select f.id, f.name, f.state, f.ciqual_subgroup, f.nutrients, d.grams_per_ml,
@@ -224,12 +227,12 @@ class References:
     def step_reading(self, step: Mapping[str, Any], read: ReadStep) -> StepReading | None:
         """L'étape relue (`read`, sa lecture dans la recette) ; `None` si elle se garde : changée par un
         foyer, durée dite par une personne ou lue par un autre lecteur, ou verbe que la lecture d'aujourd'hui
-        ne connaît pas."""
+        ne connaît pas et qui a déjà sa durée."""
         if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
             return None
         # Sans verbe connu, la lecture ne dit qu'une attente (« au frigo 2 heures ») ; le reste se garde.
         if read.verb is None and read.nature is not StepNature.ALONE:
-            return None
+            return self._unknown_gesture(step)
         minutes, source = step["duration_min"], step["duration_source"]
         timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
         written = read.time_origin is TimeOrigin.WRITTEN
@@ -249,6 +252,21 @@ class References:
             hands_min=read.hands_minutes
             if read.hands_minutes is not None and read.hands_minutes <= STEP_MINUTES_MAX
             else None,
+        )
+
+    def _unknown_gesture(self, step: Mapping[str, Any]) -> StepReading | None:
+        """Un geste que le référentiel ne connaît pas (« Faire des dessins avec la fourchette »), sans durée,
+        en prend une estimée : une seule étape sans minutes tait le temps de la fiche et de la carte, et le
+        catalogue n'a personne à qui la demander. Le reste de l'étape se garde."""
+        if step["duration_min"] is not None or self.steps.says_no_gesture(step["text"]):
+            return None
+        return StepReading(
+            verb=step["verb"],
+            load_type=step["load_type"],
+            appliance_type=step["appliance_type"],
+            duration_min=UNKNOWN_GESTURE_MINUTES,
+            duration_source="defaut",
+            hands_min=step["hands_min"],
         )
 
     def _grams(

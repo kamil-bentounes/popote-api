@@ -80,7 +80,7 @@ _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.
 _MEASURE: Final = re.compile(
     # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
     rf"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
-    r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
+    r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
     r"|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux",
@@ -112,6 +112,7 @@ _UNIT_SPELLINGS: Final = (
     (re.compile(r"poign[ée]e?s?"), "poignée"),
     (re.compile(r"bo[îi]tes?"), "boîte"),
     (re.compile(r"bocal|bocaux"), "bocal"),
+    (re.compile(r"fl[ûu]tes?"), "flûte"),
 )
 
 # « Pour le glaçage » s'écrit aussi sans deux-points.

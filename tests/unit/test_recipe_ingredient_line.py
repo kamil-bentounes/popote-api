@@ -393,7 +393,7 @@ def test_seule_une_fraction_sous_un_complete_un_nombre_entier(raw: str, quantity
     ("raw", "quantity", "unit", "name"),
     [
         ("- 2 oeufs", Decimal(2), None, "oeufs"),
-        ("-3 flûtes de rosé", Decimal(3), None, "flûtes de rosé"),
+        ("-3 flûtes de rosé", Decimal(3), "flûte", "rosé"),
         ("• 200 g de farine", Decimal(200), "g", "farine"),
         ("\u2013 1 c. à soupe d'huile", Decimal(1), "c. à soupe", "huile"),
     ],

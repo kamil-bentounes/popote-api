@@ -63,7 +63,10 @@ const SEPARATEUR = String.raw`\s*(?:[:|–—,]|\s-)\s*`
     (« Poulet, riz et petits pois - Recette facile ») et le mangerait. */
 const CORPS = String.raw`(?:(?!\s-\s)[^:|–—,])*`
 /** Une marque SEULE après le séparateur : un appareil ou un site, pas un plat. */
-const MARQUE = String.raw`(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)`
+const MARQUE = String.raw`(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow|digicook)`
+/** La marque du distributeur que jow.fr sème dans le plat (« Bouillon de légumes U façon ramen, oeufs U
+    Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage. */
+const MARQUE_DISTRIBUTEUR = /(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|$)/g
 
 /** Le nombre de portions après un séparateur (« | 4 portions ») : la fiche dit déjà les parts. */
 const FIN_PORTIONS = new RegExp(`${SEPARATEUR}\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')
@@ -95,6 +98,7 @@ function nettoyeUnePasse(t: string): string {
     .replace(FIN_INSPIREE, '')
     .replace(FIN_RECETTE, '')
     .replace(PARENTHESE_RECETTE, '')
+    .replace(MARQUE_DISTRIBUTEUR, '')
     .replace(FIN_MARQUE, '')
     .replace(FIN_SLOGAN, '')
     .replace(DEBUT_RECETTE, '')
@@ -110,7 +114,8 @@ function nettoyeUnePasse(t: string): string {
  * Dans l'ordre : les entités ; un nombre de portions en fin (« | 4 portions ») ;
  * « Recette inspirée de… » en fin ; une fin introduite par un séparateur et qui
  * contient « recette » (« : la meilleure recette », « - Recette Ptitchef ») ; une
- * parenthèse finale qui en contient ; une marque seule en fin (« - Cookeo ») ; un slogan en fin
+ * parenthèse finale qui en contient ; la marque du distributeur dans le plat (« légumes U ») ; une marque
+ * seule en fin (« - Cookeo ») ; un slogan en fin
  * (« : la gourmandise caramélisée… ») ; « Recette de… » en tête, ou « La meilleure recette de… » ; un
  * pseudonyme après une parenthèse (« (machine à pain) de fanny ») ; l'accent que le clavier a perdu
  * (« a l' » → « à l' ») ; la majuscule.
