@@ -70,12 +70,66 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
     ),
     "Recouvrez de papier sulfurisé et réservez une nuit au réfrigérateur.": (
         True,
-        "réfrigérer",
+        "réserver",
         None,
         Decimal(480),
         TimeOrigin.WRITTEN,
         None,
         StepNature.ALONE,
+    ),
+    "Laissez reposer quelques minutes.": (
+        True,
+        "laisser reposer",
+        None,
+        Decimal(5),
+        TimeOrigin.WRITTEN,
+        None,
+        StepNature.ALONE,
+    ),
+    "Salez, poivrez et assaisonnez de piment d’Espelette.": (
+        True,
+        "saler",
+        None,
+        Decimal("0.5"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Salez et poivrez.": (
+        True,
+        "saler",
+        None,
+        Decimal("0.5"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Saler et poivrer.": (
+        True,
+        "saler",
+        None,
+        Decimal("0.5"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Avant de démouler, laissez refroidir.": (
+        True,
+        "refroidir",
+        None,
+        Decimal("20.0"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.ALONE,
+    ),
+    "En remuant, versez le lait.": (
+        True,
+        "verser",
+        None,
+        Decimal("1.0"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
     ),
 }
 
@@ -232,13 +286,13 @@ def test_ce_qui_cuit_a_la_poele_ou_au_gaufrier_se_surveille(reader: StepReader) 
 
 
 def test_un_participe_qui_dit_un_etat_n_est_pas_le_geste(reader: StepReader) -> None:
-    """« Lorsque le rôti est cuit » dit quand le geste vient, pas une cuisson : le geste est de le sortir."""
+    """« Lorsque le rôti est cuit » dit quand le geste vient, pas une cuisson : le geste est de le servir."""
     served = reader.read(
         "Lorsque le rôti est cuit, le sortir du plat de cuisson et le mettre dans un plat de service."
     )
     drained = reader.read("Une fois cuites, égouttez les pâtes.")
 
-    assert (served.verb, served.appliance, served.minutes) == (None, None, None)
+    assert (served.verb, served.appliance, served.minutes) == ("mettre", None, Decimal(1))
     assert (drained.verb, drained.nature) == ("égoutter", StepNature.HANDS)
     assert reader.read("Faites cuire jusqu'à ce que le riz soit cuit.").verb == "cuire"
 
@@ -432,3 +486,266 @@ def test_l_appareil_nomme_passe_avant_la_vitesse(reader: StepReader) -> None:
     assert reader.read("Mixez au blender à vitesse 6.").appliance == "blender"
     assert reader.read("Battez les blancs au batteur à vitesse 3.").appliance == "batteur"
     assert reader.read("Fouettez la crème à vitesse maximale.").appliance is None
+
+
+# ── Les étapes du catalogue (verif-monde-recettes, tour 3) ────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        ("Mettez ensuite le lait et la crème fraiche.", "mettre"),
+        ("Mettre dans la MAP programme pâte.", "mettre"),
+        ("Montez les blancs en neige et laissez les sur le côté", "monter"),
+        ("Monter les blancs en neige avec une pincée de sel, avec un batteur électrique à main.", "monter"),
+        ("ensuite rajouter les 6 ingrédients suivants", "ajouter"),
+        ("Une fois que l'eau bouillonne, rajouter une cuillère à soupe de curry.", "ajouter"),
+        ("Remplir les moules à madeleines.", "remplir"),
+        ("Et, de nouveau, recommencer avec le cookie, les morceaux de pêches et la crème.", "recommencer"),
+        ("Lorsque les 8 verrines sont finies, égaliser avec le reste de crème.", "égaliser"),
+        ("Séparez les banc des jaunes d'oeufs.", "séparer"),
+        ("- Mettre les légumes dans le fond d'un plat à gratin, recouvrir de pâtes.", "mettre"),
+        ("Faire tremper les cookies dans le sirop des pêches.", "imbiber"),
+    ],
+)
+def test_un_geste_courant_a_sa_duree_estimee(reader: StepReader, text: str, verb: str) -> None:
+    """Sept recettes du catalogue sur vingt-deux n'avaient aucun temps : une seule étape au verbe inconnu
+    (« mettre », « monter », « rajouter »…) n'a pas de minutes, et la fiche, la carte et « Rapide » se
+    taisent. Tremper un biscuit dans un sirop est un geste, pas deux heures de trempage."""
+    step = reader.read(text)
+
+    assert (step.verb, step.nature, step.time_origin) == (verb, StepNature.HANDS, TimeOrigin.ESTIMATED)
+    assert step.minutes is not None and step.minutes <= 3
+
+
+@pytest.mark.parametrize(
+    ("text", "verb", "minutes"),
+    [
+        ("Laisser monter (ça va doubler de volume),", "laisser lever", Decimal(60)),
+        (
+            "Mélanger les 3 premiers ingrédients et verser dans la MAP, fermer le couvercle et "
+            "attendre 1 h 00",
+            "attendre",
+            Decimal(60),
+        ),
+        (
+            "Mélanger tous les ingrédients, puis laisser reposer 10 minutes au frais.",
+            "laisser reposer",
+            Decimal(10),
+        ),
+        (
+            "Couvrez le saladier avec un torchon propre ou un film alimentaire, puis laissez reposer la "
+            "pâte dans un endroit tiède. Pendant ce temps, elle va gonfler et devenir plus légère grâce à "
+            "l'action de la levure. Comptez un repos suffisant pour qu'elle prenne du volume de façon "
+            "visible.",
+            "laisser reposer",
+            Decimal(30),
+        ),
+        (
+            "ajouter ensuite le vinaigre de vin blanc et placer au frai quelques heures.",
+            "ajouter",
+            Decimal(120),
+        ),
+        (
+            "Ultime retour du cheesecake au frigo pour quelques heures avant le démoulage et la dégustation "
+            "méritée !! (attention les gourmands : ne pas se jeter sur votre préparation : le démoulage ne "
+            "sera réussi qu'avec un gâteau bien refroidi...)",
+            "refroidir",
+            Decimal(120),
+        ),
+        (
+            "45 min au four à chaleur tournante à 180°. Tester sa fermeté pour vérifier sa cuisson..",
+            "enfourner",
+            Decimal(45),
+        ),
+        (
+            "Enfournez le plat dans le four préchauffé à 210 °C et laissez gratiner pendant 20 minutes.",
+            "enfourner",
+            Decimal(20),
+        ),
+        (
+            "Ajoutez la levure sèche, puis mélangez doucement. Laissez reposer quelques minutes pour que la "
+            "levure se réhydrate.",
+            "laisser reposer",
+            Decimal(5),
+        ),
+    ],
+)
+def test_une_attente_ou_une_cuisson_se_fait_sans_toi(
+    reader: StepReader, text: str, verb: str, minutes: Decimal
+) -> None:
+    """Le repos, le froid ou le four travaillent seuls, même après un geste de la même phrase : « mélanger…
+    puis laisser reposer 10 minutes au frais » n'est pas dix minutes de gestes."""
+    step = reader.read(text)
+
+    assert (step.verb, step.nature, step.minutes) == (verb, StepNature.ALONE, minutes)
+
+
+@pytest.mark.parametrize(
+    ("text", "verb", "appliance"),
+    [
+        (
+            "Coupez le veau en gros morceaux réguliers. Pelez les deux oignons puis piquez-les chacun avec "
+            "un clou de girofle. Coupez les mini poireaux cuits en tronçons.",
+            "couper",
+            None,
+        ),
+        (
+            "Répartissez la préparation de viande dans le fond d'un plat à gratin. Étalez-la en une couche "
+            "régulière. Répartissez les 80 g de parmesan râpé sur toute la surface pour obtenir une croûte "
+            "gratinée.",
+            "étaler",
+            None,
+        ),
+        (
+            "Retirez, si vous le souhaitez, une partie de l'emballage du reblochon, puis coupez-le en deux "
+            "dans l'épaisseur. Conservez bien la croûte, car elle permet au fromage de bien gratiner pendant "
+            "la cuisson.",
+            "couper",
+            None,
+        ),
+        (
+            "Déposez les gaufres cuites sur une grille pendant quelques instants. Servez-les tièdes.",
+            "déposer",
+            None,
+        ),
+        (
+            "Préchauffez le Airfryer à 170 °C pendant 3 minutes, si votre appareil nécessite un "
+            "préchauffage. Pendant ce temps, pelez la courge butternut avec précaution, puis retirez les "
+            "graines.",
+            "peler",
+            "air_fryer",
+        ),
+        ("Dorer à l'oeuf", "badigeonner", None),
+        ("Dorer à l’œuf", "badigeonner", None),
+        (
+            "Etaler cette mixture sur le fond du moule avec une cuillère et mettre le tout au frigo.",
+            "étaler",
+            None,
+        ),
+    ],
+)
+def test_un_aliment_cuit_ou_un_appareil_en_passant_ne_fait_pas_le_geste(
+    reader: StepReader, text: str, verb: str, appliance: str | None
+) -> None:
+    """« les mini poireaux cuits », « une croûte gratinée » décrivent un aliment ; le préchauffage dit en
+    passant laisse les gestes à faire pendant ce temps : ce sont tes gestes, ni un four ni des plaques."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.nature) == (verb, appliance, StepNature.HANDS)
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        (
+            "Fermez le couvercle du Cookeo puis lancez la cuisson sous pression pour 25 minutes.",
+            "cuire sous pression",
+        ),
+        (
+            "Poursuivez la cuisson sur feu doux pendant plusieurs minutes. Ne remuez pas trop vivement.",
+            "cuire",
+        ),
+        (
+            "Laissez-le tiédir à température ambiante. Placez-le ensuite au frais pendant au moins 12 heures.",
+            "refroidir",
+        ),
+        (
+            "Enfournez le plat dans le four préchauffé à 210 °C et laissez gratiner pendant 20 minutes. "
+            "Sortez le hachis du four et laissez-le reposer quelques minutes avant de le servir.",
+            "enfourner",
+        ),
+    ],
+)
+def test_le_geste_qui_occupe_un_appareil_ou_qui_attend_se_lit_en_entier(
+    reader: StepReader, text: str, verb: str
+) -> None:
+    """« lancez la cuisson sous pression » occupe l'autocuiseur, pas des plaques ; « laissez-le tiédir »
+    attend ; le four d'un plat enfourné compte plus que le repos qui le suit."""
+    assert reader.read(text).verb == verb
+
+
+def test_un_verbe_a_la_troisieme_personne_n_est_pas_le_geste(reader: StepReader) -> None:
+    step = reader.read(
+        "Il ne vous reste plus qu'à verser la préparation ainsi obtenue sur le fond du gâteau qui vous "
+        "attend patiemment au frigo..."
+    )
+
+    assert step.verb == "verser"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dans une casserole, faites fondre le reste du beurre sur feu doux sans le laisser colorer. Ajoutez "
+        "la farine en une seule fois puis mélangez. Laissez cuire ce mélange pendant une à deux minutes tout "
+        "en remuant.",
+        "Reversez le tout dans la casserole. Faites épaissir sur feu moyen sans cesser de fouetter, en "
+        "raclant le fond. Maintenez une petite ébullition pendant 1 minute, puis retirez du feu.",
+        "- Attendre l'obtention des légumes plus ou moins confits en surveillant de très près la cuisson",
+    ],
+    ids=["roux", "creme-patissiere", "en-surveillant"],
+)
+def test_ce_qu_on_remue_sans_cesse_ou_qu_on_surveille_n_est_pas_sans_toi(
+    reader: StepReader, text: str
+) -> None:
+    assert reader.read(text).nature is StepNature.WATCH
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        (
+            "Couvrez partiellement la cocotte et laissez mijoter la viande. Comptez environ 1 h 15 à 1 h 30 "
+            "selon la taille des morceaux.",
+            Decimal("82.5"),
+        ),
+        ("Comptez 1 h à 1 h 30 de cuisson.", Decimal(75)),
+        (
+            "Laissez-le tiédir à température ambiante, sans dépasser 2 heures avant sa mise au "
+            "réfrigérateur. "
+            "Placez-le ensuite au frais pendant au moins 12 heures.",
+            Decimal(720),
+        ),
+    ],
+)
+def test_une_fourchette_d_heures_en_vaut_le_milieu_et_une_borne_ne_compte_pas(
+    reader: StepReader, text: str, minutes: Decimal
+) -> None:
+    assert reader.read(text).minutes == minutes
+
+
+@pytest.mark.parametrize(
+    ("text", "temperature"),
+    [
+        ("Faire cuire tout cela un peu plus de 30 mn au four 225 °.", 225),
+        ("45 min au four à chaleur tournante à 180°. Tester sa fermeté.", 180),
+        ("Enfournez à 180 c.", 180),
+        ("Enfournez à 350 °F.", None),
+        ("Versez 25 cl de lait.", None),
+    ],
+)
+def test_une_temperature_s_ecrit_aussi_sans_le_c(
+    reader: StepReader, text: str, temperature: int | None
+) -> None:
+    assert reader.read(text).temperature_c == temperature
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "C'est prêt",
+        "C’est prêt !",
+        "Se prépare en 2 temps",
+        "Prévoir un moule rond de 25 cm de diamètre avec au mieux un tour démontable.",
+        "Pour 8 verrines de 25 cl soit 8 verres à whisky.",
+    ],
+)
+def test_une_phrase_sans_geste_n_est_pas_une_etape(reader: StepReader, text: str) -> None:
+    assert reader.says_no_gesture(text)
+
+
+def test_prevoir_un_geste_reste_une_etape(reader: StepReader) -> None:
+    assert not reader.says_no_gesture(
+        "Prévoyez de préparer la pâte la veille. Placez le beurre dans une casserole et faites-le fondre."
+    )

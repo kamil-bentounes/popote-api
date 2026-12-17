@@ -947,14 +947,14 @@
  },
  {
   "etape": "Mettez la salade dans un saladier.",
-  "action": false,
-  "verbe": null,
+  "action": true,
+  "verbe": "mettre",
   "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "duree": 1,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Versez dans une poêle.",
@@ -1322,7 +1322,7 @@
  {
   "etape": "Laisser tiédir 5 à 10 min.",
   "action": true,
-  "verbe": null,
+  "verbe": "refroidir",
   "appareil": null,
   "duree": 7.5,
   "source_duree": "declaree",
@@ -2201,14 +2201,14 @@
  },
  {
   "etape": "Montez les blancs en neige.",
-  "action": false,
-  "verbe": null,
+  "action": true,
+  "verbe": "monter",
   "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "duree": 3,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Dénoyautez les cerises.",
@@ -2993,14 +2993,14 @@
  },
  {
   "etape": "Montez la crème au batteur.",
-  "action": false,
-  "verbe": null,
-  "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "action": true,
+  "verbe": "monter",
+  "appareil": "batteur",
+  "duree": 3,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "actif"
  },
  {
   "etape": "Un piment bien piquant.",
