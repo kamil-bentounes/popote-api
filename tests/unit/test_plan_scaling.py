@@ -95,7 +95,8 @@ def test_one_preheat_for_two_dishes_ten_degrees_apart() -> None:
     instance = retain([(lasagna(), 4), (gratin(185), 2)], cooks=(0,), appliances=KITCHEN)
     steps = {s.id: s for s in instance.steps}
     light, heat = steps["oven:185:light"], steps["oven:185:heat"]
-    assert (light.label_code, light.nature, light.duration, light.appliance) == ("light_oven", HANDS, 1, None)
+    assert (light.label_code, light.nature, light.duration) == ("light_oven", HANDS, 1)
+    assert (light.appliance, light.places, light.temperature) == ("four", 0, 185)
     assert (heat.label_code, heat.nature, heat.duration) == ("preheat", ALONE, 5)
     assert (heat.appliance, heat.places, heat.temperature) == ("four", 0, 185)
     assert heat.recipes == light.recipes == ("gratin", "lasagna")
