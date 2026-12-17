@@ -74,8 +74,8 @@ DERNIERES_AVANCES: Final = 50
 # Une série : l'avance d'origine et ses copies des mois suivants (`repeat_of`, 0212). La dernière la
 # représente, comme dans les réglages (0225) : `budget_regle_une_avance` arrête la série depuis l'une d'elles.
 LIT_LES_AVANCES: Final[LiteralString] = """
-    select a.id, a.version, a.state, a.recurring, a.incurred_on, a.total_cents, lignes.postes_seulement,
-           lignes.libelle,
+    select a.id, a.version, a.state, a.recurring, a.incurred_on, a.total_cents,
+           a.origin = 'said' and lignes.postes_seulement as depense_a_la_main, lignes.libelle,
            coalesce(p.display_name, s.display_name) as payer_name,
            coalesce(s.person_id = auth.uid(), false) as payer_is_me,
            coalesce(a.created_by = auth.uid() or s.person_id = auth.uid(), false)
@@ -191,7 +191,7 @@ async def liste_les_avances_du_mois(membre: PersonneDuFoyer, recurring: bool = F
             AvanceDuMois(
                 id=ligne["id"],
                 version=ligne["version"],
-                kind="expense" if ligne["postes_seulement"] else "advance",
+                kind="expense" if ligne["depense_a_la_main"] else "advance",
                 label=ligne["libelle"],
                 amount=_euros(ligne["total_cents"]),
                 payer=PersonneNommee(first_name=ligne["payer_name"], is_me=ligne["payer_is_me"]),

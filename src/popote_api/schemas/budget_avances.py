@@ -40,8 +40,8 @@ class AvanceDuMois(Sortie):
     id: UUID
     version: int
     kind: Literal["expense", "advance"] = Field(
-        description="`expense` : une dépense à la main, sur des postes seulement ; `advance` : au moins une "
-        "charge fixe."
+        description="`expense` : une dépense dite à la main, sur des postes seulement ; `advance` : au moins "
+        "une charge fixe, ou une opération du perso rangée « pour le foyer »."
     )
     label: str = Field(
         description="Les postes ou charges payés, tels que le budget les nomme, dans l'ordre dit, séparés "

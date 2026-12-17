@@ -2074,7 +2074,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`expense` : une dépense à la main, sur des postes seulement ; `advance` : au moins une charge fixe.",
+            "description": "`expense` : une dépense dite à la main, sur des postes seulement ; `advance` : au moins une charge fixe, ou une opération du perso rangée « pour le foyer ».",
             "enum": [
               "expense",
               "advance"
@@ -20847,7 +20847,7 @@
           },
           "total": {
             "$ref": "#/components/schemas/Montant",
-            "description": "Les opérations validées « Pas prévu », avoirs déduits."
+            "description": "Les opérations validées « Pas prévu », avoirs déduits : positif, dépensé ; négatif, plus reçu que dépensé."
           }
         },
         "required": [
