@@ -79,13 +79,18 @@ def test_weigh_converts_mass_and_volumes_with_the_server_tables(
     "ingredient",
     [
         line("20", "cl", WINE),
-        line("2", "c. à soupe", CREAM),
         line("1", "verre", WINE),
         line("2", "zorglub", CARROT),
     ],
 )
 def test_without_a_known_density_the_line_asks_how_much(ingredient: IngredientLine) -> None:
     assert weigh(ingredient, MEASURES, NOTHING_LEARNED) == Weight(LineState.HOW_MUCH)
+
+
+def test_a_spoon_without_a_known_density_weighs_its_general_line_within_a_range() -> None:
+    weight = weigh(line("2", "c. à soupe", CREAM), MEASURES, NOTHING_LEARNED)
+
+    assert weight == Weight(LineState.RECOGNIZED, Decimal(30), Decimal(27), Decimal(33))
 
 
 def test_a_container_weighs_what_the_household_said_for_this_food_only() -> None:

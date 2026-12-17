@@ -521,7 +521,13 @@ class TestInspection:
         reponse = await self.inspecte(client, jeton)
         assert reponse.status_code == 200
         corps = reponse.json()
-        assert set(corps) == {"host_first_name", "invited_first_name", "expires_at", "needs_mail_code"}
+        assert set(corps) == {
+            "host_first_name",
+            "host_color_slot",
+            "invited_first_name",
+            "expires_at",
+            "needs_mail_code",
+        }
         assert (corps["host_first_name"], corps["invited_first_name"], corps["needs_mail_code"]) == (
             "Camille",
             "Léa",
@@ -532,6 +538,14 @@ class TestInspection:
         assert ouvert is not None
         await self.inspecte(client, jeton)
         assert ligne(fabrique, id_)[6] == ouvert
+
+    async def test_rend_la_couleur_de_l_hote_celle_qu_il_a_choisie(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        jeton, _ = self.lien(fabrique, moi)
+        fabrique.admin.execute("update public.user_profile set color_slot = 2 where id = %s", (moi.id,))
+
+        assert (await self.inspecte(client, jeton)).json()["host_color_slot"] == 2
 
     async def test_le_lien_de_secours_demande_un_code(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne

@@ -5358,6 +5358,20 @@
             "minimum": 1.0,
             "title": "Color Slot",
             "type": "integer"
+          },
+          "expected_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur du membre que l'écran a lue : si elle a changé depuis, rien n'est écrit.",
+            "title": "Expected Color Slot"
           }
         },
         "required": [
@@ -5367,7 +5381,7 @@
         "type": "object"
       },
       "ColorTaken": {
-        "description": "Le `409 couleur_prise` : l'autre membre a cette couleur ; la grille du foyer est dans `colors`.",
+        "description": "Le `409` d'une couleur, avec la grille du foyer dans `colors`.\n\n`couleur_prise` : l'autre membre l'a ; `couleur_changee` : la couleur lue a changé depuis.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -9989,6 +10003,14 @@
           "fixed": {
             "$ref": "#/components/schemas/ChargesFixes"
           },
+          "late_transfers": {
+            "description": "Les virements des mois passés pas arrivés (`late`, `partly_received` et, avec la banque, `announced` ; sans banque, l'annonce tient lieu de reçu), du plus ancien mois au plus récent, le mien d'abord : ils restent dus et ne s'ajoutent pas au virement suivant.",
+            "items": {
+              "$ref": "#/components/schemas/Virement"
+            },
+            "title": "Late Transfers",
+            "type": "array"
+          },
           "leftover": {
             "$ref": "#/components/schemas/Reste"
           },
@@ -10146,6 +10168,7 @@
           "bubble",
           "to_finish",
           "transfers",
+          "late_transfers",
           "next_transfers",
           "transfers_focus",
           "calendar",
@@ -13999,6 +14022,20 @@
             "title": "Expires At",
             "type": "string"
           },
+          "host_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de qui invite, de 1 à 6 ; `null` sans hôte (compte effacé).",
+            "title": "Host Color Slot"
+          },
           "host_first_name": {
             "anyOf": [
               {
@@ -14031,6 +14068,7 @@
         },
         "required": [
           "host_first_name",
+          "host_color_slot",
           "invited_first_name",
           "expires_at",
           "needs_mail_code"
@@ -22559,6 +22597,14 @@
           "leftover": {
             "$ref": "#/components/schemas/Montant"
           },
+          "missing_transfers": {
+            "description": "Les virements du mois pas arrivés (sans banque : ni arrivés ni annoncés), le mien d'abord. Tant qu'il en manque un, le point attend : il ne se décide ni ne se valide (`409 virement_manquant`).",
+            "items": {
+              "$ref": "#/components/schemas/VirementQuiManque"
+            },
+            "title": "Missing Transfers",
+            "type": "array"
+          },
           "month": {
             "description": "Un mois civil, `YYYY-MM`.",
             "pattern": "^\\d{4}-\\d{2}$",
@@ -22640,6 +22686,7 @@
           "figures_read_at",
           "figures_outdated",
           "to_sort_count",
+          "missing_transfers",
           "posts",
           "fixed",
           "other",
@@ -23237,6 +23284,20 @@
             "title": "Charge Id",
             "type": "string"
           },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois de la prochaine échéance d'un poste qui ne tombe pas chaque mois ; nul sinon.",
+            "title": "Due Month"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -23252,10 +23313,12 @@
             ]
           },
           "planned": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "L'enveloppe : la mensualité ; pour un poste qui ne tombe pas chaque mois, ce que le joint a réuni pour lui depuis l'échéance d'avant, et son montant entier le mois de l'échéance."
           },
           "spent": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce mois-ci ; pour un poste qui ne tombe pas chaque mois, depuis l'échéance d'avant."
           }
         },
         "required": [
@@ -23263,7 +23326,8 @@
           "label",
           "spent",
           "planned",
-          "over_by"
+          "over_by",
+          "due_month"
         ],
         "title": "Poste",
         "type": "object"
@@ -23274,6 +23338,20 @@
             "format": "uuid",
             "title": "Charge Id",
             "type": "string"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour un poste qui ne tombe pas chaque mois, sa prochaine échéance. Avant ce mois-là, sa mensualité est mise de côté (prévu et dépensé valent la mensualité) ; ce mois-là, le prévu est le montant entier et le dépensé tout ce qui en est sorti depuis l'échéance d'avant. Nul sinon.",
+            "title": "Due Month"
           },
           "gap": {
             "$ref": "#/components/schemas/Montant",
@@ -23297,7 +23375,8 @@
           "label",
           "planned",
           "spent",
-          "gap"
+          "gap",
+          "due_month"
         ],
         "title": "PosteDuPoint",
         "type": "object"
@@ -28066,9 +28145,16 @@
             ],
             "title": "Choice",
             "type": "string"
+          },
+          "id": {
+            "description": "La proposition refusée : celle que la bulle de son auteur désigne (`proposal_refused`) tant qu'il ne l'a pas lue.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           }
         },
         "required": [
+          "id",
           "by",
           "choice"
         ],
@@ -36133,6 +36219,23 @@
           "amount"
         ],
         "title": "VirementPrevu",
+        "type": "object"
+      },
+      "VirementQuiManque": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce qui manque du virement : son montant moins ce qui en est reçu."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          }
+        },
+        "required": [
+          "person",
+          "amount"
+        ],
+        "title": "VirementQuiManque",
         "type": "object"
       },
       "VirementRange": {
@@ -53579,7 +53682,7 @@
     },
     "/api/v1/budget/reviews/{month}/decision": {
       "put": {
-        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide`. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
+        "description": "`cover_from_cushion` : seulement si le coussin couvre le manque (`409 coussin_insuffisant`) ; aucun virement ne change, le coussin se tire à la validation. `pay_more` : ouvre une proposition que l'autre accepte ou refuse (`/budget/proposals/{id}/answers`) ; acceptée, la part de chacun s'ajoute au premier virement pas encore préparé ; d'ici là rien ne bouge (`409 proposition_en_cours` si une autre proposition attend). Changer de décision ferme la hausse proposée ; une hausse déjà dans un virement préparé ne change plus (`409 decision_engagee`). `409 pas_de_manque`, `409 point_valide` ; un virement du mois pas arrivé : `409 virement_manquant`, le point attend. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Redemander la décision en place ne change rien.",
         "operationId": "update_budget_review_decision",
         "parameters": [
           {
@@ -53960,7 +54063,7 @@
     },
     "/api/v1/budget/reviews/{month}/validations": {
       "post": {
-        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
+        "description": "Par l'un des deux, sans attendre l'accord sur « Verser plus ». La décision se fige, jamais les montants, avec la date des chiffres ; « Prendre sur le coussin » le tire alors, une fois (`409 coussin_insuffisant` s'il a baissé depuis). Une décision prise sur d'autres chiffres se reprend d'abord (`409 decision_perimee`) ; un manque disparu la fait tomber. Un point sans décision se valide : le manque reste affiché. Tant qu'un virement du mois n'est pas arrivé, le point attend (`409 virement_manquant`) : son reste ne compte que l'argent arrivé. `If-Match: \"v<version>\"` ; version périmée : `412` avec le point à jour. Rejouée sur un point validé : `200`.",
         "operationId": "create_budget_review_validation",
         "parameters": [
           {
@@ -79050,7 +79153,7 @@
     },
     "/api/v1/household/members/{member_id}/color": {
       "put": {
-        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
+        "description": "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas d'échange). Avec `expected_color_slot`, la couleur lue : si elle a changé depuis, `409 couleur_changee` avec la grille, rien n'est écrit. Reprendre la même couleur ne change rien, même lue avant. Un identifiant inconnu et celui d'un autre foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages.",
         "operationId": "set_household_member_color",
         "parameters": [
           {
@@ -79194,7 +79297,7 @@
                 }
               }
             },
-            "description": "La couleur est à l'autre membre (`colors`).",
+            "description": "La couleur est à l'autre membre, ou a changé depuis sa lecture (`colors`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -80733,7 +80836,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms, la couleur de l'hôte et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {
