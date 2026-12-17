@@ -105,6 +105,25 @@ async function unExtra(slot: string, label: string, planifie: boolean, created_a
     values ($1, $2, $3, 0, $4, $5)`, [sam.householdId, slot, label, planifie, created_at])
 }
 
+/**
+ * Une saisie de mon dîner, plusieurs aliments dits d'un coup : leurs extras naissent dans la même transaction (même
+ * `planifie`, même `created_at`). Leurs identifiants vont à rebours de l'ordre dit, ce que le hasard des uuid donne
+ * une fois sur deux.
+ */
+async function uneSaisie(slot: string, day: string, labels: string[]) {
+  const entry = crypto.randomUUID()
+  await c.query(`insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)
+    values ($1, $2, $3, $4, 'diner', 'meal', true, $5)`,
+  [entry, sam.householdId, sam.userId, day, '\\x' + 'ab'.repeat(32)])
+  for (const [rang, label] of labels.entries()) {
+    const extra = `${String(labels.length - rang).padStart(8, '0')}-0000-4000-8000-000000000000`
+    await c.query(`insert into public.meal_extra (id, household_id, meal_slot_id, label, kcal, planifie, created_at)
+      values ($1, $2, $3, $4, 0, false, '2026-11-14T20:00:00Z')`, [extra, sam.householdId, slot, label])
+    await c.query(`insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, $3)`,
+      [entry, extra, rang])
+  }
+}
+
 const jourMarque = (day: string, personne = sam.userId) => c.query(
   `insert into public.day_not_noted (person_id, day, created_at) values ($1, $2, '2026-11-15T09:00Z')`, [personne, day])
 
@@ -365,6 +384,17 @@ describe('les cartes', () => {
     expect(repas(e, '2026-11-14').cards).toEqual([{ person_ids: [sam.userId], kind: 'other', text: 'Kebab',
       label: { code: 'eaten' } }])
   })
+
+  it('autre chose noté en plusieurs aliments d’un coup : la carte porte le premier dit, quel que soit son identifiant',
+    async () => {
+      const e = (await semaine(async () => {
+        const diner = await uneCase(null, { day: '2026-11-14', state: 'mange' })
+        await uneSaisie(diner, '2026-11-14', ['Omelette', 'Yaourt'])
+      }))!
+      expect(caseDe(e, '2026-11-14')).toMatchObject({ state: 'eaten_other',
+        plan: { kind: 'other', label: 'Omelette' } })
+      expect(repas(e, '2026-11-14').cards).toMatchObject([{ kind: 'other', text: 'Omelette' }])
+    })
 
   describe('les étiquettes', () => {
     const etiquette = async (part: Part, day: string, meal = 'diner', instant = MAINTENANT) => {

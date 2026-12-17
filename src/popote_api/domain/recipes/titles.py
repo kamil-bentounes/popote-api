@@ -14,7 +14,9 @@ from typing import Final
 # cela, la coupe démarrerait à la première virgule du nom du plat.
 _SEPARATOR: Final = r"\s*(?:[:|\u2013\u2014,]|\s-)\s*"
 _BODY: Final = r"(?:(?!\s-\s)[^:|\u2013\u2014,])*"
-_BRAND: Final = r"(?:cookeo|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)"
+_BRAND: Final = (
+    r"(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)"
+)
 
 # La fiche dit déjà les parts : « | 4 portions » en fin n'est pas le plat.
 _SERVINGS_ENDING: Final = re.compile(

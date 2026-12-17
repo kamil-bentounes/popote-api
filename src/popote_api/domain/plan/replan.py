@@ -9,6 +9,7 @@ possible.
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -39,9 +40,32 @@ def compute_replan(inputs: Mapping[str, Any]) -> dict[str, Any]:
         UUID(inputs["session_id"]), inputs_hash(fingerprint(instance), inputs["previous_version"])
     )
     result = search(instance, seed=seed, previous=previous)
+    if result.plan is None and (waiting := _waiting_launches(instance)) is not None:
+        instance = waiting
+        result = search(instance, seed=seed, previous=previous)
     if result.plan is None:
         raise JobFailure(ErrorCode.NO_PLAN)
     return posed(instance, replan_version(result.plan), seed, result)
+
+
+def _waiting_launches(instance: Instance) -> Instance | None:
+    """L'instance où une cuisson lancée par une étape en cours peut l'attendre (son lien de lancement devient
+    une dépendance), nulle si aucune étape en cours ne lance rien.
+
+    Une étape en cours finit à une minute fixée par la cuisine ; ce qu'elle lance, qui commençait pile à sa
+    fin, peut ne plus le pouvoir (le four, pas encore allumé, ne sera chaud qu'après). Plutôt que garder un
+    plan faux, ce qui est préparé attend la cuisson. Le recalcul ne s'en sert que faute d'un plan sans
+    attente.
+    """
+    held = {pin.step for pin in instance.pins}
+    waiting = [link for link in instance.links if link.kind is LinkKind.LAUNCH and link.before in held]
+    if not waiting:
+        return None
+    return replace(
+        instance,
+        links=tuple(link for link in instance.links if link not in waiting),
+        dependencies=instance.dependencies + tuple(Dependency(link.before, link.after) for link in waiting),
+    )
 
 
 def residual(inputs: Mapping[str, Any]) -> tuple[Instance, Plan]:

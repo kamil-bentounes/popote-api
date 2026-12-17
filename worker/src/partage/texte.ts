@@ -63,7 +63,7 @@ const SEPARATEUR = String.raw`\s*(?:[:|–—,]|\s-)\s*`
     (« Poulet, riz et petits pois - Recette facile ») et le mangerait. */
 const CORPS = String.raw`(?:(?!\s-\s)[^:|–—,])*`
 /** Une marque SEULE après le séparateur : un appareil ou un site, pas un plat. */
-const MARQUE = String.raw`(?:cookeo|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)`
+const MARQUE = String.raw`(?:cookeo|cook ?expert|thermomix|companion|monsieur cuisine|air ?fryer|marmiton|ptitchef|cuisineaz|jow)`
 
 /** Le nombre de portions après un séparateur (« | 4 portions ») : la fiche dit déjà les parts. */
 const FIN_PORTIONS = new RegExp(`${SEPARATEUR}\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')

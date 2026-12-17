@@ -104,7 +104,8 @@ function radical(verbe: string): string {
     // ⚠️ Les verbes en -vrir et -frir ne gardent pas le « i » : « couvrir » se
     //    conjugue « couvrez », pas « couvrissez ». Le radical « couvri » ne
     //    reconnaissait donc aucune forme réelle, et l'étape passait pour muette.
-    .replace(/([vf])rir$/, '$1r')   // couvrir → couvr, offrir → offr
+    //    « sortir » non plus : « sortez », et « sorti » attrapait « la sortie ».
+    .replace(/([vf]r|sort)ir$/, '$1')   // couvrir → couvr, offrir → offr, sortir → sort
     .replace(/ir$/, 'i')     // saisir → saisi
     .replace(/re$/, '')      // cuire → cui
 }
@@ -133,7 +134,10 @@ const RADICAL_MIN = 5
  * pour « cuire », et « saladier » pour « saler ».
  */
 function formesCourtes(tete: string, infinitif: string): RegExp {
-  const fins = infinitif.endsWith('ir')
+  const fins = infinitif.endsWith('ir') && !tete.endsWith('i')
+    // sortir → sort : sortir, sortez, sortons, sortant (« sorti », « sortie » disent un aliment ou un lieu)
+    ? 'ir|ez|ons|ant'
+    : infinitif.endsWith('ir')
     // rôtir → roti : rôtir, rôtit, rôti, rôtis, rôtissez, rôtissant
     ? 'r|t|ts|s|e|es|ssez|ssent|ssons|ssant'
     : infinitif.endsWith('re')
