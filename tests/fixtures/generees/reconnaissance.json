@@ -57,7 +57,7 @@
  {
   "ecrit": "beurre fondu",
   "code": "16403",
-  "confiance": 0.9
+  "confiance": 0.799
  },
  {
   "ecrit": "huile",
@@ -361,8 +361,8 @@
  },
  {
   "ecrit": "butternut",
-  "code": "20139",
-  "confiance": 0.9
+  "code": "20138",
+  "confiance": 1
  },
  {
   "ecrit": "concombre",
@@ -775,6 +775,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "courge butternut",
+  "code": "20138",
+  "confiance": 1
+ },
+ {
   "ecrit": "gruyere",
   "code": "12115",
   "confiance": 0.9
@@ -880,6 +885,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "farine blanche",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
   "ecrit": "pates",
   "code": "9810",
   "confiance": 1
@@ -926,6 +936,11 @@
  },
  {
   "ecrit": "creme liquide",
+  "code": "19415",
+  "confiance": 0.957
+ },
+ {
+  "ecrit": "creme liquide entiere",
   "code": "19415",
   "confiance": 0.957
  },
@@ -1020,24 +1035,34 @@
   "confiance": 1
  },
  {
+  "ecrit": "vinaigre de vin blanc",
+  "code": "11018",
+  "confiance": 1
+ },
+ {
+  "ecrit": "piment d espelette",
+  "code": "11088",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
  },
  {
-  "ecrit": "courge butternut",
-  "code": "20139",
-  "confiance": 0.9
+  "ecrit": "courge doubeurre butternut",
+  "code": "20138",
+  "confiance": 1
  },
  {
   "ecrit": "courge potimarron",
   "code": "20139",
-  "confiance": 0.9
+  "confiance": 0.799
  },
  {
   "ecrit": "pomme de terre chair ferme",
   "code": "4008",
-  "confiance": 0.9
+  "confiance": 0.799
  },
  {
   "ecrit": "poulet filet",
@@ -1142,7 +1167,7 @@
  {
   "ecrit": "creme de lait 30 mg liquide",
   "code": "19415",
-  "confiance": 0.957
+  "confiance": 0.799
  },
  {
   "ecrit": "fromage blanc aliment moyen",
@@ -1151,8 +1176,8 @@
  },
  {
   "ecrit": "yaourt lait fermente ou specialite laitiere nature",
-  "code": "19600",
-  "confiance": 1
+  "code": "19546",
+  "confiance": 0.909
  },
  {
   "ecrit": "jambon cuit superieur",
@@ -1250,6 +1275,16 @@
   "confiance": 1
  },
  {
+  "ecrit": "vinaigre",
+  "code": "11018",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre de cayenne piment",
+  "code": "11088",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -1287,7 +1322,7 @@
  {
   "ligne": "1 boîte(s) Thon au naturel",
   "code": "26039",
-  "confiance": 0.56
+  "confiance": 1
  },
  {
   "ligne": "150 g de riz (cuit)",
@@ -1326,8 +1361,8 @@
  },
  {
   "ligne": "2 pommes de terre non cuites",
-  "code": "4008",
-  "confiance": 0.9
+  "code": "4018",
+  "confiance": 0.454
  },
  {
   "ligne": "Lait végétal",

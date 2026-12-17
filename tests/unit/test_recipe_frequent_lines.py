@@ -115,7 +115,7 @@ def index() -> FoodIndex:
         ("1 pincée de fleur de sel", "Sel marin gris, non iodé, non fluoré"),
         ("500 g tomate", "Tomate, crue"),
         ("3 carotte", "Carotte, crue"),
-        ("1 pincée(s) Sel", "Fleur de sel, non iodée, non fluorée"),
+        ("1 pincée(s) Sel", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
         ("30 ml Rhum", "Rhum"),
         ("2 tomates", "Tomate, crue"),
         ("1 unité oignon", "Oignon, cru"),

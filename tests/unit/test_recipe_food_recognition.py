@@ -205,6 +205,93 @@ def test_reconnait_sans_doute_les_viandes_et_les_liquides_de_base(
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
+# Vérification du 17/12/2026 sur le catalogue : un mot commun suffisait, la couleur écrite ne départageait
+# pas, et l'aliment rattaché à tort était compté sans question.
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("purée de pommes de terre", "Pomme de terre, purée (aliment moyen)"),
+        ("vinaigre de vin blanc", "Vinaigre"),
+        ("piment d'Espelette", "Poivre de Cayenne ou piment de Cayenne"),
+        ("farine blanche", "Farine de blé tendre ou froment T55 (pour pains)"),
+        ("crème liquide entière", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("courge butternut", "Courge doubeurre (butternut), pulpe, crue"),
+    ],
+)
+def test_reconnait_l_aliment_ecrit_plutot_qu_un_voisin_qui_partage_un_mot(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [("vinaigre de framboise", "Vinaigre"), ("épices douces", "Epice (aliment moyen)")],
+)
+def test_un_mot_ecrit_que_l_aliment_ne_porte_pas_laisse_un_doute(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence < SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1 pièce(s) Oignon(s)", "Oignon, cru"),
+        ("2 gousse(s) Ail", "Ail, cru"),
+        ("1 gousse(s) Gousse(s) d'ail", "Ail, cru"),
+        ("pincée(s) Sel", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
+        ("une pincée de sel", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
+        ("2 Feuille(s) Laurier", "Laurier, feuille"),
+        ("1 cuillère d'huile d'olive ou beurre", "Huile d'olive vierge extra"),
+        ("1 c. à café Cannelle moulue", "Cannelle, poudre"),
+    ],
+)
+def test_reconnait_sans_doute_l_aliment_d_une_ligne_du_catalogue(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    line = read_line(raw)
+    found = recognize(line.name, index, line.forms)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+def test_un_aliment_qui_porte_tous_les_mots_passe_devant_un_meilleur_score() -> None:
+    foods = [
+        IndexedFood(uuid5(NAMESPACE_URL, "compote"), "Purée de pommes", "cuit"),
+        IndexedFood(uuid5(NAMESPACE_URL, "purée"), "Pomme de terre, purée", "cuit"),
+    ]
+
+    found = recognize("purée de pommes de terre", FoodIndex(foods))
+
+    assert found is not None
+    assert [candidate.name for candidate in found.candidates] == [
+        "Pomme de terre, purée",
+        "Purée de pommes",
+    ]
+    assert found.candidates[1].confidence < SURE_CONFIDENCE
+
+
+def test_une_autre_couleur_que_celle_ecrite_est_un_autre_aliment() -> None:
+    foods = [
+        IndexedFood(uuid5(NAMESPACE_URL, "rouge"), "Vin rouge sec", "cru"),
+        IndexedFood(uuid5(NAMESPACE_URL, "vin"), "Vin, aliment moyen", "cru"),
+    ]
+
+    found = recognize("vin blanc sec", FoodIndex(foods))
+
+    assert found is not None
+    assert [candidate.name for candidate in found.candidates] == ["Vin, aliment moyen", "Vin rouge sec"]
+    assert found.candidates[1].confidence < SURE_CONFIDENCE
+
+
 _EXPECTED = json.loads(
     (_REPOSITORY / "tests" / "fixtures" / "generees" / "reconnaissance.json").read_text(encoding="utf-8")
 )
