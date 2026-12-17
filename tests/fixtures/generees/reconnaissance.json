@@ -151,8 +151,8 @@
  },
  {
   "ecrit": "gruyère",
-  "code": "12115",
-  "confiance": 0.9
+  "code": "12114",
+  "confiance": 1
  },
  {
   "ecrit": "emmental",
@@ -778,11 +778,6 @@
   "ecrit": "courge butternut",
   "code": "20138",
   "confiance": 1
- },
- {
-  "ecrit": "gruyere",
-  "code": "12115",
-  "confiance": 0.9
  },
  {
   "ecrit": "blanc poulet",

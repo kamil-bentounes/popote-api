@@ -181,6 +181,7 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(sur('1.2 kg Poissons')).toBe('Poisson cuit (aliment moyen)')
     expect(sur('1.5 kg Canard')).toBe('Canard, viande et peau, cru')
     expect(sur('10 cl Fond de volaille')).toBe('Bouillon de volaille, déshydraté reconstitué')
+    expect(sur('200 g de gruyère râpé')).toBe('Gruyère')
   })
 
   it('lit « sel et poivre » comme un assaisonnement', () => {
