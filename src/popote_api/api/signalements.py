@@ -118,7 +118,7 @@ LISTE: Final[LiteralString] = (
 )
 DETAIL: Final[LiteralString] = (
     "select o_id, o_text, o_screen, o_app_version, o_error_refs, o_device_os, o_device_browser, o_state,"
-    " o_created_at, o_state_at, o_messages from public.un_signalement(%s)"
+    " o_created_at, o_state_at, o_messages, o_has_image from public.un_signalement(%s)"
 )
 AJOUTE: Final[LiteralString] = "select o_status from public.ajoute_un_mot(%s, %s, %s)"
 MOT: Final[LiteralString] = """
@@ -260,6 +260,7 @@ async def lit_un_signalement(
         created_at=ligne["o_created_at"],
         state_at=ligne["o_state_at"],
         messages=[MotDuSignalement.model_validate(mot) for mot in ligne["o_messages"]],
+        has_image=ligne["o_has_image"],
     )
 
 
