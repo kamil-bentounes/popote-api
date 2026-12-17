@@ -8,7 +8,7 @@ from typing import Any, get_args
 from uuid import UUID
 
 import pytest
-from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, step, two_pots
+from _plan_recipes import ALONE, HANDS, WATCH, bake, curry, gratin, lasagna, step, two_pots
 
 from popote_api.domain.plan import computation
 from popote_api.domain.plan.bounds import bounds
@@ -308,6 +308,21 @@ def test_a_posed_step_names_the_steps_it_waits_for() -> None:
     assert steps["lasagna:5:exit"]["depends_on"] == ["lasagna:5"]
     assert steps["lasagna:6"]["depends_on"] == ["lasagna:5:exit"]
     assert steps["lasagna:1"]["depends_on"] == []
+
+
+def test_the_oven_lit_for_another_temperature_waits_for_the_dishes_before_it() -> None:
+    """Un gratin à 150 °C et un hachis à 220 °C, four à deux places : la cuisine ne donne « Allumer le four »
+    pour le second plat qu'une fois le premier cuit, et la carte dit le four et sa température."""
+    menu = [(gratin(150), 2), bake("hachis", 220)]
+    posed = compute(inputs_of(menu, appliances={"four": 2, "plaques": 2}))
+    steps = {planned["id"]: planned for planned in posed["steps"]}
+    lights = [planned for planned in posed["steps"] if planned["label_code"] == "light_oven"]
+    first, second = sorted(lights, key=lambda light: light["start"])
+    earlier = steps["gratin:4"] if first["temperature"] == 150 else steps["hachis:2"]
+
+    assert {(light["appliance"], light["temperature"]) for light in lights} == {("four", 150), ("four", 220)}
+    assert first["depends_on"] == []
+    assert second["depends_on"] == [earlier["id"]]
 
 
 def test_a_merged_step_keeps_the_steps_it_merged_and_the_next_ones_wait_for_it() -> None:

@@ -20,7 +20,17 @@ from popote_api.domain.plan.bounds import bounds
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
 from popote_api.domain.plan.fusion import merged_from, named_food, written_cut
 from popote_api.domain.plan.model import Instance, Link, Placement, Plan, Step, precedences
-from popote_api.domain.plan.scaling import PlanRefusal, PlanTooBig, Recipe, RecipeStep, check_size, retain
+from popote_api.domain.plan.scaling import (
+    LIGHT_OVEN,
+    TEMPERATURE_GROUP_GAP,
+    PlanRefusal,
+    PlanTooBig,
+    Recipe,
+    RecipeStep,
+    check_size,
+    oven_temperature,
+    retain,
+)
 from popote_api.domain.plan.search import SearchResult, score, search
 from popote_api.domain.plan.sentences import (
     DuringCooking,
@@ -235,7 +245,7 @@ def posed(instance: Instance, version: str, seed: int, result: SearchResult) -> 
 def _steps(plan: Plan) -> list[dict[str, Any]]:
     steps = {step.id: step for step in plan.instance.steps}
     waits_for: dict[str, set[str]] = defaultdict(set)
-    for before, after in precedences(plan.instance):
+    for before, after in [*precedences(plan.instance), *_oven_changes(plan)]:
         waits_for[after].add(before)
     placements = sorted(
         plan.placements,
@@ -245,6 +255,32 @@ def _steps(plan: Plan) -> list[dict[str, Any]]:
     return [
         _step(steps[placement.step], placement, waits_for[placement.step], incoming.get(placement.step))
         for placement in placements
+    ]
+
+
+def _oven_changes(plan: Plan) -> list[tuple[str, str]]:
+    """Chaque plat cuit avant un allumage du four à une autre température, en paire (plat, allumage) : la
+    cuisine donne une carte dès que ce qu'elle attend est fini, et seul le plan posé dit quel plat passe
+    d'abord au four. Sans elles, « Allumer le four » à 220 °C viendrait pendant le gratin à 150 °C. Le plan
+    allume le four pendant la dernière minute du plat d'avant : la cuisine, elle, attend qu'il soit cuit."""
+    steps = {step.id: step for step in plan.instance.steps}
+    lights = [
+        (placement, temperature)
+        for placement in plan.placements
+        if (step := steps[placement.step]).label_code == LIGHT_OVEN
+        and (temperature := step.temperature) is not None
+    ]
+    dishes = [
+        (placement, temperature)
+        for placement in plan.placements
+        if steps[placement.step].label_code is None
+        and (temperature := oven_temperature(steps[placement.step])) is not None
+    ]
+    return [
+        (dish.step, light.step)
+        for light, lit_to in lights
+        for dish, cooked_at in dishes
+        if dish.end <= light.end and abs(cooked_at - lit_to) > TEMPERATURE_GROUP_GAP
     ]
 
 
