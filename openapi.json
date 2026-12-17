@@ -3051,7 +3051,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"
@@ -7788,6 +7788,20 @@
               }
             ]
           },
+          "effective_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois du virement où « Verser plus » s'ajoute ; nul tant que l'autre n'a pas accepté.",
+            "title": "Effective Month"
+          },
           "proposal_id": {
             "anyOf": [
               {
@@ -7824,7 +7838,8 @@
           "amount",
           "decided_by",
           "proposal_id",
-          "proposal_state"
+          "proposal_state",
+          "effective_month"
         ],
         "title": "DecisionDuManque",
         "type": "object"
@@ -11940,7 +11955,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le plat, quand il n'y en a qu'un."
+            "description": "Le plat, quand il n'y en a qu'un et qu'aucune part à jeter n'est d'un autre plat."
           },
           "state": {
             "description": "« À jeter » passe avant « à sortir ».",
@@ -15085,6 +15100,31 @@
           "id"
         ],
         "title": "LineCorrection",
+        "type": "object"
+      },
+      "LineFood": {
+        "properties": {
+          "everyday_name": {
+            "description": "Le nom que dit la liste de courses, « Beurre » pour « Beurre à 82% MG, doux » : la cuisine dit l'aliment ainsi.",
+            "title": "Everyday Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "everyday_name"
+        ],
+        "title": "LineFood",
         "type": "object"
       },
       "LinePurpose": {
@@ -31545,7 +31585,7 @@
           "food": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IngredientFood"
+                "$ref": "#/components/schemas/LineFood"
               },
               {
                 "type": "null"

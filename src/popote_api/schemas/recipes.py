@@ -62,13 +62,20 @@ class IngredientFood(Sortie):
     name: str
 
 
+class LineFood(IngredientFood):
+    everyday_name: str = Field(
+        description="Le nom que dit la liste de courses, « Beurre » pour « Beurre à 82% MG, doux » : "
+        "la cuisine dit l'aliment ainsi."
+    )
+
+
 class SheetIngredient(Sortie):
     rank: int
     text: str = Field(description="La ligne telle que la recette l'écrit.")
     quantity: float | None = Field(description="À l'échelle des parts choisies, au centième.")
     unit: str | None = Field(description="Nulle pour une pièce.")
     state: LineState
-    food: IngredientFood | None = Field(
+    food: LineFood | None = Field(
         description="L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
     )
 
