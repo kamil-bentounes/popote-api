@@ -20,7 +20,7 @@ from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
 from _plan import one, wait_until_blocked
-from test_kitchen_cards import NOW, cook_ids, launched, step, timer
+from test_kitchen_cards import NOW, cook_ids, launched, read, step, timer
 from test_offline_gestures import offline
 from test_plan_current_http import household_of
 from test_plan_jobs_http import menu_recipe
@@ -516,6 +516,83 @@ class TestTheAppliancesTaken:
         stranger = fabrique.personne(fabrique.foyer()).id
 
         assert taken(fabrique, stranger, session) == []
+
+
+def oven_to_light(fabrique: Fabrique) -> tuple[UUID, UUID]:
+    """Le cuisinier 1 allume le four, qui chauffe seul, puis épluche ; le 2 gratine au four, puis garnit."""
+    session, member, _ = crew(fabrique)
+    fabrique.admin.execute("delete from public.cook_step_state where session_id = %s", (session,))
+    step(fabrique, session, "oven:200:light", 1, 1, label_code="light_oven")
+    step(
+        fabrique,
+        session,
+        "oven:200:heat",
+        2,
+        None,
+        nature="alone",
+        label_code="preheat",
+        appliance="four",
+        depends_on=("oven:200:light",),
+    )
+    fabrique.admin.execute(
+        "update public.cook_step_state set link_before = 'oven:200:light', link_kind = 'launch',"
+        " link_max_gap = 0 where session_id = %s and step_id = 'oven:200:heat'",
+        (session,),
+    )
+    step(fabrique, session, "peel", 3, 1)
+    step(fabrique, session, "gratinate", 4, 2, nature="watch", appliance="four")
+    step(fabrique, session, "garnish", 5, 2)
+    return session, member
+
+
+def cards(fabrique: Fabrique, session: UUID) -> dict[int, str | None]:
+    """La carte de chaque cuisinier, et celle que l'autre lui voit."""
+    first, second = read(fabrique, session, 1), read(fabrique, session, 2)
+    assert [other["current"] for other in second["others"]] == [
+        None
+        if first["current"] is None
+        else {
+            "step_id": first["current"]["step_id"],
+            "label_code": first["current"]["label_code"],
+            "text": first["current"]["text"],
+        }
+    ]
+    return {
+        cook: None if state["current"] is None else state["current"]["step_id"]
+        for cook, state in ((1, first), (2, second))
+    }
+
+
+class TestTheCardsWithoutTheAppliance:
+    """« Sans le four, le gratin attend » : aucune carte ne demande un appareil pris, ni ne le lance."""
+
+    def test_the_oven_taken_is_not_lit_and_each_cook_goes_on_with_the_rest(self, fabrique: Fabrique) -> None:
+        session, member = oven_to_light(fabrique)
+        assert cards(fabrique, session) == {1: "oven:200:light", 2: "gratinate"}
+
+        outage(fabrique, member, session, "four")
+
+        assert cards(fabrique, session) == {1: "peel", 2: "garnish"}
+
+    def test_a_cook_with_nothing_but_the_oven_left_waits(self, fabrique: Fabrique) -> None:
+        session, member = oven_to_light(fabrique)
+        fabrique.admin.execute(
+            "update public.cook_step_state set state = 'done', done_at = %s"
+            " where session_id = %s and step_id in ('peel', 'garnish')",
+            (NOW, session),
+        )
+
+        outage(fabrique, member, session, "four")
+
+        assert cards(fabrique, session) == {1: None, 2: None}
+
+    def test_the_oven_given_back_is_lit_again(self, fabrique: Fabrique) -> None:
+        session, member = oven_to_light(fabrique)
+        outage(fabrique, member, session, "four")
+
+        given_back(fabrique, member, session, "four")
+
+        assert cards(fabrique, session) == {1: "oven:200:light", 2: "gratinate"}
 
 
 class TestTheReturn:

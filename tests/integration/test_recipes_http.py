@@ -933,6 +933,24 @@ async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
     ]
 
 
+async def test_a_recognized_food_says_its_name_in_the_table_and_its_everyday_name(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """La fiche montre l'aliment tel que Popote l'a reconnu ; la cuisine le dit comme la liste de courses."""
+    member = _member(fabrique)
+    butter = kitchen.food("Beurre à 82% MG, doux")
+    recipe = kitchen.recipe("Hachis parmentier", household=member.household)
+    kitchen.ingredient(recipe, 0, "50 g de beurre", food=butter, quantity=50, unit="g", grams=50)
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert sheet["ingredients"][0]["food"] == {
+        "id": str(butter),
+        "name": "Beurre à 82% MG, doux",
+        "everyday_name": "Beurre",
+    }
+
+
 async def test_the_sheet_carries_the_preference_and_answers_304_to_its_etag(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

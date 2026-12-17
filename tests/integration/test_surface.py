@@ -930,6 +930,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_demarre_les_minuteurs(uuid, timestamp with time zone, uuid)": set(),
     "private.cuisiner_etapes_finies(uuid, timestamp with time zone)": set(),
     "private.cuisiner_cartes_en_cours(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_attend_un_appareil(cook_step_state)": set(),
     "private.cuisiner_carte(cook_step_state)": set(),
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
     "private.cuisiner_rang_du_cuisinier(uuid, uuid, uuid)": set(),
@@ -1260,8 +1261,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
     # 0751 (les noms de la liste, le rayon d'un cochage ; le nom d'une ligne avec ou sans son unité, 0981) :
-    # internes à la liste et à son déclencheur.
-    "private.cuisiner_nom_d_un_aliment(text)": set(),
+    # internes à la liste et à son déclencheur. Le nom d'un aliment est aussi lu par la fiche d'une recette,
+    # sous le rôle de la personne (0898) : une fonction pure du nom.
+    "private.cuisiner_nom_d_un_aliment(text)": {"authenticated"},
     "private.cuisiner_nom_d_une_ligne(text, boolean)": set(),
     "private.cuisiner_forme_d_un_nom(text)": set(),
     "private.cuisiner_garde_le_rayon_du_cochage()": set(),
