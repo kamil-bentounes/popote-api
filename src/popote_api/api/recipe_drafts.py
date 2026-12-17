@@ -481,13 +481,15 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     """Une étape neuve ou réécrite se lit comme une étape d'un texte, à sa place dans la recette :
     « laisser reposer 30 minutes » dit sa durée, « cuire 45 minutes » après un préchauffage cuit au four. Ce
     que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu suit le
-    texte, qui a pu changer."""
+    texte, qui a pu changer. Une phrase sans geste (« C'est prêt ») quitte le brouillon, comme d'un texte lu :
+    gardée, elle demanderait sa durée et ôterait son temps à la recette."""
     before = {step.id: step for step in read.steps}
     written = _written_steps(read, content)
     readings = read_steps([step.text for step in content.steps], reader, content.servings)
     steps = [
         _read_by_hand(before.get(step.id), step, reading) if step.id in written else step
         for step, reading in zip(content.steps, readings, strict=True)
+        if step.id not in written or not reader.says_no_gesture(step.text)
     ]
     return content.model_copy(update={"steps": steps})
 
