@@ -114,6 +114,10 @@ _QUALIFIERS: Final = frozenset(
 # « carotte » choisissait « Bœuf aux carottes » : le premier mot du nom est la chose, pas un complément.
 _LEADING_WORD_FACTOR: Final = 1.35
 _TAIL_WORD_BONUS: Final = 0.12  # « lait demi-écrémé » contre « Lait demi-écrémé, UHT »
+# La graine est une autre partie de la plante : « coriandre » rendait « Coriandre, graine », plus courte que
+# la fraîche. Assez léger pour départager deux aliments de même tête, jamais pour en écarter un.
+_SEED: Final = "graine"
+_SEED_FACTOR: Final = 0.9
 # Un mot écrit que l'aliment ne porte pas laisse un doute, quel que soit le score : « piment d'Espelette »
 # rendait « Piment, cru », « purée de pommes de terre » une compote de pommes, sûrs. Un aliment qui porte tous
 # les mots passe devant, un autre reste à confirmer. Ne comptent pas les mots qui ne nomment pas l'aliment :
@@ -249,8 +253,8 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "sucre glace": "sucre blanc",
     "chevre frais": "fromage de chevre frais lait pasteurise ou cru",
     "sauce mayonnaise": "mayonnaise preemballee",
-    # Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
-    "bouquet garni": "thym frais",
+    # Le référentiel n'a pas de bouquet garni : des herbes fraîches, pas le seul thym.
+    "bouquet garni": "herbes aromatiques fraiches aliment moyen",
     # Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
     "coeur de celeri": "celeri branche",
     # Vérification du 17/12 sur 42 recettes du catalogue : des aliments courants rattachés sans certitude,
@@ -272,6 +276,20 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
     "gingembre": "gingembre racine crue",
     "tahini": "tahin puree sesame",
+    # Vérification du 17/12 (tour 5) : à score égal, le nom le plus court gagnait, et ce n'était pas l'aliment
+    # courant : « sucre semoule » rendait le sucre roux, « beurre mou » le beurre salé, « céleri » le
+    # céleri-rave, « pomme » la pomme sèche, « canard » le magret. CIQUAL nomme le pamplemousse « Pomelo »,
+    # n'a pas de poisson cru moyen (« poisson » rendait une croquette frite), et le fond d'une recette est un
+    # liquide, comme le bouillon.
+    "sucre semoule": "sucre blanc",
+    "beurre mou": "beurre 82 mg doux",
+    "beurre pommade": "beurre 82 mg doux",
+    "celeri": "celeri branche",
+    "pomme": "pomme peau",
+    "canard": "canard peau",
+    "pamplemousse": "pomelo",
+    "poisson": "poisson cuit aliment moyen",
+    "fond de volaille": "bouillon de volaille deshydrate reconstitue",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -562,6 +580,8 @@ def _score(query: _Query, entry: _Entry) -> float:
     in_tail = sum(1 for word in query.words if word not in entry.head_set and word in entry.words)
     if in_tail:
         score *= 1 + _TAIL_WORD_BONUS * in_tail
+    if _SEED in entry.words and _SEED not in entry.head_set and _SEED not in query.word_set:
+        score *= _SEED_FACTOR
     if _contradicts(query.forms, entry) or _other_colour(query, entry):
         score *= _CONTRADICTED_FACTOR
     return score

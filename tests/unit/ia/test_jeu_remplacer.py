@@ -39,6 +39,8 @@ OLIVE_OIL: Final = "Huile d'olive vierge extra"
 # Le lait n'y est qu'« à vérifier », comme dans toute margarine : un foyer allergique au lait ne la voit pas.
 MARGARINE: Final = "Matière grasse végétale (type margarine) à 60% de MG, allégée, au tournesol, doux"
 SOFT_BUTTER: Final = "Beurre à 82% MG, doux, tendre"
+# Son nom se lit comme le seul poivron vert : un remplaçant qui ne se montrerait pas sous son nom.
+PEPPER: Final = "Poivron, vert, jaune ou rouge, cru"
 
 
 @pytest.fixture(scope="module")
@@ -161,7 +163,7 @@ async def test_remplacer_passe_un_allergene_du_foyer_comme_le_serveur(
         (_case("Licorne, crue"), "hors du référentiel : Licorne, crue"),
         (_case(accepted=(("Licorne, crue", 1),)), "hors du référentiel : Licorne, crue"),
         (_case(accepted=((SHALLOT, 1),)), "l'aliment lui-même"),
-        (_case(accepted=(("Coriandre, fraiche", 1),)), "se reconnaît comme Coriandre, graine"),
+        (_case(accepted=((PEPPER, 1),)), "se reconnaît comme Poivron vert, cru"),
         (_case(accepted=((ONION, 2),), weighed=False), "un rapport autre que 1"),
         (_case(BUTTER, ((MARGARINE, 1),), allergies=["milk"]), "que le serveur refuserait : " + MARGARINE),
     ],

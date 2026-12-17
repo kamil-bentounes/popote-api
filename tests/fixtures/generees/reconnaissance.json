@@ -391,7 +391,7 @@
  },
  {
   "ecrit": "pomme",
-  "code": "13111",
+  "code": "13039",
   "confiance": 1
  },
  {
@@ -516,7 +516,7 @@
  },
  {
   "ecrit": "coriandre",
-  "code": "11026",
+  "code": "11094",
   "confiance": 1
  },
  {
@@ -1016,7 +1016,7 @@
  },
  {
   "ecrit": "bouquet garni",
-  "code": "11070",
+  "code": "11080",
   "confiance": 1
  },
  {
@@ -1112,6 +1112,46 @@
  {
   "ecrit": "tahini",
   "code": "15203",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sucre semoule",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "beurre mou",
+  "code": "16400",
+  "confiance": 1
+ },
+ {
+  "ecrit": "beurre pommade",
+  "code": "16400",
+  "confiance": 1
+ },
+ {
+  "ecrit": "celeri",
+  "code": "20023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "canard",
+  "code": "36204",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pamplemousse",
+  "code": "13040",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poisson",
+  "code": "26140",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "fond de volaille",
+  "code": "25947",
   "confiance": 1
  },
  {
@@ -1325,8 +1365,8 @@
   "confiance": 1
  },
  {
-  "ecrit": "thym frais",
-  "code": "11070",
+  "ecrit": "herbes aromatiques fraiches aliment moyen",
+  "code": "11080",
   "confiance": 1
  },
  {
@@ -1408,6 +1448,26 @@
   "ecrit": "tahin puree sesame",
   "code": "15203",
   "confiance": 1
+ },
+ {
+  "ecrit": "pomme peau",
+  "code": "13039",
+  "confiance": 1
+ },
+ {
+  "ecrit": "canard peau",
+  "code": "36204",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pomelo",
+  "code": "13040",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poisson cuit aliment moyen",
+  "code": "26140",
+  "confiance": 0.904
  },
  {
   "ligne": "100 g Pois chiches (cuits)",
@@ -1551,7 +1611,7 @@
  },
  {
   "ligne": "1 Bouquet garni",
-  "code": "11070",
+  "code": "11080",
   "confiance": 1
  },
  {

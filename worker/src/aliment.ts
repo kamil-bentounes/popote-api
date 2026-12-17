@@ -123,6 +123,9 @@ const VEGETAL = /\bvegeta/
  * confirmer, et qu'un aliment du bon état passe devant.
  */
 const CONTREDIT = 0.5
+// La graine est une autre partie de la plante : « coriandre » rendait « Coriandre, graine », plus courte
+// que la fraîche. Assez léger pour départager deux aliments de même tête, jamais pour en écarter un.
+const GRAINE_NON_DEMANDEE = 0.9
 
 /**
  * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
@@ -345,8 +348,8 @@ export const SYNONYMES: Record<string, string> = {
   'sucre glace': 'sucre blanc',
   'chevre frais': 'fromage de chevre frais lait pasteurise ou cru',
   'sauce mayonnaise': 'mayonnaise preemballee',
-  // Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
-  'bouquet garni': 'thym frais',
+  // Le référentiel n'a pas de bouquet garni : des herbes fraîches, pas le seul thym.
+  'bouquet garni': 'herbes aromatiques fraiches aliment moyen',
   // Le coeur du céleri est le pied du céleri branche, pas la boule du céleri-rave.
   'coeur de celeri': 'celeri branche',
   // Sans précision, la forme de tous les jours : pas le pain de mie au son, ni l'épi de maïs cuit.
@@ -379,6 +382,23 @@ export const SYNONYMES: Record<string, string> = {
   // « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
   'gingembre': 'gingembre racine crue',
   'tahini': 'tahin puree sesame',
+  /*
+   * Vérification du 17/12 (tour 5) : à score égal, le nom le plus court
+   * gagnait, et ce n'était pas l'aliment courant : « sucre semoule » rendait le
+   * sucre roux, « beurre mou » le beurre salé, « céleri » le céleri-rave,
+   * « pomme » la pomme sèche, « canard » le magret. CIQUAL nomme le pamplemousse
+   * « Pomelo », n'a pas de poisson cru moyen (« poisson » rendait une croquette
+   * frite) et le fond d'une recette est un liquide, comme le bouillon.
+   */
+  'sucre semoule': 'sucre blanc',
+  'beurre mou': 'beurre 82 mg doux',
+  'beurre pommade': 'beurre 82 mg doux',
+  'celeri': 'celeri branche',
+  'pomme': 'pomme peau',
+  'canard': 'canard peau',
+  'pamplemousse': 'pomelo',
+  'poisson': 'poisson cuit aliment moyen',
+  'fond de volaille': 'bouillon de volaille deshydrate reconstitue',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -531,6 +551,7 @@ function score(
   // contre « Lait demi-écrémé, UHT ». Un bonus, jamais une pénalité.
   const dansLaQueue = recherche.filter(m => !c.has(m) && queue.has(m)).length
   if (dansLaQueue > 0) s *= 1 + 0.12 * dansLaQueue
+  if (queue.has('graine') && !c.has('graine') && !recherche.includes('graine')) s *= GRAINE_NON_DEMANDEE
   if (contredit(etats, cible) || autreCouleur(recherche, cible)) s *= CONTREDIT
 
   return s

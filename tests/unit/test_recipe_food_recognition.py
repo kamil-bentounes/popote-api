@@ -577,6 +577,45 @@ def test_choisit_l_aliment_qui_a_la_forme_que_la_ligne_ecrit(
     assert found.candidates[0].name == expected
 
 
+# Vérification du 17/12 (tour 5) : ces lignes du catalogue tombaient sur un autre aliment que celui écrit.
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("100 g Sucre semoule", "Sucre blanc"),
+        ("50 g de beurre mou", "Beurre à 82% MG, doux"),
+        ("50 g de beurre pommade", "Beurre à 82% MG, doux"),
+        ("1 Branche de céleri", "Céleri branche, cru"),
+        ("1 Pamplemousse", "Pomelo (dit Pamplemousse), pulpe, cru"),
+        ("Coriandre (facultatif)", "Coriandre, fraiche"),
+        ("1 Bouquet garni", "Herbes aromatiques fraîches (aliment moyen)"),
+        ("4 Pomme(s)", "Pomme, pulpe et peau, crue"),
+        ("1.2 kg Poissons", "Poisson cuit (aliment moyen)"),
+        ("1.5 kg Canard", "Canard, viande et peau, cru"),
+        ("10 cl Fond de volaille", "Bouillon de volaille, déshydraté reconstitué"),
+    ],
+)
+def test_choisit_sur_l_aliment_courant_que_la_ligne_nomme(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+def test_la_graine_non_demandee_ne_fait_que_departager(index: FoodIndex) -> None:
+    """La graine écrite garde la graine. Le sésame et le cumin n'existent qu'en graine : ils restent sûrs. La
+    graine de couscous porte « graine » en tête de son nom : elle reste devant les plats au couscous."""
+    queries = ("graines de coriandre", "sésame", "cumin", "fenouil", "couscous")
+    found = {query: recognize(query, index) for query in queries}
+
+    assert {query: (seen.candidates[0].name, seen.confidence) for query, seen in found.items() if seen} == {
+        "graines de coriandre": ("Coriandre, graine", Decimal("0.747")),
+        "sésame": ("Sésame, graine", Decimal(1)),
+        "cumin": ("Cumin, graine", Decimal(1)),
+        "fenouil": ("Fenouil, cru", Decimal(1)),
+        "couscous": ("Graine de couscous (semoule de blé dur précuite), crue", Decimal("0.667")),
+    }
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -687,11 +726,11 @@ def test_la_viande_des_grisons_reste_elle_meme(index: FoodIndex) -> None:
 
 
 @pytest.mark.parametrize("raw", ["1 Bouquet garni", "1 bouquet garni", "Bouquet garni"])
-def test_un_bouquet_garni_est_une_herbe_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
+def test_un_bouquet_garni_est_des_herbes_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
     found = _read(raw, index)
 
     assert found is not None
-    assert found.candidates[0].name == "Thym, frais"
+    assert found.candidates[0].name == "Herbes aromatiques fraîches (aliment moyen)"
 
 
 @pytest.mark.parametrize(

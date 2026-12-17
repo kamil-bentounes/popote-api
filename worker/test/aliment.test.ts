@@ -82,8 +82,8 @@ describe('rattachement à CIQUAL', () => {
     expect(nom('viande des Grisons')).toBe('Viande des Grisons')
   })
 
-  it('lit un bouquet garni comme son herbe, pas comme une brick garnie', () => {
-    expect(nom('Bouquet garni')).toBe('Thym, frais')
+  it('lit un bouquet garni comme des herbes, pas comme une brick garnie', () => {
+    expect(nom('Bouquet garni')).toBe('Herbes aromatiques fraîches (aliment moyen)')
   })
 
   // Essai du 15/12/2026 : « 1 coeur de céleri » rendait « Coeur, porc, cru », sûr.
@@ -161,6 +161,33 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(sur('2 pièce(s) Deux oignons')).toBe('Oignon, cru')
     expect(sur('1 pièce(s) Gousse(s) de vanille')).toBe('Vanille, gousse')
     expect(sur('2 cs de tahini')).toBe('Tahin ou Purée de sésame')
+  })
+
+  // Vérification du 17/12 (tour 5) : ces lignes tombaient sur un autre aliment que celui écrit.
+  it('choisit sûrement l’aliment courant que la ligne nomme', () => {
+    const sur = (ligne: string) => {
+      const lue = analyser(ligne)
+      const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+      return trouve && trouve.score >= 0.8 ? trouve.nom : null
+    }
+    expect(sur('100 g Sucre semoule')).toBe('Sucre blanc')
+    expect(sur('50 g de beurre mou')).toBe('Beurre à 82% MG, doux')
+    expect(sur('50 g de beurre pommade')).toBe('Beurre à 82% MG, doux')
+    expect(sur('1 Branche de céleri')).toBe('Céleri branche, cru')
+    expect(sur('1 Pamplemousse')).toBe('Pomelo (dit Pamplemousse), pulpe, cru')
+    expect(sur('Coriandre (facultatif)')).toBe('Coriandre, fraiche')
+    expect(sur('1 Bouquet garni')).toBe('Herbes aromatiques fraîches (aliment moyen)')
+    expect(sur('4 Pomme(s)')).toBe('Pomme, pulpe et peau, crue')
+    expect(sur('1.2 kg Poissons')).toBe('Poisson cuit (aliment moyen)')
+    expect(sur('1.5 kg Canard')).toBe('Canard, viande et peau, cru')
+    expect(sur('10 cl Fond de volaille')).toBe('Bouillon de volaille, déshydraté reconstitué')
+  })
+
+  it('ne fait que départager par la graine que la ligne ne demande pas', () => {
+    expect(nom('graines de coriandre')).toBe('Coriandre, graine')
+    expect(rattacher('sésame', index)).toMatchObject({ nom: 'Sésame, graine', score: 1 })
+    expect(rattacher('cumin', index)).toMatchObject({ nom: 'Cumin, graine', score: 1 })
+    expect(nom('couscous')).toBe('Graine de couscous (semoule de blé dur précuite), crue')
   })
 
   it('lit « sel et poivre » comme un assaisonnement', () => {
