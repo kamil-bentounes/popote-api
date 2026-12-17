@@ -72,7 +72,7 @@ _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.
 _MEASURE: Final = re.compile(
     # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
     r"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|cuill?[eè]?re?s?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
-    r"|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
+    r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
     r"|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux",
@@ -81,8 +81,9 @@ _MEASURE: Final = re.compile(
 _MAX_UNIT_WORDS: Final = 4
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
-# « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids.
-_PIECES: Final = re.compile(r"^pi[èe]ces?\s+", re.IGNORECASE)
+# « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien,
+# l'aliment dit son poids.
+_PIECES: Final = re.compile(r"^(?:pi[èe]ces?|unit[ée]s?)\s+", re.IGNORECASE)
 # cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du pluriel n'est pas une
 # parenthèse à ôter avec ce qu'elle contient, le mot qui la porte reste.
 _PLURAL_MARK: Final = re.compile(r"(?<=\w)\((?:e?s|x)\)", re.IGNORECASE)
@@ -91,8 +92,8 @@ _MARKED_WORD: Final = re.compile(r"\S+\((?:e?s|x)\)\s", re.IGNORECASE)
 # une unité.
 _ARTICLE: Final = re.compile(r"une?\s+", re.IGNORECASE)
 
-_TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]s")
-_TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]c")
+_TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]?s")
+_TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]?c")
 _UNIT_SPELLINGS: Final = (
     (re.compile(r"gr|gramm?es?"), "g"),
     (re.compile(r"kilos?|kilogramm?es?"), "kg"),
@@ -114,7 +115,7 @@ _PREPOSITION: Final = re.compile(r"^\s*(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re
 _PREPARATION: Final = re.compile(
     r"\b((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
     r"|coup[ée]e?s?(?:\s+en\s+\w+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
-    r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
+    r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
     r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))\b",
     re.IGNORECASE,
 )

@@ -138,15 +138,15 @@ def test_chaque_synonyme_pointe_vers_un_aliment_qui_existe(index: FoodIndex) -> 
     assert lost == []
 
 
-# Le riz et les lentilles se pèsent secs ou cuits selon la recette ; CIQUAL n'a qu'un coulis de tomates,
-# appertisé et nommé en purée, et aucune eau de fleur d'oranger : là, la personne confirme.
+# Les lentilles se pèsent sèches ou cuites selon la recette ; CIQUAL n'a qu'un coulis de tomates, appertisé et
+# nommé en purée, et aucune eau de fleur d'oranger : là, la personne confirme. Le riz se pèse cru, sauf écrit
+# cuit (vérification du 17/12 : « 85 g Riz » par part restait à confirmer).
 _LEFT_TO_CONFIRM = (
     "coulis de tomate",
     "coulis de tomates",
     "eau de fleur d oranger",
     "lentille",
     "lentilles",
-    "riz",
     "sauce tomate",
 )
 
@@ -389,12 +389,12 @@ def test_la_confiance_est_un_decimal_au_millieme_borne_a_un(index: FoodIndex) ->
 
 def test_une_confiance_sous_le_seuil_sur_reste_rendue_et_se_fait_confirmer(index: FoodIndex) -> None:
     """« Yaourt » pris pour un petit pot pour bébé est le défaut à éviter : l'aliment reste rendu, et la
-    pesée le marque `to_confirm` sous `SURE_CONFIDENCE`, même s'il est le seul candidat."""
-    found = recognize("mozzarella", index)
+    pesée le marque `to_confirm` sous `SURE_CONFIDENCE`."""
+    found = recognize("vinaigre de framboise", index)
 
     assert found is not None
-    assert (found.candidates[0].name, found.confidence) == ("Mozzarella au lait de vache", Decimal("0.472"))
-    line = IngredientLine(Decimal(125), "g", Food(found.food_id, subgroup=None), found.confidence)
+    assert (found.candidates[0].name, found.confidence) == ("Vinaigre", Decimal("0.799"))
+    line = IngredientLine(Decimal(2), "c. à soupe", Food(found.food_id, subgroup=None), found.confidence)
     assert weigh(line, {}, HouseholdWeights()).state is LineState.TO_CONFIRM
 
 
@@ -610,7 +610,7 @@ def test_une_ligne_qui_n_ecrit_aucune_forme_garde_l_aliment_cru(index: FoodIndex
 
 
 def test_une_ligne_cuite_rend_sur_l_aliment_cuit(index: FoodIndex) -> None:
-    """« Riz » se pèse cru ou cuit selon la recette, et reste à confirmer ; « riz (cuit) » le dit."""
+    """« Riz » se pèse cru ; « riz (cuit) » dit le cuit."""
     found = _read("150 g de riz (cuit)", index)
 
     assert found is not None
