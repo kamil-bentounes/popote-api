@@ -21,6 +21,13 @@ class PosteDuPoint(Sortie):
     planned: Montant = Field(description="Le prévu du mois figé ; 0 pour un poste posé depuis.")
     spent: Montant = Field(description="Le dépensé validé du joint et les avances confirmées du mois.")
     gap: Montant = Field(description="Dépensé moins prévu : positif, le poste a dépassé.")
+    due_month: Mois | None = Field(
+        description=(
+            "Pour un poste qui ne tombe pas chaque mois, sa prochaine échéance. Avant ce mois-là, sa "
+            "mensualité est mise de côté (prévu et dépensé valent la mensualité) ; ce mois-là, le prévu est "
+            "le montant entier et le dépensé tout ce qui en est sorti depuis l'échéance d'avant. Nul sinon."
+        )
+    )
 
 
 class ChargesFixesDuPoint(Sortie):

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from _budget_etat import etat
 from _budget_foyers import Foyers, pose
-from _budget_mois import admin_a, prepare
+from _budget_mois import admin_a, ouvre, prepare
 from _budget_point import (
     DECEMBRE,
     JANVIER,
@@ -185,9 +185,74 @@ def test_le_complement_d_un_poste_annuel_entre_dans_son_enveloppe_le_mois_de_l_e
         "planned": euros(120000),
         "spent": euros(6621),
         "gap": euros(6621 - 120000),
+        "due_month": "2026-11",
     }
     # Le reste se dit à l'euro inférieur : 1 133 €.
     assert resume(point) == (146240 + 120000, 146240 + 6621, 113300, 0)
+
+
+def test_un_poste_annuel_garde_sa_mensualite_les_mois_d_avant_son_echeance(duo: Foyers) -> None:
+    # Vacances, 1 200 € par an dus en décembre : novembre en garde 100 €, et 30 € d'arrhes en sortent déjà.
+    vacances = pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post",
+                    period="year", due_month=12)  # fmt: skip
+    commence_avec_les_courses(duo)
+    passe_les_charges_fixes(duo)
+    operation(duo, -3000, "2026-11-20", genre="post", charge_id=vacances)
+    b1 = etat(duo, duo.sam, "2026-11-25 12:00:00+01")
+    assert next(p for p in b1["posts"] if p["label"] == "Vacances") == {
+        "charge_id": str(vacances),
+        "label": "Vacances",
+        "planned": euros(10000),
+        "spent": euros(3000),
+        "over_by": None,
+        "due_month": "2026-12",
+    }
+    gardes = b1["to_finish"]["reserved"]["items"]
+    assert [(g["label"], g["due_month"], g["amount"]) for g in gardes if g["label"] == "Vacances"] == [
+        ("Vacances", "2026-12", euros(7000))
+    ]
+    # Au point, la mensualité est mise de côté : elle ne revient pas au reste ; les arrhes compteront en
+    # décembre.
+    point = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H)
+    assert next(p for p in point["posts"] if p["label"] == "Vacances") == {
+        "charge_id": str(vacances),
+        "label": "Vacances",
+        "planned": euros(10000),
+        "spent": euros(10000),
+        "gap": euros(0),
+        "due_month": "2026-12",
+    }
+    assert resume(point) == (146240 + 10000, 106240 + 10000, 40000, 0)
+
+
+def test_le_mois_de_l_echeance_l_enveloppe_est_le_montant_entier_contre_tout_le_cycle(duo: Foyers) -> None:
+    vacances = pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post",
+                    period="year", due_month=12)  # fmt: skip
+    commence_avec_les_courses(duo)
+    operation(duo, -3000, "2026-11-20", genre="post", charge_id=vacances)
+    ouvre(duo, DECEMBRE, LE_1ER_DECEMBRE_A_0_H)
+    operation(duo, -125000, "2026-12-10", genre="post", charge_id=vacances)
+    b1 = etat(duo, duo.sam, "2026-12-15 12:00:00+01")
+    en_cours = next(p for p in b1["posts"] if p["label"] == "Vacances")
+    assert (en_cours["planned"], en_cours["spent"], en_cours["over_by"], en_cours["due_month"]) == (
+        euros(120000), euros(128000), euros(8000), "2026-12")  # fmt: skip
+    assert "Vacances" not in [g["label"] for g in b1["to_finish"]["reserved"]["items"]]
+    point = lit(duo, DECEMBRE, "2027-01-01 12:00:00+01")
+    assert next(p for p in point["posts"] if p["label"] == "Vacances") == {
+        "charge_id": str(vacances),
+        "label": "Vacances",
+        "planned": euros(120000),
+        "spent": euros(128000),
+        "gap": euros(8000),
+        "due_month": "2026-12",
+    }
+
+
+def test_un_poste_mensuel_n_a_pas_de_mois_d_echeance(duo: Foyers) -> None:
+    commence_avec_les_courses(duo)
+    point = lit(duo, NOVEMBRE, LE_1ER_DECEMBRE_A_12_H)
+    assert [p["due_month"] for p in point["posts"]] == [None]
+    assert [p["due_month"] for p in etat(duo, duo.sam, "2026-11-25 12:00:00+01")["posts"]] == [None]
 
 
 def test_avec_la_banque_une_charge_mensuelle_qui_n_est_pas_passee_ne_compte_pas(duo: Foyers) -> None:

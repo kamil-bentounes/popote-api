@@ -23183,6 +23183,20 @@
             "title": "Charge Id",
             "type": "string"
           },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois de la prochaine échéance d'un poste qui ne tombe pas chaque mois ; nul sinon.",
+            "title": "Due Month"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -23198,10 +23212,12 @@
             ]
           },
           "planned": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "L'enveloppe : la mensualité ; pour un poste qui ne tombe pas chaque mois, ce que le joint a réuni pour lui depuis l'échéance d'avant, et son montant entier le mois de l'échéance."
           },
           "spent": {
-            "$ref": "#/components/schemas/Montant"
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce mois-ci ; pour un poste qui ne tombe pas chaque mois, depuis l'échéance d'avant."
           }
         },
         "required": [
@@ -23209,7 +23225,8 @@
           "label",
           "spent",
           "planned",
-          "over_by"
+          "over_by",
+          "due_month"
         ],
         "title": "Poste",
         "type": "object"
@@ -23220,6 +23237,20 @@
             "format": "uuid",
             "title": "Charge Id",
             "type": "string"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour un poste qui ne tombe pas chaque mois, sa prochaine échéance. Avant ce mois-là, sa mensualité est mise de côté (prévu et dépensé valent la mensualité) ; ce mois-là, le prévu est le montant entier et le dépensé tout ce qui en est sorti depuis l'échéance d'avant. Nul sinon.",
+            "title": "Due Month"
           },
           "gap": {
             "$ref": "#/components/schemas/Montant",
@@ -23243,7 +23274,8 @@
           "label",
           "planned",
           "spent",
-          "gap"
+          "gap",
+          "due_month"
         ],
         "title": "PosteDuPoint",
         "type": "object"

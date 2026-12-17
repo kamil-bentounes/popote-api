@@ -284,9 +284,19 @@ class ChargesFixes(Sortie):
 class Poste(Sortie):
     charge_id: UUID
     label: str
-    spent: Montant
-    planned: Montant
+    spent: Montant = Field(
+        description="Ce mois-ci ; pour un poste qui ne tombe pas chaque mois, depuis l'échéance d'avant."
+    )
+    planned: Montant = Field(
+        description=(
+            "L'enveloppe : la mensualité ; pour un poste qui ne tombe pas chaque mois, ce que le joint a "
+            "réuni pour lui depuis l'échéance d'avant, et son montant entier le mois de l'échéance."
+        )
+    )
     over_by: Montant | None
+    due_month: Mois | None = Field(
+        description="Le mois de la prochaine échéance d'un poste qui ne tombe pas chaque mois ; nul sinon."
+    )
 
 
 class ARanger(Sortie):
