@@ -78,7 +78,7 @@ def read_step(rank: int, **fields: object) -> dict[str, object]:
     empty: dict[str, object] = {"load_type": None, "minutes": None, "scale_rule": None, "appliance": None,
                                 "temperature": None, "chained": False, "depends_on": [], "food": None,
                                 "gesture": None, "cut": None, "text": f"étape {rank}",
-                                "household_minutes": None}  # fmt: skip
+                                "household_minutes": None, "hands_minutes": None}  # fmt: skip
     return {"rank": rank} | empty | fields
 
 
@@ -101,7 +101,7 @@ class TestReadInputs:
         chop = add_step(fabrique, stew, 1, load_type="actif", duration_min=7.5, scale_rule="linear",
                         food_id=onion, verb="emincer", cut="lamelles")  # fmt: skip
         add_step(fabrique, stew, 2, load_type="passif", duration_min=40, scale_rule="fixed",
-                 appliance_type="four", temperature_c=180, chained=True)  # fmt: skip
+                 appliance_type="four", temperature_c=180, chained=True, hands_min=3)  # fmt: skip
         stir = add_step(fabrique, stew, 3, load_type="bloquant", duration_min=5)
         fabrique.admin.execute(
             "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s)", (chop, stir)
@@ -142,7 +142,7 @@ class TestReadInputs:
                         read_step(1, load_type="actif", minutes=7.5, scale_rule="linear", food=str(onion),
                                   gesture="emincer", cut="lamelles"),
                         read_step(2, load_type="passif", minutes=40, scale_rule="fixed", appliance="four",
-                                  temperature=180, chained=True),
+                                  temperature=180, chained=True, hands_minutes=3),
                         read_step(3, load_type="bloquant", minutes=5, depends_on=[1]),
                     ]}},
                     {"recipe_id": str(salad), "servings": 3, "recipe": {"yield_servings": None, "foods": {},

@@ -285,6 +285,37 @@ class TestCopy:
             str(step["ingredients"]) for step in kitchen_steps(fabrique, session) if step["label_code"]
         } == {"[]"}
 
+    async def test_the_gestures_before_a_wait_are_a_card_with_the_text_and_the_lines_of_their_step(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, food: dict[str, Any]
+    ) -> None:
+        """« Mélange le bouillon, puis laisse reposer » : ses 2 minutes de gestes pour deux, 3 pour trois,
+        retiennent le cuisinier avec le texte et les lignes de l'étape ; l'attente les suit, sans lui."""
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        recipe, steps = soup_with_its_ingredients(fabrique, household_of(fabrique, session), food, "Soupe")
+        fabrique.admin.execute(
+            "update public.recipe_step set load_type = 'passif', hands_min = 2 where id = %s", (steps[2],)
+        )
+
+        await started_alone(application, fabrique, [(recipe, 3)], session)
+
+        cards = {card["step_id"]: card for card in kitchen_steps(fabrique, session)}
+        gestures, wait = cards[f"{recipe}:2:hands"], cards[f"{recipe}:2"]
+        assert (gestures["nature"], gestures["duration_min"], gestures["text"]) == (
+            "hands",
+            3,
+            "Soupe : mélange",
+        )
+        assert gestures["cook_index"] is not None
+        assert gestures["ingredients"] == [
+            {"text": "50 cl de bouillon", "food_id": None, "quantity": "0.5", "unit": "l", "servings": 3,
+             "recipe_servings": 2, "recipe_id": str(recipe)}
+        ]  # fmt: skip
+        assert (wait["nature"], wait["cook_index"], wait["link_before"]) == (
+            "alone",
+            None,
+            gestures["step_id"],
+        )
+
     async def test_a_recipe_corrected_once_cooking_has_started_keeps_the_back_of_its_cards(
         self, application: httpx.AsyncClient, fabrique: Fabrique, food: dict[str, Any]
     ) -> None:

@@ -87,6 +87,10 @@ class RecipeStep(Sortie):
         description="`hands` : tes gestes ; `watch` : à surveiller ; `alone` : sans toi. Nulle si inconnue."
     )
     minutes: int | None = Field(description="À l'échelle des parts choisies, selon la règle de l'étape.")
+    hands_minutes: int | None = Field(
+        description="Une étape sans toi : les gestes faits avant son attente (`minutes`), à l'échelle des "
+        "parts choisies. Nulle sans gestes."
+    )
     time_origin: TimeOrigin | None
     appliance_type: Appliance | None
     temperature_c: int | None
@@ -97,7 +101,9 @@ class RecipeStep(Sortie):
 
 
 class RecipeTimes(Sortie):
-    for_you: int | None = Field(description="Tes gestes et ce qui est à surveiller, en minutes.")
+    for_you: int | None = Field(
+        description="Tes gestes et ce qui est à surveiller, gestes d'une étape sans toi compris, en minutes."
+    )
     in_all: int | None = Field(description="Du premier geste à la fin, quand une seule personne cuisine.")
 
 

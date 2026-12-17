@@ -3,7 +3,9 @@
 Chaque recette est mise à l'échelle par un seul facteur, parts retenues sur parts écrites : les
 durées suivent la règle de leur étape, les places d'un appareil les fois et demie entamées. Les
 quantités ne sont pas réécrites ici : elles se montrent à part (§ 11.1). S'ajoutent les gestes que
-la recette ne dit pas : sortir ce qui cuit, allumer le four avant chaque groupe de températures.
+la recette ne dit pas : sortir ce qui cuit, allumer le four avant chaque groupe de températures. Les
+gestes écrits avant l'attente d'une étape sans toi (« coupez les courgettes et enfournez 40 min ») sont
+une étape à part, qui retient un cuisinier et lance l'attente.
 """
 
 from collections import defaultdict
@@ -44,6 +46,7 @@ class RecipeStep:
     food: str | None
     gesture: str | None
     cut: str | None
+    hands: Decimal | None = None  # les gestes faits avant l'attente d'une étape sans toi, aux parts écrites
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,9 +170,20 @@ def _add_recipe(
     for recipe_step in recipe.steps:
         written[recipe_step.rank] = recipe_step.depends_on or (() if previous is None else (previous,))
         previous = recipe_step.rank
-    # « Préchauffez le four » ne cuit rien : le plan préchauffe pour le plat, et ce qui suivait l'étape
-    # n'attend que ce qu'elle attendait.
+    # « Préchauffez le four » ne cuit rien : le plan préchauffe pour le plat. Ce qui suivait l'étape attend
+    # les gestes écrits avec elle (« et beurrez le moule »), sinon ce qu'elle attendait.
     preheats = {recipe_step.rank for recipe_step in recipe.steps if _is_preheat(recipe_step)}
+    with_hands = {recipe_step.rank for recipe_step in recipe.steps if recipe_step.hands is not None}
+    dropped = preheats - with_hands
+
+    # Une étape de la recette commence par ses gestes d'avant l'attente, s'il y en a, et finit par son
+    # attente ; il ne reste d'un préchauffage que ses gestes.
+    def entry(rank: int) -> str:
+        return f"{step_id(rank)}:hands" if rank in with_hands else step_id(rank)
+
+    def end(rank: int) -> str:
+        return entry(rank) if rank in preheats else step_id(rank)
+
     parents: dict[int, tuple[int, ...]] = {}
     incoming: dict[int, Link] = {}
     # Le four reste à la température que la recette lui a donnée : « Enfournez » après « Préchauffez à
@@ -181,36 +195,53 @@ def _add_recipe(
             if temperature is None:
                 temperature = oven_temperature
             oven_temperature = temperature
-        if recipe_step.rank in preheats:
+        if recipe_step.rank in dropped:
             continue
-        ranks = _without_preheats(written[recipe_step.rank], written, preheats)
+        ranks = _without_preheats(written[recipe_step.rank], written, dropped)
         parents[recipe_step.rank] = ranks
         identifier = step_id(recipe_step.rank)
-        steps.append(
-            Step(
-                id=identifier,
-                recipes=(recipe.id,),
-                label_code=None,
-                nature=recipe_step.nature,
-                duration=scaled_duration(
-                    learned.get(identifier, recipe_step.minutes), recipe_step.scale_rule, decimal_factor
-                ),
-                appliance=recipe_step.appliance,
-                temperature=temperature,
-                places=0 if recipe_step.appliance is None else places_taken(factor),
-                food=recipe_step.food,
-                gesture=recipe_step.gesture,
-                cut=recipe_step.cut,
+        if recipe_step.hands is not None:
+            # Le verbe de l'étape dit son attente, pas ses gestes : ils ne fusionnent pas sur lui.
+            steps.append(
+                Step(
+                    id=entry(recipe_step.rank),
+                    recipes=(recipe.id,),
+                    label_code=None,
+                    nature=StepNature.HANDS,
+                    duration=scaled_duration(recipe_step.hands, ScaleRule.LINEAR, decimal_factor),
+                    appliance=None,
+                    temperature=None,
+                    places=0,
+                )
             )
-        )
+        if recipe_step.rank not in preheats:
+            steps.append(
+                Step(
+                    id=identifier,
+                    recipes=(recipe.id,),
+                    label_code=None,
+                    nature=recipe_step.nature,
+                    duration=scaled_duration(
+                        learned.get(identifier, recipe_step.minutes), recipe_step.scale_rule, decimal_factor
+                    ),
+                    appliance=recipe_step.appliance,
+                    temperature=temperature,
+                    places=0 if recipe_step.appliance is None else places_taken(factor),
+                    food=recipe_step.food,
+                    gesture=recipe_step.gesture,
+                    cut=recipe_step.cut,
+                )
+            )
+            if recipe_step.hands is not None:
+                links.append(Link(entry(recipe_step.rank), identifier, LinkKind.LAUNCH, 0))
         if not ranks:
             continue
         # Le lien part de la plus récente des étapes attendues ; les autres restent des dépendances.
-        latest = max(ranks)
-        if _is_cooking(recipe_step):
-            incoming[recipe_step.rank] = Link(step_id(latest), identifier, LinkKind.LAUNCH, 0)
+        latest = end(max(ranks))
+        if _is_cooking(recipe_step) and recipe_step.hands is None:
+            incoming[recipe_step.rank] = Link(latest, identifier, LinkKind.LAUNCH, 0)
         elif recipe_step.chained:
-            incoming[recipe_step.rank] = Link(step_id(latest), identifier, LinkKind.CHAINED, chain_gap)
+            incoming[recipe_step.rank] = Link(latest, entry(recipe_step.rank), LinkKind.CHAINED, chain_gap)
 
     chained_after = {link.before for link in incoming.values() if link.kind is LinkKind.CHAINED}
     exits: dict[str, str] = {}
@@ -237,10 +268,10 @@ def _add_recipe(
     for rank, ranks in parents.items():
         linked = incoming[rank].before if rank in incoming else None
         for parent in ranks:
-            before = step_id(parent)
+            before = end(parent)
             if before != linked:
                 # Ce qui suit une cuisson attend qu'elle soit sortie.
-                dependencies.append(Dependency(exits.get(before, before), step_id(rank)))
+                dependencies.append(Dependency(exits.get(before, before), entry(rank)))
 
 
 def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Dependency]) -> None:

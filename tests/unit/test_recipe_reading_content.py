@@ -39,6 +39,7 @@ STEP = ReadRecipeStep(
     appliance="four",
     temperature_c=200,
     cooks=CookedFood.POULTRY,
+    hands_minutes=None,
 )
 READING = Reading(
     title="Poulet de Léa",
@@ -111,6 +112,16 @@ def test_une_duree_de_plus_de_deux_jours_est_demandee() -> None:
 
     [step] = content.steps
     assert (step.minutes, step.time_origin) == (None, None)
+
+
+def test_les_gestes_d_une_etape_sans_toi_s_ecrivent_dans_le_brouillon_dans_ses_bornes() -> None:
+    gratin = replace(STEP, text="Couper le poulet et cuire 25 minutes au four.", hands_minutes=6)
+
+    [step] = _content(replace(READING, steps=(gratin,))).steps
+    [endless] = _content(replace(READING, steps=(replace(gratin, hands_minutes=3000),))).steps
+
+    assert (step.hands_minutes, step.minutes) == (6, 25)
+    assert (endless.hands_minutes, endless.minutes) == (None, 25)
 
 
 def test_un_appareil_que_le_brouillon_ne_nomme_pas_n_est_pas_garde() -> None:
