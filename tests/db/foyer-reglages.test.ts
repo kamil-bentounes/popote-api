@@ -130,7 +130,7 @@ describe('le nom du foyer : sa version et le nom de l’ancienne appli', () => {
     expect((await nom(householdId)).name_version).toBe(depart + 1)
   })
 
-  it('fait suivre `name`, que lit l’ancienne appli ; effacer le nom garde `name`', async () => {
+  it('fait suivre `name`, que lit l’ancienne appli ; effacer le nom l’oublie (0932)', async () => {
     const { sam, householdId } = await foyer('suit')
     await sam.client.from('household').update({ custom_name: 'Les Popotes' }).eq('id', householdId)
     const pose = await nom(householdId)
@@ -138,8 +138,55 @@ describe('le nom du foyer : sa version et le nom de l’ancienne appli', () => {
 
     await sam.client.from('household').update({ custom_name: null }).eq('id', householdId)
     expect(await nom(householdId)).toEqual({
-      name: 'Les Popotes', custom_name: null, name_version: pose.name_version + 1,
+      name: 'Mon foyer', custom_name: null, name_version: pose.name_version + 1,
     })
+  })
+
+  it('oublie les noms déjà effacés et reporte ceux de l’ancienne appli, et eux seuls (le rattrapage de 0932)', async () => {
+    const migration = readFileSync('supabase/migrations/0932_effacer_le_nom_du_foyer_l_oublie.sql', 'utf8')
+    const rattrapage = migration.match(/alter table public\.household disable trigger[\s\S]*?enable trigger \w+;/)![0]
+    const efface = await foyer('rattrapage-efface')
+    const ancienneAppli = await foyer('rattrapage-ancienne-appli')
+    const parDefaut = await foyer('rattrapage-par-defaut')
+    const horsForme = await foyer('rattrapage-hors-forme')
+    const horsFormeJamaisNomme = await foyer('rattrapage-hors-forme-jamais-nomme')
+    const nomme = await foyer('rattrapage-nomme')
+
+    await proprietaire.query('begin')
+    try {
+      await proprietaire.query('alter table public.household disable trigger household_version')
+      const pose = 'update public.household set name = $2, custom_name = $3, name_version = $4 where id = $1'
+      await proprietaire.query(pose, [efface.householdId, 'Les Popotes', null, 3])
+      await proprietaire.query(pose, [ancienneAppli.householdId, '  Chez nous ', null, 1])
+      await proprietaire.query(pose, [parDefaut.householdId, 'Mon foyer', null, 1])
+      await proprietaire.query(pose, [horsForme.householdId, 'Voir www.x.fr', null, 3])
+      await proprietaire.query(pose, [horsFormeJamaisNomme.householdId, 'Voir www.x.fr', null, 1])
+      await proprietaire.query(pose, [nomme.householdId, 'Les Popotes', 'Les Popotes', 2])
+      await proprietaire.query('alter table public.household enable trigger household_version')
+
+      const lis = async () => {
+        const { rows } = await proprietaire.query(
+          'select id, name, custom_name, name_version from public.household where id = any($1)',
+          [[efface, ancienneAppli, parDefaut, horsForme, horsFormeJamaisNomme, nomme].map(f => f.householdId)])
+        return Object.fromEntries(rows.map(r => [r.id, [r.name, r.custom_name, r.name_version]]))
+      }
+      const attendu = {
+        [efface.householdId]: ['Mon foyer', null, 3],
+        [ancienneAppli.householdId]: ['Chez nous', 'Chez nous', 2],
+        [parDefaut.householdId]: ['Mon foyer', null, 1],
+        [horsForme.householdId]: ['Voir www.x.fr', null, 3],
+        [horsFormeJamaisNomme.householdId]: ['Voir www.x.fr', null, 1],
+        [nomme.householdId]: ['Les Popotes', 'Les Popotes', 2],
+      }
+
+      await proprietaire.query(rattrapage)
+      expect(await lis()).toEqual(attendu)
+
+      await proprietaire.query(rattrapage)
+      expect(await lis()).toEqual(attendu)
+    } finally {
+      await proprietaire.query('rollback')
+    }
   })
 
   it('recopie dans `custom_name` un `name` valide écrit par l’ancienne appli', async () => {

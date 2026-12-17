@@ -111,6 +111,37 @@ describe('rattachement à CIQUAL', () => {
   })
 })
 
+describe('un mot écrit que l’aliment ne porte pas', () => {
+  const trouve = (s: string, noms: string[]) =>
+    rattacher(s, indexer(noms.map(name => ({ id: name, name, state: 'cru' }))))
+
+  // Vérification du 17/12/2026 sur le catalogue : un mot commun suffisait, et l'aliment rattaché à tort
+  // était compté sans question.
+  it('fait passer devant l’aliment qui les porte tous', () => {
+    expect(nom('purée de pommes de terre')).toBe('Pomme de terre, purée (aliment moyen)')
+    expect(trouve('purée de pommes de terre', ['Purée de pommes', 'Pomme de terre, purée, préparée'])?.nom)
+      .toBe('Pomme de terre, purée, préparée')
+  })
+
+  it('laisse un doute quand aucun ne les porte', () => {
+    expect(rattacher('vinaigre de framboise', index)).toMatchObject({ nom: 'Vinaigre', score: 0.799 })
+    expect(rattacher('épices douces', index)?.score).toBeLessThan(0.8)
+  })
+
+  it('ne prend pas une autre couleur que celle écrite', () => {
+    expect(trouve('vin blanc sec', ['Vin rouge sec', 'Vin, aliment moyen'])?.nom).toBe('Vin, aliment moyen')
+    expect(trouve('vin blanc sec', ['Vin rouge sec'])?.score).toBeLessThan(0.8)
+  })
+
+  it('reconnaît les noms que le catalogue écrit', () => {
+    expect(rattacher('vinaigre de vin blanc', index)).toMatchObject({ nom: 'Vinaigre', score: 1 })
+    expect(rattacher('piment d’Espelette', index)?.nom).toBe('Poivre de Cayenne ou piment de Cayenne')
+    expect(rattacher('farine blanche', index)?.nom).toBe('Farine de blé tendre ou froment T55 (pour pains)')
+    expect(rattacher('crème liquide entière', index)?.nom).toBe('Crème de lait, 30% MG, semi-épaisse, UHT')
+    expect(rattacher('courge butternut', index)?.nom).toBe('Courge doubeurre (butternut), pulpe, crue')
+  })
+})
+
 describe('la table des synonymes', () => {
   it('n’a aucune clé en double', () => {
     /*

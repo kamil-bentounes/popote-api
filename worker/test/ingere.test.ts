@@ -176,14 +176,14 @@ describe('les étapes retenues', () => {
     const r = preparer(brute({
       etapes: [
         'Pour la pâte :',
-        'Mettre la farine dans une terrine et former un puits.',
+        'Former un puits dans la farine.',
         'Y déposer les oeufs entiers et mélanger.',
         'Parfumer de rhum.',
         'Bon appétit !',
       ],
     }), CTX)
     expect(r.etapes.map(e => e.text)).toEqual([
-      'Mettre la farine dans une terrine et former un puits.',
+      'Former un puits dans la farine.',
       'Y déposer les oeufs entiers et mélanger.',
       'Parfumer de rhum.',
     ])

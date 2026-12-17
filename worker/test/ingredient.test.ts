@@ -92,4 +92,36 @@ describe('analyse des lignes d\'ingrédients', () => {
   it('ne lit pas l’unité « bouquet » dans un bouquet garni', () => {
     expect(a('1 Bouquet garni')).toMatchObject({ qte: 1, unite: null, aliment: 'Bouquet garni' })
   })
+
+  // Vérification du 17/12/2026 : le catalogue cuisineaz écrit « 2 gousse(s) Ail », et la ligne entière
+  // restait le nom de l'aliment, à confirmer.
+  it('lit les marques du pluriel entre parenthèses', () => {
+    expect(a('1 pièce(s) Oignon(s)')).toMatchObject({ qte: 1, unite: null, aliment: 'Oignon', forme: 'compte' })
+    expect(a('2 gousse(s) Ail')).toMatchObject({ qte: 2, unite: 'gousse', aliment: 'Ail' })
+    expect(a("1 gousse(s) Gousse(s) d'ail")).toMatchObject({ qte: 1, unite: 'gousse', aliment: 'ail' })
+    expect(a('2 Feuille(s) Laurier')).toMatchObject({ qte: 2, unite: 'feuille', aliment: 'Laurier' })
+    expect(a('1 branche(s) Thym')).toMatchObject({ qte: 1, unite: 'branche', aliment: 'Thym' })
+    expect(a('1 dose(s) Safran')).toMatchObject({ qte: 1, unite: 'dose', aliment: 'Safran' })
+    expect(a('1 botte(s) Persil')).toMatchObject({ qte: 1, unite: 'botte', aliment: 'Persil' })
+    expect(a('3 pièces de poireau')).toMatchObject({ qte: 3, unite: null, aliment: 'poireau' })
+  })
+
+  it('ne prend ni une unité sans nombre pour l’aliment, ni « un peu » pour une quantité', () => {
+    expect(a('pincée(s) Sel')).toMatchObject({ qte: null, unite: null, aliment: 'Sel', forme: 'aucune' })
+    expect(a('une pincée de sel')).toMatchObject({ qte: 1, unite: 'pincée', aliment: 'sel' })
+    expect(a('un peu de sel')).toMatchObject({ qte: null, unite: null, forme: 'aucune' })
+  })
+
+  it('pèse la ligne au poids écrit d’un contenant, et d’un seul', () => {
+    expect(a('1 boîte de pois chiches (400 g)')).toMatchObject({ qte: 400, unite: 'g', forme: 'masse' })
+    expect(a('1 boîte de pêches au sirop (environ 500 g)')).toMatchObject({ qte: 500, unite: 'g' })
+    expect(a('2 boîtes de tomates (400 g)')).toMatchObject({ qte: 2, unite: 'boîte' })
+    expect(a('1 boîte de pois chiches (ou 200 g secs)')).toMatchObject({ qte: 1, unite: 'boîte' })
+    expect(a('1 oignon (150 g)')).toMatchObject({ qte: 1, unite: null })
+  })
+
+  it('garde ce qui précède « ou » et retire « moulu » du nom', () => {
+    expect(a("1 cuillère d'huile d'olive ou beurre").aliment).toBe("huile d'olive")
+    expect(a('1 c. à café Cannelle moulue')).toMatchObject({ aliment: 'Cannelle', preparation: 'moulue' })
+  })
 })
