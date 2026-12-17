@@ -478,7 +478,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   la différence ; rend `{line, gauges, patch}` et l'`ETag` de la nouvelle version. `POST /api/v1/meal-lines/{line_id}/removals`
   `{line_version}` (`Idempotency-Key`) : la seule ligne d'une saisie, ou la part mangée du repas, annule la saisie comme
   `…/cancellations` (`removed: entry`, `409 saisie_non_derniere`) ; une autre part seule (`removed: line`) ; rend
-  `{removed, restored_portion, ask_discarded, patch}`. Une part ou une ligne sans quantité ne se change pas, une ligne de
+  `{removed, restored_portion, ask_discarded, patch}` (`restored_portion` dit si la part est sortie, `taken_out`, et sa date,
+  `due_on`, 0991). Une part ou une ligne sans quantité ne se change pas, une ligne de
   l'ancienne appli ni ne se change ni ne se retire : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible` ;
   une ligne d'un autre foyer ou inconnue : `404 introuvable`. Un `409` porte `today` (`public.change_une_ligne`,
   `public.retire_une_ligne`, 0457). Le même `PATCH` prend, à la place de `quantity`, `{values: {kcal, protein_g}}`
