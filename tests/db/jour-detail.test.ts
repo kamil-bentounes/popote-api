@@ -96,6 +96,24 @@ async function unExtra(slot: string, label: string, kcal: number, protein: numbe
   return x.id as string
 }
 
+/**
+ * Une saisie de plusieurs aliments dits d'un coup, écrite à la main : leurs extras naissent dans la même transaction
+ * (même `created_at`), leurs identifiants à rebours de l'ordre dit, ce que le hasard des uuid donne une fois sur deux.
+ */
+async function uneSaisie(slot: string, day: string, meal: string, labels: string[]) {
+  const entry = randomUUID()
+  await c.query(`insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)
+    values ($1, $2, $3, $4, $5, 'meal', true, $6)`,
+  [entry, sam.householdId, sam.userId, day, meal, '\\x' + 'ab'.repeat(32)])
+  for (const [rang, label] of labels.entries()) {
+    const extra = `${String(labels.length - rang).padStart(8, '0')}-0000-4000-8000-000000000000`
+    await c.query(`insert into public.meal_extra (id, household_id, meal_slot_id, label, kcal, created_at)
+      values ($1, $2, $3, $4, 0, $5)`, [extra, sam.householdId, slot, label, MAINTENANT])
+    await c.query('insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, $3)',
+      [entry, extra, rang])
+  }
+}
+
 async function unAliment(label: string, unite = 'pot', uniteG = 150) {
   const { rows: [a] } = await c.query(`insert into public.aliment (household_id, label, kcal_100g, protein_100g,
       unite, unite_g) values ($1, $2, 80, 10, $3, $4) returning id`, [sam.householdId, label, unite, uniteG])
@@ -205,6 +223,17 @@ describe('le détail d\'un jour', () => {
     expect(demain).toMatchObject({ future: true, editable: true, complete: false, marked: false, gauges: null })
     expect(demain.blocks.dinner.meal).toMatchObject({ state: 'planned', needs_noting: false })
     expect(demain.blocks.lunch.meal).toMatchObject({ state: 'nothing_planned', needs_noting: false })
+  }))
+
+  it('un repas noté en plusieurs aliments d\'un coup porte le premier dit, quel que soit son identifiant',
+    () => dans(async () => {
+    const diner = await uneCase(sam.userId, HIER, 'diner', { state: 'mange' })
+    await uneSaisie(diner, HIER, 'diner', ['Omelette', 'Yaourt'])
+
+    const hier = await jour(sam.userId, HIER)
+
+    expect(hier.blocks.dinner.meal).toMatchObject({ state: 'eaten_other',
+      plan: { kind: 'other', label: 'Omelette' } })
   }))
 
   it('un jour marqué n\'est pas complet, même noté', () => dans(async () => {
