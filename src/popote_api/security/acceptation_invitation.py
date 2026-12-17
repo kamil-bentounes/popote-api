@@ -75,6 +75,7 @@ class LienRefuse:
 @dataclass(frozen=True, slots=True)
 class Inspectee:
     host_first_name: str | None
+    host_color_slot: int | None
     invited_first_name: str | None
     expires_at: object  # datetime ; typé large pour que le modèle de sortie le valide
     needs_mail_code: bool
@@ -169,7 +170,7 @@ async def inspecte(
         if empreinte is None:
             return Inconnue()
         await curseur.execute(
-            "select etat, host_first_name, invited_first_name, expires_at, delivered_by_host"
+            "select etat, host_first_name, host_color_slot, invited_first_name, expires_at, delivered_by_host"
             " from public.ouvre_une_invitation(%s)",
             (empreinte,),
         )
@@ -184,7 +185,11 @@ async def inspecte(
     if etat is not EtatDuLien.valide:
         return LienRefuse(etat)
     return Inspectee(
-        ligne["host_first_name"], ligne["invited_first_name"], ligne["expires_at"], ligne["delivered_by_host"]
+        ligne["host_first_name"],
+        ligne["host_color_slot"],
+        ligne["invited_first_name"],
+        ligne["expires_at"],
+        ligne["delivered_by_host"],
     )
 
 

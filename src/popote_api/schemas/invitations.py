@@ -129,6 +129,9 @@ class InvitationInspectee(Sortie):
     """Ce que voit la personne invitée avant de créer son compte : les prénoms, jamais l'adresse."""
 
     host_first_name: str | None = Field(description="Le prénom de qui invite, ou `null`.")
+    host_color_slot: int | None = Field(
+        ge=1, le=6, description="La couleur de qui invite, de 1 à 6 ; `null` sans hôte (compte effacé)."
+    )
     invited_first_name: str | None = Field(description="Le prénom saisi par l'hôte, ou `null`.")
     expires_at: datetime = Field(description="Échéance du lien.")
     needs_mail_code: bool = Field(

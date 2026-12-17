@@ -13998,6 +13998,20 @@
             "title": "Expires At",
             "type": "string"
           },
+          "host_color_slot": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La couleur de qui invite, de 1 à 6 ; `null` sans hôte (compte effacé).",
+            "title": "Host Color Slot"
+          },
           "host_first_name": {
             "anyOf": [
               {
@@ -14030,6 +14044,7 @@
         },
         "required": [
           "host_first_name",
+          "host_color_slot",
           "invited_first_name",
           "expires_at",
           "needs_mail_code"
@@ -80671,7 +80686,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms, la couleur de l'hôte et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {

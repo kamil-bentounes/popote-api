@@ -1478,7 +1478,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   échu reste renvoyable, de la marge) ; un lien neuf vit toujours sept jours. Un renvoi ou un lien de secours qui prolongerait
   au-delà de 56 jours de vie est refusé (`409 invitation_terminee`) : le `CHECK` ne lève jamais une erreur de base.
 - **Lecture du lien par l'invité** (`POST /api/v1/invitations/inspections`) : `ouvre_une_invitation` rend l'état, les deux
-  prénoms, `needs_mail_code` (= `delivered_by_host`, vrai quand l'hôte a vu le lien : l'invité devra taper un code, S13) et
+  prénoms, la couleur de l'hôte (0935, aux mêmes conditions que son prénom), `needs_mail_code` (= `delivered_by_host`, vrai quand l'hôte a vu le lien : l'invité devra taper un code, S13) et
   **pose `opened_at` au premier passage valide** (jamais pour un lien échu, utilisé ou révoqué). Un lien échu depuis moins de
   sept jours rend `410 invitation_expiree` avec `host_first_name` ; un jeton inconnu ou mal formé, `404` sans prénom.
 - **Droits** : `cree_invitation_par_mail` et `note_l_envoi` à `authenticated` seul ; `ouvre_une_invitation` à `popote_api` et
