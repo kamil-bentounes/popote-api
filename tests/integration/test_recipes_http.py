@@ -789,10 +789,11 @@ async def test_the_base_and_the_sheet_prepare_while_the_oven_preheats(
     assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 65
 
 
-async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(
+async def test_the_sheet_names_every_appliance_of_the_catalogue(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
-    """Le catalogue repris de l'ancienne appli a aussi des blenders, des autocuiseurs… : la fiche se lit."""
+    """Le catalogue repris de l'ancienne appli a aussi des blenders, des autocuiseurs… : la fiche les nomme
+    (verif-monde-cuisine, 17/12)."""
     member = _member(fabrique)
     recipe = kitchen.recipe(f"Velouté {_token()}", servings=4)
     kitchen.step(recipe, 0, "Cuire les légumes.", minutes=20, load_type="passif", appliance="plaques")
@@ -803,7 +804,7 @@ async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_ste
     assert response.status_code == 200, response.text
     assert [(step["text"], step["appliance_type"]) for step in response.json()["steps"]] == [
         ("Cuire les légumes.", "plaques"),
-        ("Mixer au blender.", None),
+        ("Mixer au blender.", "blender"),
     ]
 
 

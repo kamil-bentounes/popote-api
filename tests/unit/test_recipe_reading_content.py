@@ -113,8 +113,15 @@ def test_une_duree_de_plus_de_deux_jours_est_demandee() -> None:
     assert (step.minutes, step.time_origin) == (None, None)
 
 
-def test_un_appareil_que_le_brouillon_ne_nomme_pas_n_est_pas_garde() -> None:
+def test_un_appareil_du_catalogue_est_garde() -> None:
     content = _content(replace(READING, steps=(replace(STEP, appliance="micro_ondes"),)))
+
+    [step] = content.steps
+    assert (step.appliance_type, step.cooks) == ("micro_ondes", CookedFood.POULTRY)
+
+
+def test_un_appareil_hors_du_catalogue_n_est_pas_garde() -> None:
+    content = _content(replace(READING, steps=(replace(STEP, appliance="barbecue"),)))
 
     [step] = content.steps
     assert (step.appliance_type, step.cooks) == (None, CookedFood.POULTRY)

@@ -2,7 +2,7 @@
 
 Chaque ligne et chaque étape y garde son identifiant, pour que la correction gardée mette la recette à jour
 en place. Le brouillon montre ce que la recette écrit, pas ce que le foyer a appris ; ce qu'il ne sait pas
-dire (un appareil hors du four et des plaques) n'y est pas. Une recette qu'un brouillon ne tient pas est
+dire (un appareil hors du catalogue) n'y est pas. Une recette qu'un brouillon ne tient pas est
 refusée, jamais tronquée.
 """
 
@@ -112,8 +112,16 @@ def test_a_written_duration_is_whole_minutes_with_its_origin(
     assert (draft.steps[0].minutes, draft.steps[0].time_origin) == expected
 
 
-def test_an_appliance_the_draft_cannot_name_is_left_out() -> None:
-    draft = correction_draft(_recipe(), [], [_step(appliance_type="micro_ondes")])
+@pytest.mark.parametrize("appliance", ["micro_ondes", "blender", "autocuiseur"])
+def test_an_appliance_of_the_catalogue_is_kept(appliance: str) -> None:
+    """Le micro-ondes perdu à la correction ne s'éteignait plus au plan (verif-monde-cuisine, 17/12)."""
+    draft = correction_draft(_recipe(), [], [_step(appliance_type=appliance, temperature_c=None)])
+
+    assert draft.steps[0].appliance_type == appliance
+
+
+def test_an_appliance_outside_the_catalogue_is_left_out() -> None:
+    draft = correction_draft(_recipe(), [], [_step(appliance_type="barbecue", temperature_c=None)])
 
     assert draft.steps[0].appliance_type is None
 
