@@ -542,6 +542,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "caraméliser",
+      "appliance_type": "casserole",
+      "base_minutes": 8,
+      "load_type": "bloquant",
+      "scaling": "constant"
+    },
+    {
       "verb": "ciseler",
       "appliance_type": null,
       "base_minutes": 3,
@@ -612,6 +619,13 @@
       "scaling": "lineaire_plafonne"
     },
     {
+      "verb": "découvrir",
+      "appliance_type": null,
+      "base_minutes": 0.5,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "déglacer",
       "appliance_type": "poele",
       "base_minutes": 2,
@@ -640,10 +654,31 @@
       "scaling": "constant"
     },
     {
+      "verb": "effeuiller",
+      "appliance_type": null,
+      "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
+      "verb": "emballer",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "enfourner",
       "appliance_type": "four",
       "base_minutes": 25,
       "load_type": "passif",
+      "scaling": "constant"
+    },
+    {
+      "verb": "entailler",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
       "scaling": "constant"
     },
     {
@@ -680,6 +715,13 @@
       "base_minutes": 6,
       "load_type": "actif",
       "scaling": "lineaire_plafonne"
+    },
+    {
+      "verb": "filtrer",
+      "appliance_type": null,
+      "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "constant"
     },
     {
       "verb": "garnir",
@@ -738,6 +780,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "laisser tremper",
+      "appliance_type": null,
+      "base_minutes": 120,
+      "load_type": "passif",
+      "scaling": "constant"
+    },
+    {
       "verb": "laver",
       "appliance_type": null,
       "base_minutes": 2,
@@ -790,6 +839,13 @@
       "verb": "napper",
       "appliance_type": null,
       "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
+      "verb": "ouvrir",
+      "appliance_type": null,
+      "base_minutes": 1,
       "load_type": "actif",
       "scaling": "constant"
     },
@@ -892,6 +948,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "retourner",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "rincer",
       "appliance_type": null,
       "base_minutes": 2,
@@ -920,6 +983,13 @@
       "scaling": "constant"
     },
     {
+      "verb": "récupérer",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "réduire",
       "appliance_type": "casserole",
       "base_minutes": 10,
@@ -932,6 +1002,13 @@
       "base_minutes": 60,
       "load_type": "passif",
       "scaling": "constant"
+    },
+    {
+      "verb": "répartir",
+      "appliance_type": null,
+      "base_minutes": 2,
+      "load_type": "actif",
+      "scaling": "lineaire_plafonne"
     },
     {
       "verb": "réserver",
@@ -969,6 +1046,13 @@
       "scaling": "lineaire_plafonne"
     },
     {
+      "verb": "servir",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
+    },
+    {
       "verb": "séparer",
       "appliance_type": null,
       "base_minutes": 1,
@@ -999,8 +1083,8 @@
     {
       "verb": "tremper",
       "appliance_type": null,
-      "base_minutes": 120,
-      "load_type": "passif",
+      "base_minutes": 2,
+      "load_type": "actif",
       "scaling": "constant"
     },
     {
@@ -1051,6 +1135,13 @@
       "base_minutes": 4,
       "load_type": "actif",
       "scaling": "lineaire_plafonne"
+    },
+    {
+      "verb": "éponger",
+      "appliance_type": null,
+      "base_minutes": 1,
+      "load_type": "actif",
+      "scaling": "constant"
     },
     {
       "verb": "étaler",
@@ -1110,11 +1201,11 @@
       "et voil[àa]",
       "^d[ée]gust",
       "[àa] d[ée]guster",
-      "^servez? (?:frais|chaud|ti[ée]de|froid|imm[ée]diatement)",
+      "^serv(?:ez|ir|e) (?:frais|chaud|ti[ée]de|froid|imm[ée]diatement|aussit[ôo]t|accompagn)",
       "sont pr[êe]t(?:e?s)?\\s*!?$",
       "^accompagn",
       "^vous pouvez (?:servir|accompagner|d[ée]guster)",
-      "astuce\\s*:",
+      "astuce(?:\\s+d[eu]\\s[^:.]{0,30})?\\s*:",
       "^conseil\\s*:",
       "^variante\\s*:",
       "^note\\s*:",
@@ -1127,11 +1218,13 @@
       "^c.est pr[êe]t\\b",
       "^se pr[ée]pare\\b",
       "^pr[ée]vo(?:ir|yez)\\s+(?:un|une|des|[0-9]+)\\b",
-      "^pour [0-9]+ (?:verrines?|verres?|personnes?|parts?|portions?)\\b[^,;:]*$"
+      "^pour [0-9]+ (?:verrines?|verres?|personnes?|parts?|portions?)\\b[^,;:]*$",
+      "^veille[rz] [àa] bien respecter les quantit[ée]s",
+      "^(?:pendant [^,]*,\\s*)?laisse[rz]? [àa] d[ée]couvert\\W*$"
     ]
   },
   "verbe_alias": {
-    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026 — chacun est un synonyme strict, jamais une approximation de commodité.",
+    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026, 13 à leur relecture suivante — chacun est un synonyme strict, jamais une approximation de commodité.",
     "alias": {
       "sabler": "mélanger",
       "foncer": "étaler",
@@ -1169,7 +1262,20 @@
       "délayer": "mélanger",
       "tapisser": "garnir",
       "replacer": "mettre",
-      "refaire": "recommencer"
+      "refaire": "recommencer",
+      "faire tremper": "laisser tremper",
+      "recouvrir": "couvrir",
+      "planter": "piquer",
+      "passer au chinois": "filtrer",
+      "démarrer la cuisson": "cuire",
+      "préparer un caramel": "caraméliser",
+      "faire un caramel": "caraméliser",
+      "placer": "mettre",
+      "prélever le zeste": "zester",
+      "remettre": "mettre",
+      "remettre au four": "enfourner",
+      "enduire": "badigeonner",
+      "entourer": "disposer"
     }
   },
   "suggested_item": {
