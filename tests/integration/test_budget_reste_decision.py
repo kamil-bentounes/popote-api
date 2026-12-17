@@ -29,6 +29,7 @@ pytestmark = pytest.mark.integration
 PROPOSE = "select public.budget_propose_un_reste(%s, %s, %s, %s)"
 REPOND = "select public.budget_repond_a_une_proposition(%s, %s)"
 RETIRE = "select public.budget_retire_une_proposition(%s)"
+PREND_ACTE = "select public.budget_prend_acte_du_refus(%s)"
 RESTE = "select public.budget_reste_courant()"
 LE_2_DECEMBRE = "2026-12-02 10:00:00+01"
 LE_3_DECEMBRE = "2026-12-03 10:00:00+01"
@@ -263,6 +264,22 @@ def test_non_rend_la_question_et_l_auteur_lit_le_refus(duo: Foyers) -> None:
     assert question(duo, duo.lea, LE_3_DECEMBRE)["last_refusal"]["by"]["is_me"] is True
     assert ligne(duo)[:2] == ("to_decide", None)
     assert repond(duo, proposee["proposal_id"], "refuse")["replayed"] is True
+
+
+def test_le_non_se_lit_dans_la_bulle_de_l_auteur_puis_la_question_revient_pour_les_deux(duo: Foyers) -> None:
+    reste = novembre_valide(duo)
+    proposee = propose(duo, reste, "take")
+    repond(duo, proposee["proposal_id"], "refuse")
+    bulle = etat(duo, duo.sam, LE_3_DECEMBRE)["bubble"]
+    assert (bulle["situation"], bulle["proposal_id"]) == ("proposal_refused", proposee["proposal_id"])
+    assert etat(duo, duo.lea, LE_3_DECEMBRE)["bubble"]["situation"] == "month_review"
+
+    assert appelle_a(duo.sam, LE_3_DECEMBRE, PREND_ACTE, proposee["proposal_id"]) == {
+        "status": "ok",
+        "state": "refused",
+    }
+    bulle = etat(duo, duo.sam, LE_3_DECEMBRE)["bubble"]
+    assert (bulle["situation"], bulle["month"]) == ("month_review", "2026-11")
 
 
 def test_retirer_sa_proposition_rend_la_question(duo: Foyers) -> None:

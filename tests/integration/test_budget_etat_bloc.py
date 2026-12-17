@@ -166,6 +166,41 @@ def test_sans_banque_le_solde_part_des_virements_annonces_et_du_gardé_reporté(
     assert bloc["read_state"] == "none"
 
 
+def test_le_gardé_d_un_poste_annuel_est_retranché_comme_celui_d_une_charge(duo: Foyers) -> None:
+    # Spec § 4 : Vacances, 1 200 € par an dus en décembre, garde sa mensualité de novembre (100 €).
+    pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post", period="year",
+         due_month=12)  # fmt: skip
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    bloc = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930))["to_finish"]
+    assert montant(bloc["reserved"]["total"]) == 8000 + 10000
+    # 37 930 - 18 000 = 19 930 : 199 € ; 199 / 18 jours = 11 €.
+    assert (montant(bloc["amount"]), montant(bloc["per_day"])) == (19900, 1100)
+
+
+def test_sans_banque_le_gardé_reporté_compte_celui_d_un_poste_annuel(duo: Foyers) -> None:
+    pose(duo, label="Vacances", natural_key="vacances", amount_cents=120000, nature="post", period="year",
+         due_month=12)  # fmt: skip
+    commence_en_novembre(duo)
+    recoit(duo, 1, "2026-11-02")
+    with admin_a(duo, VENDREDI_13) as curseur:
+        curseur.execute(
+            "insert into public.budget_month (household_id, month) values (%s, '2026-10-01')", (duo.a,)
+        )
+        curseur.execute(
+            "insert into public.budget_month_line (month_id, charge_id, label, amount_cents, monthly_cents,"
+            " nature, period, due_month) select m.id, c.id, c.label, 120000, 10000, 'post', 'year', 12"
+            " from public.budget_month m, public.budget_charge c"
+            " where m.household_id = %s and m.month = '2026-10-01'"
+            " and c.household_id = m.household_id and c.label = 'Vacances'",
+            (duo.a,),
+        )
+    transferts = etat(duo, duo.sam, VENDREDI_13)
+    recu = montant(transferts["transfers"][0]["received"])
+    # La mensualité d'octobre de Vacances est restée sur le joint : elle est reportée avec le virement reçu.
+    assert montant(transferts["to_finish"]["balance"]) == recu + 10000
+
+
 def test_sans_banque_et_sans_virement_le_bloc_n_a_pas_encore_de_solde(duo: Foyers) -> None:
     pose_et_accepte(duo, OCTOBRE_15, OCTOBRE_20)
     b1 = etat(duo, duo.sam, VENDREDI_13)
