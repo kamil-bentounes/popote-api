@@ -7,6 +7,7 @@ import pytest
 from _plan_recipes import ALONE, HANDS, curry, gratin, lasagna, menus, step
 from hypothesis import given, settings
 
+from popote_api.domain.plan.fusion import merge_candidates
 from popote_api.domain.plan.model import Dependency, Link, LinkKind
 from popote_api.domain.plan.scaling import (
     MAX_PLAN_STEPS,
@@ -189,6 +190,95 @@ def test_a_step_waiting_on_two_recipe_preheats_waits_on_what_they_waited_on() ->
     assert Link("tart:3", "tart:5", LinkKind.LAUNCH, 0) in instance.links
     assert Dependency("tart:2", "tart:5") in instance.dependencies
     assert instance.dependencies.count(Dependency("oven:180:heat", "tart:5")) == 1
+
+
+def test_a_step_alone_holds_a_cook_for_the_gestures_written_before_its_wait() -> None:
+    """« Coupez les courgettes, mettez-les dans le plat et enfournez 40 min » : 10 minutes de gestes pour
+    deux, doublées pour quatre, puis la cuisson qui ne bouge pas. Les gestes attendent l'étape d'avant et
+    lancent la cuisson ; le four préchauffé n'est attendu que par elle."""
+    tian = Recipe(
+        "tian",
+        2,
+        (
+            step(1, HANDS, 5),
+            step(2, ALONE, 40, appliance="four", temperature=180, hands=10),
+            step(3, HANDS, 2),
+        ),
+    )
+
+    instance = retain([(tian, 4)], cooks=(0,), appliances=KITCHEN, chain_gap=3)
+
+    steps = {s.id: s for s in instance.steps}
+    gestures, baking = steps["tian:2:hands"], steps["tian:2"]
+    assert (gestures.label_code, gestures.nature, gestures.duration) == (None, HANDS, 20)
+    assert (gestures.appliance, gestures.temperature, gestures.places, gestures.recipes) == (
+        None,
+        None,
+        0,
+        ("tian",),
+    )
+    assert (baking.nature, baking.duration, baking.appliance, baking.places) == (ALONE, 40, "four", 2)
+    assert Dependency("tian:1", "tian:2:hands") in instance.dependencies
+    assert Link("tian:2:hands", "tian:2", LinkKind.LAUNCH, 0) in instance.links
+    assert [link for link in instance.links if link.after == "tian:2:hands"] == []
+    assert not any(d.after == "tian:2" and d.before.startswith("tian:") for d in instance.dependencies)
+    assert Dependency("oven:180:heat", "tian:2") in instance.dependencies
+    assert not any(d.after == "tian:2:hands" and d.before.startswith("oven:") for d in instance.dependencies)
+    assert Dependency("tian:2:exit", "tian:3") in instance.dependencies
+
+
+def test_the_gestures_of_a_chained_step_alone_follow_the_step_before_without_a_gap() -> None:
+    """« Égouttez, puis mélangez la sauce et laissez reposer 30 min » enchaîné sur la cuisson : les gestes
+    suivent la cuisson, le repos suit les gestes."""
+    pasta = Recipe(
+        "pasta",
+        2,
+        (step(1, ALONE, 10, appliance="plaques"), step(2, ALONE, 30, chained=True, hands=4)),
+    )
+
+    instance = retain([(pasta, 2)], cooks=(0,), appliances=KITCHEN, chain_gap=3)
+
+    assert Link("pasta:1", "pasta:2:hands", LinkKind.CHAINED, 3) in instance.links
+    assert Link("pasta:2:hands", "pasta:2", LinkKind.LAUNCH, 0) in instance.links
+    assert "pasta:1:exit" not in {s.id for s in instance.steps}
+
+
+def test_a_preheat_step_keeps_only_the_gestures_written_with_it() -> None:
+    """« Préchauffez le four à 200 °C 10 min et beurrez le moule » : le plan préchauffe lui-même, il reste
+    à beurrer le moule, qu'attend ce qui suivait l'étape."""
+    cake = Recipe(
+        "cake",
+        2,
+        (
+            step(1, ALONE, 10, appliance="four", temperature=200, gesture="préchauffer", hands=3),
+            step(2, HANDS, 4),
+            step(3, ALONE, 20, appliance="four"),
+        ),
+    )
+
+    instance = retain([(cake, 2)], cooks=(0,), appliances=KITCHEN)
+
+    steps = {s.id: s for s in instance.steps}
+    assert {"cake:1", "cake:1:exit"}.isdisjoint(steps)
+    assert (steps["cake:1:hands"].nature, steps["cake:1:hands"].duration) == (HANDS, 3)
+    assert steps["cake:1:hands"].appliance is None
+    assert Dependency("cake:1:hands", "cake:2") in instance.dependencies
+    assert steps["cake:3"].temperature == 200
+    assert Dependency("oven:200:heat", "cake:3") in instance.dependencies
+
+
+def test_the_gestures_before_a_wait_never_merge() -> None:
+    """Le verbe d'une étape sans toi dit son attente, pas ses gestes : deux gestes d'avant une attente ne
+    se fusionnent pas sur lui."""
+    first, second = (
+        Recipe(name, 2, (step(1, ALONE, 30, gesture="mariner", food="poulet", hands=5),))
+        for name in ("tajine", "brochettes")
+    )
+
+    instance = retain([(first, 2), (second, 2)], cooks=(0,), appliances=KITCHEN)
+
+    assert {"tajine:1:hands", "brochettes:1:hands"} <= {s.id for s in instance.steps}
+    assert merge_candidates(instance) == []
 
 
 @pytest.mark.parametrize(
