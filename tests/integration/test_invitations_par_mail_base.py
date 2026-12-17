@@ -211,7 +211,7 @@ class TestOuverture:
     ) -> None:
         jeton, id_ = self.lien(fabrique, moi)
         rendu = self.ouvre(fabrique, jeton)
-        assert (rendu[0], rendu[1], rendu[2], rendu[4]) == ("valide", "Camille", "Léa", False)
+        assert (rendu[0], rendu[1], rendu[2], rendu[4], rendu[5]) == ("valide", "Camille", "Léa", False, 1)
         premiere = ligne(fabrique, id_)[6]
         assert premiere is not None
         self.ouvre(fabrique, jeton)
@@ -239,7 +239,8 @@ class TestOuverture:
     ) -> None:
         jeton, id_ = self.lien(fabrique, moi, **colonnes)
         rendu = self.ouvre(fabrique, jeton)
-        assert (rendu[0], rendu[1]) == (etat, hote)
+        # La couleur de l'hôte se montre avec son prénom, jamais sans.
+        assert (rendu[0], rendu[1], rendu[5]) == (etat, hote, None if hote is None else 1)
         assert ligne(fabrique, id_)[6] is None
 
     def test_le_lien_de_secours_se_dit_et_un_jeton_inconnu_ne_rend_rien_d_autre(
@@ -247,7 +248,7 @@ class TestOuverture:
     ) -> None:
         jeton, _ = self.lien(fabrique, moi, delivered_by_host="true")
         assert self.ouvre(fabrique, jeton)[4] is True
-        assert self.ouvre(fabrique, empreinte()) == ("inconnue", None, None, None, False)
+        assert self.ouvre(fabrique, empreinte()) == ("inconnue", None, None, None, False, None)
 
 
 class TestNoteLEnvoi:

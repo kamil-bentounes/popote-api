@@ -351,9 +351,9 @@ class TestTheWholeSession:
 
         assert read(fabrique, session, 1)["finish_at"] == iso(planned + timedelta(minutes=7))
 
-    def test_the_others_show_their_card_and_a_name_only_for_a_guest_the_reader_added(
-        self, fabrique: Fabrique
-    ) -> None:
+    def test_the_others_show_their_card_and_every_guest_by_name(self, fabrique: Fabrique) -> None:
+        """`name` nomme tout invité du foyer, comme l'équipage et le plan ; `display_name` reste réservé à qui
+        l'a ajouté, le web y reconnaît ses propres invités."""
         session = launched(fabrique, cooks=4)
         household = one(fabrique, "select household_id from public.cook_session where id = %s", session)
         reader = fabrique.personne(household["household_id"]).id
@@ -375,15 +375,15 @@ class TestTheWholeSession:
         ids = cook_ids(fabrique, session)
 
         assert read(fabrique, session, 2, viewer=member)["others"] == [
-            {"cook_id": ids[1], "person_id": None, "display_name": None,
+            {"cook_id": ids[1], "person_id": None, "display_name": None, "name": "Invité 1",
              "current": {"step_id": "mine", "label_code": None, "text": "Étape mine"}},
-            {"cook_id": ids[3], "person_id": None, "display_name": "Invité 3",
+            {"cook_id": ids[3], "person_id": None, "display_name": "Invité 3", "name": "Invité 3",
              "current": {"step_id": "guest", "label_code": None, "text": "<b>Râpe</b> le fromage"}},
         ]  # fmt: skip
         assert read(fabrique, session, 1, viewer=reader)["others"] == [
-            {"cook_id": ids[2], "person_id": str(member), "display_name": None,
+            {"cook_id": ids[2], "person_id": str(member), "display_name": None, "name": None,
              "current": {"step_id": "salt", "label_code": "preheat", "text": None}},
-            {"cook_id": ids[3], "person_id": None, "display_name": None,
+            {"cook_id": ids[3], "person_id": None, "display_name": None, "name": "Invité 3",
              "current": {"step_id": "guest", "label_code": None, "text": "<b>Râpe</b> le fromage"}},
         ]  # fmt: skip
 

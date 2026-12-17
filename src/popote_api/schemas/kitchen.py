@@ -84,6 +84,9 @@ class OtherCook(Sortie):
     display_name: str | None = Field(
         description="Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon."
     )
+    name: str | None = Field(
+        description="Le prénom d'un cuisinier sans compte, pour tout le foyer ; nul pour un membre."
+    )
     current: OtherCookCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
 
 

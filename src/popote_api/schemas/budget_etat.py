@@ -284,9 +284,19 @@ class ChargesFixes(Sortie):
 class Poste(Sortie):
     charge_id: UUID
     label: str
-    spent: Montant
-    planned: Montant
+    spent: Montant = Field(
+        description="Ce mois-ci ; pour un poste qui ne tombe pas chaque mois, depuis l'échéance d'avant."
+    )
+    planned: Montant = Field(
+        description=(
+            "L'enveloppe : la mensualité ; pour un poste qui ne tombe pas chaque mois, ce que le joint a "
+            "réuni pour lui depuis l'échéance d'avant, et son montant entier le mois de l'échéance."
+        )
+    )
     over_by: Montant | None
+    due_month: Mois | None = Field(
+        description="Le mois de la prochaine échéance d'un poste qui ne tombe pas chaque mois ; nul sinon."
+    )
 
 
 class ARanger(Sortie):
@@ -457,6 +467,13 @@ class EtatDuBudget(Sortie):
     to_finish: AFinir | None = Field(description="Le bloc du haut ; nul tant que le budget n'est pas posé.")
     transfers: list[Virement] = Field(
         description="Les virements du mois, le mien d'abord ; vide avant leur début."
+    )
+    late_transfers: list[Virement] = Field(
+        description=(
+            "Les virements des mois passés pas arrivés (`late`, `partly_received` et, avec la banque,"
+            " `announced` ; sans banque, l'annonce tient lieu de reçu), du plus ancien mois au plus récent,"
+            " le mien d'abord : ils restent dus et ne s'ajoutent pas au virement suivant."
+        )
     )
     next_transfers: list[Virement] = Field(description="Ceux du mois suivant : une prévision jusqu'au 29.")
     transfers_focus: Literal["current", "next"] = Field(description="Dès le 29 : `next`.")
