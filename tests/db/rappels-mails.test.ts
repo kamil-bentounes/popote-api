@@ -220,6 +220,9 @@ describe('le texte s’accorde au nombre', () => {
     expect(sortirDe('Pâtes au pesto', 2, 0).sujet).toBe('Ce soir, sors 2 barquettes de pâtes au pesto du congélateur')
     expect(sortirDe('Bœuf bourguignon', 1, 0).sujet).toBe('Ce soir, sors 1 barquette de bœuf bourguignon du congélateur')
     expect(sortirDe('Agneau aux olives', 2, 0).sujet).toBe('Ce soir, sors 2 barquettes d’agneau aux olives du congélateur')
+    // La ligne du repas garde la préposition, comme le sujet : « Pâtes pesto » ne se dit pas.
+    expect(sortirDe('Pâtes au pesto', 2, 0).texte).toContain('- Soir : Pâtes au pesto')
+    expect(sortirDe('Pizza vietnamienne protéinée', 1, 0).texte).toContain('- Soir : Pizza vietnamienne,')
   })
 
   it('partsDuPlat : la règle du dépôt principal (src/lib/frigo.ts), cas pour cas', () => {

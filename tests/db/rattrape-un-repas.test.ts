@@ -185,7 +185,7 @@ describe('les cartes à rattraper', () => {
       expect(r.meals).toEqual([
         { day: '2026-11-16', meal: 'lunch', slot_version: 0, kind: 'empty', dish: null, portion: null, other_label: null },
         { day: '2026-11-16', meal: 'dinner', slot_version: lundi, kind: 'planned_portion',
-          dish: { dish_id: lasagnes.dish_id, short_name: 'Lasagnes légumes', image_id: null },
+          dish: { dish_id: lasagnes.dish_id, short_name: 'Lasagnes aux légumes', image_id: null },
           portion: { portion_id: lasagnes.id, version: await versionDeLaPart(lasagnes.id), to_discard: true,
                      still_there: true },
           other_label: null },
