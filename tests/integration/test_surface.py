@@ -1060,9 +1060,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
-    # Rattraper un repas (0287).
+    # Rattraper un repas (0287) ; la carte d'un seul repas (0887).
     "private.jour_complet(uuid, uuid, date, timestamptz)": set(),
-    "public.repas_a_rattraper_de(uuid)": {"authenticated"},
+    "public.repas_a_rattraper_de(uuid, date, text)": {"authenticated"},
     "public.rattrape_un_repas(uuid, uuid, date, text, integer, text)": {"authenticated"},
     # Le devenir d'une part prévue qu'on ne mange pas (0288, D20).
     "private.decide_du_devenir(uuid, uuid, date, text, text, timestamptz)": set(),
@@ -1563,6 +1563,8 @@ RETIRES = [
     ("function", "private.cree_session(uuid, bytea, text, text, bytea, timestamptz)"),
     ("function", "public.prend_un_creneau_reinit(bytea, integer, integer)"),
     ("function", "private.prend_un_creneau_reinit(bytea, integer, integer, timestamptz)"),
+    # 0887 donne aux cartes du rattrapage le jour et le repas d'une seule carte.
+    ("function", "public.repas_a_rattraper_de(uuid)"),
 ]
 
 

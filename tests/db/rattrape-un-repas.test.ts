@@ -446,14 +446,14 @@ describe('rattraper un repas', () => {
     const { rows } = await c.query(`select f.nom, r.rolname
       from pg_roles r
       cross join (values ('public.rattrape_un_repas(uuid, uuid, date, text, integer, text)'),
-                         ('public.repas_a_rattraper_de(uuid)'),
+                         ('public.repas_a_rattraper_de(uuid, date, text)'),
                          ('private.jour_complet(uuid, uuid, date, timestamptz)')) as f (nom)
       where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
         and has_function_privilege(r.rolname, f.nom, 'execute')
       order by f.nom, r.rolname`)
     expect(rows).toEqual([
       { nom: 'public.rattrape_un_repas(uuid, uuid, date, text, integer, text)', rolname: 'authenticated' },
-      { nom: 'public.repas_a_rattraper_de(uuid)', rolname: 'authenticated' },
+      { nom: 'public.repas_a_rattraper_de(uuid, date, text)', rolname: 'authenticated' },
     ])
   })
 })
