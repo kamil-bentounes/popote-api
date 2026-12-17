@@ -206,6 +206,14 @@ def test_la_part_de_l_autre_ne_passe_pas_devant_le_meme_plat_quand_une_des_sienn
     assert kinds == {SAM: ("poelee", "own"), LEA: ("curry", "own")}
 
 
+def test_la_derniere_part_va_a_qui_elle_est_dressee_meme_quand_l_autre_est_plus_a_court() -> None:
+    # Le banc du 17/12 : lundi soir, il ne reste que la soupe de Léa. Sam, sans aucune part à lui, se sert le
+    # premier ; il ne prend pas pour autant à Léa, assise à la même table, la part qui lui est dressée.
+    parts = portions("soupe", 1, "freezer", date(2027, 1, 18), for_person_id=LEA)
+    placement = run(parts, dinners(1, 1, SAM, LEA))
+    assert [(a.meal.person_id, a.kind) for a in placement.assignments] == [(LEA, "own")]
+
+
 def test_la_part_pour_personne_va_a_qui_n_a_pas_assez_des_siennes() -> None:
     # Le banc du 16/12 : Léa, la plus ancienne, a 3 soirs et 3 parts à elle ; Sam a 7 repas et 4 parts à lui.
     # Les lasagnes pour personne vont à Sam ; personne ne mange la part de l'autre, les soirs restent communs.
@@ -347,4 +355,8 @@ def test_proprietes_sur_500_situations() -> None:
         )
         for assignment in placement.assignments:
             assert assignment.meal.day < assignment.portion.due_on
+            # La part de l'autre, seulement à défaut : jamais quand l'autre, à la même table, reste sans rien.
+            if assignment.kind == "other":
+                owner = (assignment.meal.day, assignment.meal.meal, assignment.portion.for_person_id)
+                assert owner not in {(m.day, m.meal, m.person_id) for m in meals} or owner in seats
             assert not (assignment.portion.state == "freezer" and assignment.meal.day == SUNDAY)

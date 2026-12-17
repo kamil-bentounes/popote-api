@@ -920,7 +920,7 @@ async def test_a_line_of_the_reference_reads_by_its_common_name(
 
     assert {key: line["name"] for key, (_, line) in lines.items()} == {
         f"food:{zucchini}": "Courgette",
-        f"food:{cream}": "Crème de lait",
+        f"food:{cream}": "Crème",
         f"food:{long_life}": "Lait demi-écrémé, UHT",
         f"food:{fresh}": "Lait demi-écrémé, pasteurisé",
     }

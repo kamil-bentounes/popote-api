@@ -278,7 +278,7 @@ async def test_la_proposition_rend_la_capture_de_reference(foyer: Foyer) -> None
             "meal": "dinner",
             "person_id": str(personne),
             "slot_version": 0,
-            "dish": {"dish_id": str(plat), "short_name": "Lasagnes légumes"},
+            "dish": {"dish_id": str(plat), "short_name": "Lasagnes aux légumes"},
             "portion_state": "fridge",
             "kind": "none",
             "for_person_id": None,

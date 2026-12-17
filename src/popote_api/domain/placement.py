@@ -6,7 +6,8 @@ quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé 
 autre. Les parts sorties d'abord, puis le frigo, puis le congélateur ; à chacun de ces lieux, chaque convive
 reçoit d'abord une part dressée pour lui, puis une part pour personne, puis celle de l'autre : celle-ci
 seulement à défaut, même au prix du plat commun (la règle 3 passe avant la règle 4). Le convive qui a le
-moins de parts à lui pour ses repas restants se sert le premier. Ce qui ne rentre pas reste libre ; ce qui ne
+moins de parts à lui pour ses repas restants se sert le premier, sans prendre à l'autre, à la même table, la
+part dressée pour lui. Ce qui ne rentre pas reste libre ; ce qui ne
 tiendra pas avant sa date est dit.
 
 Les faits arrivent déjà filtrés : aucune part à jeter, aucun repas passé, seulement les repas vides à remplir.
@@ -141,10 +142,13 @@ class _Placer:
         if shared_dish is not None:
             self._serve(list(waiting), _of_dish(shared_dish), waiting)
             return
-        for guest in list(waiting):
-            own_dish = self._choose_dish(day, [guest])
-            if own_dish is not None:
-                self._serve([guest], _of_dish(own_dish), waiting)
+        # Chacun le sien, en deux tours : la part de l'autre n'arrive qu'au second, pour que celui qui se sert
+        # le premier ne prenne pas à l'autre, à la même table, la part qui lui est dressée.
+        for others in (False, True):
+            for guest in list(waiting):
+                own_dish = self._choose_dish(day, [guest], others=others)
+                if own_dish is not None:
+                    self._serve([guest], _of_dish(own_dish), waiting)
 
     def result(self, horizon_end: date) -> Placement:
         left = Counter((p.dish_id, p.state) for p in self._free)
@@ -184,29 +188,41 @@ class _Placer:
         # Une part congelée se sort la veille : jamais sur un repas d'aujourd'hui.
         return not (portion.state == "freezer" and day == self._today)
 
-    def _choose_dish(self, day: date, guests: list[MealToFill]) -> UUID | None:
-        """Un plat qui sert tous les `guests` : le plat entamé s'il en est, sinon le plus pressé."""
+    def _choose_dish(self, day: date, guests: list[MealToFill], *, others: bool = True) -> UUID | None:
+        """Un plat qui sert tous les `guests` : le plat entamé s'il en est, sinon le plus pressé.
+
+        Sans `others`, aucun n'y reçoit la part de l'autre.
+        """
         dishes = dict.fromkeys(p.dish_id for p in _ordered(self._free) if self._placeable(p, day))
-        candidates = [dish for dish in dishes if len(self._pick(guests, _of_dish(dish))) == len(guests)]
+        candidates = [
+            dish for dish in dishes if len(self._pick(guests, _of_dish(dish), others=others)) == len(guests)
+        ]
         if not candidates:
             return None
         return self._started_dish if self._started_dish in candidates else candidates[0]
 
     def _pick(
-        self, guests: list[MealToFill], wanted: Callable[[Portion], bool], *, fallback_only: bool = True
+        self,
+        guests: list[MealToFill],
+        wanted: Callable[[Portion], bool],
+        *,
+        fallback_only: bool = True,
+        others: bool = True,
     ) -> list[tuple[MealToFill, Portion]]:
         """Les parts que chaque convive recevrait, sans rien donner.
 
         Un lieu après l'autre : la part congelée ne passe pas avant celle du frigo, même dressée pour le
         convive. Dans chaque lieu, une passe par sorte, tous convives confondus : la part de l'autre ne part
         pas chez l'un tant qu'il en reste une pour lui. Avec `fallback_only`, la part de l'autre n'est prise
-        qu'à défaut : aucune part à lui ni pour personne, de n'importe quel plat, dans ce lieu ou avant.
+        qu'à défaut : aucune part à lui ni pour personne, de n'importe quel plat, dans ce lieu ou avant ; sans
+        `others`, jamais.
         """
         pool = list(self._free)
         picks: list[tuple[MealToFill, Portion]] = []
         hungry = list(guests)
+        kinds = [kind for kind in _KIND_RANK if others or kind != "other"]
         for state in _STATE_RANK:
-            for kind in _KIND_RANK:
+            for kind in kinds:
                 last_resort = kind == "other" and fallback_only
                 for guest in list(hungry):
                     portion = next(

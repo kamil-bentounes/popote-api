@@ -199,7 +199,7 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
             "state": "planned",
             "dish": {
                 "name": LASAGNES,
-                "short_name": "Lasagnes légumes",
+                "short_name": "Lasagnes aux légumes",
                 "image_id": None,
                 "portion_id": str(sa_part),
             },
@@ -221,7 +221,7 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
                 "dishes": 1,
                 "to_take_out": 0,
                 "to_discard": 0,
-                "single_dish": {"short_name": "Lasagnes légumes", "portions": 2},
+                "single_dish": {"short_name": "Lasagnes aux légumes", "portions": 2},
             },
             "budget": {"state": "not_set"},
             "kitchen": {"state": "new_session", "highlight": False, "suggested_day": dimanche.isoformat()},

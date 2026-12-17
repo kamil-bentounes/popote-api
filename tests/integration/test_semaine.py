@@ -160,7 +160,7 @@ async def test_la_semaine_rend_la_capture_de_reference(semaine: Semaine) -> None
             "needs_noting": False,
             "plan": {
                 "kind": "portion",
-                "dish": {"dish_id": str(plat), "short_name": "Lasagnes légumes", "image_id": str(recette)},
+                "dish": {"dish_id": str(plat), "short_name": LASAGNES, "image_id": str(recette)},
                 "portion_id": str(part),
                 "for_person_id": None,
                 "label": LASAGNES,
@@ -270,9 +270,7 @@ async def test_aucune_chaine_n_est_un_texte_redige(semaine: Semaine) -> None:
         lambda c: INSTANT.match(c) is not None,
         lambda c: UUID_TEXTE.match(c) is not None,
         lambda c: c == curseur,
-        lambda c: (
-            c in {LASAGNES, "Lasagnes légumes", semaine.prenom(semaine.sam), semaine.prenom(semaine.lea)}
-        ),
+        lambda c: c in {LASAGNES, semaine.prenom(semaine.sam), semaine.prenom(semaine.lea)},
     ]
     inattendues = [c for c in chaines(corps) if not any(autorisee(c) for autorisee in autorisees)]
     assert inattendues == [], inattendues

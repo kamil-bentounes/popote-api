@@ -153,12 +153,12 @@ describe('les plats pour un repas', () => {
       const pourSam = await plats('2026-11-16', 'dinner')
       const pourLea = await plats('2026-11-16', 'dinner', lea)
 
-      expect(pourSam.choices.find((p: R) => p.dish.short_name === 'Lasagnes légumes'))
+      expect(pourSam.choices.find((p: R) => p.dish.short_name === 'Lasagnes aux légumes'))
         .toMatchObject({ portion_id: deSam.id, portions: 3 })
-      expect(pourLea.choices.find((p: R) => p.dish.short_name === 'Lasagnes légumes').portion_id).toBe(deLea.id)
+      expect(pourLea.choices.find((p: R) => p.dish.short_name === 'Lasagnes aux légumes').portion_id).toBe(deLea.id)
       await c.query('delete from public.portion where id = $1', [deLea.id])
       expect((await plats('2026-11-16', 'dinner', lea)).choices
-        .find((p: R) => p.dish.short_name === 'Lasagnes légumes').portion_id).toBe(dePersonne.id)
+        .find((p: R) => p.dish.short_name === 'Lasagnes aux légumes').portion_id).toBe(dePersonne.id)
       expect(pourSam.choices.find((p: R) => p.dish.short_name === 'Chili sin carne'))
         .toMatchObject({ portion_id: sortie.id, place: 'fridge', portions: 3, urgency: { code: 'taken_out_today' } })
     }))
@@ -174,7 +174,7 @@ describe('les plats pour un repas', () => {
 
       expect(ceSoir.choices.map((p: R) => [p.portion_id, p.take_out_on, p.still_frozen])).toEqual([
         [auFrais.id, null, false], [chili.id, null, true]])
-      expect(demainMidi.choices.find((p: R) => p.dish.short_name === 'Lasagnes légumes'))
+      expect(demainMidi.choices.find((p: R) => p.dish.short_name === 'Lasagnes aux légumes'))
         .toMatchObject({ portion_id: congelee.id, place: 'freezer', take_out_on: '2026-11-15', still_frozen: false })
     }))
 

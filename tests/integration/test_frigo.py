@@ -153,7 +153,7 @@ async def test_le_frigo_rend_la_porte_la_bulle_et_chaque_lieu(frigo: Frigo) -> N
             "dishes": [
                 {
                     "dish_id": str(frigo.plat_de(parts[0])),
-                    "short_name": "Lasagnes légumes",
+                    "short_name": "Lasagnes aux légumes",
                     "image_id": str(recette),
                     "portions": 3,
                     "to_discard": 0,
@@ -229,7 +229,7 @@ async def test_aucune_chaine_du_frigo_n_est_un_texte_redige(frigo: Frigo) -> Non
         lambda c: JOUR.match(c) is not None,
         lambda c: INSTANT.match(c) is not None,
         lambda c: UUID_TEXTE.match(c) is not None,
-        lambda c: c in {LASAGNES, "Lasagnes légumes"},
+        lambda c: c == LASAGNES,
     ]
     inattendues = [c for c in chaines(corps) if not any(autorisee(c) for autorisee in autorisees)]
     assert inattendues == [], inattendues
@@ -294,7 +294,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
     assert corps["dish"] == {
         "dish_id": str(dish),
         "label": LASAGNES,
-        "short_name": "Lasagnes légumes",
+        "short_name": "Lasagnes aux légumes",
         "image_id": str(recette),
         "recipe_id": str(recette),
         "bought": False,
