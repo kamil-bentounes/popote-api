@@ -63,6 +63,8 @@ _LEADING_AMOUNT: Final = re.compile(
     rf"({_INTEGER}\s+{_INTEGER}/{_INTEGER}|{_INTEGER}\s*{_VULGAR}|{_INTEGER}/{_INTEGER}|{_VULGAR}"
     rf"|{_DECIMAL}\s*(?:à|-)\s*{_DECIMAL}|{_DECIMAL})\s*"
 )
+# « Salade verte, 100 g » : écrite à la main, la quantité suit aussi le nom.
+_BEFORE_A_TRAILING_AMOUNT: Final = re.compile(rf"(?<=\S)[\s,;]+(?=[0-9]|{_VULGAR})")
 _MIXED: Final = re.compile(rf"({_INTEGER})(?:\s+({_INTEGER})/({_INTEGER})|\s*({_VULGAR}))")
 _FRACTION: Final = re.compile(rf"({_INTEGER})/({_INTEGER})")
 _RANGE: Final = re.compile(rf"({_DECIMAL})\s*(?:à|-)\s*({_DECIMAL})")
@@ -182,6 +184,8 @@ def read_line(raw: str) -> ParsedLine:
     elif marked_first_word:
         # « pincée(s) Sel » : une unité sans nombre ne dit pas combien, mais elle n'est pas l'aliment.
         rest = _leading_unit(text)[0]
+    elif trailing := _trailing_quantity(text):
+        quantity, unit, rest = trailing
     # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
     if quantity == 1 and unit in _CONTAINERS and (content := _container_content(rest)):
         quantity, unit = content
@@ -209,6 +213,19 @@ def read_line(raw: str) -> ParsedLine:
         preparation=", ".join(preparations) or None,
         forms=_forms(text),
     )
+
+
+def _trailing_quantity(text: str) -> tuple[Decimal, str, str] | None:
+    """La quantité qui finit la ligne, avec son unité, et le nom qui la précède. Sans unité, un nombre après
+    le nom en fait partie : « Chocolat noir 70 », « Sauce 5 épices »."""
+    for separator in _BEFORE_A_TRAILING_AMOUNT.finditer(text):
+        amount = _LEADING_AMOUNT.match(text, separator.end())
+        if amount is None or (quantity := _amount(amount.group(1))) is None:
+            continue
+        rest, unit = _leading_unit(text[amount.end() :])
+        if unit is not None and not rest:
+            return quantity, unit, text[: separator.start()]
+    return None
 
 
 def _without_repeated_unit(rest: str, unit: str) -> str:

@@ -44,7 +44,12 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
   « laisser » ; ce qui s'égoutte attend aussi ; quand une étape écrit ses durées, elle attend si ses
   attentes durent au moins autant que le reste (« laissez mariner 1 heure… laissez mijoter 30 minutes ») ;
   une attente l'emporte alors sur le verbe d'un appareil qui ne chauffe pas (« mixer… puis réfrigérer ») ;
-- ce qui sort du four ne le prend pas (« sortez le flan du four… au frais 12 heures ») ;
+- ce qui sort du four ne le prend pas (« sortez le flan du four… au frais 12 heures ») ; sortir un plat laisse
+  le geste au verbe qui le suit en tête de proposition (« les sortir du air-fryer et les servir ») et ne donne
+  pas d'appareil à l'étape ;
+- l'autre choix n'est pas l'ustensile du geste (« sur feu doux ou au micro-ondes ») ; « à feu doux » ou « sur
+  le feu » disent les plaques ; le four préchauffé en passant ne prend l'étape que si elle n'écrit pas d'autre
+  appareil ;
 - des oignons qui fondent, ou ce qu'on ajoute dans la poêle ou le wok chauds, se surveillent ;
 - une vitesse, le sens inverse ou le Varoma disent le robot cuiseur sans qu'il soit nommé ;
 - lue dans sa recette (`read_in_order`), « cuire » sans ustensile écrit, dans le four qu'une étape a
@@ -75,6 +80,9 @@ _CLAUSE_BREAK: Final = re.compile(r"[.;:!?,]|\b(?:puis|et)\b")
 _INFINITIVE_OR_IMPERATIVE: Final = re.compile(r"(?:er|ir|re|ez|faites)$")
 # Préchauffer en passant laisse faire les gestes de la même étape pendant que l'appareil chauffe.
 _PREHEATING_VERB: Final = "préchauffer"
+# Sortir un plat le prépare au geste qui suit (« le sortir du plat et le découper ») ; seul, il prend une
+# minute, sans l'appareil qu'il vide.
+_TAKING_OUT_VERB: Final = "sortir"
 # « 45 min au four », sans verbe : le four cuit seul.
 _IN_THE_OVEN: Final = re.compile(r"\bau\s+four\b")
 _BAKING_VERB: Final = "enfourner"
@@ -101,6 +109,7 @@ _WRITTEN_APPLIANCES: Final = tuple(
         (r"\bvitesse\s+(?:[0-9]|cuillere|mijotage|turbo)|\bsens\s+inverse\b|\bvaroma\b", "robot_cuiseur"),
         (r"\bfour\b(?!\s*(?:chette|nir))", "four"),
         (r"\b(?:poele|sauteuse|wok|casserole|faitout|fait[-\s]tout|cocotte|marmite|plaque)", "plaques"),
+        (r"\ba\s+feu\s+(?:tres\s+)?(?:doux|moyen|vif|fort)\b|\bsur\s+(?:le\s+|un\s+)?feu\b", "plaques"),
     )
 )
 
@@ -208,6 +217,8 @@ _TARGET_STATE: Final = re.compile(r"\bjusqu\W*a\s+ce\s+qu[^.,;:!?]*")
 _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
 # « Sortez le flan du four » le libère : l'étape ne le prend pas.
 _OUT_OF_THE_OVEN: Final = re.compile(r"\b(?:du|hors\s+du)\s+four\b")
+# « Faites fondre sur feu doux ou au micro-ondes » : l'autre choix n'est pas l'ustensile du geste.
+_OTHER_CHOICE: Final = re.compile(r"\bou\s+(?:au|aux|a|dans|en|sur)\b[^.;:!?,]*")
 # Des oignons qui fondent se remuent, à la différence du beurre ou du chocolat.
 _MELTING: Final = "faire fondre"
 _SWEATED: Final = re.compile(r"\b(?:oignons?|echalotes?|ail|poireaux?|legumes?)\b")
@@ -358,7 +369,7 @@ class StepReader:
         ) or (None, "")
         if verb is None and _IN_THE_OVEN.search(folded):
             verb = _BAKING_VERB
-        written_appliance = _written_appliance(_blank(_OUT_OF_THE_OVEN, folded))
+        written_appliance = _gesture_appliance(heads, folded, verb)
         if (
             verb == _COOKING_VERB
             and written_appliance is None
@@ -425,12 +436,13 @@ class StepReader:
         """Le geste se lit en tête de proposition : le verbe qui mobilise un appareil (« ajoutez le poulet et
         faites-le dorer » occupe la poêle), puis dans une attente le verbe qui attend (« couvrez…, puis
         laissez reposer »), puis le premier écrit. Faute de verbe en tête, le plus long lu ailleurs. Un
-        préchauffage dit en passant laisse le geste aux autres verbes de l'étape. Quand les durées écrites
-        ont pesé l'attente (`weighed`), elles tranchent : une étape qui attend laisse le geste au verbe qui
-        attend plutôt qu'à un appareil qui ne chauffe pas (« mixer… puis réfrigérer 1 heure ») ; une étape
-        qui n'attend pas le laisse au premier geste (« laissez reposer 5 minutes, puis pétrissez 10
-        minutes »). Une cuisson que l'étape suivante écrit (`baked_after`) laisse le geste aux autres verbes
-        de l'étape. Rendu avec la proposition où il se lit."""
+        préchauffage dit en passant laisse le geste aux autres verbes de l'étape ; un plat qu'on sort, au
+        geste lu en tête d'une autre proposition. Quand les durées écrites ont pesé l'attente (`weighed`),
+        elles tranchent : une étape qui attend laisse le geste au verbe qui attend plutôt qu'à un appareil
+        qui ne chauffe pas (« mixer… puis réfrigérer 1 heure ») ; une étape qui n'attend pas le laisse au
+        premier geste (« laissez reposer 5 minutes, puis pétrissez 10 minutes »). Une cuisson que l'étape
+        suivante écrit (`baked_after`) laisse le geste aux autres verbes de l'étape. Rendu avec la proposition
+        où il se lit."""
         at_heads = sorted(heads.positions, key=heads.positions.__getitem__)
         candidates = [
             *(
@@ -455,6 +467,11 @@ class StepReader:
             return None
         if chosen.canonical == _PREHEATING_VERB:
             chosen = next((verb for verb in candidates if verb.canonical != _PREHEATING_VERB), chosen)
+        elif chosen.canonical == _TAKING_OUT_VERB:
+            chosen = next(
+                (verb for verb in at_heads if verb.canonical not in {_TAKING_OUT_VERB, _PREHEATING_VERB}),
+                chosen,
+            )
         position = heads.positions.get(chosen, heads.found[chosen].start())
         return chosen.canonical, _clause_around(heads.text, position)
 
@@ -515,6 +532,30 @@ class StepReader:
         return next((row for row in rows if row.appliance_type is None), rows[0] if rows else None)
 
 
+def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | None:
+    """L'appareil écrit pour le geste : ni l'autre choix (« sur feu doux ou au micro-ondes »), ni celui d'où
+    l'on sort un plat (« sortez les brioches du air-fryer »). Un préchauffage dit en passant chauffe le sien
+    pour une étape qui vient : il ne le donne au geste que si l'étape n'en écrit pas d'autre (« Préchauffez
+    le four. Faites fondre le beurre sur feu doux » : les plaques)."""
+    written = _blank(
+        _OTHER_CHOICE, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))
+    )
+    if verb != _PREHEATING_VERB and (
+        appliance := _written_appliance(_clauses_blanked(heads, written, _PREHEATING_VERB))
+    ):
+        return appliance
+    return _written_appliance(written)
+
+
+def _clauses_blanked(heads: _Heads, folded: str, canonical: str) -> str:
+    """Les propositions que ce verbe ouvre, effacées à longueur égale."""
+    for verb, position in heads.positions.items():
+        if verb.canonical == canonical:
+            start, end = _clause_span(heads.text, position)
+            folded = folded[:start] + " " * (end - start) + folded[end:]
+    return folded
+
+
 def _written_appliance(folded: str) -> str | None:
     return next((appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(folded)), None)
 
@@ -555,9 +596,14 @@ def _clause_heads(text: str) -> list[tuple[int, int]]:
 
 
 def _clause_around(text: str, position: int) -> str:
+    start, end = _clause_span(text, position)
+    return text[start:end]
+
+
+def _clause_span(text: str, position: int) -> tuple[int, int]:
     starts = [boundary.end() for boundary in _CLAUSE_BREAK.finditer(text, 0, position)]
     end = _CLAUSE_BREAK.search(text, position)
-    return text[starts[-1] if starts else 0 : len(text) if end is None else end.start()]
+    return (starts[-1] if starts else 0, len(text) if end is None else end.start())
 
 
 def _head_position(verb: _Verb, text: str, heads: Sequence[tuple[int, int]]) -> int | None:
@@ -587,17 +633,21 @@ def _unaccented(text: str) -> str:
 
 def _stem(verb: str) -> str:
     """On ne conjugue pas, on coupe : « émincer » donne « eminc », qui attrape « émincez » et « émincés ».
-    Les verbes en -vrir et -frir ne gardent pas le « i » : « couvrir » se conjugue « couvrez »."""
+    Les verbes en -vrir et -frir, et « sortir », ne gardent pas le « i » : « couvrir » se conjugue
+    « couvrez », « sortir » « sortez »."""
     first = _fold(verb).split()[0]
     if first.endswith("er"):
         return first[:-2]
-    return re.sub(r"re$", "", re.sub(r"ir$", "i", re.sub(r"([vf])rir$", r"\1r", first)))
+    return re.sub(r"re$", "", re.sub(r"ir$", "i", re.sub(r"([vf]r|sort)ir$", r"\1", first)))
 
 
 def _short_forms(stem: str, infinitive: str) -> re.Pattern[str]:
     """Un radical court ne se préfixe pas, ses formes s'énumèrent, par groupe ; la fin de mot écarte
     « cuillère » pour « cuire »."""
-    if infinitive.endswith("ir"):
+    if infinitive.endswith("ir") and not stem.endswith("i"):
+        # « sortir » se conjugue sans « iss » ; « sorti », « sortie » disent un aliment ou un lieu.
+        endings = "ir|ez|ons|ant"
+    elif infinitive.endswith("ir"):
         endings = "r|t|ts|s|e|es|ssez|ssent|ssons|ssant"
     elif infinitive.endswith("re"):
         endings = "re|res|t|te|tes|ts|sez|sent|sons|sant|s|ez|e|es"

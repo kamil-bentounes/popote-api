@@ -201,7 +201,22 @@ BEING_COOKED: Final = Probleme(
     "recette_en_cuisine",
     "Cette recette est en train de cuire : garde la correction une fois la session finie ou arrêtée.",
 )
-QUANTITY_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
+# Une cuillère mesure un gras, une sauce ou du sucre (« L'huile : quelle quantité ? ») ; un vrai ingrédient se
+# pèse : des cuillères de lentilles ne disent rien.
+_SPOONED_SUBGROUPS: Final = frozenset(
+    {
+        "huiles et graisses végétales",
+        "huiles de poissons",
+        "beurres",
+        "margarines",
+        "autres matières grasses",
+        "sauces",
+        "condiments",
+        "sucres, miels et assimilés",
+    }
+)
+_SPOON_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
+_GRAM_CHOICES: Final = (QuantityChoice(quantity=100, unit="g"), QuantityChoice(quantity=200, unit="g"))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -332,7 +347,12 @@ def _question(
                 choices=[choice for choice in choices if choice is not None],
             )
         case QuestionKind.QUANTITY:
-            return QuantityQuestion(id=question.id, ingredient_id=subject, choices=list(QUANTITY_CHOICES))
+            recognized = None if line.food_id is None else references.foods.get(line.food_id)
+            return QuantityQuestion(
+                id=question.id,
+                ingredient_id=subject,
+                choices=quantity_choices(None if recognized is None else recognized.subgroup),
+            )
         case QuestionKind.MEASURE_WEIGHT:
             return MeasureWeightQuestion(id=question.id, ingredient_id=subject)
     # Un poids ne se demande que pour une ligne reconnue avec assez de confiance : l'aliment est connu.
@@ -344,6 +364,10 @@ def _question(
     return ContainerWeightQuestion(
         id=question.id, ingredient_id=subject, food=food, container=container, choices=list(CONTAINER_CHOICES)
     )
+
+
+def quantity_choices(subgroup: str | None) -> list[QuantityChoice]:
+    return list(_SPOON_CHOICES if subgroup in _SPOONED_SUBGROUPS else _GRAM_CHOICES)
 
 
 def _values(

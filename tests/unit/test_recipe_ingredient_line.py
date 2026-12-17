@@ -310,3 +310,32 @@ def test_battu_est_une_preparation() -> None:
     line = read_line("2 oeufs battus")
 
     assert (line.quantity, line.name, line.preparation) == (Decimal(2), "oeufs", "battus")
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("Salade verte 100 g", Decimal(100), "g", "Salade verte"),
+        ("Salade verte, 100 g", Decimal(100), "g", "Salade verte"),
+        ("Maïs doux 150 g", Decimal(150), "g", "Maïs doux"),
+        ("Lait 25 cl", Decimal(25), "cl", "Lait"),
+        ("Huile d'olive 2 c. à soupe", Decimal(2), "c. à soupe", "Huile d'olive"),
+        ("Pâtes 3 fromages 200 g", Decimal(200), "g", "Pâtes 3 fromages"),
+    ],
+)
+def test_une_quantite_ecrite_apres_le_nom_avec_son_unite_se_lit(
+    raw: str, quantity: Decimal, unit: str, name: str
+) -> None:
+    """Écrite à la main, une ligne dit aussi « nom puis quantité » : la quantité ne troublait plus seulement
+    sa question, elle troublait l'aliment (« Maïs doux 150 g », verif-banc, tour 3)."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize("raw", ["Chocolat noir 70", "Farine T55", "Sauce 5 épices", "Pain 7 céréales"])
+def test_un_nombre_sans_unite_apres_le_nom_reste_dans_le_nom(raw: str) -> None:
+    """« Chocolat noir 70 » dit un pourcentage, pas soixante-dix chocolats."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.name) == (None, raw)

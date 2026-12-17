@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from pydantic import TypeAdapter
 
-from popote_api.api.recipe_drafts import WRONG_ANSWER, apply_answer
+from popote_api.api.recipe_drafts import WRONG_ANSWER, apply_answer, quantity_choices
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
 from popote_api.errors import Probleme
@@ -91,6 +91,22 @@ def test_a_quantity_said_is_written_on_its_line() -> None:
 
     assert by_spoon.ingredients[1] == OTHER_LINE.model_copy(update={"quantity": 1.0, "unit": "c. à soupe"})
     assert by_piece.ingredients[1] == OTHER_LINE.model_copy(update={"quantity": 2.0})
+
+
+@pytest.mark.parametrize(
+    ("subgroup", "choices"),
+    [
+        ("huiles et graisses végétales", [(1, "c. à soupe"), (2, "c. à soupe")]),
+        ("beurres", [(1, "c. à soupe"), (2, "c. à soupe")]),
+        ("sauces", [(1, "c. à soupe"), (2, "c. à soupe")]),
+        ("sucres, miels et assimilés", [(1, "c. à soupe"), (2, "c. à soupe")]),
+        ("légumineuses", [(100, "g"), (200, "g")]),
+        (None, [(100, "g"), (200, "g")]),
+    ],
+)
+def test_the_quantity_choices_fit_the_food(subgroup: str | None, choices: list[tuple[int, str]]) -> None:
+    """Une cuillère mesure un gras, une sauce ou du sucre ; des lentilles se pèsent (verif-banc, tour 3)."""
+    assert [(choice.quantity, choice.unit) for choice in quantity_choices(subgroup)] == choices
 
 
 def test_a_line_said_not_counted_counts_for_nothing() -> None:

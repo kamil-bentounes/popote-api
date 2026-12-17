@@ -244,10 +244,17 @@ def test_le_verbe_de_tete_l_emporte_sur_un_participe_qui_le_suit(reader: StepRea
     assert reader.read("Faites cuire le riz mixé.").verb == "cuire"
 
 
-def test_ce_qui_attend_au_froid_n_est_pas_aux_mains(reader: StepReader) -> None:
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.",
+        "Mélanger délicatement et placer au frigo pendant au moins 2 heures.",
+    ],
+)
+def test_ce_qui_attend_au_froid_n_est_pas_aux_mains(reader: StepReader, text: str) -> None:
     """« au frigo » sans « laisser » est une attente : la mousse « très rapide » ne compte pas deux heures de
-    gestes (verif-monde-recettes, 16/12)."""
-    step = reader.read("Mettre dans des ramequins puis dans le frigo pendant au moins 2 heures.")
+    gestes (verif-monde-recettes, 16/12), ni l'étape écrite à la main (verif-banc, tour 3)."""
+    step = reader.read(text)
 
     assert (step.minutes, step.time_origin, step.nature) == (
         Decimal(120),
@@ -990,3 +997,66 @@ def test_une_etape_sans_prechauffage_se_lit_comme_seule(reader: StepReader) -> N
     texts = ("Couper les oignons.", "Cuire 10 minutes.", "Enfourner 20 minutes.", "Laisser reposer.")
 
     assert reader.read_in_order(texts) == tuple(reader.read(text) for text in texts)
+
+
+# ── Le dernier geste et l'autre ustensile (verif-banc, tour 3) ───────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Une fois bien dorées, sortez les brioches perdues du air-fryer. Servez-les chaudes dans une assiette"
+        " avec les rondelles de banane et un filet de caramel. C'est prêt !",
+        "Sortir le gratin du four.",
+        "Sortez le plat de l'air fryer.",
+        "Sortez les ramequins hors du micro-ondes.",
+    ],
+)
+def test_sortir_est_un_geste_d_une_minute_sans_appareil(reader: StepReader, text: str) -> None:
+    """Sans durée, la dernière étape ôtait son temps à toute la fiche ; ce qu'on sort de l'air-fryer ne le
+    prend pas. Servir, lui, n'est pas une étape (« Servir accompagné de riz »)."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin, step.nature, step.appliance) == (
+        Decimal(1),
+        TimeOrigin.ESTIMATED,
+        StepNature.HANDS,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "appliance"),
+    [
+        (
+            "Faites fondre le chocolat et le beurre dans une casserole sur feu doux ou au micro-ondes.",
+            "plaques",
+        ),
+        ("Faites fondre le chocolat sur feu doux ou au micro-ondes.", "plaques"),
+        ("Faites fondre le beurre au micro-ondes.", "micro_ondes"),
+        ("Cuire au four ou à l'air-fryer 12 minutes.", "four"),
+    ],
+)
+def test_l_ustensile_donne_en_autre_choix_ne_fait_pas_le_geste(
+    reader: StepReader, text: str, appliance: str
+) -> None:
+    """« ou au micro-ondes » dit un autre choix, comme « ou 1 h » : le Brownie fondait son chocolat au
+    micro-ondes."""
+    assert reader.read(text).appliance == appliance
+
+
+def test_un_prechauffage_en_passant_laisse_fondre_sur_le_feu_puis_cuire_au_four(
+    reader: StepReader,
+) -> None:
+    steps = reader.read_in_order(
+        (
+            "Préchauffez le four à 180°C. Faites fondre le chocolat et le beurre sur feu doux ou au"
+            " micro-ondes.",
+            "Cuire 25 minutes.",
+        )
+    )
+
+    assert [(step.verb, step.appliance) for step in steps] == [
+        ("faire fondre", "plaques"),
+        ("enfourner", "four"),
+    ]
