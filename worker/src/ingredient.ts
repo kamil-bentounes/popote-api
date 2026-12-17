@@ -56,8 +56,28 @@ const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
 const CUILLERE = new RegExp(
   // « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
   '^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|cuill?[eè]?re?s?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?' +
-  '|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?' +
-  '|bouquets?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?)$', 'i')
+  '|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
+  '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
+  // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
+  '|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux)$', 'i')
+const CONTENANTS = new Set(['pot', 'boîte', 'conserve', 'sachet', 'paquet', 'bouteille', 'bocal'])
+/** « 1 boîte de pois chiches (400 g) » : le poids du contenant écrit à côté de lui pèse la ligne. */
+const CONTENU = /\(\s*(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s()]+)\s*\)/gi
+
+/**
+ * cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du
+ * pluriel n'est pas une parenthèse à ôter avec ce qu'elle contient, le mot qui
+ * la porte reste.
+ */
+const MARQUE_DU_PLURIEL = /(?<=[\p{L}\d_])\((?:e?s|x)\)/giu
+const MOT_MARQUE = /^\S+\((?:e?s|x)\)\s/i
+/** « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids. */
+const PIECES = /^pi[èe]ces?\s+/i
+/** « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant une unité. */
+const ARTICLE = /^une?\s+/i
+const PREPOSITION = /^\s*(?:de\s+|du\s+|des\s+|d['’]\s*)/i
+/** Ce qui suit « ou » est une autre façon de faire : « huile d'olive ou beurre » est de l'huile d'olive. */
+const AUTRE_FACON = /(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu
 
 /** Normalise les graphies d'une même unité vers celle de la table de conversion. */
 function normaliseUnite(u: string): string {
@@ -71,8 +91,39 @@ function normaliseUnite(u: string): string {
   if (/^(litres?)$/.test(t)) return 'l'
   if (/^(centilitres?)$/.test(t)) return 'cl'
   if (/^(millilitres?)$/.test(t)) return 'ml'
+  if (/^bo[îi]tes?$/.test(t)) return 'boîte'
+  if (/^(bocal|bocaux)$/.test(t)) return 'bocal'
   return t.replace(/s$/, '').replace(/^pinc[ée]e?$/, 'pincée')
            .replace(/^poign[ée]e?$/, 'poignée')
+}
+
+/** L'unité connue en tête du reste, la plus longue d'abord : « c. à soupe » avant « c ». */
+function uniteEnTete(reste: string): [string, string | null] {
+  // « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
+  if (/^\s*bouquets?\s+garnis?(?![\p{L}\d_])/iu.test(reste)) return [reste, null]
+  const mots = reste.split(/\s+/).filter(Boolean)
+  for (let n = Math.min(4, mots.length); n >= 1; n--) {
+    const candidat = mots.slice(0, n).join(' ').replace(/[,;]$/, '')
+    if (MASSE.test(candidat) || VOLUME.test(candidat) || CUILLERE.test(candidat)) {
+      return [mots.slice(n).join(' '), normaliseUnite(candidat)]
+    }
+  }
+  return [reste, null]
+}
+
+/** « 1 gousse(s) Gousse(s) d'ail » : l'unité redite devant l'aliment n'en fait pas partie. */
+function sansUniteRedite(reste: string, unite: string): string {
+  const [encore, redite] = uniteEnTete(reste)
+  return redite === unite && PREPOSITION.test(encore) ? encore : reste
+}
+
+/** Le poids ou le volume d'un contenant, écrit entre parenthèses ; jamais une autre façon (« ou… »). */
+function contenu(reste: string): [number, string] | null {
+  for (const m of reste.matchAll(CONTENU)) {
+    const qte = nombre(m[1])
+    if (qte !== null && qte > 0 && (MASSE.test(m[2]) || VOLUME.test(m[2]))) return [qte, normaliseUnite(m[2])]
+  }
+  return null
 }
 
 /** Une ligne comme « Pour la pâte : » n'est pas un ingrédient, c'est un intertitre. */
@@ -83,7 +134,7 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 /** Précisions de préparation à retirer du nom de l'aliment. */
 // `\b` ne connaît que l'ASCII : « haché » s'y couperait en « hach » et « é ».
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondu?e?s?|ramollie?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondu?e?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))(?![\p{L}\d_])/giu
 
 /** CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment. */
 const PARTIE_DU_NOM: [RegExp, RegExp][] = [
@@ -105,12 +156,14 @@ const ETATS: [Etat, RegExp][] = ([
 
 /** Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte. */
 function etats(t: string): Etat[] {
-  const ecrit = t.split(/(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu)[0]
+  const ecrit = t.split(AUTRE_FACON)[0]
   return ETATS.filter(([, motif]) => motif.test(ecrit)).map(([etat]) => etat)
 }
 
 export function analyser(brut: string): LigneAnalysee {
-  const t = brut.replace(/\s+/g, ' ').trim()
+  const espace = brut.replace(/\s+/g, ' ').trim()
+  const motMarque = MOT_MARQUE.test(espace)
+  const t = espace.replace(MARQUE_DU_PLURIEL, '')
 
   if ((SECTION.test(t) || /^[^:]{3,40}\s*:\s*$/.test(t)) && !/\d/.test(t)) {
     return { brut, qte: null, unite: null, aliment: t.replace(/:\s*$/, '').trim(),
@@ -126,27 +179,26 @@ export function analyser(brut: string): LigneAnalysee {
   let reste = t
 
   const mNombre = t.match(NOMBRE)
+  const article = t.match(ARTICLE)
+  const apresArticle = article ? uniteEnTete(t.slice(article[0].length)) : null
   if (mNombre) {
     qte = nombre(mNombre[1])
-    reste = t.slice(mNombre[0].length)
-
-    // On cherche une unité CONNUE en tête du reste, la plus longue d'abord :
-    // « c. à soupe » avant « c ». Un motif générique échouerait sur les unités
-    // en plusieurs mots.
-    const mots = reste.split(/\s+/)
-    // « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
-    const nommeAvecUneUnite = /^\s*bouquets?\s+garnis?\b/i.test(reste)
-    for (let n = Math.min(4, mots.length); n >= 1 && !nommeAvecUneUnite; n--) {
-      const candidat = mots.slice(0, n).join(' ').replace(/[,;]$/, '')
-      if (MASSE.test(candidat) || VOLUME.test(candidat) || CUILLERE.test(candidat)) {
-        unite = normaliseUnite(candidat)
-        reste = mots.slice(n).join(' ')
-        break
-      }
-    }
+    const [apres, lue] = uniteEnTete(t.slice(mNombre[0].length))
+    unite = lue
+    reste = lue === null ? apres.replace(PIECES, '') : sansUniteRedite(apres, lue)
+  } else if (apresArticle && apresArticle[1] !== null) {
+    qte = 1
+    reste = apresArticle[0]
+    unite = apresArticle[1]
+  } else if (motMarque) {
+    // « pincée(s) Sel » : une unité sans nombre ne dit pas combien, mais elle n'est pas l'aliment.
+    reste = uniteEnTete(t)[0]
   }
+  // Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
+  const pese = qte === 1 && unite !== null && CONTENANTS.has(unite) ? contenu(reste) : null
+  if (pese) [qte, unite] = pese
   // « de farine », « d'huile » : la préposition n'appartient pas au nom
-  reste = reste.replace(/^\s*(?:de\s+|du\s+|des\s+|d['’]\s*)/i, '')
+  reste = reste.replace(PREPOSITION, '')
 
   const preparations: string[] = []
   const aliment = reste
@@ -156,6 +208,7 @@ export function analyser(brut: string): LigneAnalysee {
       return ''
     })
     .replace(/\([^)]*\)/g, '')       // « (ou 2 rouleaux de pâte) »
+    .split(AUTRE_FACON)[0]
     .replace(/[,;]\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim()
