@@ -870,7 +870,11 @@ async def test_a_kept_draft_becomes_the_household_recipe(
     shown = sheet.json()
     assert (shown["title"], shown["servings"], shown["servings_origin"]) == ("Gratin", 4, "written")
     assert [(line["text"], line["state"], line["food"]) for line in shown["ingredients"]] == [
-        ("200 g de crème", "recognized", {"id": str(cream), "name": "Crème fraîche"}),
+        (
+            "200 g de crème",
+            "recognized",
+            {"id": str(cream), "name": "Crème fraîche", "everyday_name": "Crème fraîche"},
+        ),
         ("Sel", "seasoning", None),
     ]
     assert [
