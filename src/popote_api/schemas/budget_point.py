@@ -59,6 +59,9 @@ class DecisionDuManque(Sortie):
     decided_by: PersonneNommee | None
     proposal_id: UUID | None = Field(description="La proposition de « Verser plus », que l'autre accepte.")
     proposal_state: Literal["open", "accepted", "refused", "withdrawn"] | None
+    effective_month: Mois | None = Field(
+        description="Le mois du virement où « Verser plus » s'ajoute ; nul tant que l'autre n'a pas accepté."
+    )
 
 
 class PointDuMois(Sortie):

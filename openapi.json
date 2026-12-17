@@ -7802,6 +7802,20 @@
               }
             ]
           },
+          "effective_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le mois du virement où « Verser plus » s'ajoute ; nul tant que l'autre n'a pas accepté.",
+            "title": "Effective Month"
+          },
           "proposal_id": {
             "anyOf": [
               {
@@ -7838,7 +7852,8 @@
           "amount",
           "decided_by",
           "proposal_id",
-          "proposal_state"
+          "proposal_state",
+          "effective_month"
         ],
         "title": "DecisionDuManque",
         "type": "object"
