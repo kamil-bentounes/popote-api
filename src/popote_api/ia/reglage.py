@@ -77,6 +77,8 @@ class Option:
     label: str
     location: str
     keeps: str
+    trains: bool
+    human_review: bool
     reduced: bool
     # Sans estimation de la tâche, aucun coût n'est annoncé.
     month_microusd: int | None
@@ -141,6 +143,8 @@ def options(config: LlmConfig, task_name: str) -> tuple[Option, ...]:
                 label=config.label_of(entry.link),
                 location=provider.location,
                 keeps=provider.keeps,
+                trains=provider.trains,
+                human_review=provider.human_review,
                 reduced=config.is_reduced(task_name, entry),
                 month_microusd=month_cost_microusd(config, task_name, entry.link),
                 free_per_day=_free_per_day(config, entry.link),

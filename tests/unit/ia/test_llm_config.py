@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -609,6 +610,17 @@ def test_une_cle_en_double_dans_le_fichier_est_refusee(tmp_path: Path) -> None:
 
 def test_le_fichier_livre_se_charge() -> None:
     assert isinstance(load_llm_config(), LlmConfig)
+
+
+def test_ce_qu_un_fournisseur_garde_ne_redit_ni_l_entrainement_ni_la_relecture() -> None:
+    # L'écran dit `trains` et `human_review` dans leurs propres phrases, juste après `keeps`.
+    redit = re.compile(r"entraîn|amélior|relecture|relir|relu", re.IGNORECASE)
+
+    assert {
+        nom: fournisseur.keeps
+        for nom, fournisseur in load_llm_config().providers.items()
+        if redit.search(fournisseur.keeps)
+    } == {}
 
 
 def test_le_demarrage_echoue_sur_une_configuration_refusee(

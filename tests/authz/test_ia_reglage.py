@@ -147,6 +147,10 @@ async def test_une_option_dit_qui_ou_ce_qu_il_garde_son_cout_et_son_niveau(foyer
         (GRATUIT, f"{gratuit.label} (gemini-3.5-flash-lite)", gratuit.location, gratuit.keeps, 12, "reduced"),
         (FORT, f"{payant.label} (gemini-4-hydrogen)", payant.location, payant.keeps, None, "normal"),
     ]
+    assert [(option["may_train"], option["human_review"]) for option in aider["options"]] == [
+        (True, True),
+        (False, False),
+    ]
     couts = [option["cost_hint_month"] for option in aider["options"]]
     assert couts[0] == {"amount_cents": 0, "currency": "EUR"}
     assert couts[1]["amount_cents"] > 0
