@@ -29,6 +29,7 @@ pytestmark = pytest.mark.integration
 LE_3_NOVEMBRE = "2026-11-03 10:00:00+01"
 LE_6_NOVEMBRE = "2026-11-06 10:00:00+01"
 LE_3_DECEMBRE = "2026-12-03 10:00:00+01"
+LE_3_JANVIER = "2027-01-03 10:00:00+01"
 ANNONCE = "select public.budget_annonce_le_virement(%s, %s)"
 COUVERT = "both_received_covered"
 
@@ -470,6 +471,26 @@ def test_un_virement_de_novembre_non_verse_reste_en_retard_en_decembre(duo: Foye
         ("2026-11", False, "late"),
     ]
     assert [v["month"] for v in b1["transfers"]] == ["2026-12", "2026-12"]
+
+
+def test_deux_mois_en_retard_la_bulle_rappelle_le_plus_ancien_d_abord(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    prepare(duo, "2027-01-01", "2026-12-29 00:00:00+01")
+    ouvre(duo, "2027-01-01", "2027-01-01 08:00:00+01")
+
+    b1 = etat(duo, duo.sam, LE_3_JANVIER)
+    assert [v["month"] for v in b1["late_transfers"]] == ["2026-11", "2026-11", "2026-12", "2026-12"]
+    bulle = b1["bubble"]
+    assert (bulle["situation"], bulle["month"], bulle["late"]) == ("transfer_due", "2026-11", True)
+    assert b1["tile"] == {"state": "transfer_due", "amount_cents": 69100, "late": True}
+
+    novembre = b1["late_transfers"][0]
+    reponse = appelle_a(duo.sam, LE_3_JANVIER, ANNONCE, novembre["id"], novembre["version"])
+    assert reponse["status"] == "ok"
+    bulle = etat(duo, duo.sam, LE_3_JANVIER)["bubble"]
+    assert (bulle["situation"], bulle["month"], bulle["late"]) == ("transfer_due", "2026-12", True)
 
 
 def test_un_virement_en_retard_se_lit_jusqu_a_son_annonce_puis_le_point_revient(duo: Foyers) -> None:
