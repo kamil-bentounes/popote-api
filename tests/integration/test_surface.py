@@ -389,7 +389,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     # 0917 : les virements des mois passés encore dus, et ceux dont le point d'un mois attend l'arrivée.
-    "private.budget_virements_en_retard(uuid, uuid, date, date)": set(),
+    "private.budget_virements_en_retard(uuid, uuid, date, date, boolean)": set(),
     "private.budget_virements_qui_manquent(uuid, date, uuid, timestamptz)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
     # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.

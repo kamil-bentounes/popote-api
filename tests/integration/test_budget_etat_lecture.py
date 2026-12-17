@@ -489,6 +489,26 @@ def test_un_virement_en_retard_se_lit_jusqu_a_son_annonce_puis_le_point_revient(
     assert (b1["late_transfers"], b1["bubble"]["situation"]) == ([], "month_review")
 
 
+def test_avec_la_banque_un_virement_en_retard_annonce_se_lit_jusqu_a_son_arrivee(duo: Foyers) -> None:
+    # Avec la banque, « C'est fait » ne vaut pas reçu : la ligne reste « Annoncé » jusqu'à son arrivée.
+    commence_en_novembre(duo)
+    prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
+    ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    annonce(duo, 2)
+
+    lea = etat(duo, duo.lea, LE_3_DECEMBRE, banque=banque(37930))
+    assert [(v["month"], v["person"]["is_me"], v["state"]) for v in lea["late_transfers"]] == [
+        ("2026-11", True, "announced"),
+        ("2026-11", False, "late"),
+    ]
+    sans_banque = etat(duo, duo.lea, LE_3_DECEMBRE)
+    assert [(v["person"]["is_me"], v["state"]) for v in sans_banque["late_transfers"]] == [(False, "late")]
+
+    recoit(duo, 2, "2026-12-02")
+    lea = etat(duo, duo.lea, LE_3_DECEMBRE, banque=banque(37930))
+    assert [(v["person"]["is_me"], v["state"]) for v in lea["late_transfers"]] == [(False, "late")]
+
+
 def test_un_virement_recu_en_partie_reste_en_retard_le_mois_suivant(duo: Foyers) -> None:
     commence_en_novembre(duo)
     prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")

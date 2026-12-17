@@ -8,8 +8,9 @@
 -- l'argent qui n'existait pas.
 --
 -- Désormais (décisions du 17/12) :
---   * B1 rend `late_transfers` : les virements des mois passés ni arrivés ni annoncés (« En retard », en partie
---     reçus), avec de quoi dire « C'est fait » ; ils ne s'ajoutent pas au virement suivant ;
+--   * B1 rend `late_transfers` : les virements des mois passés pas arrivés (« En retard », en partie reçus, et,
+--     avec la banque, annoncés : « C'est fait » ne vaut reçu que sans banque, et « Pas encore fait » doit rester
+--     possible), avec de quoi dire « C'est fait » ; ils ne s'ajoutent pas au virement suivant ;
 --   * le point d'un mois rend `missing_transfers` : ce qui manque de chaque virement du mois pas arrivé (sans
 --     banque, l'annonce tient lieu de reçu, comme en 0915) ; tant qu'il n'est pas vide, le point ne se décide
 --     ni ne se valide (`virement_manquant`) : son reste ne compte jamais d'argent qui n'est pas là ;
@@ -23,7 +24,7 @@
 --   « C'est noté » et la validation (409).
 -- RETOUR ARRIÈRE : retirer des corps de `private.budget_etat_calcule`, `public.budget_lit_le_point`,
 --   `public.budget_valide_le_point` et `public.budget_decide_le_manque` ce que les remplacements ci-dessous
---   ajoutent, puis `drop function private.budget_virements_en_retard(uuid, uuid, date, date);` et
+--   ajoutent, puis `drop function private.budget_virements_en_retard(uuid, uuid, date, date, boolean);` et
 --   `drop function private.budget_virements_qui_manquent(uuid, date, uuid, timestamptz);`.
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
@@ -46,17 +47,21 @@ language sql stable set search_path = '' as $$
      and (t.announced_at is null or (select j.branche from private.budget_le_joint(p_foyer, p_now) as j))
 $$;
 
--- Les lignes des virements des mois passés encore dus : ni arrivés ni annoncés, en retard ou reçus en partie.
-create function private.budget_virements_en_retard(p_foyer uuid, p_place uuid, p_aujourdhui date, p_courant date)
+-- Les lignes des virements des mois passés encore dus : pas arrivés, en retard, reçus en partie ou, avec la
+-- banque, annoncés (sans banque, l'annonce tient lieu de reçu, § 4).
+create function private.budget_virements_en_retard(p_foyer uuid, p_place uuid, p_aujourdhui date, p_courant date,
+                                                    p_connecte boolean)
 returns jsonb
 language sql stable set search_path = '' as $$
   select coalesce(jsonb_agg(l.ligne order by m.month, l.rang), '[]'::jsonb)
     from (select distinct t.month from public.budget_transfer t
            where t.household_id = p_foyer and t.month < p_courant
-             and t.received_on is null and t.announced_at is null and t.amount_cents > t.received_cents) as m
+             and t.received_on is null and t.amount_cents > t.received_cents
+             and (t.announced_at is null or p_connecte)) as m
    cross join lateral jsonb_array_elements(private.budget_virements_lus(p_foyer, m.month, p_place, p_aujourdhui, p_courant))
          with ordinality as l (ligne, rang)
-   where l.ligne ->> 'state' in ('late', 'partly_received') and l.ligne ->> 'announced_at' is null
+   where l.ligne ->> 'state' in ('late', 'partly_received', 'announced')
+     and (l.ligne ->> 'announced_at' is null or p_connecte)
      and (l.ligne -> 'amount' ->> 'amount_cents')::bigint > (l.ligne -> 'received' ->> 'amount_cents')::bigint
 $$;
 
@@ -71,7 +76,7 @@ declare
     'public.budget_decide_le_manque(date, text, integer)'];
   v_remplacements constant text[][] := array[
     array[$a$'transfers', v_courants, 'next_transfers', v_suivants,$a$,
-          $a$'transfers', v_courants, 'late_transfers', private.budget_virements_en_retard(p_foyer, v_moi.id, v_aujourdhui, v_mois),
+          $a$'transfers', v_courants, 'late_transfers', private.budget_virements_en_retard(p_foyer, v_moi.id, v_aujourdhui, v_mois, v_connecte),
     'next_transfers', v_suivants,$a$],
     array[$a$'point', case when v_point ->> 'state' = 'due' then$a$,
           $a$'point', case when v_point ->> 'state' = 'due'
@@ -108,7 +113,7 @@ end $migration$;
 
 revoke all on function private.budget_virements_qui_manquent(uuid, date, uuid, timestamptz)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-revoke all on function private.budget_virements_en_retard(uuid, uuid, date, date)
+revoke all on function private.budget_virements_en_retard(uuid, uuid, date, date, boolean)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 revoke all on function private.budget_etat_calcule(uuid, uuid, timestamptz)
   from public, anon, authenticated, service_role, popote_api, popote_internal;

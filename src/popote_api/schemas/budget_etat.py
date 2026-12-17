@@ -470,9 +470,9 @@ class EtatDuBudget(Sortie):
     )
     late_transfers: list[Virement] = Field(
         description=(
-            "Les virements des mois passés ni arrivés ni annoncés (`late`, `partly_received`), du plus"
-            " ancien mois au plus récent, le mien d'abord : ils restent dus et ne s'ajoutent pas au virement"
-            " suivant."
+            "Les virements des mois passés pas arrivés (`late`, `partly_received` et, avec la banque,"
+            " `announced` ; sans banque, l'annonce tient lieu de reçu), du plus ancien mois au plus récent,"
+            " le mien d'abord : ils restent dus et ne s'ajoutent pas au virement suivant."
         )
     )
     next_transfers: list[Virement] = Field(description="Ceux du mois suivant : une prévision jusqu'au 29.")
