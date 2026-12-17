@@ -56,7 +56,8 @@ class CurrentCard(Card):
 
 class CardAhead(Card):
     not_before: datetime | None = Field(
-        description="La fin du dernier minuteur en cours dont elle dépend ; nul sans minuteur."
+        description="Au plus tôt, la fin de ce qu'elle attend sans le cuisinier : un minuteur en cours, ou "
+        "une étape qui se fera seule derrière un minuteur, comptée sur toute sa durée ; nul sans minuteur."
     )
 
 
