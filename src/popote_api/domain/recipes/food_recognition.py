@@ -149,7 +149,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # CIQUAL nomme la butternut « Courge doubeurre » : « courge butternut » rendait la courge générique.
     "butternut": "courge doubeurre butternut",
     "courge butternut": "courge doubeurre butternut",
-    "potimarron": "courge potimarron",
+    # CIQUAL nomme le potimarron par son autre nom : « courge potimarron » rendait la courge générique.
+    "potimarron": "courge hokkaido",
+    # Au Québec, l'échalote française est l'échalote ; « échalote » seule y désigne l'oignon vert.
+    "echalote francaise": "echalote",
     "pomme de terre": "pomme de terre chair ferme",
     # Mesure du 14/12/2026 sur une base neuve (#1074) : une cible qui répète les qualificatifs de CIQUAL
     # rattache le bon aliment sans en être sûre (« poulet filet sans peau cru » : 0,734), et la ligne restait

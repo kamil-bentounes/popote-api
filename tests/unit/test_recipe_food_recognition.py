@@ -263,6 +263,11 @@ def test_un_mot_ecrit_que_l_aliment_ne_porte_pas_laisse_un_doute(
         ("1 pincée de muscade", "Noix de muscade"),
         ("1 c. à café de bicarbonate de sodium", "Bicarbonate de soude"),
         ("quelques brins de coriandre", "Coriandre, fraiche"),
+        # Ricardo écrit l'adverbe après la préparation (vérification du 17/12 : 0,799, à confirmer).
+        ("1 oignon, haché finement", "Oignon, cru"),
+        ("1 œuf, battu légèrement", "Oeuf, cru"),
+        ("4 gousses d’ail, râpées finement", "Ail, cru"),
+        ("3 échalotes françaises, hachées", "Échalote, crue"),
     ],
 )
 def test_reconnait_sans_doute_l_aliment_d_une_ligne_du_catalogue(

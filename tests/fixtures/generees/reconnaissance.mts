@@ -71,6 +71,9 @@ const LIGNES = [
   '400 g de lieu noir sans la peau', 'quelques brins de coriandre', '1 petit pot de crème',
   '1 briquette de crème liquide', '1 boite 1/2 de petit pois fin étuvé', '1 botte de petits oignons',
   '1 gros bouquet garni',
+  // Vérification finale du 17/12/2026 : l'adverbe après la préparation, l'échalote française du Québec.
+  '1 oignon, haché finement', '1 œuf, battu légèrement', '4 gousses d’ail, râpées finement',
+  '3 échalotes françaises, hachées', '1/2 Potimarron',
 ]
 
 const attendus = [

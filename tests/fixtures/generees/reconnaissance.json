@@ -356,8 +356,8 @@
  },
  {
   "ecrit": "potimarron",
-  "code": "20139",
-  "confiance": 0.9
+  "code": "20134",
+  "confiance": 1
  },
  {
   "ecrit": "butternut",
@@ -777,6 +777,11 @@
  {
   "ecrit": "courge butternut",
   "code": "20138",
+  "confiance": 1
+ },
+ {
+  "ecrit": "echalote francaise",
+  "code": "20097",
   "confiance": 1
  },
  {
@@ -1210,9 +1215,14 @@
   "confiance": 1
  },
  {
-  "ecrit": "courge potimarron",
-  "code": "20139",
-  "confiance": 0.799
+  "ecrit": "courge hokkaido",
+  "code": "20134",
+  "confiance": 1
+ },
+ {
+  "ecrit": "echalote",
+  "code": "20097",
+  "confiance": 1
  },
  {
   "ecrit": "pomme de terre chair ferme",
@@ -2037,6 +2047,31 @@
  {
   "ligne": "1 gros bouquet garni",
   "code": "11080",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 oignon, haché finement",
+  "code": "20034",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 œuf, battu légèrement",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ligne": "4 gousses d’ail, râpées finement",
+  "code": "11000",
+  "confiance": 1
+ },
+ {
+  "ligne": "3 échalotes françaises, hachées",
+  "code": "20097",
+  "confiance": 1
+ },
+ {
+  "ligne": "1/2 Potimarron",
+  "code": "20134",
   "confiance": 1
  }
 ]
