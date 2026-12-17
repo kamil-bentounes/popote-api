@@ -78,6 +78,16 @@ def test_les_vecteurs_de_la_spec_parts_691_et_372_moitie_532_et_autre_soixante_q
     assert [r["rule"] for r in options["rules"]] == ["income", "half", "custom"]
 
 
+def test_selon_les_revenus_chacun_dit_le_meme_effort_malgre_l_arrondi_des_parts(duo: Foyers) -> None:
+    # 2 123,06 € sur 3 200 € et 1 800 € : 1 359 € (42,47 %) et 765 € (42,5 %) disaient 42 % et 43 %.
+    revenus(duo, 320000, 180000)
+    pose(duo, label="Loyer", natural_key="loyer", amount_cents=212306, period="month", due_month=None)
+    options = appelle(duo.sam, OPTIONS, None)
+    assert parts(options, "income") == [135900, 76500]
+    assert [p["effort_percent"] for p in regle(options, "income")["parts"]] == [42, 42]
+    assert [p["effort_percent"] for p in regle(options, "half")["parts"]] == [33, 59]
+
+
 def test_autre_n_est_calculee_que_si_la_part_est_donnee(duo: Foyers) -> None:
     revenus(duo, 260000, 140000)
     charges_du_vecteur(duo)

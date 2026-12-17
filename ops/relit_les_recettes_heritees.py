@@ -2,7 +2,7 @@
 """Relit les lignes et les étapes du catalogue avec la lecture d'aujourd'hui, puis recalcule leurs valeurs.
 
 Usage :
-    POPOTE_ADMIN_DSN=... uv run python ops/relit_les_recettes_heritees.py [--ecrit] [--lot N]
+    POPOTE_ADMIN_DSN=... uv run python ops/relit_les_recettes_heritees.py [--ecrit] [--lot N] [--recette ID…]
 
 Les recettes héritées de l'ancienne appli ont été lues par l'ancienne ingestion, qui reliait souvent une ligne
 au mauvais aliment (« Pois chiches (cuits) » à « Pois chiche, sec »). Chaque ligne du catalogue que
@@ -17,10 +17,14 @@ sont pires qu'aucune.
 Chaque étape est relue de même (`StepReader`, comme un brouillon) : l'ancienne ingestion classait une étape
 sur un mot de son texte (« Versez… dans un plat à gratin » : gratiner, au four, 8 minutes sans toi) ou, faute
 de verbe connu, la disait revenir à la poêle ; le plan et la fiche lisent ce classement. Une étape dont la
-lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée estimée ; une
-durée que la recette écrivait reste. Une étape sans verbe connu qui attend (« au frigo 2 heures ») en prend la
-charge, sans toi. Une autre étape sans verbe connu, ou qu'un foyer a changée, ou dont la durée a été dite par
-une personne ou lue par un autre lecteur, reste telle quelle.
+lecture d'aujourd'hui reconnaît le verbe en prend le verbe, la charge, l'appareil et la durée : la durée
+qu'elle lit écrite remplace l'ancienne, une estimation ne remplace pas une durée écrite. Une étape sans verbe
+connu qui attend (« au frigo 2 heures ») en prend la charge, sans toi. Une autre étape sans verbe connu, ou
+qu'un foyer a changée, ou dont la durée a été dite par une personne ou lue par un autre lecteur, reste telle
+quelle.
+
+Avec `--recette` (autant de fois qu'il le faut), seules les recettes du catalogue nommées sont relues :
+`npm run ingest` relit ainsi celles qu'il vient d'écrire, pour que liste et fiche disent les mêmes valeurs.
 
 Sans `--ecrit`, rien n'est écrit : la commande lit tout et dit ce qu'elle changerait. Avec `--ecrit`, chaque
 lot de `--lot` recettes (50 par défaut) a sa transaction : il verrouille ses recettes, suspend la garde de la
@@ -30,8 +34,8 @@ change. Un lot en échec (verrou, délai) n'empêche pas les autres ; relancer l
 et ne change plus rien une fois tout relu.
 La chaîne de connexion ne se lit que dans l'environnement et n'est jamais affichée : seul son hôte l'est, pour
 savoir quelle base on touche. Le bilan ne porte que des nombres.
-Codes de sortie : 0 relecture faite (ou à blanc) ; 1 un lot au moins en échec ; 2 erreur d'utilisation ou de
-connexion.
+Codes de sortie : 0 relecture faite (ou à blanc) ; 1 un lot au moins en échec, ou une recette nommée absente
+du catalogue de cette base ; 2 erreur d'utilisation ou de connexion.
 """
 
 import argparse
@@ -74,6 +78,9 @@ select f.id, f.name, f.state, f.ciqual_subgroup, f.nutrients, d.grams_per_ml,
   left join public.density d on d.food_id = f.id
 """
 MEASURES: Final[LiteralString] = "select unit_label, ciqual_subgroup, grams from public.unit_conversion"
+NAMED_IN_CATALOGUE: Final[LiteralString] = """
+select count(*) as found from public.recipe r where r.id = any(%s) and r.owner_household_id is null
+"""
 CATALOGUE: Final[LiteralString] = """
 select r.id from public.recipe r
  where r.owner_household_id is null and r.id > %s
@@ -212,20 +219,24 @@ class References:
         )
         return Reading(food_id=food_id, confidence=recognition.confidence, source="reference", grams=grams)
 
-    def step_reading(self, step: Mapping[str, Any]) -> StepReading | None:
+    def step_reading(self, step: Mapping[str, Any], servings: int | None) -> StepReading | None:
         """L'étape relue ; `None` si elle se garde : changée par un foyer, durée dite par une personne ou lue
-        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas."""
+        par un autre lecteur, ou verbe que la lecture d'aujourd'hui ne connaît pas. `servings` compte les
+        crêpes d'une durée écrite par crêpe."""
         if step["edited_by_household_id"] is not None or step["duration_source"] not in REREAD_STEP_SOURCES:
             return None
-        read = self.steps.read(step["text"])
+        read = self.steps.read(step["text"], servings)
         # Sans verbe connu, la lecture ne dit qu'une attente (« au frigo 2 heures ») ; le reste se garde.
         if read.verb is None and read.nature is not StepNature.ALONE:
             return None
         minutes, source = step["duration_min"], step["duration_source"]
         timed = read.minutes is not None and 1 <= read.minutes <= STEP_MINUTES_MAX
-        if source != "declaree" and timed:
+        written = read.time_origin is TimeOrigin.WRITTEN
+        # Une durée écrite relue l'emporte sur l'ancienne (« au bout des 25 minutes… mixez 40 secondes ») ;
+        # une estimation ne remplace pas une durée écrite.
+        if timed and (written or source != "declaree"):
             minutes = read.minutes
-            source = "declaree" if read.time_origin is TimeOrigin.WRITTEN else "defaut"
+            source = "declaree" if written else "defaut"
         return StepReading(
             verb=read.verb,
             load_type=load_type_of(read.nature),
@@ -277,7 +288,7 @@ class References:
         kept_steps = 0
         changed_steps: dict[UUID, StepReading] = {}
         for step in steps:
-            step_reading = self.step_reading(step)
+            step_reading = self.step_reading(step, servings)
             if step_reading is None:
                 kept_steps += 1
             elif asdict(step_reading) != {column: step[column] for column in STEP_COLUMNS}:
@@ -325,6 +336,9 @@ def read_arguments(argv: Sequence[str]) -> argparse.Namespace | None:
     )
     parser.add_argument("--ecrit", action="store_true", help="écrit les changements (sans : à blanc)")
     parser.add_argument("--lot", type=int, default=DEFAULT_BATCH, help="recettes par transaction (50)")
+    parser.add_argument(
+        "--recette", action="append", type=UUID, dest="recettes", help="relit cette recette seule (répétable)"
+    )
     try:
         arguments = parser.parse_args(argv)
     except SystemExit:
@@ -332,10 +346,22 @@ def read_arguments(argv: Sequence[str]) -> argparse.Namespace | None:
     return arguments if arguments.lot >= 1 else None
 
 
-def reread(connection: psycopg.Connection[dict[str, Any]], batch: int, write: bool) -> Counter[str]:
-    """Relit tout le catalogue, lot par lot ; rend le bilan."""
+def reread(
+    connection: psycopg.Connection[dict[str, Any]],
+    batch: int,
+    write: bool,
+    recipes: Sequence[UUID] | None = None,
+) -> Counter[str]:
+    """Relit tout le catalogue, ou ses seules recettes `recipes`, lot par lot ; rend le bilan."""
     references = load_references(connection)
     report: Counter[str] = Counter()
+    if recipes is not None:
+        named = sorted(set(recipes))
+        found = connection.execute(NAMED_IN_CATALOGUE, (named,)).fetchone()
+        report["missing"] = len(named) - (found["found"] if found else 0)
+        for start in range(0, len(named), batch):
+            report += reread_batch(connection, references, named[start : start + batch], write)
+        return report
     after = UUID(int=0)
     while ids := [row["id"] for row in connection.execute(CATALOGUE, (after, batch)).fetchall()]:
         after = ids[-1]
@@ -456,7 +482,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     arguments = read_arguments(argv)
     dsn = environ.get(VARIABLE, "")
     if arguments is None or not dsn:
-        print(f"Usage : {VARIABLE}=... relit_les_recettes_heritees.py [--ecrit] [--lot N]", file=sys.stderr)
+        print(
+            f"Usage : {VARIABLE}=... relit_les_recettes_heritees.py [--ecrit] [--lot N] [--recette ID…]",
+            file=sys.stderr,
+        )
         return 2
     try:
         host = conninfo_to_dict(dsn).get("host") or "locale"
@@ -468,7 +497,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
             prepare_threshold=None,
             row_factory=dict_row,
         ) as connection:
-            report = reread(connection, arguments.lot, arguments.ecrit)
+            report = reread(connection, arguments.lot, arguments.ecrit, arguments.recettes)
     except psycopg.Error as error:
         # Le message de psycopg peut citer l'hôte ou l'utilisateur de la chaîne : seule sa classe est dite.
         print(f"Échec de la relecture ({type(error).__name__}).", file=sys.stderr)
@@ -478,6 +507,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         f"Recettes lues : {report['recipes']} ; changées : {report['recipes_changed']} ;"
         f" lots en échec : {report['failed_batches']}."
     )
+    if arguments.recettes is not None:
+        print(f"Recettes nommées absentes du catalogue : {report['missing']}.")
     print(
         f"Lignes lues : {report['lines']} ; gardées telles quelles (confirmées, autre source, sections) :"
         f" {report['kept']} ; aliment changé : {report['foods_changed']} ;"
@@ -491,7 +522,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         f"Valeurs par part écrites : {report['nutrition_written']} ;"
         f" retirées (inconnues désormais) : {report['nutrition_removed']}."
     )
-    return 1 if report["failed_batches"] else 0
+    return 1 if report["failed_batches"] or report["missing"] else 0
 
 
 if __name__ == "__main__":

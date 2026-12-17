@@ -1064,7 +1064,10 @@
       "^note\\s*:",
       "bonne d[ée]gustation",
       "^utilise[rz] du",
-      "^r[ée]p[ée]t(?:er|ez) l.op[ée]ration"
+      "^r[ée]p[ée]t(?:er|ez) l.op[ée]ration",
+      "^disponibles? ",
+      "\\b(?:on|nous|je) vous (?:conseill|recommand|sugg[ée]r)",
+      "^si vous (?:souhaitez|voulez|pr[ée]f[ée]rez|d[ée]sirez)\\b.*\\bvous pouvez\\b"
     ]
   },
   "verbe_alias": {
@@ -1089,7 +1092,10 @@
       "fouetter": "battre",
       "saupoudrer": "assaisonner",
       "détailler": "couper",
-      "mettre au four": "enfourner"
+      "mettre au four": "enfourner",
+      "découper": "couper",
+      "lancer la cuisson": "cuire",
+      "rissoler": "faire revenir"
     }
   },
   "suggested_item": {

@@ -16,7 +16,8 @@ place du plat prévu, comme une saisie : « Annuler » est celui de la saisie
 
 « Corriger » (`public.corrige_des_parts`, 0285) et « Retirer » (`public.retire_des_parts`, 0285) réparent une
 saisie : ni identifiant de geste ni « Annuler » ; un envoi répété se rejoue par `Idempotency-Key`. Un retrait
-efface la part, qui n'est jamais comptée comme jetée.
+efface la part, qui n'est jamais comptée comme jetée. Avant de corriger le jour de cuisson, la fiche lit ce
+que la correction viderait de la semaine (`public.apercu_d_une_correction`, 0958), sans rien écrire.
 
 Une réponse porte la fiche relue ; un geste réussi, la semaine relue dans la même transaction. Un refus lève
 `Probleme` avant que `RouteIdempotente` garde la réponse. Le plat ou le geste d'un autre foyer se lit comme un
@@ -24,11 +25,11 @@ inconnu : `404`, sans rien révéler.
 """
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
-from typing import Any, Final, LiteralString
+from datetime import UTC, date, datetime
+from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.api.semaine import READ_WEEK, week_of, week_patch_of
@@ -36,9 +37,11 @@ from popote_api.domain.moment import REPAS_BASE, moment_de
 from popote_api.errors import AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.frigo import DishDetail
 from popote_api.schemas.plats import (
+    PORTIONS_MAX,
     ChosenPortions,
     Correction,
     CorrectionDone,
+    CorrectionPreview,
     Eating,
     Freezing,
     GestureCancelled,
@@ -63,6 +66,7 @@ WRITE_TAKE_OUT: Final[LiteralString] = "select public.sort_des_parts(%s, %s, %s)
 WRITE_FREEZE: Final[LiteralString] = "select public.congele_des_parts(%s, %s, %s, %s) as result"
 WRITE_CANCEL: Final[LiteralString] = "select public.annule_un_geste(%s) as result"
 WRITE_CORRECTION: Final[LiteralString] = "select public.corrige_des_parts(%s, %s, %s) as result"
+READ_CORRECTION_PREVIEW: Final[LiteralString] = "select public.apercu_d_une_correction(%s, %s, %s) as result"
 WRITE_REMOVAL: Final[LiteralString] = "select public.retire_des_parts(%s, %s, %s) as result"
 WRITE_FATE: Final[LiteralString] = "select public.repond_a_une_part(%s, %s, %s, %s) as result"
 WRITE_EATING: Final[LiteralString] = (
@@ -243,6 +247,40 @@ async def correct_portions(dish_id: UUID, body: Correction, member: PersonneDuFo
     changes = body.model_dump(mode="json", include=body.model_fields_set & {"cooked_on", "for_person_id"})
     result = await _call(member, WRITE_CORRECTION, (dish_id, _portions(body), Jsonb(changes)))
     return CorrectionDone.model_validate(await _with_week(member, result))
+
+
+@router.get(
+    "/dishes/{dish_id}/correction-preview",
+    operation_id="preview_portion_correction",
+    summary="Ce que corriger le jour de cuisson viderait de la semaine",
+    description=(
+        "Joue la correction du jour de cuisson de parts choisies du plat (`POST …/corrections`), sans "
+        "rien écrire, pour que la fiche dise avant les repas prévus qu'elle viderait (`released_meals`). "
+        "Les parts se lisent telles qu'elles sont, sans version. Les mêmes refus que la correction : "
+        "`422 cible_impossible`, `422 correction_non_prudente`, `422 donnees_invalides` (des parts hors "
+        "bornes ou données deux fois) ; un plat d'un autre foyer : `404`."
+    ),
+    response_model=CorrectionPreview,
+    responses={
+        409: {
+            "model": ProblemeDuGeste,
+            "description": "Une part n'est pas du plat (`parts_changees`) ou ne se corrige pas "
+            "(`part_non_eligible`, avec `parts`), avec la fiche relue (`dish`).",
+        },
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def preview_portion_correction(
+    dish_id: UUID,
+    member: PersonneDuFoyer,
+    cooked_on: Annotated[date, Query(description="Le vrai jour de cuisson que la fiche propose.")],
+    portion_id: Annotated[
+        list[UUID],
+        Query(min_length=1, max_length=PORTIONS_MAX, description="Des parts du plat, chacune une fois."),
+    ],
+) -> CorrectionPreview:
+    result = await _call(member, READ_CORRECTION_PREVIEW, (dish_id, portion_id, cooked_on))
+    return CorrectionPreview.model_validate(result)
 
 
 @router.post(

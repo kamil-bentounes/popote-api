@@ -193,9 +193,10 @@ class CookingKitchen(Sortie):
     )
     my_absent_cook_id: UUID | None = Field(
         description=(
-            "Le même cuisinier quand il n'est pas en cuisine, parti ou décoché au départ, à nommer dans "
-            "« Je suis là ! » (`POST …/cooks/{cook_id}/arrivals`) ; nul sinon. Au plus un de `my_cook_id` "
-            "et `my_absent_cook_id` n'est pas nul."
+            "Le même cuisinier quand il n'est pas en cuisine, parti ou décoché au départ ; nul sinon, aussi "
+            "hors de l'équipage. Au plus un de `my_cook_id` et `my_absent_cook_id` n'est pas nul. Sans "
+            "`my_cook_id`, « Je suis là ! » se dit par `POST …/arrivals`, qui fait aussi entrer un membre du "
+            "foyer laissé hors de l'équipage."
         )
     )
     hands_free: HandsFreeListener | None = Field(

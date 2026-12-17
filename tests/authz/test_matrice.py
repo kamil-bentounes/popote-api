@@ -606,6 +606,16 @@ def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
 
 
+def _apercu_de_ma_correction(monde: Monde) -> str:
+    avant_hier = (_hier() - timedelta(days=1)).isoformat()
+    return f"/api/v1/dishes/{monde.plat}/correction-preview?cooked_on={avant_hier}&portion_id={monde.part}"
+
+
+def _correction_apercue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert list(reponse.json()) == ["released_meals"]
+
+
 def _ma_part_mangee_hier_soir(monde: Monde) -> dict[str, Any]:
     return _ma_part(monde) | {"day": _hier().isoformat(), "meal": "dinner"}
 
@@ -1774,6 +1784,11 @@ def _budget_charge_retiree(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _budget_charge_deplacee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["id"] != str(monde.charge)
+
+
 def _budget_charge_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une charge désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
@@ -1814,6 +1829,7 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
         "leftover": None,
         "rule": "ask",
         "rule_proposal": None,
+        "rule_refusal": None,
         "untaken_to_cushion": None,
     }
 
@@ -2774,6 +2790,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_ma_part_pour_nous_deux,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/dishes/{dish_id}/correction-preview"): Cas(
+        _apercu_de_ma_correction, _correction_apercue_chez_moi, _part_d_un_autre_foyer_introuvable
+    ),
     ("POST", "/api/v1/dishes/{dish_id}/removals"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/removals",
         _part_retiree_chez_moi,
@@ -3257,6 +3276,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/charges/{monde.charge}",
         _budget_charge_retiree,
         _budget_charge_introuvable,
+        entetes=_version_de_la_charge,
+    ),
+    ("POST", "/api/v1/budget/charges/{id}/moves"): Cas(
+        lambda monde: f"/api/v1/budget/charges/{monde.charge}/moves",
+        _budget_charge_deplacee,
+        _budget_charge_introuvable,
+        _une_charge,
+        avec_cle_d_idempotence=True,
         entetes=_version_de_la_charge,
     ),
     ("GET", "/api/v1/me/data-retention"): Cas(
@@ -3757,6 +3784,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("POST", "/api/v1/cooking-sessions/{id}/cooks/{cook_id}/arrivals"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cooks/{uuid4()}/arrivals",
         _cuisinier_introuvable,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/arrivals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/arrivals",
+        _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
     ),

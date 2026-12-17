@@ -14,6 +14,14 @@ npm run ingest -- --prod --fichier urls.txt
 Idempotent (clé `source_url`). Une page par seconde, en série : c'est une
 bibliothèque personnelle, pas du scraping.
 
+Il faut `POPOTE_ADMIN_DSN` (la chaîne `postgres` de la base visée, dans `.env` ou
+`.env.production`) et `uv` : les recettes écrites sont ensuite relues par
+`ops/relit_les_recettes_heritees.py --ecrit --recette <id>…`, la lecture de l'API
+(voir [`exploitation.md`](exploitation.md), « Relire leurs ingrédients et leurs
+étapes »). Sans cette relecture, la carte (`recipe_nutrition`, les étapes lues
+ici) ne dirait pas ce que dit la fiche, qui calcule en Python. Si elle échoue, la
+commande sort en 1 et dit de la relancer.
+
 ## La chaîne
 
 | Étape | Module | Ce qu'elle fait |
@@ -23,6 +31,7 @@ bibliothèque personnelle, pas du scraping.
 | 3 | `worker/src/aliment.ts` | Rattache à CIQUAL (Jaccard pondéré, seuil 0,34). Refuse plutôt que de se tromper |
 | 4 | `worker/src/etape.ts` | Verbe, appareil, durée, température, charge, gestes |
 | 5 | `worker/src/ingere.ts` | Assemble, décide `plannable`, construit le graphe |
+| 6 | `ops/relit_les_recettes_heritees.py` | Relit lignes et étapes comme l'API, recalcule `recipe_nutrition` |
 
 L'API lit les recettes de Cuisiner avec le portage Python des étapes 2 et 3
 (`domain/recipes/ingredient_line.py`, `domain/recipes/food_recognition.py`). Le
@@ -46,9 +55,13 @@ réponses de l'original. La lecture de ligne corrige quatre défauts de
 | Ingrédients rattachés à CIQUAL | **97 %** |
 | Ingrédients convertis en grammes | 65 % |
 
-Le verbe est à 100 % **par construction** : une phrase sans verbe ni durée n'est
-pas une action et ne devient pas une étape. Le chiffre qui compte vraiment est
-donc le premier — aucune étape retenue n'entre dans un plan sans durée.
+Ces deux chiffres datent d'avant le 16/12 : une phrase sans verbe ni durée
+n'était pas une étape. Depuis, comme l'API (`reading.read_step`), elle en reste une,
+à sa place, aux mains (« Mettre la farine dans une terrine et former un puits »,
+« Parfumer de rhum ») : sans elle, la recette perdait une étape. Elle n'a ni verbe
+ni durée et ne compte pas pour `plannable` (ci-dessous). Seuls un texte vide, un
+intertitre (« Pour la pâte : ») ou une phrase de `non_action_pattern` ne sont pas
+des étapes.
 
 ## Les règles qui comptent
 
@@ -65,7 +78,7 @@ donc le premier — aucune étape retenue n'entre dans un plan sans durée.
 | Quoi | Où | La règle |
 |---|---|---|
 | La photo | `jsonld.ts` (`photo()`) → `recipe.image_url` | Un **lien** vers la photo du site, jamais une copie : la première adresse utilisable de `image` (adresse, liste, `ImageObject` par `url` puis `contentUrl`, renvoi `@id` suivi dans tout le graphe de la page), résolue contre la page, passée en https, 2 048 caractères au plus. Seul le rôle de service l'écrit (trigger `recipe_photo`, voir [`schema.md`](schema.md)) |
-| Le titre | `src/lib/recettes/texte.ts` (`titrePropre`) | Retire la réclame (« : la meilleure recette », « - Recette Ptitchef », « \| Recette \| Marmiton »), une parenthèse finale qui parle de recette, une marque seule en fin (« - Cookeo »), « Recette de… » en tête ; décode les entités (« &amp;amp; » compris) ; rend l'accent perdu (« a l' » → « à l' »). Rejoué jusqu'à ce que le titre ne bouge plus ; sous trois caractères, le titre d'origine reste |
+| Le titre | `src/lib/recettes/texte.ts` (`titrePropre`) | Retire la réclame (« : la meilleure recette », « - Recette Ptitchef », « \| Recette \| Marmiton »), une parenthèse finale qui parle de recette, une marque seule en fin (« - Cookeo »), « Recette de… » ou « La meilleure recette de… » en tête ; décode les entités (« &amp;amp; » compris) ; rend l'accent perdu (« a l' » → « à l' »). Rejoué jusqu'à ce que le titre ne bouge plus ; sous trois caractères, le titre d'origine reste |
 | Les gestes | `etape.ts` (`gestesMin`) → `recipe_step.gesture_min` | Les minutes de chaque verbe de main que l'étape **conjugue** — ni participe (« les poivrons coupés »), ni nom (« le beurre »), ni infinitif nié ou remis à plus tard (« sans les éplucher »). Un verbe qui mobilise un appareil n'en est pas un : « mixez » ne compte pas, « versez le lait dans le blender » si. `null` quand aucun. Le temps actif compte, par étape, au moins ses gestes |
 | Les macros | `src/lib/nutrition/macros.ts` (`plausible`) | Une part impossible n'a pas de macros : plus de 900 kcal/100 g, plus de 1,5 kg, moins de 20 ou plus de 2 000 kcal. Une valeur fausse servirait à filtrer, et elle est pire qu'aucune |
 
@@ -226,6 +239,9 @@ Une recette n'entre au choix du mercredi que si son plan ne mentira pas :
 | Étapes exploitables | ≥ 2 |
 | Étapes datées | ≥ 80 % |
 
+Seules les étapes au verbe reconnu ou à la durée écrite comptent : un geste
+inconnu gardé (ci-dessus) ne fait ni passer ni tomber la recette.
+
 Le refus est **motivé** (`ingestion_job.error`) : un rejet muet ne se corrige
 pas. `state` ∈ `ready` · `needs_review` · `failed`.
 
@@ -248,8 +264,10 @@ Une recette lue par l'API (texte collé, lien, dictée) passe ses étapes par
 référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
 `tests/fixtures/generees/etapes.json` (régénéré par `etapes.mts` depuis
 `worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
-sont écrits en tête du module. Toucher à l'une, c'est régénérer le jeu et
-corriger l'autre. Ce que la lecture d'une étape écarte faute de verbe connu, la
+sont écrits en tête du module, et les étapes du jeu qu'ils changent sont
+nommées dans `_DEVIATIONS` (`tests/unit/test_recipe_step_reading.py`) avec la
+lecture de l'API. Toucher à l'une, c'est régénérer le jeu et corriger l'autre,
+ou écrire l'écart. Ce que la lecture d'une étape écarte faute de verbe connu, la
 recette le garde (`reading._step`) : un geste inconnu (« Montez les blancs en
 neige », « Servir aussitôt ») reste une étape aux mains dont le brouillon
 demande la durée ; seuls un texte vide, un intertitre (« Pour la garniture : »)

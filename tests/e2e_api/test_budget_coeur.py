@@ -599,7 +599,12 @@ async def test_d_octobre_a_janvier_le_budget_de_sam_et_lea(coeur: Coeur) -> None
     assert reponse.status_code == 200, reponse.text
     assert await coeur.tuile(lea) == "paused"
     banque = (await coeur.etat(lea))["bank"]
-    assert (banque["state"], banque["granted_by"], banque["consents"]) == ("stopped", None, [])
+    assert (banque["state"], banque["bank_name"], banque["granted_by"], banque["consents"]) == (
+        "none",
+        None,
+        None,
+        [],
+    )
     assert CHARGE_DE_SAM[0] not in [c["label"] for c in await coeur.charges(lea)]
     assert coeur.avances() == [("confirmed", 10240)]
     [place_partie] = [p for p in (await coeur.brouillon(lea))["places"] if not p["is_me"]]
