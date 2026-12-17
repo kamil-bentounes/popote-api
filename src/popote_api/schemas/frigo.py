@@ -181,7 +181,9 @@ class DishPortion(Sortie):
 class DishDetail(Sortie):
     dish: DishSummary
     portions: list[DishPortion] = Field(
-        min_length=1, description="Ses parts vivantes, les plus pressées d'abord."
+        min_length=1,
+        description="Ses parts vivantes, les plus pressées d'abord ; à date égale, les libres, puis les "
+        "prévues dans l'ordre de leur repas.",
     )
 
 
