@@ -150,12 +150,13 @@ class Kitchen:
         appliance: str | None = None,
         temperature: int | None = None,
         gestures: int | None = None,
+        verb: str | None = None,
     ) -> None:
         self._admin.execute(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, appliance_type, temperature_c, gesture_min)"
-            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s)",
-            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures),
+            " load_type, appliance_type, temperature_c, gesture_min, verb)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, minutes, load_type, appliance, temperature, gestures, verb),
         )
 
     def dependency(self, recipe: UUID, before: int, after: int) -> None:
@@ -758,6 +759,34 @@ async def test_the_base_keeps_the_time_in_all_the_sheet_gives(
 
     assert sheet.status_code == 200, sheet.text
     assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 42
+
+
+async def test_the_base_and_the_sheet_prepare_while_the_oven_preheats(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    # Quiche lorraine : 12 min de préchauffage pendant 17 min de gestes, puis 48 min au four (77 l'une après
+    # l'autre).
+    recipe = kitchen.recipe("Quiche", household=member.household)
+    kitchen.step(
+        recipe,
+        0,
+        "Préchauffer le four.",
+        minutes=12,
+        load_type="passif",
+        appliance="four",
+        verb="préchauffer",
+    )
+    kitchen.step(recipe, 1, "Étaler la pâte.", minutes=10, load_type="actif", verb="étaler")
+    kitchen.step(recipe, 2, "Battre les œufs et la crème.", minutes=7, load_type="actif", verb="battre")
+    kitchen.step(
+        recipe, 3, "Enfourner 48 min.", minutes=48, load_type="passif", appliance="four", verb="enfourner"
+    )
+
+    sheet = await _sheet(application, member, recipe)
+
+    assert sheet.status_code == 200, sheet.text
+    assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 65
 
 
 async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(

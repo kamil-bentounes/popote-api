@@ -68,21 +68,30 @@ const MARQUE = String.raw`(?:cookeo|thermomix|companion|monsieur cuisine|air ?fr
 const FIN_RECETTE = new RegExp(`${SEPARATEUR}${CORPS}\\brecettes?\\b${CORPS}$`, 'i')
 const PARENTHESE_RECETTE = /\s*\([^()]*\brecettes?\b[^()]*\)\s*$/i
 const FIN_MARQUE = new RegExp(`${SEPARATEUR}${MARQUE}\\s*$`, 'i')
-/** « Recette de… », et ce que la réclame met devant : « La meilleure recette de… », « Ma recette du… ». */
-const DEBUT_RECETTE = /^(?:(?:la|ma|notre|une|les|mes|nos)\s+(?:(?:meilleures?|vraies?|véritables?|bonnes?)\s+)?)?recettes?\s*(?::\s*|de\s+(?:la\s+|l['’]\s*)?|du\s+|des\s+|d['’]\s*)/i
+/** Un slogan : une fin qui commence par un article (« : la gourmandise caramélisée… », « - Le classique »).
+    Pas après une virgule : « Saumon, la sauce à l'aneth » est le plat. */
+const FIN_SLOGAN = new RegExp(String.raw`\s*(?:[:|–—]|\s-)\s*(?:l['’]|(?:la|le|les|un|une|des|mon|ma|mes|notre|nos)\s)${CORPS}$`, 'i')
+/** « Recette de… », et ce que la réclame met devant ou après : « La meilleure recette de… », « Ma recette
+    du… », « Recette express de… ». */
+const DEBUT_RECETTE = /^(?:(?:la|ma|notre|une|les|mes|nos)\s+(?:(?:meilleures?|vraies?|véritables?|bonnes?)\s+)?)?recettes?\s*(?:(?:express|faciles?|rapides?|simples?|inratables?|maison)\s+)?(?::\s*|de\s+(?:la\s+|l['’]\s*)?|du\s+|des\s+|d['’]\s*)/i
+/** Le pseudonyme que le site colle après une précision entre parenthèses (« (machine à pain) de fanny ») :
+    en minuscules, il n'est pas un lieu (« de Savoie »). */
+const FIN_PSEUDONYME = /(\))\s+d(?:e\s+|['’])\p{Ll}[\p{Ll}-]*$/u
 
 /** Garde-fou des boucles « jusqu'à ce que ça ne bouge plus » : chaque passe retire au
     moins un caractère, donc ça finit ; le plafond n'est là que pour ne jamais tourner
     dans le vide si une règle future se mettait à en ajouter. */
 const PASSES_MAX = 10
 
-/** Les étapes 2 à 7, une fois. */
+/** Les étapes 2 à 8, une fois. */
 function nettoyeUnePasse(t: string): string {
   return t
     .replace(FIN_RECETTE, '')
     .replace(PARENTHESE_RECETTE, '')
     .replace(FIN_MARQUE, '')
+    .replace(FIN_SLOGAN, '')
     .replace(DEBUT_RECETTE, '')
+    .replace(FIN_PSEUDONYME, '$1')
     .replace(/(\S) a (l['’]|la )/g, '$1 à $2')
     .replace(/[\s.]+$/, '')
     .trim()
@@ -93,9 +102,10 @@ function nettoyeUnePasse(t: string): string {
  *
  * Dans l'ordre : les entités ; une fin introduite par un séparateur et qui
  * contient « recette » (« : la meilleure recette », « - Recette Ptitchef ») ; une
- * parenthèse finale qui en contient ; une marque seule en fin (« - Cookeo ») ;
- * « Recette de… » en tête, ou « La meilleure recette de… » ; l'accent que le clavier a perdu (« a l' » → « à l' ») ;
- * la majuscule.
+ * parenthèse finale qui en contient ; une marque seule en fin (« - Cookeo ») ; un slogan en fin
+ * (« : la gourmandise caramélisée… ») ; « Recette de… » en tête, ou « La meilleure recette de… » ; un
+ * pseudonyme après une parenthèse (« (machine à pain) de fanny ») ; l'accent que le clavier a perdu
+ * (« a l' » → « à l' ») ; la majuscule.
  *
  * Ces étapes se rejouent jusqu'à ce que le titre ne bouge plus : « Lasagnes |
  * Recette | Marmiton » perd sa marque à la première, puis sa réclame à la seconde ;

@@ -102,7 +102,8 @@ le cuisinier sans durée, ou aucune qui le prenne. `tg_recipe_agrege` la tient
 `recipe.in_all_min` (0723, `> 0`) : le temps « en tout » de la fiche à la recette écrite
 (spec Cuisiner § 4.3, `_cooked_alone` de `domain/recipes/servings.py`) — la fin de la
 dernière étape quand une seule personne cuisine, chaque étape arrondie à la minute (une au
-moins), dans l'ordre de ses arcs (sans arc, après la précédente) ; `NULL` sans étape, avec
+moins), dans l'ordre de ses arcs (sans arc, après la précédente ; 0942 : un préchauffage n'est
+pas « la précédente », seule la première étape qui se sert de son appareil l'attend) ; `NULL` sans étape, avec
 une étape sans nature ou sans durée, ou des arcs en boucle. `tg_recipe_agrege` et
 `recipe_step_dependency_version` la tiennent (`private.temps_en_tout`) ; le menu proposé la
 lit pour son filtre de temps et « Prête en N min ».

@@ -78,7 +78,7 @@ des étapes.
 | Quoi | Où | La règle |
 |---|---|---|
 | La photo | `jsonld.ts` (`photo()`) → `recipe.image_url` | Un **lien** vers la photo du site, jamais une copie : la première adresse utilisable de `image` (adresse, liste, `ImageObject` par `url` puis `contentUrl`, renvoi `@id` suivi dans tout le graphe de la page), résolue contre la page, passée en https, 2 048 caractères au plus. Seul le rôle de service l'écrit (trigger `recipe_photo`, voir [`schema.md`](schema.md)) |
-| Le titre | `src/lib/recettes/texte.ts` (`titrePropre`) | Retire la réclame (« : la meilleure recette », « - Recette Ptitchef », « \| Recette \| Marmiton »), une parenthèse finale qui parle de recette, une marque seule en fin (« - Cookeo »), « Recette de… » ou « La meilleure recette de… » en tête ; décode les entités (« &amp;amp; » compris) ; rend l'accent perdu (« a l' » → « à l' »). Rejoué jusqu'à ce que le titre ne bouge plus ; sous trois caractères, le titre d'origine reste |
+| Le titre | `worker/src/partage/texte.ts` (`titrePropre`), porté dans `domain/recipes/titles.py` pour un lien lu par l'API | Retire la réclame (« : la meilleure recette », « - Recette Ptitchef », « \| Recette \| Marmiton »), une parenthèse finale qui parle de recette, une marque seule en fin (« - Cookeo »), un slogan qui commence par un article (« : la gourmandise caramélisée… », « - Le classique », jamais après une virgule), « Recette de… », « La meilleure recette de… » ou « Recette express de… » en tête, un pseudonyme en minuscules après une parenthèse (« (machine à pain) de fanny ») ; décode les entités (« &amp;amp; » compris) ; rend l'accent perdu (« a l' » → « à l' »). Rejoué jusqu'à ce que le titre ne bouge plus ; sous trois caractères, le titre d'origine reste |
 | Les gestes | `etape.ts` (`gestesMin`) → `recipe_step.gesture_min` | Les minutes de chaque verbe de main que l'étape **conjugue** — ni participe (« les poivrons coupés »), ni nom (« le beurre »), ni infinitif nié ou remis à plus tard (« sans les éplucher »). Un verbe qui mobilise un appareil n'en est pas un : « mixez » ne compte pas, « versez le lait dans le blender » si. `null` quand aucun. Le temps actif compte, par étape, au moins ses gestes |
 | Les macros | `src/lib/nutrition/macros.ts` (`plausible`) | Une part impossible n'a pas de macros : plus de 900 kcal/100 g, plus de 1,5 kg, moins de 20 ou plus de 2 000 kcal. Une valeur fausse servirait à filtrer, et elle est pire qu'aucune |
 
@@ -263,7 +263,8 @@ Une recette lue par l'API (texte collé, lien, dictée) passe ses étapes par
 `domain/recipes/step_reading.py`, port de `analyserEtape` sur les mêmes
 référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
 `tests/fixtures/generees/etapes.json` (régénéré par `etapes.mts` depuis
-`worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
+`worker/src/etape.ts`) garde les deux lectures d'accord, comme
+`titres.json` (régénéré par `titres.mts`) celles du titre ; les écarts voulus
 sont écrits en tête du module, et les étapes du jeu qu'ils changent sont
 nommées dans `_DEVIATIONS` (`tests/unit/test_recipe_step_reading.py`) avec la
 lecture de l'API. Toucher à l'une, c'est régénérer le jeu et corriger l'autre,
