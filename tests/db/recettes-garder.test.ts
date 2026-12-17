@@ -2,7 +2,8 @@
  * Ce que la migration 0268 doit tenir : garder un brouillon lu écrit la recette du foyer d'un bloc (ses lignes, ses
  * étapes enchaînées, ses valeurs par part) et marque le brouillon gardé ; un second appui rend la même recette ; une
  * version périmée, un brouillon pas encore lu ou celui d'un autre ne gardent rien. 0943 : le verbe de chaque étape
- * s'écrit, et un préchauffage n'est attendu que par la cuisson qui se sert de son appareil.
+ * s'écrit, et un préchauffage n'est attendu que par la cuisson qui se sert de son appareil. 1190 : une étape sans toi
+ * garde les gestes écrits avant son attente, comptés pour toi et en tout.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -22,7 +23,7 @@ const ingredient = (rank: number, text: string, extra: Record<string, unknown> =
 })
 const step = (rank: number, text: string, extra: Record<string, unknown> = {}) => ({
   rank, text, verb: null, load_type: null, minutes: null, time_origin: null, scale_rule: null, appliance_type: null,
-  temperature_c: null, needs_check: false, ...extra,
+  temperature_c: null, hands_minutes: null, needs_check: false, ...extra,
 })
 const NUTRITION = {
   grams: 320, kcal: 410, protein_g: 21, fiber_g: 4, carb_g: 30, fat_g: 22, kcal_margin: 12, protein_g_margin: 1,
@@ -215,6 +216,23 @@ describe('garder un brouillon lu', () => {
     expect(times.in_all_min).toBe(67)
   })
 
+  it('les gestes écrits avant une attente sont à toi, puis l’attente compte en tout (1190)', async () => {
+    const draft = await readyDraft(sam)
+    const result = await keep(sam, draft, 2, recipeOf('Gratin', {
+      steps: [
+        step(1, 'Mélanger', { verb: 'mélanger', load_type: 'actif', minutes: 5, time_origin: 'written' }),
+        step(2, 'Couper, verser et enfourner 40 min', { verb: 'enfourner', load_type: 'passif', minutes: 40,
+          time_origin: 'written', appliance_type: 'four', hands_minutes: 6 }),
+      ],
+    }))
+    const { rows } = await owner.query(
+      'select hands_min::float from public.recipe_step where recipe_id = $1 order by ordinal', [result.recipe_id])
+    expect(rows.map((row) => row.hands_min)).toEqual([null, 6])
+    const { rows: [times] } = await owner.query(
+      'select for_you_min::float, in_all_min::float from public.recipe where id = $1', [result.recipe_id])
+    expect(times).toEqual({ for_you_min: 11, in_all_min: 51 })
+  })
+
   it('Léa, du même foyer, retrouve la recette gardée par Sam', async () => {
     const draft = await readyDraft(sam)
     const { recipe_id: recipe } = await keep(sam, draft, 2, recipeOf('Du foyer'))
@@ -335,6 +353,18 @@ describe('ce qui ne garde rien', () => {
     expect(error?.code).toBe('23514')
     expect(await recipesTitled('Refusée')).toEqual([])
     expect(await draftRow(draft)).toMatchObject({ state: 'ready', version: 2 })
+  })
+
+  it('des gestes à part sur une étape où tu es déjà : refusé par la table, rien n’est gardé (1190)', async () => {
+    const draft = await readyDraft(sam)
+    const broken = recipeOf('Gestes en double', {
+      steps: [step(1, 'Mélanger', { load_type: 'actif', minutes: 5, time_origin: 'written', hands_minutes: 3 })],
+    })
+    const { error } = await sam.client.rpc('cuisiner_garde_une_recette', {
+      p_draft: draft, p_version: 2, p_recipe: broken,
+    })
+    expect(error?.code).toBe('23514')
+    expect(await recipesTitled('Gestes en double')).toEqual([])
   })
 })
 

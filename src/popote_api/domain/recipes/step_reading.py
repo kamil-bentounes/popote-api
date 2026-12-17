@@ -241,9 +241,12 @@ class ReadStep:
     time_origin: TimeOrigin | None  # `written` ou `estimated`, avec une durée seulement
     temperature_c: int | None  # écrite
     nature: StepNature | None
+    # Une étape sans toi : les gestes écrits avant son attente (« coupez…, enfournez 40 min »), qui ne sont
+    # pas dans `minutes`. Nul sans autre geste, et pour une étape aux mains ou à surveiller.
+    hands_minutes: Decimal | None
 
 
-_NOT_AN_ACTION: Final = ReadStep(False, None, None, None, None, None, None)
+_NOT_AN_ACTION: Final = ReadStep(False, None, None, None, None, None, None, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +278,15 @@ class _Heads:
     positions: dict[_Verb, int]  # là où le verbe se lit en tête de proposition
 
 
+@dataclass(frozen=True, slots=True)
+class _Stretch:
+    """Un morceau de l'étape, du geste ou de l'attente qui l'ouvre jusqu'au suivant."""
+
+    verb: _Verb | None  # le geste qui l'ouvre ; nul pour une attente, ou le début de l'étape
+    minutes: Decimal | None  # écrites
+    waited: bool  # ses minutes écrites sont une attente
+
+
 class StepReader:
     """Le référentiel des durées, indexé une fois : un verbe composé ou plus long passe avant (« cuire sous
     pression » avant « cuire »)."""
@@ -293,6 +305,11 @@ class StepReader:
             if _catalogue_appliance(row.appliance_type) in _HEATING_APPLIANCES
         }
         self._appliance_verbs = frozenset(with_appliance)
+        # Les gestes de main, comme `gestesMin` (`worker/src/etape.ts`) : sans appareil, et pas une attente.
+        self._hand_rows: dict[str, DurationRow] = {}
+        for row in self._durations:
+            if row.appliance_type is None and row.nature is not StepNature.ALONE:
+                self._hand_rows.setdefault(row.verb, row)
         self._cold_appliance_verbs = frozenset(with_appliance - heating)
         self._waiting_verbs = frozenset(
             row.verb
@@ -352,7 +369,8 @@ class StepReader:
         waiting = _is_waiting(_blank(_ASIDE, gestures))
         written_minutes = _written_minutes(folded, pieces)
         weighed = written_minutes is not None
-        waits_most = weighed and self._waits_most(gestures, heads, pieces)
+        stretches = self._stretches(gestures, heads, pieces)
+        waits_most = weighed and self._waits_most(stretches)
         verb, clause = self._verb(
             heads, waits_most if weighed else waiting, weighed, baked_after and not weighed
         ) or (None, "")
@@ -369,7 +387,7 @@ class StepReader:
         row = self._row(verb, written_appliance)
         temperature_c = _written_temperature(folded)
         if verb is None and written_minutes is None:
-            return ReadStep(False, None, None, None, None, temperature_c, None)
+            return ReadStep(False, None, None, None, None, temperature_c, None, None)
         if written_minutes is not None:
             minutes, origin = written_minutes, TimeOrigin.WRITTEN
         elif row is not None:
@@ -387,6 +405,13 @@ class StepReader:
             nature = StepNature.WATCH
         else:
             nature = row.nature
+        hands_minutes = None
+        if nature is StepNature.ALONE and minutes is not None:
+            hands, written_hands = self._hands(stretches, _written_grams(folded))
+            # Sans reste pour l'attente (« pétrissez 10 min et enfournez »), l'étape ne se coupe pas.
+            if hands > 0 and minutes > written_hands:
+                minutes -= written_hands
+                hands_minutes = hands
         return ReadStep(
             is_action=True,
             verb=verb,
@@ -395,6 +420,7 @@ class StepReader:
             time_origin=origin,
             temperature_c=temperature_c,
             nature=nature,
+            hands_minutes=hands_minutes,
         )
 
     def says_no_gesture(self, text: str) -> bool:
@@ -473,37 +499,60 @@ class StepReader:
             None if row is None else row.appliance_type
         )
 
-    def _waits_most(self, folded: str, heads: _Heads, pieces: int | None) -> bool:
-        """Chaque durée écrite va au geste ou à l'attente lus avant elle ; l'étape attend quand ses attentes
-        durent au moins autant que ses gestes. Un verbe attendu (« laissez-le s'égoutter ») est l'attente,
-        pas un geste ; un geste qui part au froid (« mettre 1/2 heure au congélateur ») attend aussi, sauf si
-        les mains y restent occupées (« en remuant »)."""
+    def _stretches(self, folded: str, heads: _Heads, pieces: int | None) -> list[_Stretch]:
+        """L'étape coupée à chaque geste et à chaque attente lus. Chaque durée écrite va au geste ou à
+        l'attente lus avant elle. Un verbe attendu (« laissez-le s'égoutter ») est l'attente, pas un geste ;
+        un geste qui part au froid (« mettre 1/2 heure au congélateur ») attend aussi, sauf si les mains y
+        restent occupées (« en remuant »)."""
         quiet = _blank(_ASIDE, heads.text)
         waits = [match.span() for pattern in (_WAITING, _WAITING_HEADER) for match in pattern.finditer(quiet)]
         wait_starts = {start for start, _ in waits} | {
             position for verb, position in heads.positions.items() if verb.canonical in self._waiting_verbs
         }
-        gesture_starts = {
-            position
+        gestures = {
+            position: verb
             for verb, position in heads.positions.items()
             if verb.canonical not in self._waiting_verbs
             and not any(start <= position < end for start, end in waits)
         }
-        starts = sorted(wait_starts | gesture_starts | {0})
-        waited = total = Decimal(0)
+        starts = sorted(wait_starts | set(gestures) | {0})
+        stretches: list[_Stretch] = []
         for start, end in zip(starts, [*starts[1:], len(folded)], strict=True):
             minutes = _written_minutes(folded[start:end], pieces)
-            if minutes is None:
-                continue
-            total += minutes
             cold = _IN_THE_COLD.search(quiet, start, end)
             if start in wait_starts:
                 waiting_from: int | None = start
             else:
                 waiting_from = None if cold is None else cold.start()
-            if waiting_from is not None and not _HANDS_STILL_BUSY.search(quiet, waiting_from, end):
-                waited += minutes
+            waited = waiting_from is not None and not _HANDS_STILL_BUSY.search(quiet, waiting_from, end)
+            stretches.append(_Stretch(None if start in wait_starts else gestures.get(start), minutes, waited))
+        return stretches
+
+    @staticmethod
+    def _waits_most(stretches: Sequence[_Stretch]) -> bool:
+        """L'étape attend quand ses attentes écrites durent au moins autant que ses gestes."""
+        total = sum((stretch.minutes for stretch in stretches if stretch.minutes is not None), Decimal(0))
+        waited = sum(
+            (stretch.minutes for stretch in stretches if stretch.minutes is not None and stretch.waited),
+            Decimal(0),
+        )
         return total > 0 and 2 * waited >= total
+
+    def _hands(self, stretches: Sequence[_Stretch], grams: Decimal | None) -> tuple[Decimal, Decimal]:
+        """Les minutes des gestes de main d'une étape sans toi, et celles d'entre elles qui sont écrites : la
+        durée écrite d'un geste qui n'attend pas, sinon celle du référentiel, une fois par verbe."""
+        hands = written = Decimal(0)
+        counted: set[str] = set()
+        for stretch in stretches:
+            if stretch.verb is None or (row := self._hand_rows.get(stretch.verb.canonical)) is None:
+                continue
+            if stretch.minutes is not None and not stretch.waited:
+                hands += stretch.minutes
+                written += stretch.minutes
+            elif row.verb not in counted:
+                hands += _default_minutes(row, grams)
+            counted.add(row.verb)
+        return hands, written
 
     def _row(self, verb: str | None, written_appliance: str | None) -> DurationRow | None:
         """Ce qui est écrit prime sur ce que le référentiel suppose : l'appareil écrit choisit la ligne."""

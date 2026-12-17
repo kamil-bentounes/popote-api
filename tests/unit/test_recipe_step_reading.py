@@ -1021,3 +1021,40 @@ def test_un_geste_courant_du_catalogue_a_sa_duree_estimee(
 
 def test_le_renvoi_d_un_site_vers_ses_astuces_n_est_pas_une_etape(reader: StepReader) -> None:
     assert reader.says_no_gesture("*Consultez nos tips pour cette étape")
+
+
+def test_une_etape_sans_toi_garde_a_tes_mains_les_gestes_ecrits_avant_son_attente(reader: StepReader) -> None:
+    """Couper, mettre dans le plat, saler, poivrer et verser avant d'enfourner : 6 minutes de gestes, puis 40
+    sans toi ; la cuisson ne les efface plus (verif-monde-recettes, 17/12)."""
+    gratin = reader.read(
+        "Coupez les courgettes en rondelles, mettez-les dans un plat à gratin beurré, salez, poivrez, versez "
+        "la crème et enfournez 40 min à 180 °C."
+    )
+
+    assert (gratin.nature, gratin.minutes, gratin.hands_minutes) == (
+        StepNature.ALONE,
+        Decimal(40),
+        Decimal(6),
+    )
+    # Une durée écrite pour un geste est à tes mains, et n'est plus comptée dans l'attente.
+    dough = reader.read("Pétrissez 10 min puis laissez reposer 1 h.")
+    assert (dough.nature, dough.minutes, dough.hands_minutes) == (StepNature.ALONE, Decimal(60), Decimal(10))
+    # Le geste qui part au froid compte le sien ; l'heure au frais reste l'attente.
+    tart = reader.read("Étalez la pâte, couvrez et mettez 1 h au frais.")
+    assert (tart.nature, tart.minutes, tart.hands_minutes) == (StepNature.ALONE, Decimal(60), Decimal("5.5"))
+
+
+def test_une_etape_sans_autre_geste_que_son_attente_n_a_pas_de_gestes(reader: StepReader) -> None:
+    assert reader.read("Enfournez 40 min.").hands_minutes is None
+    assert reader.read("Laissez mijoter 30 min.").hands_minutes is None
+    # Aux mains ou à surveiller, l'étape compte déjà ses gestes dans sa durée.
+    assert reader.read("Coupez les courgettes en rondelles.").hands_minutes is None
+    assert reader.read("Coupez les oignons et faites-les revenir 10 min.").hands_minutes is None
+
+
+def test_un_geste_qui_prendrait_toute_l_attente_la_laisse_entiere(reader: StepReader) -> None:
+    """« Pétrissez 10 min et enfournez » n'écrit pas la cuisson : sans reste pour l'attente, l'étape ne se
+    coupe pas en deux."""
+    step = reader.read("Pétrissez 10 min et enfournez.")
+
+    assert (step.nature, step.minutes, step.hands_minutes) == (StepNature.ALONE, Decimal(10), None)

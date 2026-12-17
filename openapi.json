@@ -9015,6 +9015,18 @@
             "title": "Checks",
             "type": "array"
           },
+          "hands_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape sans toi : les gestes écrits avant son attente (`minutes`). Nulle sans gestes.",
+            "title": "Hands Minutes"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -9073,6 +9085,7 @@
           "text",
           "nature",
           "minutes",
+          "hands_minutes",
           "time_origin",
           "appliance_type",
           "temperature_c",
@@ -27850,6 +27863,18 @@
             ],
             "title": "Appliance Type"
           },
+          "hands_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape sans toi : les gestes faits avant son attente (`minutes`), à l'échelle des parts choisies. Nulle sans gestes.",
+            "title": "Hands Minutes"
+          },
           "learned_from": {
             "anyOf": [
               {
@@ -27925,6 +27950,7 @@
           "text",
           "nature",
           "minutes",
+          "hands_minutes",
           "time_origin",
           "appliance_type",
           "temperature_c",
@@ -27945,7 +27971,7 @@
                 "type": "null"
               }
             ],
-            "description": "Tes gestes et ce qui est à surveiller, en minutes.",
+            "description": "Tes gestes et ce qui est à surveiller, gestes d'une étape sans toi compris, en minutes.",
             "title": "For You"
           },
           "in_all": {

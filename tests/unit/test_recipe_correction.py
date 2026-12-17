@@ -37,6 +37,7 @@ def _step(**changes: Any) -> dict[str, Any]:
         "id": uuid4(), "text": "Enfourner.", "verb": "enfourner", "load_type": "passif",
         "duration_min": Decimal(30), "duration_source": "declaree", "time_origin": None,
         "scale_rule": "fixed", "appliance_type": "four", "temperature_c": 180, "needs_check": False,
+        "hands_min": None,
     } | changes  # fmt: skip
 
 
@@ -110,6 +111,12 @@ def test_a_written_duration_is_whole_minutes_with_its_origin(
     draft = correction_draft(_recipe(), [], [step])
 
     assert (draft.steps[0].minutes, draft.steps[0].time_origin) == expected
+
+
+def test_the_gestures_before_a_step_left_alone_are_whole_minutes() -> None:
+    draft = correction_draft(_recipe(), [], [_step(hands_min=Decimal("5.5"))])
+
+    assert (draft.steps[0].minutes, draft.steps[0].hands_minutes) == (30, 6)
 
 
 def test_an_appliance_the_draft_cannot_name_is_left_out() -> None:

@@ -57,7 +57,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
-from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin, load_type_of
 from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
@@ -388,6 +388,7 @@ def _step(step: StoredStep, checks: Sequence[CheckCode]) -> DraftStep:
         text=step.text,
         nature=step.nature,
         minutes=step.minutes,
+        hands_minutes=step.hands_minutes,
         time_origin=step.time_origin,
         appliance_type=step.appliance_type,
         temperature_c=step.temperature_c,
@@ -510,10 +511,12 @@ def _read_by_hand(before: StoredStep | None, step: StoredStep, read: ReadRecipeS
         taken.pop("minutes", None)
     if "minutes" in taken:
         taken["time_origin"] = text.time_origin
+    nature = taken.get("nature", step.nature)
     return step.model_copy(
         update=taken
         | {
-            "scale_rule": step.scale_rule if taken.get("nature", step.nature) == step.nature else None,
+            "scale_rule": step.scale_rule if nature == step.nature else None,
+            "hands_minutes": text.hands_minutes if nature is StepNature.ALONE else None,
             "verb": text.verb,
             "cooks": text.cooks,
             "verified": step.verified
@@ -624,6 +627,10 @@ def _edited_step(read: StoredStep | None, edit: StepEdit) -> StoredStep:
         verb=read.verb,
         cooks=read.cooks,
         verified=read.verified and same_checked,
+        # Un texte réécrit se relit, gestes compris (`with_written_steps_read`).
+        hands_minutes=read.hands_minutes
+        if read.text == edit.text and edit.nature is StepNature.ALONE
+        else None,
     )
 
 
@@ -766,6 +773,7 @@ def recipe_to_keep(
                 "scale_rule": step.scale_rule,
                 "appliance_type": step.appliance_type,
                 "temperature_c": step.temperature_c,
+                "hands_minutes": step.hands_minutes,
                 "needs_check": bool(codes),
             }
             for rank, (step, codes) in enumerate(zip(content.steps, assessment.checks, strict=True), 1)

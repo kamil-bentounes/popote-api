@@ -285,6 +285,9 @@ def stored_step(step: ReadRecipeStep, step_id: UUID) -> StoredStep:
         if step.temperature_c is not None and 0 <= step.temperature_c <= TEMPERATURE_MAX
         else None,
         cooks=step.cooks,
+        hands_minutes=step.hands_minutes
+        if step.hands_minutes is not None and step.hands_minutes <= STEP_MINUTES_MAX
+        else None,
     )
 
 

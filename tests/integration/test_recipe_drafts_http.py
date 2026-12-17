@@ -616,6 +616,30 @@ async def test_a_step_written_by_hand_says_its_duration_like_a_read_one(
     assert not [question for question in shown["questions"] if question["kind"] == "duration"]
 
 
+async def test_a_step_written_by_hand_keeps_the_gestures_before_its_wait(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    """Couper et mettre dans le plat ne valent plus 0 minute parce qu'on enfourne ensuite
+    (verif-monde-recettes, 17/12)."""
+    sam = _member(fabrique)
+    draft = uuid4()
+    assert (await _put(application, sam, draft, {})).status_code == 201
+    text = "Coupez les courgettes en rondelles, mettez-les dans un plat et enfournez 40 min à 180 °C."
+    steps = [{"id": str(uuid4()), "text": text}]
+
+    written = await _put(application, sam, draft, {"title": "Gratin", "servings": 4, "steps": steps}, 2)
+    step = (await _get(application, sam, draft))["steps"][0]
+
+    assert written.status_code == 200, written.text
+    assert (step["nature"], step["minutes"], step["time_origin"], step["appliance_type"]) == (
+        "alone",
+        40,
+        "written",
+        "four",
+    )
+    assert step["hands_minutes"] >= 1
+
+
 async def test_a_food_changed_by_hand_teaches_the_household_its_word(
     application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
 ) -> None:
@@ -888,6 +912,22 @@ async def test_a_kept_draft_becomes_the_household_recipe(
     assert await _get(application, sam, draft) == {
         "id": str(draft), "version": 2, "source": "text", "state": "kept", "recipe_id": recipe,
     }  # fmt: skip
+
+
+async def test_a_kept_step_keeps_the_gestures_before_its_wait(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    content = _complete(foods.add("Crème fraîche"))
+    content["steps"][1]["hands_minutes"] = 6
+    draft = _draft_row(fabrique, sam, content)
+
+    response = await keeper.keep(sam, draft)
+    sheet = await application.get(f"/api/v1/recipes/{response.json()['recipe_id']}", headers=sam.headers)
+
+    assert response.status_code == 201, response.text
+    assert [step["hands_minutes"] for step in sheet.json()["steps"]] == [None, 6]
+    assert sheet.json()["times"] == {"for_you": 11, "in_all": 41}
 
 
 async def test_keeping_twice_gives_one_recipe(

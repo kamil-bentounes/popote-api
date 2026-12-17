@@ -111,12 +111,13 @@ class Recipes:
         verb: str | None = None,
         load_type: str = "actif",
         appliance: str | None = None,
+        hands: int | None = None,
     ) -> UUID:
         return self._id(
             "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
-            " load_type, confidence, verb, appliance_type)"
-            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s) returning id",
-            (recipe, ordinal, text, minutes, load_type, confidence, verb, appliance),
+            " load_type, confidence, verb, appliance_type, hands_min)"
+            " values (%s, %s, %s, %s, 'declaree', %s, %s, %s, %s, %s) returning id",
+            (recipe, ordinal, text, minutes, load_type, confidence, verb, appliance, hands),
         )
 
     def chain(self, *steps: UUID) -> None:
@@ -334,6 +335,33 @@ async def test_a_catalogue_recipe_is_copied_for_the_household_alone(
     assert (again.status_code, again.json()["code"], again.json()["recipe_id"]) == (
         409, "recette_deja_remplacee", str(copy)
     )  # fmt: skip
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["household", "catalogue"])
+async def test_a_corrected_step_keeps_the_gestures_before_its_wait(
+    application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes, owned: bool
+) -> None:
+    sam = _member(fabrique)
+    recipe = recipes.recipe(sam.household if owned else None, title=f"Gratin {_token()}")
+    text = "Coupez, versez la crème et enfournez 40 min."
+    bake = recipes.step(
+        recipe, 1, text, minutes=40, confidence=0.95, verb="enfourner", load_type="passif", appliance="four",
+        hands=6,
+    )  # fmt: skip
+    draft = uuid4()
+
+    await _correct(application, sam, recipe, draft, recipes.version(recipe))
+    read = await _draft(application, sam, draft)
+    edited = await _edit(application, sam, draft, {
+        "title": "Gratin du soir", "servings": 4,
+        "steps": [{"id": str(bake), "text": text, "nature": "alone", "minutes": 40}],
+    }, version=1)  # fmt: skip
+    kept = await _keep(application, sam, draft, edited)
+    sheet = await _sheet(application, sam, UUID(kept.json()["recipe_id"]))
+
+    assert [step["hands_minutes"] for step in read["steps"]] == [6]
+    assert [(step["minutes"], step["hands_minutes"]) for step in sheet["steps"]] == [(40, 6)]
+    assert sheet["times"] == {"for_you": 6, "in_all": 46}
 
 
 async def test_a_step_rewritten_after_a_preheat_bakes_while_the_gestures_are_done(
