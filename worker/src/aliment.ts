@@ -660,8 +660,9 @@ export function rattacher(
    * passe à côté. On cherche les deux, le texte brut d'abord — il peut porter
    * une expression que le nettoyage casserait.
    */
-  // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
-  const plie = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '')
+  // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ». Le poulet jaune est
+  // une race que CIQUAL ne nomme pas, pas une couleur : « jaune » cachait le poulet de son synonyme.
+  const plie = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '').replace(/\b(poulets?) jaunes?\b/, '$1')
   // Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
   // y départage les pâtes cuites des crues.
   const nom = index.some(a => a._plie === plie) ? plie : sansNegationNiCoquille(plie)
