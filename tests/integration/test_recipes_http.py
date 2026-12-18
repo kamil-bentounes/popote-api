@@ -799,6 +799,36 @@ async def test_the_base_keeps_the_time_in_all_the_sheet_gives(
     assert sheet.json()["times"]["in_all"] == kitchen.in_all(recipe) == 42
 
 
+async def test_the_base_and_the_sheet_do_a_step_written_meanwhile_during_the_one_before(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    # On râpe pendant que ça mijote (42 min l'une après l'autre).
+    simmered = kitchen.recipe("Mijoté", household=member.household)
+    kitchen.step(simmered, 0, "Émincer.", minutes=5, load_type="actif")
+    kitchen.step(simmered, 1, "Laisser mijoter.", minutes=30, load_type="passif")
+    kitchen.step(simmered, 2, "Pendant ce temps, râper le fromage.", minutes=4, load_type="actif")
+    kitchen.step(simmered, 3, "Servir.", minutes=3, load_type="actif")
+    # On coupe la salade pendant que le gratin cuit (28 min) ; les arcs écrits sont ceux d'une recette gardée,
+    # la chaîne par défaut.
+    baked = kitchen.recipe("Gratin", household=member.household)
+    kitchen.step(
+        baked, 0, "Enfourner le gratin le temps de réaliser la salade.", minutes=20, load_type="passif"
+    )
+    kitchen.step(baked, 1, "Couper la salade.", minutes=6, load_type="actif")
+    kitchen.step(baked, 2, "Servir.", minutes=2, load_type="actif")
+    kitchen.dependency(baked, 0, 1)
+    kitchen.dependency(baked, 1, 2)
+
+    simmered_sheet = await _sheet(application, member, simmered)
+    baked_sheet = await _sheet(application, member, baked)
+
+    assert simmered_sheet.status_code == 200, simmered_sheet.text
+    assert simmered_sheet.json()["times"]["in_all"] == kitchen.in_all(simmered) == 38
+    assert baked_sheet.status_code == 200, baked_sheet.text
+    assert baked_sheet.json()["times"]["in_all"] == kitchen.in_all(baked) == 22
+
+
 async def test_the_base_and_the_sheet_prepare_while_the_oven_preheats(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

@@ -10,7 +10,7 @@ from typing import Any, Final
 import pytest
 
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
-from popote_api.domain.recipes.step_reading import DurationRow, StepReader, opens_meanwhile
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader, meanwhile_steps
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 _NATURES = {"actif": StepNature.HANDS, "bloquant": StepNature.WATCH, "passif": StepNature.ALONE}
@@ -1968,9 +1968,30 @@ def test_chaque_geste_de_l_etape_compte_pour_toi(reader: StepReader, text: str, 
     [
         ("Pendant ce temps, lavez puis coupez les tomates cerises en deux.", True),
         ("En attendant, préparez la sauce.", True),
+        ("Pendant qu'ils refroidissent, mettez le lait à chauffer.", True),
+        ("Pendant que la pâte repose, préparez la garniture.", True),
         ("Faites cuire le riz. Pendant ce temps, coupez le concombre.", False),
         ("Pendant 10 minutes, remuez.", False),
     ],
 )
 def test_only_a_step_opening_with_meanwhile_runs_during_the_one_before(text: str, opens: bool) -> None:
-    assert opens_meanwhile(text) is opens
+    assert meanwhile_steps(["Faites cuire les pâtes 10 minutes.", text]) == [False, opens]
+
+
+def test_the_step_after_one_left_for_the_time_of_the_next_runs_during_it() -> None:
+    """« Enfournez le temps de réaliser l'étape 2 » : l'étape qui suit se fait pendant la cuisson."""
+    texts = [
+        "Placez les grenailles sur une plaque.",
+        "Enfournez le temps de réaliser l'étape 2.",
+        "Faites dorer le poulet 5-6 min côté peau.",
+        "Placez les cuisses de poulet à côté des grenailles et enfournez de nouveau 25 min.",
+        "Laissez reposer la pâte le temps de préparer la garniture.",
+        "Coupez les champignons.",
+        "Comptez le temps de cuisson de la viande.",
+        "Servez.",
+    ]
+    assert meanwhile_steps(texts) == [False, False, True, False, False, True, False, False]
+
+
+def test_the_first_step_never_runs_during_another() -> None:
+    assert meanwhile_steps(["Pendant ce temps, coupez les tomates."]) == [False]

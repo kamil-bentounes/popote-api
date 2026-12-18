@@ -109,7 +109,9 @@ le cuisinier sans durée, ou aucune qui le prenne. `tg_recipe_agrege` la tient
 dernière étape quand une seule personne cuisine, chaque étape arrondie à la minute (une au
 moins), dans l'ordre de ses arcs (sans arc, après la précédente ; 0942 : un préchauffage n'est
 pas « la précédente », seule la première étape qui se sert de son appareil l'attend ; 1190 : une
-étape « sans toi » commence par ses gestes `hands_min`, que rien ne fait pendant) ; `NULL` sans étape, avec
+étape « sans toi » commence par ses gestes `hands_min`, que rien ne fait pendant ; 1310 : une étape
+écrite « Pendant ce temps, … », ou qui suit « le temps de réaliser … », se fait pendant la précédente,
+`private.se_fait_pendant` ; un arc vers la seule précédente se lit comme la chaîne) ; `NULL` sans étape, avec
 une étape sans nature ou sans durée, ou des arcs en boucle. `tg_recipe_agrege` et
 `recipe_step_dependency_version` la tiennent (`private.temps_en_tout`) ; le menu proposé la
 lit pour son filtre de temps et « Prête en N min ».

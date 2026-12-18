@@ -48,7 +48,7 @@ from popote_api.domain.recipes.durations import (
     default_scale_rule,
     nature_from_load_type,
 )
-from popote_api.domain.recipes.step_reading import opens_meanwhile
+from popote_api.domain.recipes.step_reading import meanwhile_steps
 
 _PHRASE_CODES: Final = {
     Merged: "merged",
@@ -179,12 +179,16 @@ def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) ->
     recipe = item["recipe"]
     if recipe is None or recipe["yield_servings"] is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
-    steps = tuple(_recipe_step(step, recipe["foods"], minutes_if_missing) for step in recipe["steps"])
+    meanwhile = meanwhile_steps([step["text"] for step in recipe["steps"]])
+    steps = tuple(
+        _recipe_step(step, recipe["foods"], minutes_if_missing, during)
+        for step, during in zip(recipe["steps"], meanwhile, strict=True)
+    )
     return Recipe(item["recipe_id"], recipe["yield_servings"], steps), item["servings"]
 
 
 def _recipe_step(
-    step: Mapping[str, Any], foods: Mapping[str, str], minutes_if_missing: Decimal | None
+    step: Mapping[str, Any], foods: Mapping[str, str], minutes_if_missing: Decimal | None, meanwhile: bool
 ) -> RecipeStep:
     # Une nature inconnue (« je ne sais pas » d'une recette du foyer) se planifie comme un geste des mains :
     # le plan le plus prudent, qui garde un cuisinier sur l'étape plutôt que de la laisser se faire seule.
@@ -207,7 +211,7 @@ def _recipe_step(
         gesture=step["gesture"],
         cut=step["cut"] or written_cut(step["text"]),
         hands=None if step["hands_minutes"] is None else Decimal(str(step["hands_minutes"])),
-        meanwhile=opens_meanwhile(step["text"]),
+        meanwhile=meanwhile,
     )
 
 

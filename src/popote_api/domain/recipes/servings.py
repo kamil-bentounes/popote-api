@@ -6,7 +6,10 @@ gestes faits avant une étape « sans toi » ; « en tout », du premier geste �
 quand une seule personne cuisine.
 
 Sans arc écrit, une étape attend celle d'avant ; un préchauffage n'est pas « celle d'avant » : on prépare
-pendant que l'appareil chauffe, et seule la première étape qui s'en sert l'attend.
+pendant que l'appareil chauffe, et seule la première étape qui s'en sert l'attend. Une étape écrite pendant
+celle d'avant (« Pendant ce temps, … ») attend ce qu'attendait celle-ci, et l'étape qui suit les attend
+toutes deux, comme au plan (`domain/plan/scaling.py`). Une recette gardée écrit aussi en arc la chaîne par
+défaut, vers l'étape d'avant : cet arc-là se lit comme la chaîne.
 """
 
 from collections.abc import Sequence
@@ -38,6 +41,7 @@ class SheetStep:
     verb: str | None  # celui du référentiel
     appliance: str | None
     hands_minutes: Decimal | None  # les gestes d'une étape sans toi avant son attente, pour les parts écrites
+    meanwhile: bool  # « Pendant ce temps, … » : l'étape se fait pendant celle d'avant
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,17 +101,23 @@ def recipe_times(steps: Sequence[SheetStep], factor: Fraction) -> Times:
 
 def _parents(steps: Sequence[SheetStep]) -> dict[int, tuple[int, ...]]:
     parents: dict[int, tuple[int, ...]] = {}
-    previous: int | None = None
+    together: tuple[int, ...] = ()  # l'étape d'avant, suivie de celles écrites pendant elle
+    waited: tuple[int, ...] = ()  # ce qu'attendait la première d'entre elles
     heating: dict[str, int] = {}  # l'appareil qui préchauffe, et le rang de son préchauffage
     for step in steps:
-        before = () if previous is None else (previous,)
+        arcs = () if step.depends_on == together[-1:] else step.depends_on
+        meanwhile = step.meanwhile and bool(together) and not arcs
+        before = waited if meanwhile else together
         if step.verb == _PREHEATING and step.appliance is not None:
-            parents[step.rank] = step.depends_on or before
+            parents[step.rank] = arcs or before
             heating[step.appliance] = step.rank
             continue
         preheat = None if step.appliance is None else heating.pop(step.appliance, None)
-        parents[step.rank] = step.depends_on or (before if preheat is None else (*before, preheat))
-        previous = step.rank
+        parents[step.rank] = arcs or (before if preheat is None else (*before, preheat))
+        if meanwhile:
+            together = (*together, step.rank)
+        else:
+            waited, together = arcs or before, (step.rank,)
     for rank, ranks in parents.items():
         for parent in ranks:
             if parent not in parents:
