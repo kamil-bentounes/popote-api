@@ -358,6 +358,22 @@ def test_a_merged_step_keeps_the_steps_it_merged_and_the_next_ones_wait_for_it()
     assert steps["a:2"]["origin_step_ids"] == ["a:2"]
 
 
+def test_a_step_opening_with_meanwhile_is_given_during_the_cooking_before_it() -> None:
+    """« Pendant ce temps, lavez puis coupez les tomates cerises en deux. » après les haricots qui cuisent :
+    la cuisine donne les tomates sans attendre « Couper le feu »."""
+    salad = Recipe("salad", 4, (step(1, ALONE, 8, appliance="plaques"), step(2, HANDS, 3), step(3, HANDS, 2)))
+    inputs = inputs_of([(salad, 4)])
+    texts = ("Faites cuire les haricots 8 minutes.", "Pendant ce temps, lavez puis coupez les tomates.", "")
+    for read, text in zip(inputs["menu"][0]["recipe"]["steps"], texts, strict=True):
+        read["text"] = text
+
+    steps = {posed["id"]: posed for posed in compute(inputs)["steps"]}
+
+    assert steps["salad:2"]["depends_on"] == []
+    assert steps["salad:2"]["start"] < steps["salad:1:exit"]["start"]
+    assert steps["salad:3"]["depends_on"] == ["salad:1:exit", "salad:2"]
+
+
 def written_menu(*texts: str) -> dict[str, Any]:
     """Une recette par texte, d'une étape « émincer » sans aliment dit (rien ne l'écrit en base), de 8 puis 4
     minutes, et une étape après elle ; les lignes de chaque recette ont l'oignon rouge et le poulet."""

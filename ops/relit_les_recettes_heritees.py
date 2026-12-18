@@ -286,7 +286,9 @@ class References:
         if timed and (written or source != "declaree" or misread):
             minutes = read_minutes
             source = "declaree" if written else "defaut"
-        temperature, temperature_source = _temperature(step, read)
+        temperature, temperature_source = _temperature(
+            step, read, self.steps.writes_a_temperature(step["text"])
+        )
         return StepReading(
             verb=read.verb,
             load_type=load_type_of(read.nature),
@@ -418,14 +420,20 @@ class References:
         return nutrition.stored(serving_values([weight_of(row) for row in rows], rows, servings))
 
 
-def _temperature(step: Mapping[str, Any], read: ReadStep) -> tuple[int | None, str | None]:
+def _temperature(
+    step: Mapping[str, Any], read: ReadStep, writes_a_temperature: bool
+) -> tuple[int | None, str | None]:
     """La température relue : celle que l'étape écrit ; sinon la sienne, si la lecture lui laisse son appareil
-    ou qu'un autre lecteur l'a dite. Celle d'un autre appareil part avec lui (« Plaques, 200 °C »)."""
+    ou qu'un autre lecteur l'a dite. Celle d'un autre appareil part avec lui (« Plaques, 200 °C »), comme la
+    température lue dans le texte qu'une lecture d'avant a laissée à l'étape et que celle d'aujourd'hui donne
+    à un autre appareil (« Préchauffez le four à 200 °C. Dans une casserole… »)."""
     stored = step["temperature_c"], step["temperature_source"]
     if step["temperature_source"] not in REREAD_STEP_SOURCES:
         return stored
     if read.temperature_c is not None:
         return read.temperature_c, "declaree"
+    if step["temperature_source"] == "declaree" and writes_a_temperature:
+        return None, None
     return stored if read.appliance == step["appliance_type"] else (None, None)
 
 
