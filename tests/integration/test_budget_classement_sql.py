@@ -40,7 +40,7 @@ MORCEAUX = [
     "CB", "PRLV", "SEPA", "EDF", "Électricité", "CARREFOUR", "MARKET", "MC", "DONALD'S", "Burger", "EXPRESS",
     "VIR", "VIRT", "VIREMENT", "EMIS", "VERS", "Sam", "Léa", "œuvre", "ÆON", "12/11", "1/2/345", "2026-11-13",
     "13-11-2026", "0423", "x12345",
-    "ab1c2d3", "ﬁn", "Ⅻ", "²", "straße", "loyer", "free", "kfc", "-", "/", "_",
+    "ab1c2d3", "ﬁn", "Ⅻ", "²", "straße", "loyer", "free", "kfc", "-", "/", "_", "AVRIL", "Février", "mai",
 ]  # fmt: skip
 textes = st.text(st.characters(exclude_categories=("Cs",), exclude_characters="\x00"), max_size=140)
 libelles = st.one_of(textes, st.lists(st.sampled_from(MORCEAUX), max_size=8).map(" ".join))
@@ -177,6 +177,10 @@ def _classement(ligne: tuple[Any, ...] | None) -> Classement:
 @given(libelles)
 @example("CB CAFÉ ŒUF 12/11/26 réf AB12C34 0423 Ⅻ ﬁn straße 2026-11-13 1/2/345 ²")
 @example("12345-12-12 7/8/9 1/123")
+@example("VIR SEPA MME LEA VIREMENT AVRIL")
+@example("VIR SEPA AVRIL")
+@example("SALAIRE NOVEMBRE Décembre 2026")
+@example("PRLV SEPA SOCIETE DES EAUX DE LA REGION PARISIENNE AVRIL CONTRAT")
 def test_la_normalisation_et_le_motif_sql_sont_ceux_du_domaine(
     admin: psycopg.Connection[Any], libelle: str
 ) -> None:

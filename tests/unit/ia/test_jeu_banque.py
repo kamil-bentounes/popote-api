@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "evals" / "ia" / "fabrique"))
 import banque  # noqa: E402
 
 LINK: Final = "gemini_payant/gemini-4-hydrogen"
-COMMITTED: Final = ROOT / "evals" / "ia" / "jeux" / "banque.v1.jsonl"
+COMMITTED: Final = ROOT / "evals" / "ia" / "jeux" / "banque.v2.jsonl"
 UNKNOWN_SHOP: Final = "PAIEMENT PAR CARTE X4521 EPICERIE DU COIN LYON 12/11"
 
 

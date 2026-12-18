@@ -67,6 +67,40 @@ def test_ligatures_dates_iso_et_enseigne_collee_a_un_numero_de_magasin(libelle: 
     assert normalise(libelle) == attendu
 
 
+@pytest.mark.parametrize(
+    ("libelle", "attendu"),
+    [
+        ("VIR SEPA MME LEA VIREMENT AVRIL", "vir sepa mme lea virement"),
+        ("VIR SEPA MME LEA VIREMENT Février", "vir sepa mme lea virement"),
+        ("PRLV LOYER MARS 2026", "prlv loyer"),
+        ("SALAIRE NOVEMBRE DECEMBRE", "salaire"),
+        ("ECHEANCE MAI PRET IMMO", "echeance mai pret immo"),
+        ("VIR SEPA AVRIL", "vir sepa avril"),
+        ("Juin Août", "juin"),
+        ("Avril", "avril"),
+        # La coupe à 60 caractères tombe juste après le mois : il finit le motif, il part aussi.
+        (
+            "PRLV SEPA SOCIETE DES EAUX DE LA REGION PARISIENNE AVRIL CONTRAT",
+            "prlv sepa societe des eaux de la region parisienne",
+        ),
+    ],
+)  # fmt: skip
+def test_le_motif_laisse_le_mois_en_lettres_qui_finit_le_libelle(libelle: str, attendu: str) -> None:
+    # Un mois suivi d'autres mots, ou sans mot qui compte avant lui, est peut-être un prénom (« Avril ») :
+    # sans lui, le motif ne dirait plus rien (« vir sepa »).
+    assert motif(libelle) == attendu
+
+
+def test_le_mois_reste_dans_les_mots_du_libelle() -> None:
+    assert normalise("VIR SEPA MME LEA VIREMENT AVRIL") == "vir sepa mme lea virement avril"
+
+
+def test_la_regle_retenue_un_mois_range_le_virement_du_mois_suivant() -> None:
+    regle = Regle(uuid4(), motif("VIR SEPA MME LEA VIREMENT AVRIL"), "transfer", seat_id=LEA)
+    rangement = classe(credit("VIR SEPA MME LEA VIREMENT MAI", 691), [regle], [], [LEA_VIREMENT])
+    assert rangement.rule_id == regle.id
+
+
 def test_le_motif_se_coupe_au_mot_pres_et_la_comparaison_ne_coupe_rien() -> None:
     libelle = "PRLV SEPA SOCIETE DES EAUX DE LA REGION PARISIENNE CONTRAT 12 CARREFOUR"
     assert len(motif(libelle)) <= 60 and normalise(libelle).endswith("carrefour")
