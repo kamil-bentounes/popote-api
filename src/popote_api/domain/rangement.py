@@ -121,6 +121,9 @@ class Stock:
     label: str
     quantity: Decimal | None
     unit: str | None
+    variant_id: UUID | None = None
+    """L'aliment rangé, quand il est une variante de `food_id` (`cuisiner_aliment_tenu`, 1165) : le lait
+    demi-écrémé du frigo pour le lait entier de la recette."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,7 +288,9 @@ def pantry_card(needs: Iterable[Need], stock: Iterable[Stock]) -> PantryCard:
 
     lines: list[PantryLine] = []
     for food, items in held.items():
-        line = _line(needed[food], items)
+        # L'aliment même passe avant ses variantes ; de deux variantes, rien ne dit laquelle a servi.
+        taken_from = [item for item in items if item.variant_id is None] or items
+        line = _line(needed[food], taken_from) if len({item.variant_id for item in taken_from}) == 1 else None
         if line is not None:
             lines.append(line)
     return PantryCard(tuple(lines), uncountable=len(held) - len(lines))
@@ -310,7 +315,7 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
         (item.quantity * _per_unit(item.unit) for item in counted if item.quantity is not None), Decimal(0)
     )
     return PantryLine(
-        counted[0].food_id,
+        counted[0].variant_id or counted[0].food_id,
         counted[0].label,
         measure,
         before,
