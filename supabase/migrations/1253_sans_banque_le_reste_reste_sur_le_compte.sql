@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 1162 · SANS BANQUE, LE RESTE D'UN MOIS FINI EST ENCORE SUR LE COMPTE (défaut verif-banc, tour 4, T4-24 : le point
+-- 1253 · SANS BANQUE, LE RESTE D'UN MOIS FINI EST ENCORE SUR LE COMPTE (défaut verif-banc, tour 4, T4-24 : le point
 --        ouvert avec 500 € non dépensés, « Pour finir » perdait 500 € sans qu'aucun argent n'ait bougé)
 --
 -- « Pour finir le mois » retranche ce qui est mis de côté : le reste à décider, les parts à reprendre, ce qui sera
@@ -13,7 +13,7 @@
 --
 -- `private.budget_etat_calcule`, longue, est reprise de sa définition en place, comme en 0915, 0917 et 1172.
 --
--- NUMÉRO : tranche 1160-1169.
+-- NUMÉRO : tranche 1250-1259, au-dessus de 1172, qui écrit la ligne où celle-ci s'insère.
 -- DROITS : `private.*` à personne (redits ci-dessous).
 -- COMPATIBLE avec l'appli en ligne : mêmes clés ; seuls « Sur le compte » et « Pour finir » sans banque changent.
 -- RETOUR ARRIÈRE : dans le corps de `private.budget_etat_calcule`, retirer l'ajout de `budget_reste_sur_le_joint`,
