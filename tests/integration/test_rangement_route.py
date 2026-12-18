@@ -496,6 +496,26 @@ class TestThePreview:
         assert response.status_code == 200, response.text
         assert (left_of(table, table.household, line), held(table, salmon)) == (after, 2)
 
+    @pytest.mark.parametrize(("done_without", "after"), [("line", [Decimal(4)]), ("food", [])])
+    async def test_a_food_to_confirm_is_done_without_by_its_own_line(
+        self, application: httpx.AsyncClient, table: Table, done_without: str, after: list[Decimal]
+    ) -> None:
+        """Vérification monde Cuisiner : « On fait sans » le riz arborio à confirmer d'un risotto, le
+        rangement le retirait quand même, et le riz acheté pour la session suivante partait avec lui. Faire
+        sans l'aliment sûr, lui, ne touche pas la ligne à confirmer qu'on l'a cru être."""
+        sam = table.eater()
+        salmon = table.kitchen.food("saumon")
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(recipe, 3, "4 pavés de saumon", food=salmon, quantity=4, confidence=0.5)
+        line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "4", "u")
+        session = table.to_store(recipe, without=[line if done_without == "line" else salmon])
+        weighed(table, session)
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert response.status_code == 200, response.text
+        assert left_of(table, table.household, line) == after
+
     async def test_what_the_cook_says_is_left_of_a_food_to_confirm_is_what_is_left(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:

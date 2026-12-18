@@ -377,6 +377,35 @@ class TestKitchen:
             "Soupe : mélange": [line(recipe, "50 cl de bouillon", "bouillon", 0.75, "l")],
         }
 
+    @pytest.mark.parametrize("done_without", ["line", "food"])
+    async def test_a_food_to_confirm_is_done_without_by_its_own_line(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, food: dict[str, Any], done_without: str
+    ) -> None:
+        """Vérification monde Cuisiner : « On fait sans » une ligne à confirmer nomme sa ligne de recette, pas
+        l'aliment deviné (0700). La carte la laisse de côté pour elle seule, et faire sans l'aliment sûr d'une
+        autre recette ne la touche pas."""
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        recipe, _ = soup_with_its_ingredients(fabrique, household_of(fabrique, session), food, "Soupe")
+        onions = one(
+            fabrique,
+            "update public.recipe_ingredient set confidence = 0.5 where recipe_id = %s and ordinal = 1"
+            " returning id",
+            recipe,
+        )["id"]
+        fabrique.admin.execute(
+            "insert into public.cook_need_override (session_id, food_id, mode) values (%s, %s, 'without')",
+            (session, onions if done_without == "line" else food["id"]),
+        )
+        headers = await started_alone(application, fabrique, [(recipe, 3)], session)
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        cards = [response.json()["current"], *response.json()["ahead"]]
+        backs = {card["text"]: card["ingredients"] for card in cards if card["label_code"] is None}
+        asked = [line(recipe, "3 oignons", "oignons", 4.5, None)] if done_without == "food" else []
+        assert backs["Soupe : émince les oignons"] == [*asked, line(recipe, "Sel", "Sel", None, None)]
+
     async def test_a_quantity_is_scaled_exactly_then_rounded_to_the_hundredth(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
