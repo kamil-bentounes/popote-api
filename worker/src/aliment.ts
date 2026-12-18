@@ -327,6 +327,11 @@ export const SYNONYMES: Record<string, string> = {
   'tagliatelles': 'pates seches standard crues',
   'penne': 'pates seches standard crues',
   'macaroni': 'pates seches standard crues',
+  // Un ticket nomme les pâtes par leur forme : « COQUILLETTES » ne trouvait rien, « PATES COQUILLETTES » un
+  // pâté.
+  'coquillettes': 'pates seches standard crues',
+  'pates coquillettes': 'pates seches standard crues',
+  'penne rigate': 'pates seches standard crues',
   // « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
   'pates cuites': 'pates seches standard cuites non salees',
   'pates crues': 'pates seches standard crues',
@@ -431,6 +436,7 @@ export const SYNONYMES: Record<string, string> = {
   // « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
   'gingembre': 'gingembre racine crue',
   'tahini': 'tahin puree sesame',
+  'tahin': 'tahin puree sesame',
   /*
    * Vérification finale du 17/12 : à score égal, le nom le plus court passait
    * devant l'aliment nommé (le sucre roux, le beurre salé, le céleri-rave, la

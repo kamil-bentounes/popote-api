@@ -227,6 +227,26 @@ def test_reconnait_l_aliment_ecrit_plutot_qu_un_voisin_qui_partage_un_mot(
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
+# Vérification du 18/12 sur un ticket : « tahin », que la liste écrit, ne trouvait rien, et des pâtes nommées
+# par leur forme non plus ; « pâtes coquillettes » rendait un pâté.
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("tahin", "Tahin ou Purée de sésame"),
+        ("coquillettes", "Pâtes sèches standard, crues"),
+        ("pâtes coquillettes", "Pâtes sèches standard, crues"),
+        ("penne rigate", "Pâtes sèches standard, crues"),
+    ],
+)
+def test_reconnait_le_nom_courant_que_le_referentiel_ne_porte_pas(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
 @pytest.mark.parametrize(
     ("written", "expected"),
     [("vinaigre de framboise", "Vinaigre"), ("épices douces", "Epice (aliment moyen)")],

@@ -1,13 +1,18 @@
 """Le brouillon d'un ticket lu (plan Cuisiner C8c) : rapprocher, douter, ramener les unités.
 
-Aliments inventés.
+Aliments inventés, sauf pour le ticket de la vérification, rejoué contre le référentiel CIQUAL du dépôt.
 """
 
-from uuid import uuid4
+import json
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+import pytest
 
 from popote_api.domain.receipt import Receipt, ReceiptLine
 from popote_api.domain.receipt_draft import DraftContent, draft_of
-from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood
+from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
+from popote_api.domain.recipes.ingredient_line import read_line
 
 MILK = IndexedFood(uuid4(), "Lait demi-écrémé", None)
 RICE = IndexedFood(uuid4(), "Riz basmati", "cru")
@@ -108,3 +113,93 @@ def test_un_libelle_fait_seulement_d_un_poids_reste_a_verifier() -> None:
     draft = draft_of(receipt(line("1KG", 240), total_cents=240), INDEX, ON_THE_LIST)
 
     assert (draft.lines[0].label, draft.lines[0].food_id, draft.lines[0].needs_check) == ("1KG", None, True)
+
+
+def test_une_remise_de_fidelite_garde_le_ticket_juste() -> None:
+    read = receipt(
+        line("BEURRE DOUX", 259),
+        line("CAROTTES 1KG", 149),
+        line("REMISE CARTE FIDELITE", -200),
+        line("AVANTAGE FIDELITE -10% LAIT", -50),
+        total_cents=158,
+    )
+
+    draft = draft_of(read, INDEX, ON_THE_LIST)
+
+    assert [(item.label, item.price_cents) for item in draft.lines][2:] == [("Remise", -200), ("Remise", -50)]
+    assert draft.needs_check is False
+
+
+def test_parmi_les_aliments_surs_la_ligne_prend_celui_que_la_liste_attend() -> None:
+    raw = IndexedFood(uuid4(), "Haricot vert, cru", None)
+    cooked = IndexedFood(uuid4(), "Haricot vert, cuit", None)
+    index = FoodIndex([raw, cooked])
+
+    for on_the_list in (raw, cooked):
+        draft = draft_of(
+            receipt(line("HARICOTS VERTS", 300), total_cents=300),
+            index,
+            frozenset({f"food:{on_the_list.id}"}),
+        )
+        assert (draft.lines[0].food_id, draft.lines[0].line_key) == (on_the_list.id, f"food:{on_the_list.id}")
+
+
+def test_un_aliment_de_la_liste_dont_la_lecture_doute_ne_passe_pas_devant() -> None:
+    pate = IndexedFood(uuid4(), "Pâté de campagne", None)
+    draft = draft_of(
+        receipt(line("PATE PIZZA", 300), total_cents=300), FoodIndex([pate]), frozenset({f"food:{pate.id}"})
+    )
+
+    assert (draft.lines[0].food_id, draft.lines[0].line_key, draft.lines[0].needs_check) == (None, None, True)
+
+
+@pytest.fixture(scope="module")
+def ciqual() -> FoodIndex:
+    foods = json.loads(
+        (Path(__file__).resolve().parents[2] / "seed" / "ciqual.json").read_text(encoding="utf-8")
+    )
+    return FoodIndex(
+        IndexedFood(uuid5(NAMESPACE_URL, f"ciqual:{food['code']}"), food["nom"], food["etat"])
+        for food in foods
+    )
+
+
+# Vérification du 18/12 : le ticket « Marché Plus » contre une liste faite de ces lignes de recette ; cinq
+# lignes sur sept restaient « à vérifier », ou tombaient sur un autre aliment que celui de la liste.
+@pytest.mark.parametrize(
+    ("printed", "listed"),
+    [
+        ("HARICOTS VERTS EXTRA FINS 500G", "400 g de haricots verts"),
+        ("HARICOTS VERTS TRÈS FINS", "400 g de haricots verts"),
+        ("POIS CHICHES BTE 4/4", "1 boîte de pois chiches"),
+        ("PETITS POIS BTE 1/2", "1 boîte de petits pois"),
+        ("LAIT 1/2 ECREME", "50 cl de lait demi-écrémé"),
+        ("TAHIN", "2 c. à soupe de tahin"),
+        ("Tahin", "2 c. à soupe de tahin"),
+        ("CHOCOLAT NOIR DESSERT", "100 g de chocolat noir"),
+        ("PAVE SAUMON", "4 pavés de saumon, la peau retirée"),
+        ("Pavés de saumon", "4 pavés de saumon, la peau retirée"),
+        ("PDT 2.5KG", "1 kg de pommes de terre"),
+        ("COQUILLETTES 500G", "250 g de coquillettes"),
+        ("PATES COQUILLETTES", "250 g de coquillettes"),
+        ("PENNE RIGATE", "250 g de penne"),
+    ],
+)
+def test_le_ticket_reconnait_sur_la_liste_l_aliment_qu_elle_attend(
+    ciqual: FoodIndex, printed: str, listed: str
+) -> None:
+    written = read_line(listed)
+    recognized = recognize(written.name, ciqual, written.forms)
+    assert recognized is not None
+    # La liste garde l'aliment que la personne a confirmé, le premier proposé.
+    expected = recognized.candidates[0]
+
+    draft = draft_of(
+        receipt(line(printed, 300), total_cents=300), ciqual, frozenset({f"food:{expected.food_id}"})
+    )
+
+    assert (draft.lines[0].food_id, draft.lines[0].line_key, draft.lines[0].needs_check) == (
+        expected.food_id,
+        f"food:{expected.food_id}",
+        False,
+    ), expected.name
