@@ -156,6 +156,48 @@ async def test_les_oublis_ne_gardent_aucune_charge_deja_posee_celles_des_places_
     assert apres == avant - {"water", "property_tax"}
 
 
+def oubli(**champs: Any) -> dict[str, Any]:
+    """Une charge posée depuis la carte « On oublie souvent »."""
+    return charge(**champs, from_forgotten=True)
+
+
+EAU_DE_LA_CARTE: dict[str, Any] = {
+    "label": "Eau",
+    "code": "water",
+    "theme": 1,
+    "period": "quarter",
+    "due_month": 3,
+    "amount": {"amount_cents": 9000, "currency": "EUR"},
+}
+
+
+async def test_un_oubli_pose_depuis_la_carte_y_reste_au_rechargement(monde: Monde) -> None:
+    # Le défaut : Cadeaux et Eau posés par la carte la quittaient ; rouverte, elle ne cochait rien.
+    avant = [o["code"] for o in (await monde.sam.brouillon())["forgotten"]]
+    cadeaux = oubli(label="Cadeaux", code="gifts", theme=6, period="year", due_month=12, nature="post")
+    assert (await monde.sam.pose(cadeaux)).status_code == 201
+    assert (await monde.sam.pose(oubli(**EAU_DE_LA_CARTE))).status_code == 201
+    assert [o["code"] for o in (await monde.lea.brouillon())["forgotten"]] == avant
+
+
+async def test_un_oubli_change_de_mains_sans_quitter_la_carte(monde: Monde) -> None:
+    lea = str(await monde.sam.sa_place())
+    eau = (await monde.sam.pose(oubli(**EAU_DE_LA_CARTE))).json()
+    chez_lea = charge(**EAU_DE_LA_CARTE, scope="seat", owner_seat_id=lea)
+    deplacee = await monde.sam.ecrit("POST", f"{CHARGES}/{eau['id']}/moves", chez_lea, **{"If-Match": '"v1"'})
+    assert deplacee.status_code == 201
+    assert "water" in {o["code"] for o in (await monde.sam.brouillon())["forgotten"]}
+
+
+@pytest.mark.parametrize("code", ["electricity", None])
+async def test_seul_un_oubli_vient_de_la_carte(monde: Monde, code: str | None) -> None:
+    reponse = await monde.sam.pose(oubli(code=code))
+    assert reponse.status_code == 422
+    message = "Seuls les oublis fréquents se posent depuis leur carte."
+    assert {"pointer": "/from_forgotten", "message": message} in reponse.json()["errors"]
+    assert (await monde.sam.lit(CHARGES)).json()["items"] == []
+
+
 async def test_chaque_place_a_son_total_et_une_charge_de_place_ne_compte_que_pour_elle(monde: Monde) -> None:
     sam, lea = await monde.sam.ma_place(), await monde.lea.ma_place()
     await monde.sam.pose(charge(amount={"amount_cents": 6500, "currency": "EUR"}))

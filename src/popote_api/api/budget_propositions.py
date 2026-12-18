@@ -50,6 +50,7 @@ def _proposition(ligne: dict[str, Any]) -> Proposition:
         i_am_author=ligne["i_am_author"],
         created_at=ligne["created_at"],
         answered_at=ligne["answered_at"],
+        answer_seen_at=ligne["answer_seen_at"],
         changes=[ChangementPropose.model_validate(c) for c in ligne["changes"]],
         effective_month=ligne["effective_month"],
         current_transfers=virements(ligne["current_transfers"]),

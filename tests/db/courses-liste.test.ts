@@ -528,6 +528,11 @@ describe('les rayons', () => {
       'produits à base de poissons et produits de la mer', 'chilled'],
     ['Crème dessert, rayon frais ou appertisée (aliment moyen)', 'produits laitiers et assimilés',
       'produits laitiers frais et assimilés', 'chilled'],
+    // Vérification finale du 18/12/2026 : CIQUAL range le lait et la crème de coco parmi les boissons ; ils se vendent
+    // à l'épicerie, près des conserves. La boisson et l'eau de coco restent aux boissons.
+    ['Lait de coco ou Crème de coco', 'eaux et autres boissons', 'boissons sans alcool', 'dry_savory'],
+    ['Boisson à la noix de coco, nature, préemballée', 'eaux et autres boissons', 'boissons sans alcool', 'drinks'],
+    ['Eau de coco', 'eaux et autres boissons', 'boissons sans alcool', 'drinks'],
   ])('%s : %s, %s → %s', (name, group, subgroup, aisle) => rolledBack(async () => {
     const food = await addFood(owner, name, subgroup, group)
     const recipe = await addRecipe(owner, sam.householdId, [{ food, qty: 1, unit: 'bouquet', grams: 30 }])

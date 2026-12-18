@@ -41,6 +41,7 @@ SAM, LEA = _id("sam"), _id("lea")
 CHILI, CURRY, GRATIN = _id("chili"), _id("curry"), _id("gratin")
 ONION, RICE, SALT, GARLIC = _id("oignon"), _id("riz"), _id("sel"), _id("ail")
 COCONUT_MILK = _id("lait-de-coco")
+WHOLE_MILK, SEMI_SKIMMED_MILK, SKIMMED_MILK = _id("lait-entier"), _id("lait-demi-ecreme"), _id("lait-ecreme")
 SALMON_LINE = _id("4 pavés de saumon")
 SUNDAY = date(2026, 12, 13)
 
@@ -405,6 +406,45 @@ class TestThePantryCard:
         assert pantry_card([Need(RICE, Decimal(300), None, None)], stock).lines == (
             PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(200)),
         )
+
+    def test_a_variant_of_the_food_is_counted_and_named_as_itself(self) -> None:
+        """Le lait demi-écrémé du frigo compte pour le lait entier de la recette : la ligne le nomme, pour que
+        le débit le retire."""
+        stock = [Stock(WHOLE_MILK, "Lait demi-écrémé", Decimal("1.5"), "l", variant_id=SEMI_SKIMMED_MILK)]
+
+        card = pantry_card([Need(WHOLE_MILK, Decimal(515), None, None, millilitres=Decimal(500))], stock)
+
+        assert card == PantryCard(
+            (
+                PantryLine(
+                    SEMI_SKIMMED_MILK, "Lait demi-écrémé", "mass", Decimal(1500), Decimal(1000), volume=True
+                ),
+            ),
+            uncountable=0,
+        )
+
+    def test_the_food_itself_is_taken_before_a_variant(self) -> None:
+        stock = [
+            Stock(WHOLE_MILK, "Lait demi-écrémé", Decimal(1), "l", variant_id=SEMI_SKIMMED_MILK),
+            Stock(WHOLE_MILK, "Lait entier", Decimal(1), "l"),
+        ]
+
+        card = pantry_card([Need(WHOLE_MILK, Decimal(515), None, None, millilitres=Decimal(500))], stock)
+
+        assert card.lines == (
+            PantryLine(WHOLE_MILK, "Lait entier", "mass", Decimal(1000), Decimal(500), volume=True),
+        )
+
+    def test_two_variants_of_the_food_are_left_to_the_cook(self) -> None:
+        """Ni l'un ni l'autre n'est sûr d'avoir servi : la carte ne débite aucun des deux."""
+        stock = [
+            Stock(WHOLE_MILK, "Lait demi-écrémé", Decimal(1), "l", variant_id=SEMI_SKIMMED_MILK),
+            Stock(WHOLE_MILK, "Lait écrémé", Decimal(1), "l", variant_id=SKIMMED_MILK),
+        ]
+
+        card = pantry_card([Need(WHOLE_MILK, Decimal(515), None, None, millilitres=Decimal(500))], stock)
+
+        assert card == PantryCard((), uncountable=1)
 
 
 class TestTheComparableUnit:

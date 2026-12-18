@@ -1,14 +1,15 @@
 """Le placement des parts dans la semaine (spec Semaine § 5.1, D11) : pur, mêmes entrées, même sortie.
 
-Repas par repas, dans l'ordre du temps : d'abord les parts que la date force (après ce repas, plus aucun ne
-pourra les prendre : une seule suffit à servir un convive) ; puis le même plat pour les convives qui restent
-quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé se finit avant d'en entamer un
-autre, sauf s'il faut aller chercher sa part plus loin qu'un autre plat. Les parts sorties d'abord, puis le
-frigo, puis le congélateur ; à chacun de ces lieux, chaque convive reçoit d'abord une part dressée pour lui,
-puis une part pour personne, puis celle de l'autre : celle-ci seulement à défaut, même au prix du plat commun
-(la règle 3 passe avant la règle 4). Le convive qui a le moins de parts à lui pour ses repas restants se sert
-le premier, sans prendre à l'autre, à la même table, la part dressée pour lui. Ce qui ne rentre pas reste
-libre ; ce qui ne tiendra pas avant sa date est dit.
+Repas par repas, dans l'ordre du temps : d'abord les parts que la date force (après ce jour, plus aucun repas
+ne pourra les prendre : une seule suffit à servir un convive) ; puis le même plat pour les convives qui
+restent quand un plat a assez de parts pour eux, sinon chacun le sien ; un plat entamé se finit avant d'en
+entamer un autre, sauf s'il faut aller chercher sa part plus loin qu'un autre plat. Les parts sorties d'abord,
+puis le frigo, puis le congélateur ; à chacun de ces lieux, chaque convive reçoit d'abord une part dressée
+pour lui, puis une part pour personne, puis celle de l'autre : celle-ci seulement à défaut, même au prix du
+plat commun (la règle 3 passe avant la règle 4), et jamais quand elle manquerait à un repas de l'autre, plus
+loin. Le convive qui a le moins de parts à lui pour ses repas restants se sert le premier, sans prendre à
+l'autre, à la même table, la part dressée pour lui. Ce qui ne rentre pas reste libre ; ce qui ne tiendra pas
+avant sa date est dit.
 
 Les faits arrivent déjà filtrés : aucune part à jeter, aucun repas passé, seulement les repas vides à remplir.
 Une préférence (le même plat pour tous, le plat entamé) peut laisser un repas de plus vide qu'un appariement
@@ -126,16 +127,18 @@ class _Placer:
         self._free = list(portions)
         self._today = today
         self._person_rank = person_rank
-        self._meals_left = Counter(meal.person_id for meal in meals)
+        # Les repas des tables qui ne sont pas encore servies.
+        self._meals_to_come = list(meals)
         self._assignments: list[Assignment] = []
         self._started_dish: UUID | None = None
 
     def serve_table(self, table: list[MealToFill]) -> None:
         day = table[0].day
         waiting = sorted(table, key=self._serving_order)
-        self._meals_left.subtract(meal.person_id for meal in table)
-        # Les parts que la date force : après ce repas, aucun autre ne pourra les prendre ; elles vont à qui
-        # est là, même la part de l'autre, plutôt que de se perdre.
+        for meal in table:
+            self._meals_to_come.remove(meal)
+        # Les parts que la date force : après ce jour, aucun repas ne pourra les prendre ; elles vont à qui
+        # est là, même la part de l'autre quand elle ne manque à aucun de ses repas, plutôt que de se perdre.
         self._serve(list(waiting), lambda p: p.last_day <= day, waiting, fallback_only=False)
         if not waiting:
             return
@@ -181,7 +184,8 @@ class _Placer:
         """Celui qui a le moins de parts à lui pour ses repas restants se sert le premier : une part pour
         personne lui revient, et l'autre garde les siennes pour plus tard."""
         own = sum(1 for p in self._free if p.for_person_id == meal.person_id and p.last_day >= meal.day)
-        return own - self._meals_left[meal.person_id], *self._seat_order(meal)
+        meals_left = sum(1 for later in self._meals_to_come if later.person_id == meal.person_id)
+        return own - meals_left, *self._seat_order(meal)
 
     def _placeable(self, portion: Portion, day: date) -> bool:
         if day > portion.last_day:
@@ -221,9 +225,9 @@ class _Placer:
 
         Un lieu après l'autre : la part congelée ne passe pas avant celle du frigo, même dressée pour le
         convive. Dans chaque lieu, une passe par sorte, tous convives confondus : la part de l'autre ne part
-        pas chez l'un tant qu'il en reste une pour lui. Avec `fallback_only`, la part de l'autre n'est prise
-        qu'à défaut : aucune part à lui ni pour personne, de n'importe quel plat, dans ce lieu ou avant ; sans
-        `others`, jamais.
+        pas chez l'un tant qu'il en reste une pour lui, ni quand elle manquerait à l'autre plus loin. Avec
+        `fallback_only`, elle n'est prise qu'à défaut : aucune part à lui ni pour personne, de n'importe quel
+        plat, dans ce lieu ou avant ; sans `others`, jamais.
         """
         pool = list(self._free)
         picks: list[tuple[MealToFill, Portion]] = []
@@ -242,6 +246,7 @@ class _Placer:
                             and self._placeable(p, guest.day)
                             and _kind(p, guest.person_id) == kind
                             and not (last_resort and self._has_better(guest, state, pool))
+                            and not (kind == "other" and self._missed_by_owner(p, pool))
                         ),
                         None,
                     )
@@ -259,6 +264,26 @@ class _Placer:
             and self._placeable(p, guest.day)
             for p in pool
         )
+
+    def _missed_by_owner(self, portion: Portion, pool: list[Portion]) -> bool:
+        """Sans cette part, un repas à venir de qui elle est dressée resterait vide : ses propres parts ne
+        suffisent pas à le remplir."""
+        owner = portion.for_person_id
+        theirs = [p for p in pool if p.for_person_id == owner]
+        meals = [meal for meal in self._meals_to_come if meal.person_id == owner]
+        return self._filled(meals, theirs) > self._filled(meals, [p for p in theirs if p != portion])
+
+    def _filled(self, meals: list[MealToFill], portions: list[Portion]) -> int:
+        """Combien de ces repas ces parts remplissent au plus. Chaque part couvre une suite de jours : repas
+        après repas dans l'ordre du temps, celle qui finit le plus tôt est la bonne."""
+        left = list(portions)
+        filled = 0
+        for meal in sorted(meals, key=lambda m: (m.day, _MEAL_RANK[m.meal])):
+            fitting = [p for p in left if self._placeable(p, meal.day)]
+            if fitting:
+                left.remove(min(fitting, key=lambda p: p.last_day))
+                filled += 1
+        return filled
 
     def _serve(
         self,

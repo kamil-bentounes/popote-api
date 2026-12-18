@@ -2924,6 +2924,18 @@
       },
       "CardAhead": {
         "properties": {
+          "after_done_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes au moins entre le « Fait » de la carte en cours et elle, quand ce qu'elle attend se fait seul après ce « Fait » ; nul sinon. Hors ligne, l'écran en tire l'heure de son « Fait ».",
+            "title": "After Done Min"
+          },
           "appliance": {
             "anyOf": [
               {
@@ -3041,7 +3053,8 @@
           "recipe_ids",
           "ingredients",
           "passable",
-          "not_before"
+          "not_before",
+          "after_done_min"
         ],
         "title": "CardAhead",
         "type": "object"
@@ -4160,6 +4173,12 @@
             ],
             "description": "Le mois de l'échéance ; obligatoire si la période n'est pas `month`.",
             "title": "Due Month"
+          },
+          "from_forgotten": {
+            "default": false,
+            "description": "Posée depuis la carte « On oublie souvent » : `code` est alors l'un de ses oublis, et la carte la garde (`forgotten` du brouillon). Une charge qui change de mains garde ce qu'elle était.",
+            "title": "From Forgotten",
+            "type": "boolean"
           },
           "id": {
             "description": "Identifiant tiré par le client.",
@@ -6404,6 +6423,15 @@
             },
             "title": "Waiting For",
             "type": "array"
+          },
+          "without_food_ids": {
+            "description": "Les aliments dont la session fait sans (« On fait sans » d'un aliment pas trouvé aux courses). Le dos d'une carte sans ligne liée montre la fiche de la recette, qui les compte encore : l'écran les en retire.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Without Food Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -6421,6 +6449,7 @@
           "others",
           "others_todo",
           "timers",
+          "without_food_ids",
           "finished",
           "forced_finish",
           "undoable_dones",
@@ -9186,7 +9215,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le poids cuit estimé ; nul quand aucun ingrédient n'a de poids : il faut peser le plat.",
+            "description": "Le poids cuit estimé ; nul quand un ingrédient dont la quantité est écrite n'a pas de poids (« 2 boîtes » sans le poids d'une boîte), ou qu'aucun n'en a : il faut peser le plat.",
             "title": "Estimated G"
           },
           "recipe_id": {
@@ -13697,11 +13726,12 @@
             "type": "string"
           },
           "name": {
+            "description": "Son nom courant, comme aux courses : « Oignon surgelé ».",
             "title": "Name",
             "type": "string"
           },
           "quantities": {
-            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant.",
+            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant, une pièce ou un contenant entamé compté entier.",
             "items": {
               "$ref": "#/components/schemas/Quantity-Output"
             },
@@ -25858,6 +25888,19 @@
       },
       "Proposition": {
         "properties": {
+          "answer_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quand l'auteur a lu le refus (`POST /budget/proposals/{id}/acknowledgements`) ; nulle tant qu'il ne l'a pas lu, et pour une proposition qui n'est pas refusée.",
+            "title": "Answer Seen At"
+          },
           "answered_at": {
             "anyOf": [
               {
@@ -25967,6 +26010,7 @@
           "i_am_author",
           "created_at",
           "answered_at",
+          "answer_seen_at",
           "changes",
           "effective_month",
           "current_transfers",
@@ -28560,6 +28604,18 @@
               }
             ]
           },
+          "example_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le libellé de la dernière opération que la règle reconnaît, tel que la banque l'écrit, dans son périmètre : de quoi la nommer à la personne. Nul si aucune opération gardée ne le porte.",
+            "title": "Example Label"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -28596,6 +28652,7 @@
         "required": [
           "id",
           "pattern",
+          "example_label",
           "target",
           "scope",
           "source",
@@ -31575,7 +31632,7 @@
             "type": "array"
           },
           "forgotten": {
-            "description": "Les oublis fréquents sans aucune charge déjà posée dans le foyer, les annuelles d'abord.",
+            "description": "La carte « On oublie souvent » : les oublis fréquents qu'aucune charge du foyer ne pose ailleurs (ceux posés depuis la carte y restent), les annuelles d'abord.",
             "items": {
               "$ref": "#/components/schemas/Oubli"
             },
@@ -46620,7 +46677,7 @@
     },
     "/api/v1/budget/charges/{id}/moves": {
       "post": {
-        "description": "Pose la charge du corps, comme `POST /budget/charges`, et retire la charge `{id}`, d'un bloc : un refus de l'une ou de l'autre ne laisse rien de changé. `If-Match: \"v<version>\"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule (`200` `outcome: already_exists`). Le corps qui désigne la charge retirée elle-même : `422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`.",
+        "description": "Pose la charge du corps, comme `POST /budget/charges`, et retire la charge `{id}`, d'un bloc : un refus de l'une ou de l'autre ne laisse rien de changé. `If-Match: \"v<version>\"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule (`200` `outcome: already_exists`). Une charge posée depuis la carte des oublis le reste, si sa pastille est toujours un oubli. Le corps qui désigne la charge retirée elle-même : `422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`.",
         "operationId": "move_budget_charge",
         "parameters": [
           {
@@ -64040,7 +64097,7 @@
     },
     "/api/v1/cooking-sessions/{id}/gestures": {
       "post": {
-        "description": "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. `skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne l'attend (`passable` de la carte) : elle ne revient plus comme carte, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, un repos que son minuteur a fini, ou un `plus5` d'une autre personne à moins de 10 s d'un `plus5` appliqué au même minuteur, rend `outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_non_passable` (avec les étapes qui l'attendent, `needed_by`), `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours (ou, pour `skip`, plus à faire), avec la cuisine à jour (`kitchen`) ; `409 cuisinier_absent` pour `done` ou `skip` d'un cuisinier qui n'était pas en cuisine à l'heure de l'appui, avec la cuisine à jour ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 session_introuvable` hors du foyer. Hors ligne : le geste porte `sync_token` (celui de la dernière cuisine lue) et `elapsed_ms` (le temps écoulé depuis, mesuré par l'appareil), et s'applique à l'heure de l'appui, avec les mêmes règles ; `422 jeton_de_synchro_invalide` pour un jeton qui n'est pas le sien pour cette session, `422 geste_hors_bornes` pour une heure dans le futur, de plus de 12 h, ou avant le départ, l'étape précédente du cuisinier, sa carte, le minuteur ou la dernière pause.",
+        "description": "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. `skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne l'attend (`passable` de la carte) : elle revient comme carte quand le cuisinier n'a plus rien d'autre à faire, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, un repos que son minuteur a fini, ou un `plus5` d'une autre personne à moins de 10 s d'un `plus5` appliqué au même minuteur, rend `outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_non_passable` (avec les étapes qui l'attendent, `needed_by`), `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours (ou, pour `skip`, plus à faire), avec la cuisine à jour (`kitchen`) ; `409 cuisinier_absent` pour `done` ou `skip` d'un cuisinier qui n'était pas en cuisine à l'heure de l'appui, avec la cuisine à jour ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 session_introuvable` hors du foyer. Hors ligne : le geste porte `sync_token` (celui de la dernière cuisine lue) et `elapsed_ms` (le temps écoulé depuis, mesuré par l'appareil), et s'applique à l'heure de l'appui, avec les mêmes règles ; `422 jeton_de_synchro_invalide` pour un jeton qui n'est pas le sien pour cette session, `422 geste_hors_bornes` pour une heure dans le futur, de plus de 12 h, ou avant le départ, l'étape précédente du cuisinier, sa carte, le minuteur ou la dernière pause.",
         "operationId": "post_cooking_gesture",
         "parameters": [
           {

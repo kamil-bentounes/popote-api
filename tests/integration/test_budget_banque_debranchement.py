@@ -194,3 +194,44 @@ def test_une_connexion_sans_donneur_ne_se_debranche_par_personne(scene: Scene) -
     for personne in (scene.f.sam, scene.f.lea):
         assert debranche(scene, personne, connexion, 2) == {"status": "compte_d_un_autre"}
     assert scene.demarre(scene.f.lea, but="take_over", remplace=connexion)["status"] == "ok"
+
+
+def echoit(scene: Scene, connexion: UUID) -> None:
+    scene.cx.execute("reset role")
+    scene.cx.execute(
+        "update public.budget_bank_connection set state = 'expired', version = version + 1 where id = %s",
+        (connexion,),
+    )
+
+
+def banque_lue_par(scene: Scene, personne: UUID) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """La banque de l'écran du Budget et celle de ses réglages."""
+    etat = scene.moi(personne).appel("select public.budget_etat()")
+    reglages = scene.moi(personne).appel("select public.budget_reglages()")
+    return etat["bank"], reglages["bank"]
+
+
+def test_le_remplacant_d_un_acces_echu_debranche_il_n_y_a_plus_de_banque(scene: Scene) -> None:
+    echu, _ = scene.branche(scene.f.lea)
+    echoit(scene, echu)
+    _, remplacant, comptes = scene.accorde(scene.f.lea, but="renew", remplace=echu)
+    assert scene.choisit(scene.f.lea, remplacant, comptes[:1])["status"] == "ok"
+
+    assert debranche(scene, scene.f.lea, remplacant, version_de(scene, remplacant))["status"] == "ok"
+
+    # L'échu a passé ses comptes au remplaçant : il ne revient pas en « L'accès s'est arrêté ».
+    for personne in (scene.f.lea, scene.f.sam):
+        budget, reglages = banque_lue_par(scene, personne)
+        assert (budget["state"], budget["bank_name"], budget["valid_until"]) == ("none", None, None)
+        assert reglages is None
+
+
+def test_une_reprise_laissee_en_plan_laisse_l_acces_echu_a_renouveler(scene: Scene) -> None:
+    echu, _ = scene.branche(scene.f.lea)
+    echoit(scene, echu)
+    _, candidate, _ = scene.accorde(scene.f.sam, but="take_over", remplace=echu)
+    assert debranche(scene, scene.f.sam, candidate, version_de(scene, candidate))["status"] == "ok"
+
+    budget, reglages = banque_lue_par(scene, scene.f.lea)
+    assert (budget["state"], budget["granted_by"]["is_me"]) == ("stopped", True)
+    assert reglages is not None and (reglages["id"], reglages["state"]) == (str(echu), "expired")

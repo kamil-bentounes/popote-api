@@ -327,6 +327,33 @@ async def test_the_summary_estimates_what_the_menu_shown_makes_the_household_buy
     assert (await _menu(application, member, session))["summary"]["estimate_cents"] is None
 
 
+async def test_the_semi_skimmed_milk_in_the_fridge_is_not_in_the_estimate_of_the_whole_milk(
+    application: httpx.AsyncClient, kitchen: Kitchen, fabrique: Fabrique
+) -> None:
+    member = kitchen.member()
+    recipe = kitchen.recipe(member.household)
+    whole_milk, semi_skimmed_milk = (
+        row[0]
+        for row in fabrique.admin.execute(
+            "select id from public.food where source = 'ciqual' and source_code = any(%s)"
+            " order by source_code",
+            (["19023", "19041"],),
+        ).fetchall()
+    )
+    kitchen.ingredient(recipe, 0, whole_milk, 400)
+    kitchen.price(member.household, whole_milk, 1.2)
+    session = kitchen.session(member.household, servings=3)
+    fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Lait demi-écrémé', %s, 200, 'g', 'frigo')",
+        (member.household, semi_skimmed_milk),
+    )
+
+    menu = await _menu(application, member, session)
+
+    assert menu["summary"]["estimate_cents"] == 12  # 300 g de lait, 200 au frigo : 100 g à 1,20 € le kilo
+
+
 async def test_a_recipe_written_without_a_title_is_offered_without_one(
     application: httpx.AsyncClient, kitchen: Kitchen
 ) -> None:
