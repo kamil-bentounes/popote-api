@@ -524,6 +524,27 @@ async def test_a_page_without_a_published_recipe_is_read_by_the_model(
     assert "200 g de farine" in call["text"]
 
 
+@pytest.mark.parametrize(
+    "outcome",
+    [Failure.TOO_LARGE, Written(None, None, False, tuple(f"{n} g de farine" for n in range(1, 62)), ())],
+    ids=["trop-longue-pour-le-modele", "61-ingredients"],
+)
+async def test_a_page_too_large_is_illegible_since_a_page_cannot_be_cut_in_two(
+    reading: Reading, fabrique: Fabrique, outcome: Written | Failure
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.pages.html = "<html><body><p>Le cassoulet est un plat du Languedoc.</p></body></html>"
+    reading.reader.outcome = outcome
+
+    response = await _post(reading, sam, {"id": str(draft), "kind": "link", "url": "https://exemple.fr/c"})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "lecture_illisible"
+    assert _used(fabrique, sam) == 0
+    assert (await _draft(reading, sam, draft))["reason"] == "illegible"
+
+
 async def test_a_link_that_cannot_be_read_safely_is_refused(reading: Reading, fabrique: Fabrique) -> None:
     sam = _member(fabrique)
     draft = uuid4()

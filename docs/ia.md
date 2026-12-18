@@ -1151,7 +1151,8 @@ la main (`domain/recipes/reading.py`) et les référentiels.
   `written_by_pointers` ne garde que les mots contenus dans le segment pointé, les étapes dans la source et dans
   l'ordre, et les parts seulement si le segment les écrit : une consigne cachée dans la source n'ajoute ni ingrédient,
   ni quantité, ni étape, ni nombre de parts. Le texte part entier ; trop long pour la tâche (12 000 jetons), la lecture
-  est « trop grande », jamais tronquée. Une page qui publie sa recette (JSON-LD) se lit sans modèle.
+  est « trop grande », jamais tronquée ; celle d'un lien est illisible, car une page ne se coupe pas en deux (sa
+  recette se colle). Une page qui publie sa recette (JSON-LD) se lit sans modèle.
 - **Inventer** : l'envie, la recette à ajuster et les titres déjà proposés partent comme des données ; le périmètre
   (`fridge`, `plus3`, `free`) et les aliments du stock (60 au plus, s'il le demande) sont écrits par le serveur. Le
   modèle rend un titre, des lignes et des étapes en mots, pour 4 parts ; ses nombres décimaux prennent la virgule

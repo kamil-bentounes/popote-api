@@ -14,6 +14,9 @@ Le corps est du JSON (un texte, une dictée, un lien) ou un formulaire de 1 à 3
 seul type de corps par route, il est donc lu ici. Les photos sont lues et préparées en mémoire avant
 d'ouvrir le brouillon (`infra.photos`), et ne sont écrites nulle part.
 
+Une page trop grande pour un brouillon est illisible, pas « trop grande » : elle ne se coupe pas en deux, sa
+recette se colle.
+
 Tout ce qui arrête une lecture ouverte l'écrit `failed` avec sa raison : sinon la même demande attendrait la
 fin du bail (`409 requete_en_cours`) pour reprendre.
 """
@@ -438,10 +441,6 @@ def _limited(back_at: datetime | None, now: datetime) -> Probleme:
     )
 
 
-def _failure(failure: Failure) -> Probleme:
-    return TOO_LARGE if failure is Failure.TOO_LARGE else ILLEGIBLE
-
-
 class _Reading:
     """Une lecture ouverte : de la source au contenu du brouillon, sous un usage du mois."""
 
@@ -457,8 +456,15 @@ class _Reading:
         reading = await asyncio.to_thread(read_recipe, written, foods, steps, learned)
         content = Failure.ILLEGIBLE if isinstance(reading, Failure) else draft_content(reading)
         if isinstance(content, Failure):
-            raise _failure(content)
+            raise self._failure(content)
         return content
+
+    def _failure(self, failure: Failure) -> Probleme:
+        # « Coupe-la en deux » ne se fait pas sur une page : qui a donné le lien peut seulement en coller la
+        # recette, ce que dit une lecture illisible.
+        if failure is Failure.TOO_LARGE and not isinstance(self._body, LinkReading):
+            return TOO_LARGE
+        return ILLEGIBLE
 
     async def _written(self) -> Written:
         body = self._body
@@ -488,7 +494,7 @@ class _Reading:
             asked = reader.read_photos(source, household_id=household, person_id=person, member_names=names)
         outcome = await asked
         if isinstance(outcome, Failure):
-            raise _failure(outcome)
+            raise self._failure(outcome)
         if isinstance(outcome, Unavailable):
             raise unavailable(outcome, self._state.horloge())
         return outcome
