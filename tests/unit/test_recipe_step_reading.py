@@ -1825,6 +1825,62 @@ def test_une_duree_par_livre_est_une_regle_pas_la_cuisson(reader: StepReader) ->
     assert (step.verb, step.minutes, step.time_origin) == ("enfourner", Decimal(90), TimeOrigin.WRITTEN)
 
 
+_CAPON = (
+    "Préchauffez le four à 220 °C. Placez le chapon dans un grand plat, badigeonnez-le de beurre, salez "
+    "et poivrez. Comptez environ 50 minutes de cuisson par kilo. Tournez régulièrement la volaille et "
+    "arrosez-la fréquemment avec son jus de cuisson."
+)
+
+
+def test_une_cuisson_par_kilo_cuit_le_poids_de_la_piece_sans_toi(reader: StepReader) -> None:
+    """« Comptez environ 50 minutes de cuisson par kilo » faisait 50 minutes de gestes pour un chapon de 3 kg
+    (Chapon farci au foie gras)."""
+    step = reader.read(_CAPON, kilograms=Decimal(3))
+
+    assert (step.appliance, step.minutes, step.time_origin, step.nature) == (
+        "four",
+        Decimal(150),
+        TimeOrigin.WRITTEN,
+        StepNature.ALONE,
+    )
+    assert step.hands_minutes is not None and 0 < step.hands_minutes < 30
+
+
+@pytest.mark.parametrize(
+    ("text", "kilograms", "minutes"),
+    [
+        ("Enfournez et comptez 20 minutes par livre.", Decimal("1.5"), Decimal(60)),
+        ("Enfournez et comptez 25 min de cuisson par 500 g.", Decimal(2), Decimal(100)),
+        ("Enfournez et comptez 15 min au kilo.", Decimal("2.4"), Decimal(36)),
+        # Sans le poids de la pièce, la règle compte une fois.
+        ("Enfournez et comptez 45 min par kilo.", None, Decimal(45)),
+        # La ligne la plus lourde pèse moins d'une livre : ce n'est pas la pièce.
+        ("Enfournez et comptez 45 min par kilo.", Decimal("0.2"), Decimal(45)),
+    ],
+)
+def test_une_duree_par_poids_seule_vaut_pour_le_poids_de_la_piece(
+    reader: StepReader, text: str, kilograms: Decimal | None, minutes: Decimal
+) -> None:
+    step = reader.read(text, kilograms=kilograms)
+
+    assert (step.minutes, step.nature) == (minutes, StepNature.ALONE)
+
+
+def test_le_poids_de_la_piece_ne_change_pas_la_cuisson_ecrite_a_cote_de_sa_regle(reader: StepReader) -> None:
+    step = reader.read(
+        "Ajouter 10 cl d'eau et mettre au four 1 h 30 (30 min par livre) en le retournant à mi-cuisson.",
+        kilograms=Decimal(3),
+    )
+
+    assert step.minutes == Decimal(90)
+
+
+def test_la_cuisson_par_kilo_se_lit_aussi_dans_la_recette(reader: StepReader) -> None:
+    _, baked = reader.read_in_order(("Farcissez le chapon et ficelez-le.", _CAPON), kilograms=Decimal(3))
+
+    assert (baked.minutes, baked.nature) == (Decimal(150), StepNature.ALONE)
+
+
 @pytest.mark.parametrize(
     ("text", "minutes"),
     [

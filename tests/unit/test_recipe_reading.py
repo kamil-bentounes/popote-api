@@ -491,6 +491,19 @@ def test_une_seule_recette_lue_ne_se_separe_pas() -> None:
     assert reading.parts == ()
 
 
+def test_une_cuisson_par_kilo_vaut_pour_la_piece_pesee_la_plus_lourde() -> None:
+    """Le chapon de 3 kg cuisait 50 minutes (Chapon farci au foie gras)."""
+    written = _written(
+        lines=("200 g de farine", "1 unité chapon (3 kg)", "1 oignon"),
+        steps=("Enfourner et compter environ 50 minutes de cuisson par kilo.",),
+    )
+
+    reading = read_recipe(written, FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert [(step.minutes, step.nature) for step in reading.steps] == [(150, StepNature.ALONE)]
+
+
 def test_une_ligne_sans_quantite_reste_sans_quantite() -> None:
     reading = read_recipe(_written(lines=("farine",)), FOODS, STEPS, NOTHING_LEARNED)
 
