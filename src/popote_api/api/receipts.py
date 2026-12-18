@@ -96,10 +96,12 @@ async def _matched(cursor: Curseur, receipt: Receipt) -> DraftContent:
     await cursor.execute(SHOPPING_LIST)
     row = await cursor.fetchone()
     shopping_list = None if row is None else row["list"]
-    keys = frozenset(
-        line["line_key"] for aisle in (shopping_list or {}).get("aisles", []) for line in aisle["lines"]
-    )
-    return draft_of(receipt, index, keys)
+    on_the_list = {
+        line["line_key"]: line["name"]
+        for aisle in (shopping_list or {}).get("aisles", [])
+        for line in aisle["lines"]
+    }
+    return draft_of(receipt, index, on_the_list)
 
 
 async def _call(base: Base, query: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:

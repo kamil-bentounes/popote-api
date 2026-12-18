@@ -354,6 +354,17 @@ async def test_le_ticket_lu_devient_un_brouillon_nettoye_et_rapproche_de_la_list
         assert secret not in caplog.text
 
 
+async def test_l_article_ecrit_a_la_main_sur_la_liste_se_rapproche_par_son_nom(world: World) -> None:
+    name = f"Bidule {letters(10)}"
+    added = await world.sam.ecrit("POST", "/api/v1/shopping-lines", {"id": str(uuid4()), "name": name})
+    assert added.status_code == 201, added.text
+
+    body = await read_one(world, line(f"{name.upper()} 500G", 300), total_cents=300)
+
+    [item] = body["lines"]
+    assert (item["food_id"], item["line_key"], item["needs_check"]) == (None, added.json()["line_key"], False)
+
+
 async def test_la_meme_photo_relue_rend_le_meme_brouillon_sans_modele_ni_quota(world: World) -> None:
     world.monthly_tickets(1)
     model = world.serve(ticket(rice_line(world), total_cents=240))
