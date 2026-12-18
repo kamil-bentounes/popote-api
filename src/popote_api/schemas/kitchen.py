@@ -238,6 +238,13 @@ class CookingKitchen(Sortie):
         description="Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan."
     )
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
+    without_food_ids: list[UUID] = Field(
+        description=(
+            "Les aliments dont la session fait sans (« On fait sans » d'un aliment pas trouvé aux courses). "
+            "Le dos d'une carte sans ligne liée montre la fiche de la recette, qui les compte encore : "
+            "l'écran les en retire."
+        )
+    )
     finished: CookingEnd | None = Field(
         description="« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
     )

@@ -314,3 +314,33 @@ class TestRereading:
         assert response.headers["ETag"] != etag
         assert response.json()["current"] is None
         assert response.json()["progress"] == {"done": 1, "total": 2}
+
+
+class TestDoingWithout:
+    async def test_the_kitchen_names_the_foods_this_session_does_without(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # Le dos d'une carte sans ligne liée lit la fiche de la recette, qui ne connaît pas la session : la
+        # cuisine dit de quoi la session fait sans, que l'écran retire de la fiche (spec Cuisiner § 9.4).
+        session, _, headers, _ = crew(fabrique)
+        other_session = ready_session(fabrique, household_of(fabrique, session))
+        emmental, milk, cream, elsewhere = uuid4(), uuid4(), uuid4(), uuid4()
+        before = await read_kitchen(application, headers, session)
+        for overridden, food, mode in (
+            (session, emmental, "without"),
+            (session, milk, "have"),
+            (session, cream, "without"),
+            (other_session, elsewhere, "without"),
+        ):
+            fabrique.admin.execute(
+                "insert into public.cook_need_override (session_id, food_id, mode) values (%s, %s, %s)",
+                (overridden, food, mode),
+            )
+
+        response = await read_kitchen(
+            application, headers | {"If-None-Match": before.headers["ETag"]}, session
+        )
+
+        assert before.json()["without_food_ids"] == []
+        assert response.status_code == 200, response.text
+        assert response.json()["without_food_ids"] == sorted([str(emmental), str(cream)])

@@ -6404,6 +6404,15 @@
             },
             "title": "Waiting For",
             "type": "array"
+          },
+          "without_food_ids": {
+            "description": "Les aliments dont la session fait sans (« On fait sans » d'un aliment pas trouvé aux courses). Le dos d'une carte sans ligne liée montre la fiche de la recette, qui les compte encore : l'écran les en retire.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Without Food Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -6421,6 +6430,7 @@
           "others",
           "others_todo",
           "timers",
+          "without_food_ids",
           "finished",
           "forced_finish",
           "undoable_dones",
