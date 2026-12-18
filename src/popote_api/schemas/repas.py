@@ -219,9 +219,22 @@ LOST_MEALS: Final = (
 )
 LOST_AGAIN_MEALS: Final = (
     "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris "
-    "depuis, ou que la part n'atteint plus avant sa date. Les autres, encore libres, la portent de nouveau "
-    "(spec Semaine et Frigo § 10). Les mêmes au rejeu."
+    "depuis (`taken`), ou que la part n'atteint plus avant sa date (`expires_before`). Les autres, encore "
+    "libres, la portent de nouveau (spec Semaine et Frigo § 10). Les mêmes au rejeu."
 )
+
+
+class LostAgainMeal(ReleasedMeal):
+    """Un repas que la part rendue ne reprend pas : « Le samedi soir de Sam a changé entre-temps »."""
+
+    reason: Literal["taken", "expires_before"] = Field(
+        description=(
+            "`taken` : le repas a pris autre chose depuis ; `expires_before` : il est encore libre, mais la "
+            "part, sortie du congélateur, n'y tient plus."
+        )
+    )
+
+
 REPLACEMENT_OFFERS: Final = (
     "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu."
 )
@@ -323,7 +336,7 @@ class MealEntryCancelled(Sortie):
             "d'avant n'est plus disponible ou s'il n'y en avait pas : le repas revient sans plat."
         )
     )
-    lost_meals: list[ReleasedMeal] = Field(description=LOST_AGAIN_MEALS)
+    lost_meals: list[LostAgainMeal] = Field(description=LOST_AGAIN_MEALS)
     patch: MealPatch
 
 

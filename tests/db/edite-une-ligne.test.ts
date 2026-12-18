@@ -480,7 +480,7 @@ describe('retirer une ligne', () => {
 
       expect(await retire(curryLigne, 1)).toMatchObject({ status: 'ok', removed: 'line', lost_meals: [] })
       expect(await retire(chiliLigne, 1)).toMatchObject({ status: 'ok', removed: 'line',
-        lost_meals: [{ day: '2026-11-22', meal: 'lunch', person_id: sam.userId }] })
+        lost_meals: [{ day: '2026-11-22', meal: 'lunch', person_id: sam.userId, reason: 'taken' }] })
 
       const { rows } = await c.query(`select user_profile_id as personne, meal, portion_id from public.meal_slot
         where household_id = $1 and day = '2026-11-22' order by meal`, [sam.householdId])

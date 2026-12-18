@@ -112,7 +112,7 @@ type Resultat = {
   replay?: boolean
   entry?: { id: string; version: number; kind: string; day: string; meal: string; cancelled: boolean }
   restored_planned?: boolean
-  lost_meals?: { day: string; meal: string; person_id: string }[]
+  lost_meals?: { day: string; meal: string; person_id: string; reason: string }[]
   today?: Morceau
 }
 
@@ -242,7 +242,7 @@ describe('annuler « Mangé » : tout revient comme avant', () => {
 
       const r = await annule(sam, id)
 
-      expect(r).toMatchObject({ status: 'ok', lost_meals: [{ day: DEMAIN, meal: 'dinner', person_id: lea.userId }] })
+      expect(r).toMatchObject({ status: 'ok', lost_meals: [{ day: DEMAIN, meal: 'dinner', person_id: lea.userId, reason: 'taken' }] })
       expect(await etatDe(chili)).toBe('au_frais')
       expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: lasagnes })
       expect(await avisDe(lea)).toHaveLength(1)
