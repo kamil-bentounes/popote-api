@@ -940,6 +940,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_demarre_les_minuteurs(uuid, timestamp with time zone, uuid)": set(),
     "private.cuisiner_etapes_finies(uuid, timestamp with time zone)": set(),
     "private.cuisiner_cartes_en_cours(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_cartes_montrees(uuid, timestamp with time zone)": set(),
     "private.cuisiner_attend_un_appareil(cook_step_state)": set(),
     "private.cuisiner_carte(cook_step_state)": set(),
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
