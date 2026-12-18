@@ -21,7 +21,11 @@ from psycopg.rows import dict_row
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 import relit_les_recettes_heritees as script
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    # Les aliments de test d'un voisin entraient dans les références et prenaient la ligne à relier.
+    pytest.mark.serie("lit tout le catalogue des aliments et coupe les gardes des recettes"),
+]
 
 Connection = psycopg.Connection[dict[str, Any]]
 WRONG = "100 g Pois chiches (cuits)"

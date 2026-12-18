@@ -97,7 +97,7 @@ connexion ne soit ouverte sur le modèle, `pg_cron` ne connaît que la base `pos
 
 Un test est marqué `serie("raison")` quand il touche ou lit un état commun à toute la base, ou mesure une
 durée : purges, file des mails (`vide_la_file` prend toutes les lignes), coupe-circuit global des mails,
-plafond des défis vivants, catalogue commun des appareils, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
+plafond des défis vivants, catalogue commun des appareils et des aliments, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
 La CI les joue seuls après la phase parallèle ; `python` fait de même pour les tests unitaires `serie`, qui
 mesurent une durée (les processus voisins gonflaient jusqu'au temps de calcul : 51 ms en CI pour un classement
 des menus qui en prend 15 sur un poste). La collecte refuse un `serie` sans raison, et un test
