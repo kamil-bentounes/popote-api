@@ -133,13 +133,13 @@ const CONTREDIT = 0.5
 /**
  * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
  * le visent : des tomates en conserve sont appertisées, de la levure sèche est
- * déshydratée.
+ * déshydratée, une tomate concentrée est en boîte.
  */
 const DEMANDE_PAR_ETAT: Partial<Record<Etat, string>> = {
   conserve: 'appertise en conserve',
   egoutte: 'appertise en conserve',
   sec: 'seche deshydrate lyophilise',
-  concentre: 'concentre',
+  concentre: 'concentre appertise',
 }
 
 /**
@@ -341,7 +341,10 @@ export const SYNONYMES: Record<string, string> = {
   'chocolat noir': 'chocolat noir croquer tablette',
   'coulis de tomates': 'tomate coulis appertise puree',
   'coulis de tomate': 'tomate coulis appertise puree',
-  'concentre de tomates': 'tomate concentre',
+  // Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+  // sans état écrit, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
+  'concentre de tomates': 'tomate concentre appertise',
+  'pate de tomates': 'tomate concentre appertise',
   'huile': 'huile olive vierge extra',
 
   /*

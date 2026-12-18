@@ -101,12 +101,12 @@ _PLANT_BASED: Final = re.compile(r"\bvegeta")
 # (générique et premier mot : 1,458) reste à confirmer, et qu'un aliment de la bonne forme passe devant.
 _CONTRADICTED_FACTOR: Final = 0.5
 # Ce que la forme écrite demande, ajouté à la demande pour lever les pénalités qui le visent : des tomates
-# en conserve sont appertisées, de la levure sèche est déshydratée.
+# en conserve sont appertisées, de la levure sèche est déshydratée, une tomate concentrée est en boîte.
 _DEMANDED_BY_FORM: Final[Mapping[WrittenForm, str]] = {
     WrittenForm.CANNED: "appertise en conserve",
     WrittenForm.DRAINED: "appertise en conserve",
     WrittenForm.DRIED: "seche deshydrate lyophilise",
-    WrittenForm.CONCENTRATED: "concentre",
+    WrittenForm.CONCENTRATED: "concentre appertise",
 }
 # Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le nomment jamais seuls. « Haricots
 # noirs » rendait « Lieu noir », « poudre de chili » une poudre cacaotée pour bébé, « colorant alimentaire »
@@ -216,7 +216,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "chocolat noir": "chocolat noir croquer tablette",
     "coulis de tomates": "tomate coulis appertise puree",
     "coulis de tomate": "tomate coulis appertise puree",
-    "concentre de tomates": "tomate concentre",
+    # Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+    # sans forme écrite, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
+    "concentre de tomates": "tomate concentre appertise",
+    "pate de tomates": "tomate concentre appertise",
     "huile": "huile olive vierge extra",
     # Les deux aliments les plus rattachés tombaient à côté : « sel » rendait « Sel au céleri » (658 lignes),
     # « eau » « Eau de vie » (171 lignes).

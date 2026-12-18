@@ -230,6 +230,20 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(lu('Baie rose')?.nom).toBe('Epice (aliment moyen)')
     expect(lu('1 c. à café de poivre vert')?.nom).toBe('Poivre noir, poudre')
   })
+
+  // Vérification finale du 18/12 : le concentré de tomates rendait la tomate crue, sûre, et la pâte de tomates
+  // un pâté, à confirmer.
+  it.each([
+    'concentré de tomates', 'concentré de tomate', 'pâte de tomates', '30 ml de pâte de tomates',
+    '2 c. à soupe de concentré de tomates',
+    // Concentré, il est en boîte : écrit, l’état lève la pénalité d’appertisé (il restait à 0,54).
+    'tomate concentrée', '100 g de tomates concentrées',
+  ])('lit « %s » comme le concentré de tomates, sûrement', (ligne) => {
+    const lue = analyser(ligne)
+    const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+    expect(trouve?.nom).toBe('Tomate, concentré, appertisé')
+    expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
+  })
 })
 
 // Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des

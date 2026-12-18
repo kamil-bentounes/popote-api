@@ -261,8 +261,8 @@
  },
  {
   "ecrit": "concentré de tomates",
-  "code": "20047",
-  "confiance": 0.9
+  "code": "20068",
+  "confiance": 0.837
  },
  {
   "ecrit": "oignon",
@@ -961,8 +961,13 @@
  },
  {
   "ecrit": "concentre de tomates",
-  "code": "20047",
-  "confiance": 0.9
+  "code": "20068",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "pate de tomates",
+  "code": "20068",
+  "confiance": 0.837
  },
  {
   "ecrit": "eau chaude",
@@ -1460,9 +1465,9 @@
   "confiance": 0.8
  },
  {
-  "ecrit": "tomate concentre",
-  "code": "20047",
-  "confiance": 0.9
+  "ecrit": "tomate concentre appertise",
+  "code": "20068",
+  "confiance": 0.837
  },
  {
   "ecrit": "huile olive vierge extra",
@@ -1747,7 +1752,7 @@
  {
   "ligne": "1/2 càc Tomate (concentré)",
   "code": "20068",
-  "confiance": 0.81
+  "confiance": 1
  },
  {
   "ligne": "800 g de Tomates concassées en conserve",
