@@ -394,6 +394,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
     # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.
     "private.budget_tenu_pour_recu(jsonb, boolean)": set(),
+    # 1253 : sans banque, le reste d'un mois fini encore sur le joint compte dans `budget_etat_calcule`.
+    "private.budget_reste_sur_le_joint(uuid, date)": set(),
     # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
     "private.budget_creneau(timestamptz)": set(),
     "private.budget_lectures_dues(timestamptz)": set(),
