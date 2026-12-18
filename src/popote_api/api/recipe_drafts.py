@@ -513,26 +513,45 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     texte, qui a pu changer. Une phrase sans geste (« C'est prêt ») quitte le brouillon, comme d'un texte lu :
     gardée, elle demanderait sa durée et ôterait son temps à la recette."""
     before = {step.id: step for step in read.steps}
+    as_read = _as_read(read, reader)
     written = _written_steps(read, content)
     readings = read_steps([step.text for step in content.steps], reader, content.servings)
     steps = [
-        _read_by_hand(before.get(step.id), step, reading) if step.id in written else step
+        _read_by_hand(before.get(step.id), as_read.get(step.id), step, reading)
+        if step.id in written
+        else step
         for step, reading in zip(content.steps, readings, strict=True)
         if step.id not in written or not reader.says_no_gesture(step.text)
     ]
     return content.model_copy(update={"steps": steps})
 
 
-def _read_by_hand(before: StoredStep | None, step: StoredStep, read: ReadRecipeStep | None) -> StoredStep:
+def _as_read(read: DraftContent, reader: StepReader) -> dict[UUID, StoredStep]:
+    """Chaque étape telle que son texte d'avant se lit, à sa place dans la recette."""
+    readings = read_steps([step.text for step in read.steps], reader, read.servings)
+    return {
+        step.id: stored_step(reading, step.id)
+        for step, reading in zip(read.steps, readings, strict=True)
+        if reading is not None
+    }
+
+
+def _read_by_hand(
+    before: StoredStep | None, as_read: StoredStep | None, step: StoredStep, read: ReadRecipeStep | None
+) -> StoredStep:
     if read is None:
         # Sans geste, l'étape n'a plus de verbe : l'ancien dirait un préchauffage qu'elle ne fait plus.
         return step.model_copy(update={"verb": None})
     text = stored_step(read, step.id)
+    # La durée porte son origine (`time_origin`) ; une nature, un appareil ou une température non : égaux à
+    # ceux d'avant, ils peuvent avoir été choisis. Seuls ceux que l'ancien texte lit suivent le nouveau.
+    left_as_read = {"minutes": getattr(before, "minutes", None)} | {
+        field: getattr(as_read, field, None) for field in _CHOSEN_FIELDS
+    }
     taken = {
         field: said
         for field in _READ_FIELDS
-        if (said := getattr(text, field)) is not None
-        and getattr(step, field) in {None, getattr(before, field, None)}
+        if (said := getattr(text, field)) is not None and getattr(step, field) in {None, left_as_read[field]}
     }
     # Une durée dite ne cède qu'à une durée que le nouveau texte écrit, pas à une estimation.
     if step.time_origin is TimeOrigin.SAID and text.time_origin is not TimeOrigin.WRITTEN:
@@ -555,7 +574,8 @@ def _read_by_hand(before: StoredStep | None, step: StoredStep, read: ReadRecipeS
     )
 
 
-_READ_FIELDS: Final = ("nature", "minutes", "appliance_type", "temperature_c")
+_CHOSEN_FIELDS: Final = ("nature", "appliance_type", "temperature_c")
+_READ_FIELDS: Final = ("minutes", *_CHOSEN_FIELDS)
 # Ce que les contrôles regardent : une étape relue « à vérifier » le reste tant qu'ils n'ont pas changé.
 _CHECKED_FIELDS: Final = frozenset({"minutes", "appliance_type", "temperature_c"})
 

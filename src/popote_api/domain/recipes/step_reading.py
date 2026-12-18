@@ -62,7 +62,15 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
   préchauffé et qu'aucune n'a pris depuis, est enfourner, sauf dans l'eau ou à feu doux ; « enfourner »
   sans durée laisse son étape à ses autres gestes quand l'étape suivante écrit la cuisson ; l'attente qui
   ouvre une étape (« au bout de 2 h, grattez ») compte quand l'étape d'avant n'écrit pas de durée et
-  qu'aucune n'a écrit celle-là, et le geste qui la suit, même sans virgule, est en tête de proposition.
+  qu'aucune n'a écrit celle-là, et le geste qui la suit, même sans virgule, est en tête de proposition ;
+- une durée par face (« 1 minute sur chaque face », « de chaque côté ») compte les deux ; ce qu'on arrose
+  sur le feu se surveille ; « attendrir les oignons » n'est pas attendre ; un geste laissé au choix (« si
+  désiré », « facultatif ») n'est pas de l'étape ; « la température du four » ne le libère pas, et le
+  couvercle d'une cocotte n'est pas sur le feu ;
+- un geste qui part au four (« couvrir et cuire au four 1 h 30 ») attend comme celui qui part au froid ;
+  dans une étape qui attend surtout, toute durée écrite d'un geste qui n'attend pas et ne cuit pas seul est
+  à tes mains, même sur le feu (« cuire 1 minute en remuant ») ou, sur le feu, d'un verbe que le référentiel
+  ne connaît pas (« à feu moyen, attendrir 3 minutes »).
 """
 
 import re
@@ -169,6 +177,10 @@ _BEFORE_SERVING: Final = re.compile(
     rf"(?:^|(?<=[.;:!?,]))\W*(?:{_DURATION.pattern})\W*{_BEFORE}(?:servir|deguster)\b"
 )
 _NOT_THE_STEP_LENGTH_AFTER: Final = re.compile(r"\W*avant\s+la\s+fin\b")
+# Ce qui se retourne cuit sa durée sur chaque face : « 1 minute sur chaque face » en dure deux.
+_EACH_FACE: Final = re.compile(
+    r"\s*(?:environ\s+)?(?:(?:sur|de|pour)\s+)?(?:chaque|(?:les|des)\s+(?:deux|2)|par)\s+(?:faces?|cotes?)\b"
+)
 # La poêle ou le gaufrier ne cuit qu'une pièce à la fois : « 2 minutes par crêpe » se répète pour chacune.
 _PER_PIECE: Final = re.compile(r"\s*(?:par|pour\s+chaque)\s+(?:crepe|galette|gaufre|pancake|blini)s?\b")
 # « 225 ° » ou « 180° » sont des degrés Celsius ; « 350 °F » n'en est pas.
@@ -208,9 +220,9 @@ _PAN: Final = re.compile(r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|app
 _FLIPPED: Final = re.compile(
     r"\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
 )
-# Ce qu'on fait rissoler en remuant se surveille ; ce qu'on « laisse mijoter en remuant » ne se remue que de
-# temps en temps.
-_STIRRED: Final = re.compile(r"\ben\s+(?:remuant|melangeant|tournant|fouettant)\b|\bremue[rz]?\b")
+# Ce qu'on fait rissoler en remuant, ou qu'on arrose de son beurre, se surveille ; ce qu'on « laisse mijoter
+# en remuant » ne se remue que de temps en temps.
+_STIRRED: Final = re.compile(r"\ben\s+(?:remuant|melangeant|tournant|fouettant|arrosant)\b|\bremue[rz]?\b")
 _LEFT_TO_COOK: Final = re.compile(r"\blaisse[rz]?\b")
 # … sauf « tout en remuant » ou « sans cesser de fouetter », qui ne laissent pas le feu.
 _STIRRED_THROUGHOUT: Final = re.compile(
@@ -239,10 +251,20 @@ _TARGET_STATE: Final = re.compile(r"\b(?:jusqu\W*a\s+ce\s+qu|afin\s+(?:de|d|qu))
 # « Juste avant de servir, coupez la salade » dit quand vient le geste : le verbe qui suit « avant de » ne
 # l'est pas.
 _LATER: Final = re.compile(rf"{_BEFORE}\w+")
+# « Réfrigérer à cette étape, si désiré » laisse le geste au choix : il n'est pas de l'étape. Le choix ne
+# porte que sur sa proposition : « réfrigérer 2 heures ou congeler à cette étape, si désiré » réfrigère.
+_AT_WILL: Final = (
+    r"\b(?:si\s+(?:desiree?s?|souhaitee?s?|vous\s+le\s+(?:desirez|souhaitez|voulez))|facultatif)\b"
+)
+_OPTIONAL: Final = re.compile(
+    rf"{_AT_WILL}\s*,[^.;:!?,]*|\b(?:(?!\b(?:ou|et|puis)\b)[^.;:!?,])*,?\s*{_AT_WILL}"
+)
 # « Sortez le beurre du réfrigérateur » dit d'où il vient : rien n'y va au froid.
 _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
-# « Sortez le flan du four » le libère : l'étape ne le prend pas.
-_OUT_OF_THE_OVEN: Final = re.compile(r"\b(?:du|hors\s+du)\s+four\b")
+# « Sortez le flan du four » le libère : l'étape ne le prend pas ; « la température du four » le garde.
+_OUT_OF_THE_OVEN: Final = re.compile(r"(?<!temperature\s)\b(?:du|hors\s+du)\s+four\b")
+# « Le couvercle d'une cocotte » sert de gabarit : la cocotte n'est pas sur le feu.
+_LID: Final = re.compile(r"\bcouvercle\s+(?:de\s+la|du|d\W?\s*une?)\s+\w+")
 # « Faites fondre sur feu doux ou au micro-ondes » : l'autre choix n'est pas l'ustensile du geste.
 _OTHER_CHOICE: Final = re.compile(r"\bou\s+(?:au|aux|a|dans|en|sur)\b[^.;:!?,]*")
 # « Si vous n'avez pas de micro-ondes » dit l'appareil qui manque, pas celui du geste.
@@ -332,6 +354,9 @@ class _Stretch:
     verb: _Verb | None  # le geste qui l'ouvre ; nul pour une attente, ou le début de l'étape
     minutes: Decimal | None  # écrites
     waited: bool  # ses minutes écrites sont une attente
+    # Ses minutes écrites t'occupent : son geste ne cuit pas sans toi (« laissez réduire 2 minutes »), ou,
+    # d'un verbe que le référentiel ne connaît pas, il est sur le feu (« à feu moyen, attendrir 3 minutes »).
+    busy: bool
 
 
 class StepReader:
@@ -358,6 +383,9 @@ class StepReader:
             if row.appliance_type is None and row.nature is not StepNature.ALONE:
                 self._hand_rows.setdefault(row.verb, row)
         self._cold_appliance_verbs = frozenset(with_appliance - heating)
+        self._cooking_alone_verbs = frozenset(
+            row.verb for row in self._durations if row.nature is StepNature.ALONE and row.verb in heating
+        )
         self._waiting_verbs = frozenset(
             row.verb
             for row in self._durations
@@ -453,7 +481,7 @@ class StepReader:
         `served_later` : une étape suivante écrit les heures qui précèdent le service."""
         if self.says_no_gesture(text):
             return _NOT_AN_ACTION
-        folded = _fold(text.strip())
+        folded = _blank(_OPTIONAL, _fold(text.strip()))
         if served_later:
             folded = _blank(_BEFORE_SERVING, folded)
         gestures = _blank(_MEANWHILE, folded)
@@ -507,7 +535,7 @@ class StepReader:
             nature = row.nature
         hands_minutes = None
         if nature is StepNature.ALONE and minutes is not None:
-            hands, written_hands = self._hands(stretches, _written_grams(folded))
+            hands, written_hands = self._hands(stretches, _written_grams(folded), waits_most)
             # Sans reste pour l'attente (« pétrissez 10 min et enfournez »), l'étape ne se coupe pas.
             if hands > 0 and minutes > written_hands:
                 minutes -= written_hands
@@ -613,8 +641,8 @@ class StepReader:
     def _stretches(self, folded: str, heads: _Heads, pieces: int | None) -> list[_Stretch]:
         """L'étape coupée à chaque geste et à chaque attente lus. Chaque durée écrite va au geste ou à
         l'attente lus avant elle. Un verbe attendu (« laissez-le s'égoutter ») est l'attente, pas un geste ;
-        un geste qui part au froid (« mettre 1/2 heure au congélateur ») attend aussi, sauf si les mains y
-        restent occupées (« en remuant »)."""
+        un geste qui part au froid (« mettre 1/2 heure au congélateur ») ou au four (« couvrir et cuire au
+        four 1 h 30 ») attend aussi, sauf si les mains y restent occupées (« en remuant »)."""
         quiet = _blank(_ASIDE, heads.text)
         waits = [match.span() for pattern in (_WAITING, _WAITING_HEADER) for match in pattern.finditer(quiet)]
         # « avant de servir » est effacé des gestes : l'attente se lit dans le texte reçu.
@@ -632,13 +660,20 @@ class StepReader:
         stretches: list[_Stretch] = []
         for start, end in zip(starts, [*starts[1:], len(folded)], strict=True):
             minutes = _written_minutes(folded[start:end], pieces)
-            cold = _IN_THE_COLD.search(quiet, start, end)
+            away = _IN_THE_COLD.search(quiet, start, end) or _IN_THE_OVEN.search(quiet, start, end)
             if start in wait_starts:
                 waiting_from: int | None = start
             else:
-                waiting_from = None if cold is None else cold.start()
+                waiting_from = None if away is None else away.start()
             waited = waiting_from is not None and not _HANDS_STILL_BUSY.search(quiet, waiting_from, end)
-            stretches.append(_Stretch(None if start in wait_starts else gestures.get(start), minutes, waited))
+            verb = None if start in wait_starts else gestures.get(start)
+            # « Laissez cuire… en remuant » : le « laissez » est avant le geste, dans sa proposition.
+            stretch = quiet[_clause_span(quiet, start)[0] : end]
+            if verb is None:
+                busy = _written_appliance(stretch) == _ON_THE_HEAT
+            else:
+                busy = verb.canonical not in self._cooking_alone_verbs or _is_stirred(stretch)
+            stretches.append(_Stretch(verb, minutes, waited, busy))
         return stretches
 
     @staticmethod
@@ -654,20 +689,25 @@ class StepReader:
         )
         return total > 0 and 2 * waited >= total
 
-    def _hands(self, stretches: Sequence[_Stretch], grams: Decimal | None) -> tuple[Decimal, Decimal]:
+    def _hands(
+        self, stretches: Sequence[_Stretch], grams: Decimal | None, waits_most: bool
+    ) -> tuple[Decimal, Decimal]:
         """Les minutes des gestes de main d'une étape sans toi, et celles d'entre elles qui sont écrites : la
-        durée écrite d'un geste qui n'attend pas, sinon celle du référentiel, une fois par verbe."""
+        durée écrite d'un geste qui n'attend pas, sinon celle du référentiel, une fois par verbe. Quand ses
+        attentes écrites font l'étape (`waits_most`), toute durée écrite qui n'attend pas et t'occupe est à
+        tes mains (« à feu moyen, attendrir 3 minutes…, cuire 1 minute en remuant…, cuire au four 1 h »)."""
         hands = written = Decimal(0)
         counted: set[str] = set()
         for stretch in stretches:
-            if stretch.verb is None or (row := self._hand_rows.get(stretch.verb.canonical)) is None:
-                continue
-            if stretch.minutes is not None and not stretch.waited:
+            row = None if stretch.verb is None else self._hand_rows.get(stretch.verb.canonical)
+            yours = row is not None or (waits_most and stretch.busy)
+            if stretch.minutes is not None and not stretch.waited and yours:
                 hands += stretch.minutes
                 written += stretch.minutes
-            elif row.verb not in counted:
+            elif row is not None and row.verb not in counted:
                 hands += _default_minutes(row, grams)
-            counted.add(row.verb)
+            if row is not None:
+                counted.add(row.verb)
         return hands, written
 
     def _row(self, verb: str | None, written_appliance: str | None) -> DurationRow | None:
@@ -686,7 +726,8 @@ def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | No
     pour une étape qui vient : il ne le donne au geste que si l'étape n'en écrit pas d'autre (« Préchauffez
     le four. Faites fondre le beurre sur feu doux » : les plaques)."""
     written = _blank(
-        _OTHER_CHOICE, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))
+        _OTHER_CHOICE,
+        _blank(_LID, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))),
     )
     if verb != _PREHEATING_VERB and (
         appliance := _written_appliance(_clauses_blanked(heads, written, _PREHEATING_VERB))
@@ -826,8 +867,9 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
         if len(stem) < _SHORT_STEM:
             return re.compile(rf"\b(?:{_short_forms(stem, words[0])}{singular})")
         # Un verbe en -er ne s'écrit jamais réduit à son radical : « gratin » est le plat, pas « gratiner ».
-        # Un verbe en -re qui l'est parle à la 3e personne (« le fond qui vous attend ») : pas le geste.
-        ending = r"\w" if words[0].endswith(("er", "re")) else ""
+        # Un verbe en -re qui l'est parle à la 3e personne (« le fond qui vous attend ») : pas le geste. Il ne
+        # se conjugue pas non plus en -rir : « attendrir les oignons » n'est pas attendre.
+        ending = r"\w" if words[0].endswith("er") else r"(?!ri)\w" if words[0].endswith("re") else ""
         return re.compile(rf"\b(?:{re.escape(stem)}{ending}{singular})")
     # « dorer à l'œuf » s'écrit avec l'une ou l'autre apostrophe.
     rest = r"\S*\s+".join(re.escape(re.sub(r"er$", "", word)).replace("'", "['’]") for word in words[1:])
@@ -836,7 +878,7 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
 
 def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
     """« 1 h 30 », « 10 à 15 minutes » (le milieu), « 25 min », « une demi-heure », « une nuit » : leur somme,
-    ou la durée d'une crêpe autant de fois que la recette en fait."""
+    ou la durée d'une crêpe autant de fois que la recette en fait. Une durée par face compte les deux."""
     lengths: list[Decimal] = []
     for match in _DURATION.finditer(folded):
         if _NOT_THE_STEP_LENGTH_BEFORE.search(folded, 0, match.start()) or _NOT_THE_STEP_LENGTH_AFTER.match(
@@ -844,7 +886,10 @@ def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
         ):
             continue
         minutes = _minutes(match)
-        if _PER_PIECE.match(folded, match.end()):
+        end = match.end()
+        if each_face := _EACH_FACE.match(folded, end):
+            minutes, end = 2 * minutes, each_face.end()
+        if _PER_PIECE.match(folded, end):
             return minutes * (pieces or 1)
         lengths.append(minutes)
     return sum(lengths, Decimal(0)) if lengths else None
@@ -938,8 +983,13 @@ def _is_watched(row: DurationRow, appliance: str | None, folded: str) -> bool:
         (row.verb == _MELTING and _SWEATED.search(folded))
         or (row.nature is StepNature.ALONE and _PAN.search(folded) and _ADDED.search(folded))
         or _FLIPPED.search(folded)
-        or _STIRRED_THROUGHOUT.search(folded)
-        or (_STIRRED.search(folded) and not _LEFT_TO_COOK.search(folded))
+        or _is_stirred(folded)
     ):
         return True
     return row.verb == _COOKING_VERB and _PAN.search(folded) is not None
+
+
+def _is_stirred(folded: str) -> bool:
+    return bool(
+        _STIRRED_THROUGHOUT.search(folded) or (_STIRRED.search(folded) and not _LEFT_TO_COOK.search(folded))
+    )

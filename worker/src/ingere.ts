@@ -124,12 +124,14 @@ export interface RecettePrete {
  * Aucune source ne le porte. On le déduit du titre et des ingrédients, et on
  * rend `null` — jamais `false` — quand rien ne tranche : « on ne sait pas » et
  * « ça ne se congèle pas » ne doivent pas se confondre dans un filtre.
- * `private.deduit_se_congele` (0783) en est la jumelle en SQL, pour le catalogue recopié :
+ * La mesure « c. à soupe » est ôtée d'abord : sans quoi toute recette sucrée d'une cuillère se disait soupe.
+ * `private.deduit_se_congele` (0783, 0909) en est la jumelle en SQL, pour le catalogue recopié :
  * tests/db/recettes-heritees.test.ts les compare.
  */
 export function seCongele(titre: string | null, ingredients: IngredientPret[]): boolean | null {
-  const t = (titre ?? '').toLowerCase()
-  const tout = t + ' ' + ingredients.map(i => i.raw_text.toLowerCase()).join(' ')
+  const tout = ((titre ?? '') + ' ' + ingredients.map(i => i.raw_text).join(' '))
+    .toLowerCase()
+    .replace(/(?<![a-z])(?:c|cuill?(?:[eè]r(?:e|ée)?s?)?)\.?\s*[àa]\s*soupe/g, ' ')
 
   // Ce qui ne survit pas au congélateur : l'eau des crudités fait éclater les
   // cellules, les émulsions tranchent, les fritures ramollissent.
