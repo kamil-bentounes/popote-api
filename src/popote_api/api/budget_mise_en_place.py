@@ -28,7 +28,7 @@ from popote_api.conditionnel import (
     exige_une_version,
     repond_ou_304,
 )
-from popote_api.domain.budget.catalogue import THEMES, oublis_a_rappeler, themes_de
+from popote_api.domain.budget.catalogue import CODES_DES_OUBLIS, THEMES, oublis_a_rappeler, themes_de
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import Montant
 from popote_api.pagination import (
@@ -111,8 +111,9 @@ LIT_UNE_PLACE: Final[LiteralString] = """
      where s.id = %s
 """
 LIT_LES_CHARGES: Final[LiteralString] = (
-    f"select {CHAMPS_DE_CHARGE} from public.budget_charge order by created_at, id"  # noqa: S608  # constante
+    f"select {CHAMPS_DE_CHARGE}, from_forgotten from public.budget_charge order by created_at, id"  # noqa: S608  # constante
 )
+VIENT_DES_OUBLIS: Final[LiteralString] = "select from_forgotten from public.budget_charge where id = %s"
 LIT_LES_TOTAUX: Final[LiteralString] = "select public.budget_totaux() as resultat"
 AVANCE_LE_BROUILLON: Final[LiteralString] = (
     "select public.budget_avance_le_brouillon(%s::int, %s::jsonb) as resultat"
@@ -125,7 +126,7 @@ POSE_UN_REVENU: Final[LiteralString] = (
 POSE_UNE_CHARGE: Final[LiteralString] = """
     select public.budget_pose_une_charge(
         %s::uuid, %s::text, %s::uuid, %s::text, %s::text, %s::smallint, %s::bigint, %s::text,
-        %s::smallint, %s::text
+        %s::smallint, %s::text, %s::boolean
     ) as resultat
 """
 CORRIGE_UNE_CHARGE: Final[LiteralString] = (
@@ -352,9 +353,13 @@ async def lit_le_brouillon(personne: PersonneConnectee) -> Setup:
     await curseur.execute(LIT_LES_PLACES)
     places = await curseur.fetchall()
     await curseur.execute(LIT_LES_CHARGES)
-    charges = [Charge.depuis_la_base(ligne) for ligne in await curseur.fetchall()]
+    lignes = await curseur.fetchall()
+    charges = [Charge.depuis_la_base(ligne) for ligne in lignes]
     totaux = await _appelle(personne, LIT_LES_TOTAUX)
-    deja_posees = frozenset(c.code for c in charges if c.code)
+    # Un oubli posé depuis sa carte y reste : la carte ne cache que ceux posés dans leur thème.
+    posees_ailleurs = frozenset(
+        ligne["code"] for ligne in lignes if ligne["code"] and not ligne["from_forgotten"]
+    )
     return Setup(
         state=plan["state"],
         plan_version=plan["version"],
@@ -382,7 +387,7 @@ async def lit_le_brouillon(personne: PersonneConnectee) -> Setup:
             shared=_montant(totaux["shared_cents"]),
             seats=[TotalDePlace(seat_id=s["seat_id"], own=_montant(s["own_cents"])) for s in totaux["seats"]],
         ),
-        forgotten=[_oubli(o) for o in oublis_a_rappeler(deja_posees)],
+        forgotten=[_oubli(o) for o in oublis_a_rappeler(posees_ailleurs)],
     )
 
 
@@ -654,6 +659,7 @@ async def pose_une_charge(corps: ChargeDite, response: Response, personne: Perso
             corps.period,
             corps.due_month,
             corps.nature,
+            corps.from_forgotten,
         ),
     )
     if resultat["status"] != "ok":
@@ -745,7 +751,8 @@ async def retire_une_charge(id: UUID, request: Request, personne: PersonneDuBudg
         "un refus de l'une ou de l'autre ne laisse rien de changé. "
         '`If-Match: "v<version>"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. '
         "La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule "
-        "(`200` `outcome: already_exists`). Le corps qui désigne la charge retirée elle-même : "
+        "(`200` `outcome: already_exists`). Une charge posée depuis la carte des oublis le reste, "
+        "si sa pastille est toujours un oubli. Le corps qui désigne la charge retirée elle-même : "
         "`422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux "
         "ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`."
     ),
@@ -776,6 +783,10 @@ async def deplace_une_charge(
     id: UUID, corps: ChargeDite, request: Request, response: Response, personne: PersonneDuBudget
 ) -> ChargePosee:
     version = exige_une_version(request)
+    await personne.curseur.execute(VIENT_DES_OUBLIS, (id,))
+    ancienne = await personne.curseur.fetchone()
+    if ancienne is not None and ancienne["from_forgotten"] and corps.code in CODES_DES_OUBLIS:
+        corps = corps.model_copy(update={"from_forgotten": True})
     posee = await pose_une_charge(corps, response, personne)
     if posee.id == id:
         raise Probleme(422, "deplacement_sur_elle_meme", DEPLACEMENT_SUR_ELLE_MEME)

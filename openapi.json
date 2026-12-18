@@ -4161,6 +4161,12 @@
             "description": "Le mois de l'échéance ; obligatoire si la période n'est pas `month`.",
             "title": "Due Month"
           },
+          "from_forgotten": {
+            "default": false,
+            "description": "Posée depuis la carte « On oublie souvent » : `code` est alors l'un de ses oublis, et la carte la garde (`forgotten` du brouillon). Une charge qui change de mains garde ce qu'elle était.",
+            "title": "From Forgotten",
+            "type": "boolean"
+          },
           "id": {
             "description": "Identifiant tiré par le client.",
             "format": "uuid",
@@ -31559,7 +31565,7 @@
             "type": "array"
           },
           "forgotten": {
-            "description": "Les oublis fréquents sans aucune charge déjà posée dans le foyer, les annuelles d'abord.",
+            "description": "La carte « On oublie souvent » : les oublis fréquents qu'aucune charge du foyer ne pose ailleurs (ceux posés depuis la carte y restent), les annuelles d'abord.",
             "items": {
               "$ref": "#/components/schemas/Oubli"
             },
@@ -46604,7 +46610,7 @@
     },
     "/api/v1/budget/charges/{id}/moves": {
       "post": {
-        "description": "Pose la charge du corps, comme `POST /budget/charges`, et retire la charge `{id}`, d'un bloc : un refus de l'une ou de l'autre ne laisse rien de changé. `If-Match: \"v<version>\"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule (`200` `outcome: already_exists`). Le corps qui désigne la charge retirée elle-même : `422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`.",
+        "description": "Pose la charge du corps, comme `POST /budget/charges`, et retire la charge `{id}`, d'un bloc : un refus de l'une ou de l'autre ne laisse rien de changé. `If-Match: \"v<version>\"` est celle de la charge retirée ; périmée : `412` avec la charge à jour. La même charge existe déjà chez son nouveau propriétaire, au même montant : elle reste seule (`200` `outcome: already_exists`). Une charge posée depuis la carte des oublis le reste, si sa pastille est toujours un oubli. Le corps qui désigne la charge retirée elle-même : `422 deplacement_sur_elle_meme`. Sur un budget posé, la pose ou le retrait d'une charge à deux ouvre la proposition ; les deux à la fois : `409 proposition_en_cours`.",
         "operationId": "move_budget_charge",
         "parameters": [
           {
