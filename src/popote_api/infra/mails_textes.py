@@ -159,7 +159,9 @@ def texte_du_code(message: "MessageCode") -> str:
 
 
 def _date(quand: datetime) -> str:
-    return quand.astimezone(_FUSEAU).strftime("%d/%m/%Y à %H\u00a0h\u00a0%M")
+    # « 8 h 12 », sans zéro devant l'heure : comme l'appli l'écrit partout.
+    local = quand.astimezone(_FUSEAU)
+    return f"{local:%d/%m/%Y} à {local.hour}\u00a0h\u00a0{local:%M}"
 
 
 def texte_de_l_invitation(message: "MessageInvitation") -> str:
