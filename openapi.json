@@ -13726,11 +13726,12 @@
             "type": "string"
           },
           "name": {
+            "description": "Son nom courant, comme aux courses : « Oignon surgelé ».",
             "title": "Name",
             "type": "string"
           },
           "quantities": {
-            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant.",
+            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant, une pièce ou un contenant entamé compté entier.",
             "items": {
               "$ref": "#/components/schemas/Quantity-Output"
             },

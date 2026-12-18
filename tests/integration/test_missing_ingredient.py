@@ -52,9 +52,7 @@ class Pantry:
 
         self.spinach = ciqual("20059")
         self.frozen_spinach = ciqual("20083")
-        self.frozen_spinach_name: str = one(
-            fabrique, "select name from public.food where id = %s", self.frozen_spinach
-        )["name"]
+        self.onion, self.frozen_onion = ciqual("20034"), ciqual("20235")
         self.leek = ciqual("20039")
         self.raw_rice, self.cooked_rice = ciqual("9100"), ciqual("9104")
         # Des aliments sans voisin : aucun remplaçant.
@@ -80,6 +78,15 @@ def ingredient(fabrique: Fabrique, recipe: UUID, food: UUID, grams: int | None) 
         " values (%s, (select count(*) from public.recipe_ingredient where recipe_id = %s), 'un ingrédient',"
         " %s, %s, %s, %s)",
         (recipe, recipe, food, grams, None if grams is None else "g", grams),
+    )
+
+
+def pieces(fabrique: Fabrique, recipe: UUID, food: UUID, count: float) -> None:
+    fabrique.admin.execute(
+        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty)"
+        " values (%s, (select count(*) from public.recipe_ingredient where recipe_id = %s), 'un ingrédient',"
+        " %s, %s)",
+        (recipe, recipe, food, count),
     )
 
 
@@ -200,7 +207,7 @@ class TestTheQuestion:
             "food_id": str(pantry.spinach),
             "replacement": {
                 "food_id": str(pantry.frozen_spinach),
-                "name": pantry.frozen_spinach_name,
+                "name": "Épinard surgelé",
                 "quantities": [{"amount": 800, "unit": "g"}],
             },
             "allergies_known": False,
@@ -211,6 +218,21 @@ class TestTheQuestion:
             "finished": None,
         }
         assert everything(fabrique, session) == before
+
+    def test_the_replacement_is_named_and_counted_as_on_the_shopping_list(
+        self, fabrique: Fabrique, pantry: Pantry
+    ) -> None:
+        # « Oignon, surgelé, cru » se dit « Oignon surgelé », et une pièce entamée s'achète entière.
+        session, member, gratin, _ = kitchen(fabrique, pantry)
+        pieces(fabrique, gratin, pantry.onion, 1.5)
+
+        result = missing(fabrique, member, session, "serve", pantry.onion)
+
+        assert result["replacement"] == {
+            "food_id": str(pantry.frozen_onion),
+            "name": "Oignon surgelé",
+            "quantities": [{"amount": 2, "unit": "piece"}],
+        }
 
     def test_without_any_choice_the_lack_is_noted_and_the_cooking_goes_on(
         self, fabrique: Fabrique, pantry: Pantry
@@ -551,7 +573,7 @@ class TestTheRoute:
             "food_id": str(pantry.spinach),
             "replacement": {
                 "food_id": str(pantry.frozen_spinach),
-                "name": pantry.frozen_spinach_name,
+                "name": "Épinard surgelé",
                 "quantities": [{"amount": 800, "unit": "g"}],
             },
             "allergies_known": False,

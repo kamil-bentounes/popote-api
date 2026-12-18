@@ -567,10 +567,10 @@ class MissingIngredient(Entree):
 
 class IngredientReplacement(Sortie):
     food_id: UUID = Field(description="À rendre en `replacement_food_id` avec `choice: replace`.")
-    name: str
+    name: str = Field(description="Son nom courant, comme aux courses : « Oignon surgelé ».")
     quantities: list[Quantity] = Field(
         description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
-        "manquant."
+        "manquant, une pièce ou un contenant entamé compté entier."
     )
 
 
