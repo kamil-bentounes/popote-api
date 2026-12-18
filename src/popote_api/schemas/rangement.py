@@ -38,7 +38,10 @@ class NotFreezableWarning(Sortie):
 
 
 class PantryItem(Sortie):
-    food_id: UUID
+    food_id: UUID = Field(
+        description="L'aliment, ou la ligne de recette dont l'aliment est à confirmer et que la liste a fait "
+        "entrer sous son nom : une clé de la carte, que `pantry_corrections` rend telle quelle."
+    )
     label: str
     measure: Literal["mass", "count"] = Field(description="`mass` : en grammes ; `count` : en pièces.")
     before: float
@@ -91,7 +94,7 @@ class StoragePlaced(Sortie):
 
 
 class PantryCorrection(Entree):
-    food_id: UUID
+    food_id: UUID = Field(description="Le `food_id` d'une ligne de la carte du placard.")
     remaining: Decimal = Field(
         ge=0, le=MAX_REMAINING, description="« Il reste 2 oignons » : dans la mesure de la carte."
     )

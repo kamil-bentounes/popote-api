@@ -53,7 +53,7 @@ def store(
     session: UUID,
     lots: list[dict[str, Any]],
     *,
-    debits: Sequence[Consume | SetTo] = (),
+    debits: Sequence[Consume | SetTo | dict[str, Any]] = (),
     cooked_on: date | None = None,
     version: int = 1,
     key: UUID | None = None,
@@ -66,7 +66,7 @@ def store(
         version,
         cooked_on or today(table),
         json.dumps(lots),
-        json.dumps([debit.as_json() for debit in debits]),
+        json.dumps([debit if isinstance(debit, dict) else debit.as_json() for debit in debits]),
     )
     if connection is not None:
         row = connection.execute(STORE, parameters).fetchone()
@@ -110,6 +110,27 @@ def shelf(table: Table, food: UUID, quantity: str, unit: str | None, *, age_days
     return UUID(str(row["id"]))
 
 
+def brought(table: Table, line: UUID, quantity: str, *, age_days: int) -> None:
+    """Ce que la coche de la ligne de recette `line`, à confirmer, a fait entrer (0700) : sans aliment."""
+    table.fabrique.admin.execute(
+        "insert into public.stock_item"
+        " (household_id, label, quantity, unit, location, source, shopping_line_id, created_at)"
+        " values (%s, 'Pavés de saumon', %s, 'u', 'frigo', 'courses', %s, now() - %s)",
+        (table.household, quantity, f"label:a-confirmer--{line}", timedelta(days=age_days)),
+    )
+
+
+def brought_of(table: Table, line: UUID) -> list[Decimal]:
+    return [
+        Decimal(str(row[0]))  # type: ignore[misc]
+        for row in table.fabrique.admin.execute(
+            "select quantity from public.stock_item where shopping_line_id = %s and household_id = %s"
+            " order by created_at, id",
+            (f"label:a-confirmer--{line}", table.household),
+        ).fetchall()
+    ]
+
+
 def stock_of(table: Table, food: UUID) -> list[tuple[Decimal, str | None]]:
     return [
         (Decimal(str(row[0])), row[1])  # type: ignore[misc]
@@ -121,7 +142,7 @@ def stock_of(table: Table, food: UUID) -> list[tuple[Decimal, str | None]]:
     ]
 
 
-def journal_of(table: Table, session: UUID) -> list[tuple[UUID, str, Decimal]]:
+def journal_of(table: Table, session: UUID) -> list[tuple[UUID | None, str, Decimal]]:
     return [
         (row[0], row[1], Decimal(str(row[2])))  # type: ignore[misc]
         for row in table.fabrique.admin.execute(
@@ -465,3 +486,50 @@ class TestThePantry:
         assert sorted(journal_of(table, session)) == sorted(
             [(table.rice, "mass", Decimal(600)), (table.chicken, "mass", Decimal(1000))]
         )
+
+    def test_a_line_to_confirm_is_taken_only_from_what_its_shopping_line_brought(self, table: Table) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        line, other = uuid4(), uuid4()
+        brought(table, line, "4", age_days=2)
+        brought(table, line, "2", age_days=1)
+        brought(table, other, "4", age_days=1)
+        shelf(table, table.rice, "4", None, age_days=3)
+
+        store(
+            table,
+            sam,
+            session,
+            [lot(recipe, sam)],
+            debits=[
+                Consume(line, "count", Decimal(5), to_confirm=True),
+                SetTo(other, "count", Decimal(3), to_confirm=True),
+            ],
+        )
+
+        assert (brought_of(table, line), brought_of(table, other)) == ([Decimal(1)], [Decimal(3)])
+        assert stock_of(table, table.rice) == [(Decimal(4), None)]
+        assert sorted(journal_of(table, session)) == [
+            (None, "count", Decimal(1)),
+            (None, "count", Decimal(5)),
+        ]
+
+    @pytest.mark.parametrize("named", ["neither", "both", "twice"])
+    def test_a_debit_names_once_either_a_food_or_a_line_to_confirm(self, table: Table, named: str) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        line = uuid4()
+        brought(table, line, "4", age_days=1)
+        debit = {"kind": "consume", "measure": "count", "unit": None, "remove": "1"}
+        debits = {
+            "neither": [debit],
+            "both": [debit | {"food_id": str(table.rice), "ingredient_id": str(line)}],
+            "twice": [debit | {"ingredient_id": str(line)}] * 2,
+        }[named]
+
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            store(table, sam, session, [lot(recipe, sam)], debits=debits)
+
+        assert brought_of(table, line) == [Decimal(4)]
