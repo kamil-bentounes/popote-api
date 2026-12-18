@@ -467,7 +467,10 @@ describe('le nom de tous les jours d’un aliment', () => {
     ["Lentille verte, bouillie/cuite à l'eau", 'Lentille verte cuite'],
     ['Lentille verte, sèche', 'Lentille verte'],
     ['Riz blanc, cuit, non salé', 'Riz blanc cuit'],
-    ['Pâtes sèches standard, cuites, non salées', 'Pâtes sèches cuites'],
+    // Vérification finale du 18/12 : « Pâtes sèches cuites » se contredisait ; « sec » qui fait partie du nom reste.
+    ['Pâtes sèches standard, cuites, non salées', 'Pâtes cuites'],
+    ['Pâtes sèches, aux oeufs, cuites, non salées', 'Pâtes cuites'],
+    ['Légume sec, cuit (aliment moyen)', 'Légume sec cuit'],
     ['Paupiette de veau, préemballée,  cuite au four', 'Paupiette de veau cuite'],
     ['Palet ou galette de légumes, préfrit, surgelé, cuit', 'Palet ou galette de légumes surgelé cuit'],
     ["Petits pois, bouillis/cuits à l'eau", 'Petits pois cuits'],
@@ -528,6 +531,13 @@ describe('les rayons', () => {
       'produits à base de poissons et produits de la mer', 'chilled'],
     ['Crème dessert, rayon frais ou appertisée (aliment moyen)', 'produits laitiers et assimilés',
       'produits laitiers frais et assimilés', 'chilled'],
+    // Vérification finale du 18/12 : les pâtes cuites, voisines des pâtes sèches, étaient rangées à côté d'elles.
+    // Le riz cuit (en sachet) et les lentilles cuites (en boîte) restent à l'épicerie.
+    ['Pâtes sèches standard, cuites, non salées', 'produits céréaliers', 'pâtes, riz et céréales', 'chilled'],
+    ["Pâtes, sans gluten, à base de riz et maïs, cuites à l'eau, non salées", 'produits céréaliers',
+      'pâtes, riz et céréales', 'chilled'],
+    ['Pâtes sèches standard, crues', 'produits céréaliers', 'pâtes, riz et céréales', 'dry_savory'],
+    ['Riz blanc, cuit, non salé', 'produits céréaliers', 'pâtes, riz et céréales', 'dry_savory'],
   ])('%s : %s, %s → %s', (name, group, subgroup, aisle) => rolledBack(async () => {
     const food = await addFood(owner, name, subgroup, group)
     const recipe = await addRecipe(owner, sam.householdId, [{ food, qty: 1, unit: 'bouquet', grams: 30 }])
