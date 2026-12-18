@@ -136,8 +136,9 @@ def test_the_exact_search_proves_nothing_above_six_blocks(gestures: int, reason:
 
 
 def resting(minutes: int) -> Instance:
-    """Une seule étape « sans toi », personne en cuisine : le plan ne retient personne, son `leave` vaut 0."""
-    return retain([(Recipe("rest", 2, (step(1, ALONE, minutes),)), 2)], cooks=(), appliances=KITCHEN)
+    """Une seule étape « sans toi », déjà lancée, personne en cuisine : le plan ne retient personne, son
+    `leave` vaut 0."""
+    return Instance((recipe_step("rest", ALONE, minutes),), (), (), cooks=(), appliances=KITCHEN, chain_gap=2)
 
 
 @pytest.mark.parametrize(
