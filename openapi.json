@@ -2924,6 +2924,18 @@
       },
       "CardAhead": {
         "properties": {
+          "after_done_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes au moins entre le « Fait » de la carte en cours et elle, quand ce qu'elle attend se fait seul après ce « Fait » ; nul sinon. Hors ligne, l'écran en tire l'heure de son « Fait ».",
+            "title": "After Done Min"
+          },
           "appliance": {
             "anyOf": [
               {
@@ -3041,7 +3053,8 @@
           "recipe_ids",
           "ingredients",
           "passable",
-          "not_before"
+          "not_before",
+          "after_done_min"
         ],
         "title": "CardAhead",
         "type": "object"
