@@ -31,6 +31,7 @@ from popote_api.domain.recipes.durations import (
     nature_from_load_type,
     time_origin_from_duration_source,
 )
+from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.list_cursor import ListPosition, Position, SearchPosition
 from popote_api.domain.recipes.quantity import LineState, Weight, catalogue_weight, stored_or_derived
 from popote_api.domain.recipes.servings import (
@@ -309,6 +310,7 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
     return SheetIngredient(
         rank=row["ordinal"],
         text=row["raw_text"],
+        name=read_line(row["raw_text"]).name,
         quantity=None if quantity is None else float(scaled_quantity(quantity, factor)),
         unit=row["unit"],
         state=state,

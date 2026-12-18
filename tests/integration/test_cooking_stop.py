@@ -432,6 +432,7 @@ def pantry_line(food: UUID, measure: str, before: float, after: float) -> dict[s
         "measure": measure,
         "before": before,
         "after": after,
+        "unit": None,
         "volume": False,
     }
 
@@ -522,6 +523,7 @@ class TestTheRoutes:
             "measure": "count",
             "before": 3,
             "after": 1,
+            "unit": None,
             "volume": False,
         } in read["pantry"]["items"]
         assert response.status_code == 200, response.text

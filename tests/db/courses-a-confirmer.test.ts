@@ -152,6 +152,25 @@ describe('une ligne de recette à confirmer, sur la liste', () => {
     expect(await lineOf(yogurt!)).toMatchObject({ label: 'Yaourt nature', to_buy: { g: 250 } })
   }))
 
+  // Vérification finale (verif-banc, tour 4, T4-7) : jow écrit « 1 cuil. à café Piment doux », « 2 Cuil. à soupe » ; le
+  // nom de la ligne gardait la mesure abrégée (« Cuil. à café Piment doux »).
+  it('se lit sans la mesure que la recette écrit, même abrégée', rolledBack(async () => {
+    const { keys: [pepper, velvet, tomato, rose, bouquet] } = await recipeOf([
+      { food: null, qty: 1, unit: 'c. à café', grams: 5, text: '1 cuil. à café Piment doux', state: 'to_confirm' },
+      { food: null, qty: 2, unit: 'c. à soupe', grams: 30, text: '2 Cuil. à soupe Velouté de tomates',
+        state: 'to_confirm' },
+      { food: null, qty: 1, unit: 'c. à soupe', grams: 15, text: '1 c-a-soupe de concentré de tomate',
+        state: 'to_confirm' },
+      { food: null, qty: 2, unit: 'verre', grams: 250, text: '2 flûtes de rosé', state: 'to_confirm' },
+      { food: null, qty: 1, unit: null, grams: 10, text: '1 bouquet garni', state: 'to_confirm' },
+    ])
+    expect(await lineOf(pepper!)).toMatchObject({ label: 'Piment doux' })
+    expect(await lineOf(velvet!)).toMatchObject({ label: 'Velouté de tomates' })
+    expect(await lineOf(tomato!)).toMatchObject({ label: 'Concentré de tomate' })
+    expect(await lineOf(rose!)).toMatchObject({ label: 'Rosé' })
+    expect(await lineOf(bouquet!)).toMatchObject({ label: 'Bouquet garni' })
+  }))
+
   it('comptée dans une unité que la liste ne mesure pas, elle garde cette unité dans son nom', rolledBack(async () => {
     const dish = await ciqual('25081')
     const { keys: [sheets] } = await recipeOf([

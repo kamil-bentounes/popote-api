@@ -78,6 +78,7 @@ def test_une_base_neuve_pese_les_liquides_et_les_viandes_de_base(
         ("16 unité saint-jacques", "Coquille Saint-Jacques, noix, crue", "320"),
         ("2 pommes", "Pomme, pulpe, crue", "300"),
         ("1 yaourt nature", "Yaourt ou spécialité laitière nature (aliment moyen)", "125"),
+        ("1 yaourt à la grecque", "Yaourt à la grecque, nature", "150"),
         ("1 pâte feuilletée", "Pâte feuilletée, matière grasse végétale, crue", "230"),
         ("1 pâte feuilletée pur beurre", "Pâte feuilletée pur beurre, crue", "230"),
         ("1 Saumon (frais)", "Saumon, cru, sauvage", "130"),

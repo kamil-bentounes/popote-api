@@ -3072,6 +3072,11 @@
             ],
             "description": "L'aliment reconnu sûrement ; nul sinon."
           },
+          "name": {
+            "description": "Le nom que la ligne écrit, sans quantité, mesure, parenthèses ni apprêt (« Piment doux » pour « 1 cuil. à café Piment doux ») : la cuisine reconnaît ainsi, dans une étape, une ligne sans aliment.",
+            "title": "Name",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -3109,6 +3114,7 @@
         "required": [
           "recipe_id",
           "text",
+          "name",
           "quantity",
           "unit",
           "food"
@@ -20508,13 +20514,25 @@
             "type": "string"
           },
           "measure": {
-            "description": "`mass` : en grammes ; `count` : en pièces.",
+            "description": "`mass` : en grammes ; `count` : en pièces, ou dans `unit`.",
             "enum": [
               "mass",
               "count"
             ],
             "title": "Measure",
             "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'unité d'un compte, au singulier : « boîte », « gousse » ; nulle pour des pièces ou une masse.",
+            "title": "Unit"
           },
           "volume": {
             "description": "Tout ce qui est compté au placard l'est en volume : `before`, `after` et la correction sont alors des millilitres (la liste compte un millilitre pour un gramme).",
@@ -20528,6 +20546,7 @@
           "measure",
           "before",
           "after",
+          "unit",
           "volume"
         ],
         "title": "PantryItem",
@@ -31773,6 +31792,11 @@
             ],
             "description": "L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
           },
+          "name": {
+            "description": "Le nom que la ligne écrit, sans quantité, mesure, parenthèses ni apprêt (« Piment doux » pour « 1 cuil. à café Piment doux ») : la cuisine reconnaît ainsi, dans une étape, une ligne sans aliment.",
+            "title": "Name",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -31813,6 +31837,7 @@
         "required": [
           "rank",
           "text",
+          "name",
           "quantity",
           "unit",
           "state",
@@ -31936,7 +31961,7 @@
             "type": "string"
           },
           "needed": {
-            "description": "Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi.",
+            "description": "Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi ; en pièces quand le placard n'en a qu'en pièces et que la pièce a un poids (« il t'en faut 1, tu en as 4 »).",
             "items": {
               "$ref": "#/components/schemas/Quantity-Output"
             },

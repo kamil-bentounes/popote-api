@@ -69,9 +69,16 @@ class LineFood(IngredientFood):
     )
 
 
+WRITTEN_NAME = (
+    "Le nom que la ligne écrit, sans quantité, mesure, parenthèses ni apprêt (« Piment doux » pour "
+    "« 1 cuil. à café Piment doux ») : la cuisine reconnaît ainsi, dans une étape, une ligne sans aliment."
+)
+
+
 class SheetIngredient(Sortie):
     rank: int
     text: str = Field(description="La ligne telle que la recette l'écrit.")
+    name: str = Field(description=WRITTEN_NAME)
     quantity: float | None = Field(description="À l'échelle des parts choisies, au centième.")
     unit: str | None = Field(description="Nulle pour une pièce.")
     state: LineState
