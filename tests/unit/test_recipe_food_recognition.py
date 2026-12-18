@@ -1137,3 +1137,38 @@ def test_la_puree_sans_autre_mot_est_de_pommes_de_terre(index: FoodIndex, raw: s
 
     assert found is not None
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2 gousses d'ail écrasées", "Ail, cru"),
+        ("100 g de sucre fin", "Sucre blanc"),
+        ("100 g de beurre + une noix pour le moule", "Beurre à 82% MG, doux"),
+        ("200 g de chocolat pâtissier", "Chocolat noir à 40% de cacao minimum, à pâtisser, tablette"),
+        ("1 càs Yaourt Grec", "Yaourt à la grecque, nature"),
+        ("origan", "Origan, séché"),
+        ("1 pincée de herbes de Provence", "Herbes de Provence, séchées"),
+        ("1 bonne pincée de sel", "Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)"),
+        ("sel de Guérande", "Sel marin gris, non iodé, non fluoré"),
+        ("1 belle branche de thym", "Thym, frais"),
+        ("persil pour décorer", "Persil, frais"),
+        ("1 cuillère à soupe d’Armagnac", "Eau de vie de vin, type armagnac, cognac"),
+        ("30 ml (2 c. à soupe) de kirsch", "Eau de vie"),
+        ("1 sachet(s) Paprika fumé en poudre", "Paprika"),
+        ("1 sachet(s) Épices mexicaines", "Epice (aliment moyen)"),
+        ("4 cuillères à soupe de nuoc mam", "Sauce Nuoc Mâm ou Sauce au poisson, préemballée"),
+        ("1 cuillère à café de chili en poudre", "Poivre de Cayenne ou piment de Cayenne"),
+        ("1 bouillon de poule", "Bouillon de volaille, déshydraté reconstitué"),
+        ("Morille", "Champignon, morille, crue"),
+    ],
+)
+def test_les_lignes_courantes_du_banc_sont_sures(index: FoodIndex, raw: str, expected: str) -> None:
+    """Banc du 18/12, tour 4 : 95 fiches du catalogue sur 122 restaient sans valeurs, et « Protéiné » n'en
+    gardait que 3. CIQUAL n'écrit l'origan et les herbes de Provence que séchés, le chocolat pâtissier « à
+    pâtisser », le yaourt grec « à la grecque », le nuoc-mâm en sauce du commerce ; le kirsch et l'armagnac
+    sont des eaux-de-vie."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)

@@ -92,8 +92,9 @@ _MEASURE: Final = re.compile(
     re.IGNORECASE,
 )
 _MAX_UNIT_WORDS: Final = 4
-# « 1 petit pot de crème », « 1 grosse poignée d'épinards » : la taille précise l'unité sans la cacher.
-_SIZE: Final = re.compile(r"petite?s?|gros|grosses?|grande?s?", re.IGNORECASE)
+# « 1 petit pot de crème », « 1 grosse poignée d'épinards », « 1 bonne pincée de sel » : la taille précise
+# l'unité sans la cacher.
+_SIZE: Final = re.compile(r"petite?s?|gros|grosses?|grande?s?|bonnes?|belles?|beaux?", re.IGNORECASE)
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien,
@@ -148,7 +149,7 @@ _PREPARATION: Final = re.compile(
     r"|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
     r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
     r"|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?"
-    r"|d[ée]graiss[ée]e?s?|filtr[ée]e?s?"
+    r"|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?"
     # D'où vient l'aliment, pas lequel : « pâte feuilletée toute faite », « du commerce », « fait maison ».
     r"|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison"
     # Combien, laissé à la personne : « Sel au goût », « selon le goût Poivre et sel » (Jow).
@@ -205,8 +206,13 @@ _TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
 # Après une virgule, la ligne dit comment préparer l'aliment (« beurre non salé, froid et coupé en dés ») ; un
 # article y nomme la partie qu'on en garde (« 2 citrons, le zeste râpé »), qui reste.
 _CLAUSE: Final = re.compile(r",(?!\s*(?:le|la|les)\s|\s*l['\u2019])", re.IGNORECASE)
-# La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse ».
-_DESTINATION: Final = re.compile(r"\s+pour\s+(?:(?:la|le|les)\s|l['\u2019]).*$", re.IGNORECASE)
+# La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse », « persil pour
+# décorer ».
+_DESTINATION: Final = re.compile(
+    r"\s+pour\s+(?:(?:la|le|les)\s|l['\u2019]|d[ée]corer\b|servir\b).*$", re.IGNORECASE
+)
+# Ce qu'on ajoute à part : « 100 g de beurre + une noix pour le moule » est du beurre.
+_ADDITION: Final = re.compile(r"\s*\+.*$")
 _SPACES: Final = re.compile(r"\s+")
 
 
@@ -264,7 +270,7 @@ def read_line(raw: str) -> ParsedLine:
 
     name = _PREPARATION.sub(set_aside, rest)
     name = _OTHER_WAY.split(_ALTERNATIVE.sub("", name), maxsplit=1)[0]
-    name = _DESTINATION.sub("", RETAILER_BRAND.sub("", _CLAUSE.split(name, maxsplit=1)[0]))
+    name = _DESTINATION.sub("", RETAILER_BRAND.sub("", _CLAUSE.split(_ADDITION.sub("", name), maxsplit=1)[0]))
     name = _SPACES.sub(" ", _TRAILING_SEPARATOR.sub("", name)).strip()
 
     return ParsedLine(
