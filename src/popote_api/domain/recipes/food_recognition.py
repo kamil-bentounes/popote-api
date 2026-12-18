@@ -390,6 +390,9 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "filet anchois": "anchois",
     "epice cinq parfums": "epice aliment moyen",
     "cinq parfums": "epice aliment moyen",
+    # Vérification du 18/12, tour 9 : la purée d'une recette, sans autre mot, est de pommes de terre ; elle
+    # rendait une compote de pommes, sûre.
+    "puree": "pomme de terre puree aliment moyen",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -400,9 +403,9 @@ _NEGATIONS: Final = frozenset({"sans", "ni"})
 _ALTERNATIVE: Final = re.compile(r"\bou\b")
 # Seuls, ces mots nomment dans une étape la préparation en cours, un ustensile ou un geste : « la pâte » est
 # celle qu'on a faite, « le moule » va au four, « saler » est un verbe, « à cœur » une cuisson, « son jus »
-# celui du plat, « battre en omelette » un geste. Au pluriel ou dans un nom plus long (« les moules », « pâte
-# brisée »), ils restent des aliments.
-_NOT_A_FOOD_ALONE: Final = frozenset({"pate", "moule", "saler", "coeur", "son", "omelette"})
+# celui du plat, « battre en omelette » ou « réduire en purée » un geste. Au pluriel ou dans un nom plus long
+# (« les moules », « pâte brisée »), ils restent des aliments.
+_NOT_A_FOOD_ALONE: Final = frozenset({"pate", "moule", "saler", "coeur", "son", "omelette", "puree"})
 # Des noms en plusieurs mots que ni la tête d'un nom ni un synonyme n'écrivent : lu mot à mot, le sucre glace
 # était un sucre et une glace, qui contient du lait.
 _WHOLE_NAMES: Final = frozenset({"sucre glace"})

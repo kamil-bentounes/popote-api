@@ -193,6 +193,14 @@ describe('les étapes retenues', () => {
       expect(inconnue).toMatchObject({ verb: null, duration_min: null, duration_source: null, load_type: 'actif' })
     }
   })
+
+  // Comme l'API (`StepReader.says_no_gesture`) : les sauces proposées en liste ne sont pas des étapes (Raviolis).
+  it('écarte une puce sans geste, garde une puce qui en dit un', () => {
+    const r = preparer(brute({
+      etapes: ['- Former un puits dans la farine.', '- sauce bolognaise', '• tomate/champignons'],
+    }), CTX)
+    expect(r.etapes.map(e => e.text)).toEqual(['- Former un puits dans la farine.'])
+  })
 })
 
 describe('la décision « planifiable »', () => {

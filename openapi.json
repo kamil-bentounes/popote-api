@@ -20423,6 +20423,7 @@
         "additionalProperties": false,
         "properties": {
           "food_id": {
+            "description": "Le `food_id` d'une ligne de la carte du placard.",
             "format": "uuid",
             "title": "Food Id",
             "type": "string"
@@ -20461,6 +20462,7 @@
             "type": "number"
           },
           "food_id": {
+            "description": "L'aliment, ou la ligne de recette dont l'aliment est à confirmer et que la liste a fait entrer sous son nom : une clé de la carte, que `pantry_corrections` rend telle quelle.",
             "format": "uuid",
             "title": "Food Id",
             "type": "string"

@@ -301,6 +301,18 @@ describe('la recherche', () => {
     expect(await found('saint-frites')).toEqual(new Set())
   })
 
+  it('un mot qui n’est pas une lettre (un emoji) se cherche aussi, sans début de mot', async () => {
+    const word = token()
+    const gratin = await addRecipe({ title: `Gratin dauphinois 🥔 ${word}` })
+    await addRecipe({ title: `Pot-au-feu 🥕 ${word}` })
+    const found = async (query: string) =>
+      new Set((await list(cook, { query: `${query} ${word}` })).map(row => row.id))
+
+    expect(await found('gratin 🥔')).toEqual(new Set([gratin]))
+    expect(await found('🥔')).toEqual(new Set([gratin]))
+    expect(await found('gratin 🥕')).toEqual(new Set())
+  })
+
   it('suit chaque ingrédient ajouté, réécrit ou retiré ; ce qu’elle lit, un foyer ne l’écrit pas', async () => {
     const word = token()
     const id = await addRecipe({ title: `Potée ${word}`, ingredients: [{ text: '2 poireaux', food: food.leek }] })
