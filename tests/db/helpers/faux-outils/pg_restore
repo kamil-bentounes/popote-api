@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Faux pg_restore de tests/db/restaure.test.ts. Sa « sauvegarde » est du SQL en texte fait de blocs COPY (la
+# forme de `pg_dump --data-only`) : cela suffit à restaure.sh, qui n'a besoin que de la table des matières
+# (--list), des en-têtes COPY (--file=-) et du rejeu par psql. Un vrai fichier `base.dump` dépend de la
+# version du client, qui n'est pas la même partout.
+# FAUX_PG_RESTORE_ERREUR : un fichier dont le texte remplace le rejeu, qui échoue alors comme un vrai.
+set -euo pipefail
+
+mode=replay
+use_list=
+for argument in "$@"; do
+  case "$argument" in
+    --list) mode=list ;;
+    --file=-) mode=print ;;
+    --use-list=*) use_list=${argument#*=} ;;
+  esac
+done
+dump=${!#}
+
+# Un bloc COPY va de son en-tête à « \. » : ses lignes de données peuvent dire n'importe quoi, même « COPY ».
+blocks() {
+  awk -v mode="$mode" -v use_list="$use_list" '
+    BEGIN {
+      while (use_list != "" && (getline entry < use_list) > 0) {
+        split(entry, field, " ")
+        if (field[4] == "TABLE") wanted[field[6] "." field[7]] = 1
+      }
+    }
+    inside { if (printing) print; if ($0 == "\\.") inside = 0; next }
+    /^COPY / {
+      inside = 1
+      table = $2
+      printing = mode != "list" && (use_list == "" || table in wanted)
+      if (mode == "list") { split(table, name, "."); printf "%d; 0 0 TABLE DATA %s %s owner\n", ++count, name[1], name[2] }
+      if (printing) print
+    }
+  ' "$dump"
+}
+
+case "$mode" in
+  list | print) blocks ;;
+  replay)
+    if [ -n "${FAUX_PG_RESTORE_ERREUR:-}" ]; then
+      cat "$FAUX_PG_RESTORE_ERREUR" >&2
+      exit 1
+    fi
+    blocks | psql -X -q -v ON_ERROR_STOP=1 --single-transaction > /dev/null
+    ;;
+esac

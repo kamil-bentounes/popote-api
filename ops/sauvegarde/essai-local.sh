@@ -5,6 +5,8 @@
 #
 #   bash ops/env-local.sh && bash ops/sauvegarde/essai-local.sh
 #
+# La restauration (restaure.sh) vide des tables : elle ne s'essaie pas ici mais dans tests/db/restaure.test.ts.
+#
 # Demande : age, age-keygen, un client PostgreSQL 17 (pg_dump, pg_dumpall, pg_restore, psql), node, curl.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
