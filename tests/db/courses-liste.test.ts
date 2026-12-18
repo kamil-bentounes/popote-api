@@ -421,6 +421,21 @@ describe('le nom de tous les jours d’un aliment', () => {
     ['Oeuf, cru, bio', 'Œuf bio'],
     ['Beurre à 82% MG, doux, bio', 'Beurre bio'],
     ['Haricots verts (extra-fins), surgelés, crus', 'Haricots verts surgelés'],
+    // Vérification du 18/12 : la table des voisins échange aussi le sec et le cuit, à leur rendement ; le cuit le
+    // dit, accordé comme le référentiel l'écrit. Ni « précuit », ni « pré-cuite », ni « pour cuisson », ni un « cuit »
+    // accordé à un autre nom (« viande cuite »).
+    ["Lentille verte, bouillie/cuite à l'eau", 'Lentille verte cuite'],
+    ['Lentille verte, sèche', 'Lentille verte'],
+    ['Riz blanc, cuit, non salé', 'Riz blanc cuit'],
+    ['Pâtes sèches standard, cuites, non salées', 'Pâtes sèches cuites'],
+    ['Paupiette de veau, préemballée,  cuite au four', 'Paupiette de veau cuite'],
+    ['Palet ou galette de légumes, préfrit, surgelé, cuit', 'Palet ou galette de légumes surgelé cuit'],
+    ["Petits pois, bouillis/cuits à l'eau", 'Petits pois cuits'],
+    ['Lapin, viande cuite', 'Lapin'],
+    ['Blé dur précuit, entier, cru', 'Blé dur précuit'],
+    ['Macédoine de légumes, surgelée, pré-cuite (à recuire)', 'Macédoine de légumes surgelée'],
+    ['Frites de pommes de terre, surgelées, préfrites, pour cuisson rôtie/ au four',
+      'Frites de pommes de terre surgelées'],
   ])('%s → %s', (name, everyday) => rolledBack(async () => {
     const { rows } = await owner.query('select private.cuisiner_nom_d_un_aliment($1) as name', [name])
     expect(rows[0].name).toBe(everyday)
