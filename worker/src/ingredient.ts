@@ -30,13 +30,17 @@ export interface LigneAnalysee {
 /** « 1/2 », « 1 1/2 », « 2,5 », « ½ » — les recettes écrivent tout cela. */
 const FRACTIONS: Record<string, number> = {
   '½': 0.5, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 0.25, '¾': 0.75, '⅛': 0.125,
+  '⅕': 0.2, '⅖': 0.4, '⅗': 0.6, '⅘': 0.8, '⅙': 1 / 6, '⅚': 5 / 6, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875,
 }
+const FRACTION = `[${Object.keys(FRACTIONS).join('')}]`
+const NOMBRE_MIXTE = new RegExp(`^(\\d+)\\s*(?:(\\d+)\\/(\\d+)|(${FRACTION}))$`)
+const FRACTION_APRES_UNITE = new RegExp(`^(\\d+\\/\\d+|${FRACTION})(?:\\s+|$)`)
 
 function nombre(s: string): number | null {
   const t = s.trim().replace(',', '.')
   if (t in FRACTIONS) return FRACTIONS[t]
   // « 1 1/2 » ou « 1 ½ »
-  const mixte = t.match(/^(\d+)\s*(?:(\d+)\/(\d+)|([½⅓⅔¼¾⅛]))$/)
+  const mixte = t.match(NOMBRE_MIXTE)
   if (mixte) {
     const base = Number(mixte[1])
     const frac = mixte[4] ? FRACTIONS[mixte[4]] : Number(mixte[2]) / Number(mixte[3])
@@ -52,7 +56,7 @@ function nombre(s: string): number | null {
 }
 
 /** « cuillère », « cuiller », « cuil. » : les points se retirent avec ceux de « c. à s. ». */
-const CUIL = 'cuill?(?:[eè]?re?s?)?'
+const CUIL = 'cuill?(?:[eè]?re?s?|er[ée]es?)?'
 /** Unités de masse et de volume, avec leurs graphies rencontrées. */
 const MASSE = /^(g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg)$/i
 const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
@@ -61,7 +65,7 @@ const CUILLERE = new RegExp(
   `^(c[.-]?\\s*[àa][.-]?\\s*(?:s|c|soupe|caf[ée])\\.?|${CUIL}\\.?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?` +
   '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
   '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
-  '|briquettes?' +
+  '|briquettes?|briques?|cm' +
   // jow abrège : « 2 tran. Jambon cru », « 1/4 gou. Ail », « 1/10 bou. Menthe », « 1 pinc. Paprika ».
   '|(?:tran|gou|bou|pinc)\\.' +
   // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
@@ -82,8 +86,12 @@ const CONTENU_AVANT_L_ALIMENT =
  */
 const MARQUE_DU_PLURIEL = /(?<=[\p{L}\d_])\((?:e?s|x)\)/giu
 const MOT_MARQUE = /^\S+\((?:e?s|x)\)\s/i
-/** « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids. */
-const PIECES = /^(?:pi[èe]ces?|unit[ée]s?)\s+/i
+/**
+ * « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien, l'aliment
+ * dit son poids. Un morceau (de gingembre), un bâton (de cannelle) et un rouleau (de pâte) aussi ; le rouleau
+ * de printemps est l'aliment.
+ */
+const PIECES = /^(?:(?:pi[èe]ces?|unit[ée]s?|morceaux?|fragments?|b[âa]tons?|rouleaux?(?=\s+de\s+p[âa]te))\s+)+/i
 /** « 1 pièce(s) Demi-baguette » est une moitié de baguette, « 1 demi cuillère à café » une demi-cuillère. */
 const DEMI = /^demi[-\s]+(?=[\p{L}\d_])/iu
 /** « une pincée de sel » compte une pincée ; « un peu de sel » ne compte rien : l'article ne se lit qu'avant une unité. */
@@ -121,6 +129,7 @@ function normaliseUnite(u: string): string {
   if (/^bo[îi]tes?$/.test(t)) return 'boîte'
   if (/^(bocal|bocaux)$/.test(t)) return 'bocal'
   if (/^fl[ûu]tes?$/.test(t)) return 'flûte'
+  if (/^cuiller[ée]es?$/.test(t)) return 'cuillère'
   if (t === 'tran') return 'tranche'
   if (t === 'gou') return 'gousse'
   if (t === 'bou') return 'bouquet'
@@ -145,7 +154,7 @@ function uniteEnTete(reste: string): [string, string | null] {
 
 /** « 1 boîte 1/2 de petits pois » : une boîte et demie. Seule une fraction sous un complète un nombre entier. */
 function avecFractionApresUnite(qte: number | null, reste: string): [number | null, string] {
-  const m = reste.match(/^(\d+\/\d+|[½⅓⅔¼¾⅛])(?:\s+|$)/)
+  const m = reste.match(FRACTION_APRES_UNITE)
   const part = m === null ? null : nombre(m[1])
   if (m === null || qte === null || !Number.isInteger(qte) || part === null || !(part > 0 && part < 1)) return [qte, reste]
   return [qte + part, reste.slice(m[0].length)]
@@ -186,10 +195,11 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 // `\b` ne connaît que l'ASCII : « haché » s'y couperait en « hach » et « é ».
 // L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo). D'où vient l'aliment
 // (« toute faite », « du commerce », « fait maison ») ne dit pas lequel, ni combien laissé à la personne (« Sel
-// au goût », « selon le goût Poivre et sel » de Jow). Le calibre (« belles ») ne se retire que
+// au goût », « selon le goût Poivre et sel » de Jow), ni la volaille prête à cuire et son label (« pintade label
+// rouge vidée et attachée »). Le calibre (« belles ») ne se retire que
 // devant l'aliment : la « belle de Fontenay » est une pomme de terre, la « poire belle Hélène » un dessert.
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de(?![\p{L}\d_]))|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement))?)(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup(?:[ée]e?s?|er)(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?|tr[èe]s\s+(?:menu|fin)e?s?|rassise?s?|label\s+rouge|vid[ée]e?s?(?:\s+et\s+(?:attach|ficel|bard)[ée]e?s?)?|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de(?![\p{L}\d_]))|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement))?)(?![\p{L}\d_])/giu
 
 /**
  * CIQUAL nomme « Crème fraîche », « Fromage frais », « steak haché », des tomates concassées et des amandes
@@ -233,7 +243,7 @@ export function analyser(brut: string): LigneAnalysee {
 
   // ⚠️ L'ordre des alternatives compte : « 1/2 » doit être tenté AVANT « 1 »,
   // sinon la fraction est tronquée et « 1/2 oignon » vaut 1.
-  const NOMBRE = /^(\d+\s*\d+\/\d+|\d+\s*[½⅓⅔¼¾⅛]|\d+\/\d+|[½⅓⅔¼¾⅛]|\d+(?:[.,]\d+)?\s*(?:à|-)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*/
+  const NOMBRE = new RegExp(`^(\\d+\\s*\\d+\\/\\d+|\\d+\\s*${FRACTION}|\\d+\\/\\d+|${FRACTION}|\\d+(?:[.,]\\d+)?\\s*(?:à|-)\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)\\s*`)
 
   let qte: number | null = null
   let unite: string | null = null
@@ -290,7 +300,7 @@ export function analyser(brut: string): LigneAnalysee {
     .split(PRECISION)[0]
     .replace(MARQUE_DISTRIBUTEUR, '')
     .replace(DESTINATION, '')
-    .replace(/[,;]\s*$/, '')
+    .replace(/[,;.]\s*$/, '') // « vidée et attachée. »
     .replace(/\s+/g, ' ')
     .trim()
 

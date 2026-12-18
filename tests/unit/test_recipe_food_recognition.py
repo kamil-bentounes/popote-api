@@ -1172,3 +1172,68 @@ def test_les_lignes_courantes_du_banc_sont_sures(index: FoodIndex, raw: str, exp
 
     assert found is not None
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("180 g de riz arborio", "Riz blanc, cru"),
+        ("500 g Grenailles", "Pomme de terre, sans peau, crue"),
+        ("1 kg de petites pommes de terre grenailles", "Pomme de terre, sans peau, crue"),
+        ("180 g Linguine", "Pâtes sèches standard, crues"),
+        ("1 pièce(s) Burrata", "Mozzarella au lait de vache"),
+        ("2 rouleaux de pâte feuilletée", "Pâte feuilletée, matière grasse végétale, crue"),
+        ("200 g couscous moyen", "Graine de couscous (semoule de blé dur précuite), crue"),
+        ("300 g de farine de semoule", "Semoule de blé dur, crue"),
+        ("150 g mie de pain rassis", "Pain, baguette, courante"),
+        ("150 g foie gras mi-cuit", "Foie gras, canard, entier, cuit"),
+        ("1 bouteille banyuls", "Vin doux"),
+        ("1 morceau macis", "Noix de muscade"),
+        ("1 pièce(s) Citronnelle fraîche", "Herbes aromatiques fraîches (aliment moyen)"),
+        ("1 pièce(s) Pak choï", "Chou chinois ou pak-choi ou pé-tsai, cru"),
+        ("100 g Champignons bruns", "Champignon de Paris ou champignon de couche, cru"),
+        ("50 g Pins", "Pignon de pin"),
+        ("2 brique(s) Crème à fouetter", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("50 ml Crème fleurette", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("⅗ pot(s) Crème épaisse", "Crème de lait, 30% MG, épaisse, rayon frais"),
+        ("1 cm Gingembre frais", "Gingembre, racine crue"),
+        ("1 sachet(s) Sauce poisson", "Sauce Nuoc Mâm ou Sauce au poisson, préemballée"),
+        ("1 sachet(s) Ail des ours", "Herbes aromatiques fraîches (aliment moyen)"),
+        ("100 g Pépites de chocolat noir", "Chocolat noir à 40% de cacao minimum, à pâtisser, tablette"),
+        ("6 pièce(s) Mini tortillas", "Tortilla souple (à garnir), à base de blé"),
+        ("1 belle pintade label rouge vidée et attachée.", "Pintade, crue"),
+        ("3 cuillerées eau chaude", "Eau du robinet"),
+        ("1 à 2 morceaux sucre de canne selon le goût", "Sucre roux"),
+        ("400 g tomate roma ou coeur de boeuf", "Tomate, crue"),
+        ("1 unité tomate mûre coupée en petits dés", "Tomate, crue"),
+        ("2 unité oignon haché très menu", "Oignon, cru"),
+        ("oignon couper en petit morceau", "Oignon, cru"),
+        ("24 à 32 unité figue violette (3 à 4 par personne)", "Figue, crue"),
+        ("1 fragment bâton de cannelle", "Cannelle, poudre"),
+        ("50 gr de farne", "Farine de blé tendre ou froment T55 (pour pains)"),
+        ("1 pièce(s) Pâte à tarte", "Pâte brisée, crue"),
+        (
+            "1 pot(s) Fromage frais aux herbes",
+            "Spécialité fromagère non affinée à tartiner environ 30-40 % MG aromatisée"
+            " (ex: ail et fines herbes)",
+        ),
+        ("150 g Pâte de spéculoos", "Spéculoos"),
+        ("250 g Fondant blanc", "Sucre blanc"),
+    ],
+)
+def test_les_lignes_du_catalogue_du_tour_10_sont_sures(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification du 18/12, tour 10 : 32 fiches du catalogue sur 37 restaient sans valeurs. CIQUAL nomme
+    autrement le riz à risotto, les grenailles, les linguine, la crème fleurette ou le pak choï ; il n'a ni
+    burrata, ni banyuls, ni macis, ni citronnelle, ni ail des ours : le plus proche. Le rouleau, la brique ou
+    le centimètre restaient dans le nom, et « Pâte à tarte » rendait un pâté."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+def test_une_pate_a_tarte_sans_gluten_n_est_pas_une_pate_brisee(index: FoodIndex) -> None:
+    """La pâte brisée porte le gluten que la ligne évite."""
+    found = _read("1 pièce(s) Pâte à tarte sans gluten", index)
+
+    assert found is None or found.confidence < SURE_CONFIDENCE

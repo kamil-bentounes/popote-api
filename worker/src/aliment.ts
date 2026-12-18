@@ -103,8 +103,8 @@ const TRANSFORMATIONS = [
 const NIE = /(?<![^\s,(])(?:sans|non)\s+[^\s,()]+/gi
 /** Le mot nié ne nomme pas l'aliment : chercher « salé » dans « beurre non salé » choisissait le beurre salé. */
 const MOT_NIE = /\bnon \S+/g
-/** Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre. */
-const COQUILLES: Record<string, string> = { formage: 'fromage' }
+/** Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre, « 50 gr de farne » rien. */
+const COQUILLES: Record<string, string> = { formage: 'fromage', farne: 'farine' }
 
 /**
  * Ce que CIQUAL ajoute pour dire « c'est l'état de base ».
@@ -562,6 +562,45 @@ export const SYNONYMES: Record<string, string> = {
   'epices mexicaines': 'epice aliment moyen',
   'chili en poudre': 'poivre de cayenne piment',
   'bouillon de poule': 'bouillon de volaille deshydrate reconstitue',
+  // Vérification du 18/12, tour 10 : 32 fiches du catalogue sur 37 sans valeurs. Le riz à risotto est un riz
+  // blanc, les grenailles des pommes de terre, les linguine des pâtes, la fleurette une crème liquide, les
+  // « champignons bruns » des champignons de Paris, la farine de semoule une semoule fine, la mie de pain du
+  // pain. CIQUAL n'a ni burrata, ni banyuls, ni macis, ni citronnelle, ni ail des ours, ni fondant : la
+  // mozzarella qui l'enveloppe, le vin doux, la muscade dont il est l'écorce, les herbes fraîches, le sucre.
+  // Une pâte à tarte sans autre mot est brisée ; « 50 g Pins » de HelloFresh, des pignons.
+  'riz arborio': 'riz blanc',
+  'riz carnaroli': 'riz blanc',
+  'riz rond': 'riz blanc',
+  'riz a risotto': 'riz blanc',
+  'grenaille': 'pomme de terre chair ferme',
+  'pomme de terre grenaille': 'pomme de terre chair ferme',
+  'linguine': 'pates seches standard crues',
+  'burrata': 'mozzarella au lait de vache',
+  'couscous': 'graine de couscous semoule de ble dur precuite crue',
+  'farine de semoule': 'semoule de ble dur crue',
+  'mie de pain': 'pain baguette courante',
+  'foie gras mi cuit': 'foie gras canard entier cuit',
+  'banyuls': 'vin doux',
+  'macis': 'noix de muscade',
+  'citronnelle': 'herbes aromatiques fraiches aliment moyen',
+  'ail des ours': 'herbes aromatiques fraiches aliment moyen',
+  'pak choi': 'chou chinois ou pak choi ou pe tsai cru',
+  'champignon brun': 'champignon de paris ou champignon de couche',
+  'pins': 'pignon de pin',
+  'creme fleurette': 'creme de lait 30 mg semi epaisse uht',
+  'sauce poisson': 'sauce nuoc mam ou sauce au poisson preemballee',
+  'sauce au poisson': 'sauce nuoc mam ou sauce au poisson preemballee',
+  'pepites de chocolat': 'chocolat noir 40 cacao minimum patisser tablette',
+  'pepites de chocolat noir': 'chocolat noir 40 cacao minimum patisser tablette',
+  'mini tortilla': 'tortilla souple a garnir a base de ble',
+  'tomate roma': 'tomate crue',
+  'tomate mure': 'tomate crue',
+  'figue violette': 'figue crue',
+  'baton de cannelle': 'cannelle poudre',
+  'pate a tarte': 'pate brisee crue',
+  'fromage frais aux herbes': 'specialite fromagere non affinee a tartiner aromatisee ail et fines herbes',
+  'pate de speculoos': 'speculoos',
+  'fondant blanc': 'sucre blanc',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])

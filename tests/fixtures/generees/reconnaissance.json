@@ -1605,6 +1605,171 @@
   "confiance": 1
  },
  {
+  "ecrit": "riz arborio",
+  "code": "9100",
+  "confiance": 1
+ },
+ {
+  "ecrit": "riz carnaroli",
+  "code": "9100",
+  "confiance": 1
+ },
+ {
+  "ecrit": "riz rond",
+  "code": "9100",
+  "confiance": 1
+ },
+ {
+  "ecrit": "riz a risotto",
+  "code": "9100",
+  "confiance": 1
+ },
+ {
+  "ecrit": "grenaille",
+  "code": "4008",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "pomme de terre grenaille",
+  "code": "4008",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "linguine",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "burrata",
+  "code": "19590",
+  "confiance": 1
+ },
+ {
+  "ecrit": "couscous",
+  "code": "9681",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "farine de semoule",
+  "code": "9610",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mie de pain",
+  "code": "7001",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "foie gras mi cuit",
+  "code": "8328",
+  "confiance": 1
+ },
+ {
+  "ecrit": "banyuls",
+  "code": "1006",
+  "confiance": 1
+ },
+ {
+  "ecrit": "macis",
+  "code": "11048",
+  "confiance": 1
+ },
+ {
+  "ecrit": "citronnelle",
+  "code": "11080",
+  "confiance": 1
+ },
+ {
+  "ecrit": "ail des ours",
+  "code": "11080",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pak choi",
+  "code": "20167",
+  "confiance": 1
+ },
+ {
+  "ecrit": "champignon brun",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pins",
+  "code": "15025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme fleurette",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "sauce poisson",
+  "code": "11194",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce au poisson",
+  "code": "11194",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pepites de chocolat",
+  "code": "31085",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pepites de chocolat noir",
+  "code": "31085",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mini tortilla",
+  "code": "7815",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomate roma",
+  "code": "20047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomate mure",
+  "code": "20047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "figue violette",
+  "code": "13012",
+  "confiance": 1
+ },
+ {
+  "ecrit": "baton de cannelle",
+  "code": "11025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pate a tarte",
+  "code": "23410",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fromage frais aux herbes",
+  "code": "19530",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pate de speculoos",
+  "code": "24009",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fondant blanc",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -2148,6 +2313,71 @@
   "ecrit": "champignon morille crue",
   "code": "20105",
   "confiance": 0.837
+ },
+ {
+  "ecrit": "graine de couscous semoule de ble dur precuite crue",
+  "code": "9681",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "semoule de ble dur crue",
+  "code": "9610",
+  "confiance": 1
+ },
+ {
+  "ecrit": "foie gras canard entier cuit",
+  "code": "8328",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vin doux",
+  "code": "1006",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chou chinois ou pak choi ou pe tsai cru",
+  "code": "20167",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pignon de pin",
+  "code": "15025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tortilla souple a garnir a base de ble",
+  "code": "7815",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomate crue",
+  "code": "20047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "figue crue",
+  "code": "13012",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cannelle poudre",
+  "code": "11025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pate brisee crue",
+  "code": "23410",
+  "confiance": 1
+ },
+ {
+  "ecrit": "specialite fromagere non affinee a tartiner aromatisee ail et fines herbes",
+  "code": "19530",
+  "confiance": 1
+ },
+ {
+  "ecrit": "speculoos",
+  "code": "24009",
+  "confiance": 1
  },
  {
   "ligne": "100 g Pois chiches (cuits)",
