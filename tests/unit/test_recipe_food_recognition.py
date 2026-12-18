@@ -637,6 +637,31 @@ def test_une_ligne_cuite_rend_sur_l_aliment_cuit(index: FoodIndex) -> None:
     )
 
 
+# Vérification finale du 18/12 : le concentré de tomates rendait la tomate crue, sûre, et la pâte de tomates
+# un pâté, à confirmer.
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "concentré de tomates",
+        "concentré de tomate",
+        "pâte de tomates",
+        "30 ml de pâte de tomates",
+        "2 c. à soupe de concentré de tomates",
+        # Concentré, il est en boîte : écrit, l'état lève la pénalité d'appertisé (il restait à 0,54).
+        "tomate concentrée",
+        "100 g de tomates concentrées",
+    ],
+)
+def test_le_concentre_et_la_pate_de_tomates_rendent_surement_le_concentre(index: FoodIndex, raw: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (
+        "Tomate, concentré, appertisé",
+        True,
+    )
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [

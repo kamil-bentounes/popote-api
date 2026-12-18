@@ -101,12 +101,12 @@ _PLANT_BASED: Final = re.compile(r"\bvegeta")
 # (générique et premier mot : 1,458) reste à confirmer, et qu'un aliment de la bonne forme passe devant.
 _CONTRADICTED_FACTOR: Final = 0.5
 # Ce que la forme écrite demande, ajouté à la demande pour lever les pénalités qui le visent : des tomates
-# en conserve sont appertisées, de la levure sèche est déshydratée.
+# en conserve sont appertisées, de la levure sèche est déshydratée, une tomate concentrée est en boîte.
 _DEMANDED_BY_FORM: Final[Mapping[WrittenForm, str]] = {
     WrittenForm.CANNED: "appertise en conserve",
     WrittenForm.DRAINED: "appertise en conserve",
     WrittenForm.DRIED: "seche deshydrate lyophilise",
-    WrittenForm.CONCENTRATED: "concentre",
+    WrittenForm.CONCENTRATED: "concentre appertise",
 }
 # Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le nomment jamais seuls. « Haricots
 # noirs » rendait « Lieu noir », « poudre de chili » une poudre cacaotée pour bébé, « colorant alimentaire »
@@ -220,7 +220,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "chocolat noir": "chocolat noir croquer tablette",
     "coulis de tomates": "tomate coulis appertise puree",
     "coulis de tomate": "tomate coulis appertise puree",
+    # Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+    # sans forme écrite, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
     "concentre de tomates": "tomate concentre appertise",
+    "pate de tomates": "tomate concentre appertise",
     "huile": "huile olive vierge extra",
     # Les deux aliments les plus rattachés tombaient à côté : « sel » rendait « Sel au céleri » (658 lignes),
     # « eau » « Eau de vie » (171 lignes).
@@ -335,12 +338,11 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "noix de coco": "noix de coco amande seche",
     # Vérification du 18/12, tour 8 : le nom courant que CIQUAL écrit autrement (la moutarde de Dijon, le
     # parmesan, la crème à 35 % à fouetter, le paleron que le Québec appelle palette), ou un voisin de nom
-    # pris pour l'aliment (« pâte de tomates » rendait un pâté, « poivre rose » un vin rosé, « champignons »
-    # un cèpe sûr). Les noix d'une recette sont des cerneaux secs ; la poudre d'amandes est d'amandes
-    # émondées. CIQUAL n'a ni garam masala ni ras el hanout : l'épice moyenne, comme la baie rose.
+    # pris pour l'aliment (« poivre rose » rendait un vin rosé, « champignons » un cèpe sûr). Les noix
+    # d'une recette sont des cerneaux secs ; la poudre d'amandes est d'amandes émondées.
+    # CIQUAL n'a ni garam masala ni ras el hanout : l'épice moyenne, comme la baie rose.
     "moutarde de dijon": "moutarde",
     "fromage parmesan": "parmesan",
-    "pate de tomates": "tomate concentre appertise",
     "poivre rose": "epice aliment moyen",
     "grain de poivre rose": "epice aliment moyen",
     "garam masala": "epice aliment moyen",

@@ -965,6 +965,11 @@
   "confiance": 0.837
  },
  {
+  "ecrit": "pate de tomates",
+  "code": "20068",
+  "confiance": 0.837
+ },
+ {
   "ecrit": "eau chaude",
   "code": "18066",
   "confiance": 1
@@ -1308,11 +1313,6 @@
   "ecrit": "fromage parmesan",
   "code": "12120",
   "confiance": 1
- },
- {
-  "ecrit": "pate de tomates",
-  "code": "20068",
-  "confiance": 0.837
  },
  {
   "ecrit": "poivre rose",
@@ -2017,7 +2017,7 @@
  {
   "ligne": "1/2 càc Tomate (concentré)",
   "code": "20068",
-  "confiance": 0.81
+  "confiance": 1
  },
  {
   "ligne": "800 g de Tomates concassées en conserve",

@@ -133,13 +133,13 @@ const CONTREDIT = 0.5
 /**
  * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
  * le visent : des tomates en conserve sont appertisées, de la levure sèche est
- * déshydratée.
+ * déshydratée, une tomate concentrée est en boîte.
  */
 const DEMANDE_PAR_ETAT: Partial<Record<Etat, string>> = {
   conserve: 'appertise en conserve',
   egoutte: 'appertise en conserve',
   sec: 'seche deshydrate lyophilise',
-  concentre: 'concentre',
+  concentre: 'concentre appertise',
 }
 
 /**
@@ -346,7 +346,10 @@ export const SYNONYMES: Record<string, string> = {
   'chocolat noir': 'chocolat noir croquer tablette',
   'coulis de tomates': 'tomate coulis appertise puree',
   'coulis de tomate': 'tomate coulis appertise puree',
+  // Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+  // sans état écrit, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
   'concentre de tomates': 'tomate concentre appertise',
+  'pate de tomates': 'tomate concentre appertise',
   'huile': 'huile olive vierge extra',
 
   /*
@@ -486,12 +489,11 @@ export const SYNONYMES: Record<string, string> = {
   'noix de coco': 'noix de coco amande seche',
   // Vérification du 18/12, tour 8 : le nom courant que CIQUAL écrit autrement (la moutarde de Dijon, le
   // parmesan, la crème à 35 % à fouetter, le paleron que le Québec appelle palette), ou un voisin de nom
-  // pris pour l'aliment (« pâte de tomates » rendait un pâté, « poivre rose » un vin rosé, « champignons »
-  // un cèpe sûr). Les noix d'une recette sont des cerneaux secs ; la poudre d'amandes est d'amandes
-  // émondées. CIQUAL n'a ni garam masala ni ras el hanout : l'épice moyenne, comme la baie rose.
+  // pris pour l'aliment (« poivre rose » rendait un vin rosé, « champignons » un cèpe sûr). Les noix
+  // d'une recette sont des cerneaux secs ; la poudre d'amandes est d'amandes émondées.
+  // CIQUAL n'a ni garam masala ni ras el hanout : l'épice moyenne, comme la baie rose.
   'moutarde de dijon': 'moutarde',
   'fromage parmesan': 'parmesan',
-  'pate de tomates': 'tomate concentre appertise',
   'poivre rose': 'epice aliment moyen',
   'grain de poivre rose': 'epice aliment moyen',
   'garam masala': 'epice aliment moyen',

@@ -131,6 +131,25 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         None,
         StepNature.HANDS,
     ),
+    # Ce qui se retourne cuit sa durée sur chaque face.
+    "Faire dorer 3 et 4 minutes de chaque côté.": (
+        True,
+        "dorer",
+        "plaques",
+        Decimal(7),
+        TimeOrigin.WRITTEN,
+        None,
+        StepNature.WATCH,
+    ),
+    "Saisir 2 minutes de chaque côté.": (
+        True,
+        "saisir",
+        "plaques",
+        Decimal(4),
+        TimeOrigin.WRITTEN,
+        None,
+        StepNature.WATCH,
+    ),
     # La plaque qu'on enfourne est celle du four, pas les plaques de cuisson.
     "Enfourner la plaque.": (
         True,
@@ -1446,3 +1465,144 @@ def test_reduire_en_puree_au_robot_est_mixer(reader: StepReader, text: str) -> N
     step = reader.read(text)
 
     assert (step.verb, step.appliance, step.nature) == ("mixer", "blender", StepNature.HANDS)
+
+
+# ── Le bœuf braisé et les Saint-Jacques (verif-monde-recettes, tour 8) ──────
+
+
+def test_une_cuisson_au_four_apres_des_gestes_sur_le_feu_est_l_attente_de_l_etape(reader: StepReader) -> None:
+    """« Attendrir » n'est pas « attendre », et l'heure et demie au four, écrite après « couvrir », cuit sans
+    toi : l'étape comptait 93 minutes de gestes et 6 de four (Bœuf braisé en croûte)."""
+    step = reader.read(
+        "Dans la même cocotte à feu moyen, attendrir les oignons, les carottes et l’ail dans le beurre "
+        "3 minutes. Ajouter la pâte de tomates et la farine. Cuire 1 minute en remuant. Déglacer avec le vin "
+        "et laisser réduire 2 minutes. Ajouter le bouillon, les épices, les cèpes et l’eau de trempage. "
+        "Remettre les cubes de boeuf dans la cocotte et mélanger. Porter à ébullition. Couvrir et cuire au "
+        "four 1 h 30."
+    )
+
+    # Attendrir et cuire en remuant, 4 minutes sur le feu, puis ajouter, remettre, mélanger et couvrir sont à
+    # tes mains ; le vin réduit seul, avant l'heure et demie au four.
+    assert (step.appliance, step.nature, step.minutes, step.hands_minutes) == (
+        "four",
+        StepNature.ALONE,
+        Decimal(92),
+        Decimal("7.5"),
+    )
+
+
+def test_le_four_monte_a_220_sans_l_heure_au_frigo_laissee_au_choix(reader: StepReader) -> None:
+    """La cocotte sort du four, qui monte à 220 °C pour cuire la croûte : ni les plaques, ni une heure au
+    frigo que la recette laisse au choix (Bœuf braisé en croûte)."""
+    taken_out, baked = reader.read_in_order(
+        (
+            "Retirer la cocotte du four. Rectifier l’assaisonnement. Réfrigérer à cette étape, si désiré "
+            "(voir note). Augmenter la température du four à 220 °C (425 °F).",
+            "Cuire au four 30 minutes ou jusqu’à ce que la pâte soit dorée.",
+        )
+    )
+
+    assert (taken_out.verb, taken_out.appliance, taken_out.temperature_c, taken_out.nature) == (
+        "sortir",
+        "four",
+        220,
+        StepNature.HANDS,
+    )
+    assert (baked.appliance, baked.temperature_c) == ("four", 220)
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        ("Si désiré, réfrigérer 1 heure. Servir.", "servir"),
+        ("Saupoudrer de cannelle, si vous le souhaitez, puis enfourner 20 min.", "enfourner"),
+        ("Réfrigérer 2 heures, si désiré.", None),
+    ],
+)
+def test_un_geste_laisse_au_choix_n_est_pas_de_l_etape(
+    reader: StepReader, text: str, verb: str | None
+) -> None:
+    step = reader.read(text)
+
+    assert (step.verb, step.hands_minutes) == (verb, None)
+
+
+def test_le_couvercle_d_une_cocotte_n_est_pas_sur_le_feu(reader: StepReader) -> None:
+    """Le couvercle sert de gabarit pour découper l'abaisse (Bœuf braisé en croûte)."""
+    step = reader.read(
+        "Sur un plan de travail fariné, superposer les deux abaisses de pâte feuilletée. À l’aide d’un "
+        "rouleau à pâtisserie, abaisser la pâte en un carré d’environ 32,5 cm (13 po) de côté et de 3 mm "
+        "(1/8 po) d’épaisseur. Placer le couvercle d’une cocotte de 30 cm (12 po) de diamètre et d’au moins "
+        "10 cm (4 po) de hauteur au centre de la pâte. À l’aide d’un petit couteau, découper la pâte autour "
+        "du couvercle."
+    )
+
+    assert (step.verb, step.appliance) == ("étaler", None)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        (
+            "Déposez les noix de Saint-Jacques sans les superposer et faites-les dorer à feu vif pendant 1 à "
+            "2 minutes sur chaque face, selon leur épaisseur.",
+            Decimal(3),
+        ),
+        (
+            "Dans une autre poêle, faites fondre 10 g de beurre et saisissez les noix de Saint-Jacques "
+            "pendant 1 minute sur chaque face.",
+            Decimal(2),
+        ),
+        ("Faites dorer les tranches de pain 2 minutes de chaque côté.", Decimal(4)),
+    ],
+    ids=["sur chaque face", "une minute", "de chaque côté"],
+)
+def test_une_duree_par_face_compte_les_deux(reader: StepReader, text: str, minutes: Decimal) -> None:
+    """Retournées, les noix dorent une seconde fois (Saint-Jacques poêlées)."""
+    step = reader.read(text)
+
+    assert (step.nature, step.minutes) == (StepNature.WATCH, minutes)
+
+
+def test_ce_qu_on_arrose_sur_le_feu_se_surveille(reader: StepReader) -> None:
+    """Le beurre fondu s'arrose à la cuillère pendant la cuisson : l'étape n'est pas en partie sans toi
+    (Saint-Jacques poêlées)."""
+    step = reader.read(
+        "Baissez le feu, ajoutez le reste du beurre et l'ail haché. Poursuivez la cuisson pendant 1 minute "
+        "environ en arrosant régulièrement les Saint-Jacques de beurre fondu. Incorporez le persil en fin de "
+        "cuisson, salez et poivrez."
+    )
+
+    assert (step.appliance, step.nature, step.hands_minutes) == ("plaques", StepNature.WATCH, None)
+
+
+def test_le_choix_ne_porte_que_sur_sa_proposition(reader: StepReader) -> None:
+    """« Réfrigérer 2 heures… ou congeler à cette étape, si désiré » : seule la congélation est au choix."""
+    step = reader.read(
+        "Retirer la pâte du robot et façonner un disque avec les mains. Envelopper de pellicule plastique et "
+        "réfrigérer 2 heures ou jusqu’à ce qu’elle soit bien froide ou congeler à cette étape, si désiré "
+        "(voir note)."
+    )
+
+    assert (step.verb, step.minutes, step.nature) == ("réfrigérer", Decimal(120), StepNature.ALONE)
+
+
+def test_une_duree_sans_geste_connu_hors_du_feu_n_est_pas_a_tes_mains(reader: StepReader) -> None:
+    """Hors du feu, « prolongez la cuisson de 3 minutes » laisse cuire : sortir et servir sont aux mains."""
+    step = reader.read(
+        "Si nécessaire, prolongez la cuisson par tranches de 3 minutes. Sortez les ramequins avec des gants "
+        "de cuisine, laissez reposer 5 minutes, puis servez."
+    )
+
+    assert (step.minutes, step.nature, step.hands_minutes) == (Decimal(8), StepNature.ALONE, Decimal(2))
+
+
+def test_ce_qu_on_remue_a_mi_cuisson_dans_l_air_fryer_cuit_sans_toi(reader: StepReader) -> None:
+    """Remuer une fois à mi-cuisson ne met pas les 20 à 25 minutes à tes mains."""
+    step = reader.read(
+        "Déposez les dés de butternut dans un plat compatible avec le Airfryer. Ajoutez 5 g de beurre et "
+        "mélangez. Faites cuire à 170 °C pendant 20 à 25 minutes, en remuant à mi-cuisson."
+    )
+
+    assert (step.appliance, step.minutes, step.nature) == ("air_fryer", Decimal("22.5"), StepNature.ALONE)
+    assert step.hands_minutes is not None and step.hands_minutes < Decimal("22.5")
