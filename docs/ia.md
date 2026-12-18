@@ -1109,7 +1109,9 @@ de la liste.
 - **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
   brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
   l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
-  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  qui l'attend (`line_key`) : celle de son aliment, sinon celle qui porte le même nom, sans mesure ni pluriel
+  (« STEAK HACHE 5% X2 » retrouve « Steak haché » écrit à la main) ; une ligne ni reconnue ni retrouvée sur la
+  liste est « à vérifier ». La personne le relit (`GET
   /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
   nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
   s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les

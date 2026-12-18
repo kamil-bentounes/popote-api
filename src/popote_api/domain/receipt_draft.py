@@ -1,18 +1,20 @@
 """Le brouillon d'un ticket lu (plan Cuisiner C8c) : ce que la personne relit avant « Enregistrer ».
 
 Ses lignes sont celles de `Receipt`, déjà nettoyées. Chacune porte l'aliment du référentiel quand la
-reconnaissance est sûre, et la ligne de la liste qui l'attend. Le rapprochement se refait ici après chaque
+reconnaissance est sûre, et la ligne de la liste qui l'attend : celle de son aliment, sinon celle qui porte le
+même nom (une ligne écrite à la main n'a pas d'aliment). Le rapprochement se refait ici après chaque
 correction : jamais repris du client.
 """
 
 import re
+from collections.abc import Mapping
 from typing import Annotated, Final
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from popote_api.domain.receipt import QUANTITY_DECIMALS, QUANTITY_MIN, Receipt, ReceiptLine, needs_check
-from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, recognize
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, recognize, stems
 from popote_api.domain.recipes.ingredient_line import WrittenForm
 from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 
@@ -38,13 +40,15 @@ _CAN: Final = re.compile(r"(?<!\S)(?:bte|bo[iî]te|conserve)(?: \d/\d)?(?!\S)")
 _POTATOES: Final = re.compile(r"(?<!\S)pdt(?!\S)")
 # Sans son « demi », « LAIT 1/2 ECREME » devenait sûrement du lait écrémé.
 _HALF: Final = re.compile(r"(?<!\S)1/2(?!\S)")
+# Un nom de la liste et celui du ticket se comparent sans la mesure écrite : « 25 cl », « T55 », « 5% ».
+_MEASURE_WORDS: Final = frozenset({"g", "gr", "kg", "mg", "cl", "ml", "l", "x"})
 
 
 class DraftLine(ReceiptLine):
     food_id: UUID | None
     # Celle de l'aliment retenu ; 0 sans aliment.
     confidence: Annotated[float, Field(ge=0, le=1)]
-    # `food:<id>` de la liste à acheter, quand elle attend cet aliment.
+    # La clé de la ligne de la liste qui attend l'article : celle de son aliment, sinon celle du même nom.
     line_key: str | None
     needs_check: bool
 
@@ -69,18 +73,28 @@ class DraftContent(BaseModel):
         )
 
 
-def draft_of(receipt: Receipt, index: FoodIndex, list_keys: frozenset[str]) -> DraftContent:
+def draft_of(receipt: Receipt, index: FoodIndex, on_the_list: Mapping[str, str]) -> DraftContent:
+    """`on_the_list` : les lignes de la liste, leur clé et leur nom."""
+    words_on_the_list = {key: _compared(name) for key, name in on_the_list.items()}
     return DraftContent(
         store=receipt.store,
         total_cents=receipt.total_cents,
         needs_check=needs_check(receipt),
-        lines=[_matched(line, index, list_keys) for line in receipt.lines],
+        lines=[_matched(line, index, words_on_the_list) for line in receipt.lines],
     )
 
 
-def _matched(line: ReceiptLine, index: FoodIndex, list_keys: frozenset[str]) -> DraftLine:
-    food = _sure_food(line.label, index, list_keys)
-    key = None if food is None else f"food:{food.food_id}"
+def _matched(
+    line: ReceiptLine, index: FoodIndex, words_on_the_list: Mapping[str, tuple[str, ...]]
+) -> DraftLine:
+    food = _sure_food(line.label, index, words_on_the_list)
+    food_key = None if food is None else f"food:{food.food_id}"
+    words = _compared(line.label)
+    line_key = (
+        food_key
+        if food_key in words_on_the_list
+        else next((key for key, listed in words_on_the_list.items() if words and listed == words), None)
+    )
     quantity, unit = _measure(line.quantity, line.unit)
     return DraftLine(
         label=line.label,
@@ -89,12 +103,12 @@ def _matched(line: ReceiptLine, index: FoodIndex, list_keys: frozenset[str]) -> 
         price_cents=line.price_cents,
         food_id=None if food is None else food.food_id,
         confidence=0.0 if food is None else float(food.confidence),
-        line_key=key if key in list_keys else None,
-        needs_check=food is None or line.price_cents is None,
+        line_key=line_key,
+        needs_check=(food is None and line_key is None) or line.price_cents is None,
     )
 
 
-def _sure_food(label: str, index: FoodIndex, list_keys: frozenset[str]) -> Candidate | None:
+def _sure_food(label: str, index: FoodIndex, on_the_list: Mapping[str, object]) -> Candidate | None:
     """L'aliment sûr que la liste attend, sinon le premier sûr. Le ticket ne dit ni « cru » ni « d'élevage » :
     entre aliments aussi sûrs l'un que l'autre, la liste tranche."""
     name, forms = _food_name(label)
@@ -102,8 +116,17 @@ def _sure_food(label: str, index: FoodIndex, list_keys: frozenset[str]) -> Candi
     if recognition is None:
         return None
     sure = [candidate for candidate in recognition.candidates if candidate.confidence >= SURE_CONFIDENCE]
-    listed = (candidate for candidate in sure if f"food:{candidate.food_id}" in list_keys)
+    listed = (candidate for candidate in sure if f"food:{candidate.food_id}" in on_the_list)
     return next(listed, sure[0] if sure else None)
+
+
+def _compared(name: str) -> tuple[str, ...]:
+    """Les mots d'un nom, pliés et sans pluriel, sans ce que le ticket imprime autour ni la mesure écrite."""
+    return tuple(
+        word
+        for word in stems(_food_name(name)[0])
+        if word not in _MEASURE_WORDS and not any(char.isdigit() for char in word)
+    )
 
 
 def _food_name(label: str) -> tuple[str, frozenset[WrittenForm]]:
