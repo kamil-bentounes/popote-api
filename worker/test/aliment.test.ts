@@ -244,6 +244,20 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(trouve?.nom).toBe('Tomate, concentré, appertisé')
     expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
   })
+
+  // Vérification finale du 18/12 : « 2 Filet(s) de Poulet jaune » (jow) rendait le pilon, sûr ; « jaune » y
+  // est une race, pas une couleur, et cachait le poulet du synonyme.
+  it.each([
+    ['2 Filet(s) de Poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['400 g Filet(s) de Poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['1 poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['2 cuisses de poulets jaunes', 'Poulet, cuisse, viande et peau, cru'],
+  ])('lit « %s » comme le poulet : %s, sûrement', (ligne, attendu) => {
+    const lue = analyser(ligne)
+    const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+    expect(trouve?.nom).toBe(attendu)
+    expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
+  })
 })
 
 // Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des

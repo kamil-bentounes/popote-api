@@ -662,6 +662,24 @@ def test_le_concentre_et_la_pate_de_tomates_rendent_surement_le_concentre(index:
     )
 
 
+# Vérification finale du 18/12 : « 2 Filet(s) de Poulet jaune » (jow) rendait le pilon, sûr ; « jaune » y est
+# une race, pas une couleur, et cachait le poulet du synonyme.
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2 Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("400 g Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("1 poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("2 cuisses de poulets jaunes", "Poulet, cuisse, viande et peau, cru"),
+    ],
+)
+def test_le_poulet_jaune_se_lit_comme_le_poulet(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
