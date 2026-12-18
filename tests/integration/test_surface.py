@@ -529,9 +529,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_etiquette_une_operation(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_corrige_une_operation_perso(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_propose_un_reste(uuid, uuid, text, boolean, integer)": {"authenticated"},
-    "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
-        "authenticated"
-    },
+    (
+        "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text,"
+        " boolean)"
+    ): {"authenticated"},
     "public.budget_corrige_une_charge(uuid, integer, jsonb, uuid)": {"authenticated"},
     "public.budget_modifie_une_charge(uuid, uuid, integer, jsonb)": {"authenticated"},
     "public.budget_retire_une_charge(uuid, integer)": {"authenticated"},
