@@ -63,6 +63,13 @@ SPACES = re.compile(r"[^\S\n]+")
 LINE_BREAKS = re.compile(r"\r?\n+")
 NUMBERED_STEP = re.compile(r"(?=(?:^|\s)(?:Étape|Etape)\s*[0-9]+)", re.IGNORECASE)
 STEP_PREFIX = re.compile(r"^\s*(?:Étape|Etape)\s*[0-9]+\s*[:.\u2013-]?\s*", re.IGNORECASE)
+# Les rubriques de l'étiquette d'un produit emballé : HelloFresh publie ses produits « en extra » comme des
+# recettes, l'étiquette pour étapes. Une recette peut dire comment se conserver, pas deux de ces rubriques.
+LABEL_HEADINGS = tuple(
+    re.compile(rf"^{heading}\b[^:]{{0,40}}:", re.IGNORECASE)
+    for heading in (r"ingr[ée]dients", "conservation", r"service\s+consommateurs?")
+)
+MIN_LABEL_HEADINGS = 2
 LOOKS_LIKE_AN_IMAGE = re.compile(r"\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)", re.IGNORECASE)
 MAX_IMAGE_DEPTH = 3
 # Chaque adresse vérifiée coûte quelques microsecondes : une page de 2 Mo en aligne des centaines de milliers.
@@ -230,7 +237,7 @@ def _first_recipe(blocks: list[object], url: str) -> tuple[WebRecipe, object] | 
         steps = _steps(candidate.get("recipeInstructions"))
         ingredients = _ingredients(_first_present(candidate, "recipeIngredient", "ingredients"))
         # Un titre seul n'est pas une recette : mieux vaut lire le texte de la page.
-        if steps and ingredients:
+        if steps and ingredients and not _is_a_label(steps):
             title = _text(candidate.get("name"))
             recipe = WebRecipe(
                 url=url,
@@ -246,6 +253,11 @@ def _first_recipe(blocks: list[object], url: str) -> tuple[WebRecipe, object] | 
             )
             return recipe, candidate.get("image")
     return None
+
+
+def _is_a_label(steps: tuple[str, ...]) -> bool:
+    headings = sum(any(heading.match(step) for step in steps) for heading in LABEL_HEADINGS)
+    return headings >= MIN_LABEL_HEADINGS
 
 
 def _first_present(value: JsonObject, *keys: str) -> object:

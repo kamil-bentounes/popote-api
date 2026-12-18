@@ -226,7 +226,21 @@ _SPOONED_SUBGROUPS: Final = frozenset(
         "sucres, miels et assimilés",
     }
 )
+# Un liquide se verse : « un peu de vin blanc » se dit en centilitres, que sa densité pèse. Le cacao en poudre
+# est rangé parmi les boissons ; une poudre pèse bien moins que son volume d'eau.
+_POURED_SUBGROUPS: Final = frozenset(
+    {
+        "eaux",
+        "laits",
+        "boisson alcoolisées",
+        "boissons sans alcool",
+        "soupes",
+        "crèmes et spécialités à base de crème",
+    }
+)
+_LIGHTEST_LIQUID_GRAMS_PER_ML: Final = Decimal("0.9")
 _SPOON_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
+_CENTILITRE_CHOICES: Final = (QuantityChoice(quantity=5, unit="cl"), QuantityChoice(quantity=10, unit="cl"))
 _GRAM_CHOICES: Final = (QuantityChoice(quantity=100, unit="g"), QuantityChoice(quantity=200, unit="g"))
 _PIECE_CHOICES: Final = (QuantityChoice(quantity=1, unit=None), QuantityChoice(quantity=2, unit=None))
 
@@ -383,10 +397,17 @@ def _question(
 
 
 def quantity_choices(food: Food | None) -> list[QuantityChoice]:
-    """Des cuillères pour un gras, une sauce ou du sucre ; des pièces pour ce qui en a une au référentiel (un
-    jaune d'œuf : 100 g en feraient six) ; des grammes pour le reste."""
+    """Des cuillères pour un gras, une sauce ou du sucre ; des centilitres pour un liquide ; des pièces pour
+    ce qui en a une au référentiel (un jaune d'œuf : 100 g en feraient six) ; des grammes pour le reste."""
     if food is not None and food.subgroup in _SPOONED_SUBGROUPS:
         return list(_SPOON_CHOICES)
+    if (
+        food is not None
+        and food.subgroup in _POURED_SUBGROUPS
+        and food.grams_per_ml is not None
+        and food.grams_per_ml >= _LIGHTEST_LIQUID_GRAMS_PER_ML
+    ):
+        return list(_CENTILITRE_CHOICES)
     if food is not None and food.reference_piece_grams is not None:
         return list(_PIECE_CHOICES)
     return list(_GRAM_CHOICES)

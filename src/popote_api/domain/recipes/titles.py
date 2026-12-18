@@ -22,9 +22,10 @@ _BRAND: Final = (
 # Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage.
 RETAILER_BRAND: Final = re.compile(r"(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|\Z)")
 
-# La fiche dit déjà les parts : « | 4 portions » en fin n'est pas le plat.
+# La fiche dit déjà les parts : « | 4 portions », « 4 portions » ou « pour 6 personnes » en fin n'est pas
+# le plat.
 _SERVINGS_ENDING: Final = re.compile(
-    rf"{_SEPARATOR}[0-9]+\s*(?:portions?|personnes?|parts?)\s*\Z", re.IGNORECASE
+    rf"(?:{_SEPARATOR}|\s+)(?:pour\s+)?[0-9]+\s*(?:portions?|personnes?|parts?)\s*\Z", re.IGNORECASE
 )
 # « Recette inspirée de… » collé au plat sans séparateur (HelloFresh) ; avant `_RECIPE_ENDING`, que ce
 # « recette » ferait couper dès la première virgule du titre.

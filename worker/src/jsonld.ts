@@ -255,6 +255,19 @@ function editeur(url: string): string | null {
 }
 
 /**
+ * Les rubriques de l'étiquette d'un produit emballé : HelloFresh publie ses produits « en extra » comme des
+ * recettes, l'étiquette pour étapes. Une recette peut dire comment se conserver, pas deux de ces rubriques.
+ */
+const RUBRIQUES_D_ETIQUETTE = ['ingr[ée]dients', 'conservation', 'service\\s+consommateurs?']
+  .map(rubrique => new RegExp(`^${rubrique}\\b[^:]{0,40}:`, 'i'))
+const RUBRIQUES_D_UNE_ETIQUETTE = 2
+
+function estUneEtiquette(etapesLues: string[]): boolean {
+  const rubriques = RUBRIQUES_D_ETIQUETTE.filter(rubrique => etapesLues.some(etape => rubrique.test(etape)))
+  return rubriques.length >= RUBRIQUES_D_UNE_ETIQUETTE
+}
+
+/**
  * Rend la recette d'une page, ou `null` si la page n'en publie pas.
  *
  * On ne devine jamais : pas de bloc `Recipe`, pas de recette. Une page sans
@@ -272,6 +285,7 @@ export function extraire(html: string, url: string): RecetteBrute | null {
       // Une recette sans ingrédients ni étapes n'est pas exploitable : mieux
       // vaut ne rien ingérer qu'un titre seul, qui polluerait le catalogue.
       if (etapesLues.length === 0 || ingredientsLus.length === 0) continue
+      if (estUneEtiquette(etapesLues)) continue
 
       return {
         url,

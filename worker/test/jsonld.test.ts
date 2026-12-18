@@ -82,6 +82,34 @@ describe('trouver la recette dans le graphe', () => {
     const html = page({ ...RECETTE, recipeIngredient: [] })
     expect(extraire(html, 'https://x/r')).toBeNull()
   })
+
+  // Vérification du 18/12, tour 10 : HelloFresh publie ses produits « en extra » comme des recettes, l'étiquette
+  // pour étapes.
+  it('refuse une page produit dont les étapes sont l’étiquette', () => {
+    const html = page({
+      ...RECETTE,
+      name: 'Houmous aux poivrons en extra  175 g',
+      recipeIngredient: ['1 pièce(s) Houmous de poivrons'],
+      recipeInstructions: [
+        { '@type': 'HowToStep', text: 'Ingrédients : pois chiches cuits 69 % (pois chiches, eau) huile de colza, sel.' },
+        { '@type': 'HowToStep', text: 'Conservation et préparation : Conservation entre 0 et 4 °C.' },
+        { '@type': 'HowToStep', text: 'Service consommateur / exploitant : Premium Foods Solutions, 47310.' },
+        { '@type': 'HowToStep', text: 'Pour votre santé, mangez au moins cinq fruits et légumes par jour.' },
+      ],
+    })
+    expect(extraire(html, 'https://x/r')).toBeNull()
+  })
+
+  it('garde une recette qui dit comment la conserver', () => {
+    const html = page({
+      ...RECETTE,
+      recipeInstructions: [
+        ...RECETTE.recipeInstructions,
+        { '@type': 'HowToStep', text: 'Conservation : trois jours au réfrigérateur, dans une boîte fermée.' },
+      ],
+    })
+    expect(extraire(html, 'https://x/r')).not.toBeNull()
+  })
 })
 
 describe('les durées ISO 8601', () => {
