@@ -242,6 +242,32 @@ describe('les unités', () => {
     expect(await lineOf(fat)).toMatchObject({ to_buy: { g: 50 } })
   })())
 
+  // Vérification finale du 18/12 : « 2 pots (125 g) de yaourt » contre « Yaourt nature 4 pièces » au frigo
+  // donnaient « 1 pot · tu en as, quantité inconnue », à acheter.
+  it.each<[string, [number, string][], Quantities, Quantities]>([
+    ['des yaourts comptés', [[4, 'u']], {}, { piece: 4 }],
+    ['un yaourt compté et un pot', [[1, 'u'], [1, 'pot']], {}, { piece: 2 }],
+    ['un seul yaourt', [[1, 'u']], { piece: 1 }, { piece: 1 }],
+  ])('un pot, quand la pièce de l’aliment est ce pot, se compte en pièces : %s', (_, held, toBuy, atHome) =>
+    rolledBack(async () => {
+      const yogurt = await addFood(owner, 'Yaourt ou spécialité laitière nature (aliment moyen)')
+      await owner.query(
+        `insert into public.unit_weight (food_id, label, grams, confidence) values ($1, 'pot de yaourt', 125, 0.8)`,
+        [yogurt])
+      await sessionNeeding(yogurt, 2, 'pot')
+      for (const [quantity, unit] of held) await stock(yogurt, quantity, unit)
+      expect(await lineOf(yogurt)).toMatchObject({ to_buy: toBuy, at_home: atHome, at_home_unknown: false })
+    })())
+
+  it('un pot reste un pot quand la pièce de l’aliment est autre chose', rolledBack(async () => {
+    const egg = await addFood(owner, 'Oeuf, cru')
+    await owner.query(`insert into public.unit_weight (food_id, label, grams, confidence) values ($1, 'œuf', 60, 1)`,
+      [egg])
+    await sessionNeeding(egg, 1, 'pot')
+    await stock(egg, 6, 'u')
+    expect(await lineOf(egg)).toMatchObject({ to_buy: { pot: 1 }, at_home_unknown: true })
+  }))
+
   it.each<[string, number | null, string | null]>([
     ['un pot', 1, 'pot'],
     ['une quantité inconnue', null, 'g'],
@@ -346,6 +372,20 @@ describe('les lignes cochées (T19)', () => {
         taken: [{ amount: 300, unit: 'g' }], checked_by: sam.userId })
     }))
 
+  // Vérification finale du 18/12 : les courses d'une nouvelle session reprenaient les coches d'une session « Prête »
+  // (« coché par Sam » sur une case vide, l'ail déjà acheté compté pris).
+  it.each<[string, number, Quantities, string]>([
+    ['à acheter', 300, { g: 200 }, 'to_buy'], ['déjà chez toi', 500, {}, 'at_home'],
+  ])('cochée pour une session aux courses finies : une session aux courses ouverte après ne la reprend pas (%s)',
+    (_, held, toBuy, state) => rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz')
+      await sessionNeeding(rice, 300, 'g', 'ready', hoursAgo(5))
+      await stock(rice, held, 'g')
+      await saveLine({ food: rice, label: 'Riz', taken: [{ amount: 300, unit: 'g' }], checkedAt: hoursAgo(3) })
+      await sessionNeeding(rice, 200, 'g', 'menu', hoursAgo(1))
+      expect(await lineOf(rice)).toMatchObject({ state, to_buy: toBuy, taken: null, checked_by: null })
+    })())
+
   it.each<[SessionState, number, boolean]>([
     ['stored', 10, true], ['stopped', 10, true], ['cancelled', 10, true], ['stored', 30, false],
   ])('une session %s il y a %d h garde sa ligne cochée : %s', (state, hours, visible) => rolledBack(async () => {
@@ -436,6 +476,12 @@ describe('le nom de tous les jours d’un aliment', () => {
     ['Macédoine de légumes, surgelée, pré-cuite (à recuire)', 'Macédoine de légumes surgelée'],
     ['Frites de pommes de terre, surgelées, préfrites, pour cuisson rôtie/ au four',
       'Frites de pommes de terre surgelées'],
+    // Vérification finale du 18/12 : « ou spécialité laitière », « ou assimilé » disent « ou un équivalent ».
+    ['Yaourt ou spécialité laitière nature (aliment moyen)', 'Yaourt nature'],
+    ['Yaourt ou spécialité laitière aux fruits (aliment moyen)', 'Yaourt aux fruits'],
+    ['Fromage blanc ou spécialité laitière, aux fruits, sucré, 0% MG', 'Fromage blanc'],
+    ['Lait fermenté ou spécialité laitière type yaourt, nature, au bifidus', 'Lait fermenté'],
+    ['Beurre ou assimilé allégé (léger ou à teneur reduite en matière grasse), doux (aliment moyen)', 'Beurre allégé'],
   ])('%s → %s', (name, everyday) => rolledBack(async () => {
     const { rows } = await owner.query('select private.cuisiner_nom_d_un_aliment($1) as name', [name])
     expect(rows[0].name).toBe(everyday)
