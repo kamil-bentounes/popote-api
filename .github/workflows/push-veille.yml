@@ -12,6 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   veille:
+    # En dépôt privé, `quotidien-prive.yml` fait cette passe dans son job unique (docs/ci.md, « Le dépôt en privé »).
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,31 +58,4 @@ jobs:
           API_INTERNE: >-
             ${{ matrix.environnement == 'prod' && secrets.PROD_API_INTERNE_URL
             || matrix.environnement == 'essai' && secrets.ESSAI_API_INTERNE_URL || '' }}
-          ENVIRONNEMENT: ${{ matrix.environnement }}
-        run: |
-          set -euo pipefail
-          if [ -z "$POPOTE_INTERNAL_SECRET" ] || [ -z "$API_INTERNE" ]; then
-            echo "::error::POPOTE_INTERNAL_SECRET ou ${ENVIRONNEMENT^^}_API_INTERNE_URL manque dans l'environnement $ENVIRONNEMENT."
-            exit 1
-          fi
-          # Les octets signés sont ceux envoyés : pas de saut de ligne final.
-          printf '{}' > "$RUNNER_TEMP/corps.json"
-          entete="$(uv run --frozen --no-dev python ops/signe_interne.py POST /internal/push/dispatch \
-            --corps "$RUNNER_TEMP/corps.json")"
-          statut="$(curl --silent --show-error --max-time 60 --retry 3 --retry-delay 10 --retry-all-errors \
-            --header "Content-Type: application/json" --header "X-Popote-Signature: $entete" \
-            --data-binary "@$RUNNER_TEMP/corps.json" --output "$RUNNER_TEMP/bilan.json" --write-out '%{http_code}' \
-            "${API_INTERNE%/}/internal/push/dispatch")"
-          echo "HTTP $statut"
-          test "$statut" = "200"
-          # Le bilan n'est pas imprimé : seulement le nom de chaque contrôle qui échoue.
-          jq -r '
-            if .cron_alive != true then "le réveil par pg_cron est en panne (cron_alive)" else empty end,
-            if .overdue != 0 then "des notifications attendaient depuis plus de 5 minutes (overdue)" else empty end,
-            if .abandoned != 0 then "des notifications ont été abandonnées en 24 h (abandoned)" else empty end,
-            if .remaining != 0 then "des notifications restent échues après la passe (remaining)" else empty end
-          ' "$RUNNER_TEMP/bilan.json" > "$RUNNER_TEMP/echecs"
-          if [ -s "$RUNNER_TEMP/echecs" ]; then
-            sed 's/^/::error::/' "$RUNNER_TEMP/echecs"
-            exit 1
-          fi
+        run: bash ops/passe_interne.sh veille "$API_INTERNE"

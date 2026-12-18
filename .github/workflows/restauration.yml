@@ -21,7 +21,9 @@ jobs:
     env:
       # public.ecr.aws limite les tirages anonymes depuis les runners partagés (toomanyrequests).
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
-      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      # En dépôt privé, les environnements n'ont plus de variables ni de secrets (offre gratuite) : la valeur
+      # vient d'une variable de dépôt préfixée (docs/ci.md, « Le dépôt en privé »).
+      S3_BUCKET: ${{ github.event.repository.private && vars.ESSAI_S3_BUCKET || vars.S3_BUCKET }}
       # Au-delà, la sauvegarde nocturne de l'essai ne tourne plus : l'essai de restauration le dit.
       AGE_MAXIMUM_JOURS: "3"
     steps:
@@ -38,15 +40,19 @@ jobs:
       - name: Vérifier les secrets
         env:
           AGE_ESSAI_KEY: ${{ secrets.AGE_ESSAI_KEY }}
-          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
-          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          S3_ACCESS_KEY: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_ACCESS_KEY
+            || secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_SECRET_KEY
+            || secrets.S3_SECRET_KEY }}
         run: |
           manque=()
           for nom in S3_BUCKET AGE_ESSAI_KEY S3_ACCESS_KEY S3_SECRET_KEY; do
             [ -n "${!nom}" ] || manque+=("$nom")
           done
           if [ ${#manque[@]} -gt 0 ]; then
-            echo "::error::restauration impossible, valeurs manquantes dans l'environnement essai : ${manque[*]} (secrets AGE_ESSAI_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variable S3_BUCKET)"
+            echo "::error::restauration impossible, valeurs manquantes dans l'environnement essai : ${manque[*]} (secrets AGE_ESSAI_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variable S3_BUCKET ; en dépôt privé, ESSAI_S3_ACCESS_KEY, ESSAI_S3_SECRET_KEY et ESSAI_S3_BUCKET au niveau du dépôt)"
             exit 1
           fi
       # Une pile neuve : `supabase start` applique les migrations du dépôt à une base vide.
@@ -59,8 +65,12 @@ jobs:
           exit 1
       - name: Récupérer et déchiffrer la dernière sauvegarde de l'essai
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY }}
+          AWS_ACCESS_KEY_ID: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_ACCESS_KEY
+            || secrets.S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_SECRET_KEY
+            || secrets.S3_SECRET_KEY }}
           AWS_DEFAULT_REGION: fr-par
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
