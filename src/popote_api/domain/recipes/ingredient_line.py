@@ -53,6 +53,15 @@ _VULGAR_FRACTIONS: Final = {
     "¼": Decimal("0.25"),
     "¾": Decimal("0.75"),
     "⅛": Decimal("0.125"),
+    "⅕": Decimal("0.2"),
+    "⅖": Decimal("0.4"),
+    "⅗": Decimal("0.6"),
+    "⅘": Decimal("0.8"),
+    "⅙": Decimal(1) / 6,
+    "⅚": Decimal(5) / 6,
+    "⅜": Decimal("0.375"),
+    "⅝": Decimal("0.625"),
+    "⅞": Decimal("0.875"),
 }
 _VULGAR: Final = f"[{''.join(_VULGAR_FRACTIONS)}]"
 # `\d` de Python lit aussi les chiffres des autres écritures : une quantité ne s'écrit qu'en chiffres 0-9.
@@ -76,7 +85,7 @@ _FRACTION_AFTER_UNIT: Final = re.compile(rf"({_INTEGER}/{_INTEGER}|{_VULGAR})(?:
 _BULLET: Final = re.compile(r"^[-\u2013\u2014\u2022\u00b7*]\s*")
 
 # « cuillère », « cuiller », « cuil. » : les points se retirent avec ceux de « c. à s. ».
-_SPOON: Final = r"cuill?(?:[eè]?re?s?)?"
+_SPOON: Final = r"cuill?(?:[eè]?re?s?|er[ée]es?)?"
 _MASS: Final = re.compile(r"g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg", re.IGNORECASE)
 _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.IGNORECASE)
 _MEASURE: Final = re.compile(
@@ -84,7 +93,7 @@ _MEASURE: Final = re.compile(
     rf"c[.-]?\s*[àa][.-]?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
     r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
-    r"|briquettes?"
+    r"|briquettes?|briques?|cm"
     # jow abrège : « 2 tran. Jambon cru », « 1/4 gou. Ail », « 1/10 bou. Menthe », « 1 pinc. Paprika ».
     r"|(?:tran|gou|bou|pinc)\."
     # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
@@ -98,8 +107,12 @@ _SIZE: Final = re.compile(r"petite?s?|gros|grosses?|grande?s?|bonnes?|belles?|be
 # « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
 _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien,
-# l'aliment dit son poids.
-_PIECES: Final = re.compile(r"^(?:pi[èe]ces?|unit[ée]s?)\s+", re.IGNORECASE)
+# l'aliment dit son poids. Un morceau (de gingembre), un bâton (de cannelle) et un rouleau (de pâte) aussi ;
+# le rouleau de printemps est l'aliment.
+_PIECES: Final = re.compile(
+    r"^(?:(?:pi[èe]ces?|unit[ée]s?|morceaux?|fragments?|b[âa]tons?|rouleaux?(?=\s+de\s+p[âa]te))\s+)+",
+    re.IGNORECASE,
+)
 # « 1 pièce(s) Demi-baguette » est une moitié de baguette, « 1 demi cuillère à café » une demi-cuillère.
 _HALF: Final = re.compile(r"^demi[-\s]+(?=\w)", re.IGNORECASE)
 # cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du pluriel n'est pas une
@@ -128,6 +141,7 @@ _UNIT_SPELLINGS: Final = (
     (re.compile(r"bo[îi]tes?"), "boîte"),
     (re.compile(r"bocal|bocaux"), "bocal"),
     (re.compile(r"fl[ûu]tes?"), "flûte"),
+    (re.compile(r"cuiller[ée]es?"), "cuillère"),
 )
 
 # « Pour le glaçage » s'écrit aussi sans deux-points.
@@ -145,11 +159,13 @@ _UNIT_ADJECTIVE: Final = re.compile(
 _MANNER: Final = r"(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)"
 _PREPARATION: Final = re.compile(
     rf"\b((?:{_MANNER}\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
-    r"|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\w+)?"
+    r"|coup(?:[ée]e?s?|er)(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\w+)?"
     r"|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
     r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
     r"|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?"
-    r"|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?"
+    r"|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?|tr[èe]s\s+(?:menu|fin)e?s?|rassise?s?"
+    # La volaille prête à cuire et son label : « pintade label rouge vidée et attachée ».
+    r"|label\s+rouge|vid[ée]e?s?(?:\s+et\s+(?:attach|ficel|bard)[ée]e?s?)?"
     # D'où vient l'aliment, pas lequel : « pâte feuilletée toute faite », « du commerce », « fait maison ».
     r"|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison"
     # Combien, laissé à la personne : « Sel au goût », « selon le goût Poivre et sel » (Jow).
@@ -202,7 +218,7 @@ _FORMS: Final = tuple(
         (WrittenForm.PLANT_BASED, r"v[ée]g[ée]ta(?:le?s?|ux)"),
     )
 )
-_TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
+_TRAILING_SEPARATOR: Final = re.compile(r"[,;.]\s*$")  # « vidée et attachée. »
 # Après une virgule, la ligne dit comment préparer l'aliment (« beurre non salé, froid et coupé en dés ») ; un
 # article y nomme la partie qu'on en garde (« 2 citrons, le zeste râpé »), qui reste.
 _CLAUSE: Final = re.compile(r",(?!\s*(?:le|la|les)\s|\s*l['\u2019])", re.IGNORECASE)
