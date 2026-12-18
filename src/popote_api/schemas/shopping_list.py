@@ -71,7 +71,8 @@ class ShoppingLine(Sortie):
         "sans sa quantité (« Colin »). Un article ajouté, tel qu'il a été dit."
     )
     state: Literal["to_buy", "to_resume", "partly", "checked", "at_home"] = Field(
-        description="`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence."
+        description="`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence. "
+        "`to_resume` : gardée pour plus tard (« Je repasserai »), même prise en partie."
     )
     to_buy: list[Quantity] = Field(
         description="Ce qui reste à acheter, en g, cl, pièces puis contenants ; vide : rien."

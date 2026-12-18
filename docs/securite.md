@@ -613,7 +613,8 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   fonctions du cache, par foyer (risque accepté : `docs/security/aipd-images-et-son.md`, § 3.2).
 - D'un ticket lu ne restent que libellés, quantités et prix (`domain/receipt.py`) : la validation de la
   lecture retire numéros de carte (masqués compris), de fidélité, codes-barres et toute suite de 8 chiffres,
-  avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »).
+  avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »). Une ligne qui
+  en nomme ou en porte un disparaît, sauf une remise : elle ne garde que son montant, sous « Remise ».
 - Aucune photo de saisie (étiquette, ticket, frigo, page de recette) n'est gardée : il n'y a pas de seau de
   saisie. Seule la photo d'un plat que la personne choisit de garder va au seau (§ 6.2).
 
