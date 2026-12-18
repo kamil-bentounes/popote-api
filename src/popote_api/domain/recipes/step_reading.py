@@ -26,6 +26,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
   comme « attendre » et « patienter » ; un geste écrit avant l'attente ne l'annule pas, mais une attente sans
   durée écrite, hors de la proposition du geste (« étaler…, et mettre le tout au frigo »), laisse l'étape à
   tes mains ;
+- une attente sans verbe du référentiel ni durée écrite (« laissez à température ambiante ») est un repos,
+  estimé : sans minutes, elle ôtait son temps à la recette ;
 - cuire à la poêle, au gaufrier ou des deux côtés se surveille, comme ce qui se retourne ou se remue sur le
   feu, ce qui se remue « tout en remuant » ou « sans cesser de fouetter », et ce qu'on cuit « en
   surveillant » hors du four ou d'un robot ;
@@ -235,6 +237,7 @@ _IN_THE_COLD: Final = re.compile(
 _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arros|retourn|verifi)")
 # « Pendant ce temps » ou « en attendant » disent quand vient le geste, ni une attente ni un verbe.
 _MEANWHILE: Final = re.compile(r"\bpendant\s+ce\s+temps\b|\ben\s+attendant\b")
+_OPENING_MEANWHILE: Final = re.compile(r"^\W*(?:pendant\s+ce\s+temps|en\s+attendant)\b")
 # « (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer un ingrédient, pas l'étape.
 _ASIDE: Final = re.compile(r"\([^)]*\)")
 # Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
@@ -315,8 +318,15 @@ _ON_THE_HOB: Final = re.compile(
 # fromage sans cesser de remuer sur feu doux »), cuit sur le feu, et s'y surveille s'il est remué ; le beurre
 # posé « dans une poêle sur feu vif » n'est que posé.
 _UNTIL_BOILING: Final = re.compile(r"\bjusqu\W*a\s+(?:l\W?\s*)?ebullition\b")
+# « Arrêter la cuisson lorsque les pommes de terre sont tendres » attend l'état visé : c'est la cuisson sur le
+# feu, quand l'étape qui l'a lancée n'en écrit pas la durée.
+_STOPPED_WHEN_DONE: Final = re.compile(
+    r"^\W*arret\w*\s+(?:la\s+cuisson|le\s+feu)\b.*\b(?:lorsqu|quand|des\s+qu|une\s+fois\s+qu)"
+)
 _HEAT_SETTING: Final = re.compile(r"\b(?:a|sur)\s+(?:un\s+)?feu\s+(?:tres\s+)?(?:doux|moyen|vif|fort)\b")
 _BOILING_VERB: Final = "porter à ébullition"
+# « Laissez à température ambiante. » attend sans verbe ni durée : un repos, que la cuisine puisse compter.
+_RESTING_VERB: Final = "laisser reposer"
 _STIRRING: Final = re.compile(r"(?:melang|remu|fouett|batt|tourn)")
 # « Sans les éplucher, coupez » ou « découvrez (ou sortez du sac) » : ce geste-là ne se fait pas.
 _NOT_DONE: Final = re.compile(r"\b(?:sans|ou)\W+(?:(?:les?|la|l|en|y|se|s)\W+)*$")
@@ -452,6 +462,7 @@ class StepReader:
             pieces,
             heated=None,
             on_the_heat=False,
+            cooking_unweighed=False,
             baked_after=False,
             unwritten_wait=None,
             served_later=False,
@@ -467,12 +478,15 @@ class StepReader:
         « réservez au frais 6 heures »), ne se comptent qu'une fois aussi. La température d'un préchauffage
         dit en passant va à l'étape qui occupe l'appareil. Un geste que le référentiel fait au micro-ondes
         (« réchauffer »), sans appareil écrit, juste après une étape sur le feu, se fait dans ce qui chauffe
-        déjà (« … à feu doux », puis « ajouter les haricots et réchauffer »)."""
+        déjà (« … à feu doux », puis « ajouter les haricots et réchauffer »). Arrêter la cuisson à l'état
+        visé (« lorsque les pommes de terre sont tendres »), après une cuisson sur le feu sans durée écrite,
+        est cette cuisson, comptée une fois."""
         alone = [self.read(text, pieces) for text in texts]
         steps: list[ReadStep] = []
         heated: str | None = None
         heated_to: int | None = None
         on_the_heat = False
+        cooking_unweighed = False  # la dernière cuisson, sur le feu, n'écrit pas sa durée
         written: set[Decimal] = set()
         for index, text in enumerate(texts):
             later = alone[index + 1 :]
@@ -501,6 +515,7 @@ class StepReader:
                 pieces,
                 heated=heated,
                 on_the_heat=on_the_heat,
+                cooking_unweighed=cooking_unweighed,
                 baked_after=baked_after,
                 unwritten_wait=unwritten_wait,
                 served_later=served_later,
@@ -517,6 +532,12 @@ class StepReader:
                 heated, heated_to = None, None
             if step.is_action:
                 on_the_heat = step.appliance == _ON_THE_HEAT
+            if step.appliance in _HEATING_APPLIANCES:
+                cooking_unweighed = (
+                    on_the_heat
+                    and step.time_origin is not TimeOrigin.WRITTEN
+                    and _STOPPED_WHEN_DONE.search(folded) is None
+                )
             steps.append(step)
         return tuple(steps)
 
@@ -527,14 +548,15 @@ class StepReader:
         *,
         heated: str | None,
         on_the_heat: bool,
+        cooking_unweighed: bool,
         baked_after: bool,
         unwritten_wait: Decimal | None,
         served_later: bool,
     ) -> ReadStep:
         """`heated` : l'appareil préchauffé que rien n'a pris depuis ; `on_the_heat` : l'étape d'avant est sur
-        le feu ; `baked_after` : l'étape suivante écrit la cuisson ; `unwritten_wait` : l'attente qui ouvre
-        l'étape, qu'aucune autre n'a écrite ; `served_later` : une étape suivante écrit les heures qui
-        précèdent le service."""
+        le feu ; `cooking_unweighed` : la dernière cuisson est sur le feu, sans durée écrite ; `baked_after` :
+        l'étape suivante écrit la cuisson ; `unwritten_wait` : l'attente qui ouvre l'étape, qu'aucune autre
+        n'a écrite ; `served_later` : une étape suivante écrit les heures qui précèdent le service."""
         if self.says_no_gesture(text):
             return _NOT_AN_ACTION
         folded = _blank(_OPTIONAL, _fold(text.strip()))
@@ -580,6 +602,13 @@ class StepReader:
         if heat_cooks:
             verb = _BOILING_VERB if boiled else _COOKING_VERB
             written_appliance = _ON_THE_HEAT
+            row = self._row(verb, written_appliance)
+        if verb is None and written_minutes is None and waiting:
+            verb = _RESTING_VERB
+            row = self._row(verb, None)
+        stopped = cooking_unweighed and _STOPPED_WHEN_DONE.search(folded) is not None
+        if verb is None and written_minutes is None and stopped:
+            verb, written_appliance = _COOKING_VERB, _ON_THE_HEAT
             row = self._row(verb, written_appliance)
         if verb is None and written_minutes is None:
             return ReadStep(False, None, None, None, None, _written_temperature(folded), None, None)
@@ -644,6 +673,10 @@ class StepReader:
     def writes_a_duration(self, text: str) -> bool:
         """Le texte écrit une durée, que l'étape la dure ou non (« au bout de 2 h »)."""
         return _DURATION.search(_fold(text)) is not None
+
+    def writes_a_temperature(self, text: str) -> bool:
+        """Le texte écrit une température, que l'étape la prenne ou non (« préchauffez le four à 200 °C »)."""
+        return _written_temperature(_fold(text)) is not None
 
     def _heads(self, folded: str) -> _Heads:
         """Les verbes lus comme des gestes, et où chacun se lit en tête de proposition. Les états
@@ -814,6 +847,12 @@ class StepReader:
                 if _catalogue_appliance(row.appliance_type) == written_appliance:
                     return row
         return next((row for row in rows if row.appliance_type is None), rows[0] if rows else None)
+
+
+def opens_meanwhile(text: str) -> bool:
+    """« Pendant ce temps, coupez les tomates. » : l'étape se fait pendant celle d'avant. Dit plus loin dans
+    l'étape (« Faites cuire le riz ; pendant ce temps, … »), il ne parle que de l'étape elle-même."""
+    return _OPENING_MEANWHILE.match(_fold(text)) is not None
 
 
 def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | None:

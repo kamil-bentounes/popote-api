@@ -308,6 +308,56 @@ def test_a_preheat_step_keeps_only_the_gestures_written_with_it() -> None:
     assert Dependency("oven:200:heat", "cake:3") in instance.dependencies
 
 
+def test_a_step_written_meanwhile_runs_during_the_step_before_it() -> None:
+    """« Faites cuire les haricots 8 min. » puis « Pendant ce temps, coupez les tomates. » : les tomates se
+    coupent pendant la cuisson, pas après « Couper le feu » ; ce qui suit attend les deux, et la cuisson
+    reste celle dont il sort."""
+    salad = Recipe(
+        "salad",
+        4,
+        (
+            step(1, HANDS, 2),
+            step(2, ALONE, 8, appliance="plaques"),
+            step(3, HANDS, 4, meanwhile=True),
+            step(4, HANDS, 3, meanwhile=True),
+            step(5, HANDS, 2, chained=True),
+        ),
+    )
+
+    instance = retain([(salad, 4)], cooks=(0, 1), appliances=KITCHEN, chain_gap=2)
+
+    waits = {(d.before, d.after) for d in instance.dependencies}
+    assert {("salad:1", "salad:3"), ("salad:1", "salad:4")} <= waits
+    assert not any(after in {"salad:3", "salad:4"} and "salad:2" in before for before, after in waits)
+    assert {("salad:3", "salad:5"), ("salad:4", "salad:5")} <= waits
+    assert Link("salad:2", "salad:5", LinkKind.CHAINED, 2) in instance.links
+    assert "salad:2:exit" not in {s.id for s in instance.steps}
+
+
+def test_a_meanwhile_step_runs_during_the_step_before_its_default_arc() -> None:
+    """Une recette gardée écrit la chaîne par défaut en arcs : l'arc vers l'étape d'avant ne retient pas plus
+    l'étape « pendant ce temps » qu'une recette sans arc ; un arc vers une autre étape, si."""
+    stew = Recipe(
+        "stew",
+        2,
+        (
+            step(1, HANDS, 2),
+            step(2, ALONE, 30, appliance="plaques", depends_on=(1,)),
+            step(3, HANDS, 4, depends_on=(2,), meanwhile=True),
+            step(4, HANDS, 3, depends_on=(3,)),
+            step(5, HANDS, 3, depends_on=(1,), meanwhile=True),
+        ),
+    )
+
+    instance = retain([(stew, 2)], cooks=(0, 1), appliances=KITCHEN)
+
+    assert Dependency("stew:1", "stew:3") in instance.dependencies
+    assert Dependency("stew:2:exit", "stew:4") in instance.dependencies
+    assert Dependency("stew:3", "stew:4") in instance.dependencies
+    assert Dependency("stew:1", "stew:5") in instance.dependencies
+    assert not any(d.after == "stew:5" and d.before != "stew:1" for d in instance.dependencies)
+
+
 def test_the_gestures_before_a_wait_never_merge() -> None:
     """Le verbe d'une étape sans toi dit son attente, pas ses gestes : deux gestes d'avant une attente ne
     se fusionnent pas sur lui."""

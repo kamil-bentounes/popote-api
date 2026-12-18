@@ -48,6 +48,7 @@ class RecipeStep:
     gesture: str | None
     cut: str | None
     hands: Decimal | None = None  # les gestes faits avant l'attente d'une étape sans toi, aux parts écrites
+    meanwhile: bool = False  # « Pendant ce temps, … » : l'étape se fait pendant celle d'avant
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,11 +167,24 @@ def _add_recipe(
         return f"{recipe.id}:{rank}"
 
     decimal_factor = Decimal(factor.numerator) / Decimal(factor.denominator)
+    # Une étape écrite « pendant ce temps » attend ce qu'attendait celle d'avant, et l'étape qui suit les
+    # attend toutes deux : elle sort de la première (« égouttez » après les haricots, pas après les tomates).
+    # L'arc vers l'étape d'avant est la chaîne par défaut, qu'une recette gardée écrit aussi en arcs.
     written: dict[int, tuple[int, ...]] = {}
-    previous: int | None = None
+    leads: dict[int, int] = {}
+    together: tuple[int, ...] = ()  # l'étape d'avant, suivie de celles écrites pendant elle
+    waited: tuple[int, ...] = ()  # ce qu'attendait la première d'entre elles
     for recipe_step in recipe.steps:
-        written[recipe_step.rank] = recipe_step.depends_on or (() if previous is None else (previous,))
-        previous = recipe_step.rank
+        rank = recipe_step.rank
+        arcs = () if recipe_step.depends_on == together[-1:] else recipe_step.depends_on
+        if recipe_step.meanwhile and together and not arcs:
+            written[rank] = waited
+            together = (*together, rank)
+            continue
+        written[rank] = arcs or together
+        if not arcs and len(together) > 1:
+            leads[rank] = together[0]
+        waited, together = written[rank], (rank,)
     # « Préchauffez le four » ne cuit rien : le plan préchauffe pour le plat. Ce qui suivait l'étape attend
     # les gestes écrits avec elle (« et beurrez le moule »), sinon ce qu'elle attendait.
     preheats = {recipe_step.rank for recipe_step in recipe.steps if _is_preheat(recipe_step)}
@@ -253,7 +267,8 @@ def _add_recipe(
         if not ranks:
             continue
         # Le lien part de la plus récente des étapes attendues ; les autres restent des dépendances.
-        latest = end(max(ranks))
+        lead = leads.get(recipe_step.rank)
+        latest = end(lead if lead in ranks else max(ranks))
         if _is_cooking(recipe_step) and recipe_step.rank not in with_hands:
             incoming[recipe_step.rank] = Link(latest, identifier, LinkKind.LAUNCH, 0)
         elif recipe_step.chained:

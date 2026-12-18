@@ -71,6 +71,7 @@ from popote_api.schemas.recipe_drafts import (
     DURATION_CHOICES,
     SERVINGS_CHOICES,
     SPOON,
+    STEP_TEXT_MAX,
     Answer,
     ConfirmFoodQuestion,
     ContainerWeightQuestion,
@@ -527,8 +528,8 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     """Une étape neuve ou réécrite se lit comme une étape d'un texte, à sa place dans la recette :
     « laisser reposer 30 minutes » dit sa durée, « cuire 45 minutes » après un préchauffage cuit au four. Ce
     que la personne y a mis elle-même l'emporte ; ce qu'elle a laissé vide ou tel qu'il était lu suit le
-    texte, qui a pu changer. Une phrase sans geste (« C'est prêt ») quitte le brouillon, comme d'un texte lu :
-    gardée, elle demanderait sa durée et ôterait son temps à la recette."""
+    texte, qui a pu changer."""
+    content = _without_gestureless_steps(read, content, reader)
     before = {step.id: step for step in read.steps}
     as_read = _as_read(read, reader)
     written = _written_steps(read, content)
@@ -538,9 +539,33 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
         if step.id in written
         else step
         for step, reading in zip(content.steps, readings, strict=True)
-        if step.id not in written or not reader.says_no_gesture(step.text)
     ]
     return content.model_copy(update={"steps": steps})
+
+
+def _without_gestureless_steps(read: DraftContent, content: DraftContent, reader: StepReader) -> DraftContent:
+    """Une phrase sans geste écrite en étape n'en est pas une : gardée, elle demanderait sa durée et ôterait
+    son temps à la recette. Elle rejoint l'étape d'avant, dont elle dit souvent la cuisson (« Laissez à
+    découvert ») : ce que la personne a écrit ne disparaît pas. Elle quitte le brouillon, comme d'un texte
+    lu, quand aucune étape ne la précède, que l'étape d'avant n'en serait plus une (« Bon appétit ! ») ou
+    dépasserait la longueur d'une étape."""
+    written = _written_steps(read, content)
+    steps: list[StoredStep] = []
+    for step in content.steps:
+        if step.id not in written or not reader.says_no_gesture(step.text):
+            steps.append(step)
+            continue
+        if not steps:
+            continue
+        joined = _joined(steps[-1].text, step.text)
+        if len(joined) <= STEP_TEXT_MAX and not reader.says_no_gesture(joined):
+            steps[-1] = steps[-1].model_copy(update={"text": joined})
+    return content.model_copy(update={"steps": steps})
+
+
+def _joined(text: str, sentence: str) -> str:
+    stripped = text.rstrip()
+    return f"{stripped}{'' if stripped.endswith(_SENTENCE_ENDS) else '.'} {sentence.strip()}"
 
 
 def _as_read(read: DraftContent, reader: StepReader) -> dict[UUID, StoredStep]:
@@ -591,6 +616,7 @@ def _read_by_hand(
     )
 
 
+_SENTENCE_ENDS: Final = (".", "!", "?", "…", ":")
 _CHOSEN_FIELDS: Final = ("nature", "appliance_type", "temperature_c")
 _READ_FIELDS: Final = ("minutes", *_CHOSEN_FIELDS)
 # Ce que les contrôles regardent : une étape relue « à vérifier » le reste tant qu'ils n'ont pas changé.
