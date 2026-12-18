@@ -34,6 +34,7 @@ PREVUS = "select public.budget_virements_prevus(%s)"
 DECEMBRE = "2026-12-01"
 JANVIER = "2027-01-01"
 LE_10_DECEMBRE = "2026-12-10 10:00:00+01"
+JUILLET_1ER = "2027-07-01 10:00:00+02"
 
 
 def baseline(duo: Foyers) -> dict[str, Any]:
@@ -599,6 +600,17 @@ def test_une_acceptation_ordinaire_ne_deplace_pas_le_debut_des_virements(duo: Fo
         "select transfers_from::text from public.budget_plan where household_id = %s", (duo.a,)
     ).fetchone()
     assert debut == (DECEMBRE,)
+
+
+def test_accepter_des_mois_apres_le_debut_ne_fige_pas_le_premier_mois_jamais_prepare(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    charge, version = une_charge(duo, "Charge 2")
+    corrige = appelle_a(duo.sam, JUILLET_1ER, CORRIGE, charge, version, '{"amount_cents": 50000}')
+    resultat = appelle_a(duo.lea, JUILLET_1ER, REPOND, corrige["proposal_id"], "accept")
+    assert resultat == {"status": "ok", "state": "accepted"}
+    mois = duo.admin.execute("select month from public.budget_month where household_id = %s", (duo.a,))
+    assert mois.fetchall() == []
+    assert transferts(duo, DECEMBRE) == []
 
 
 def test_deux_revenus_a_zero_sous_selon_les_revenus_ne_se_posent_pas_sur_un_budget_pose(duo: Foyers) -> None:
