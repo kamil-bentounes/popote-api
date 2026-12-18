@@ -25850,6 +25850,19 @@
       },
       "Proposition": {
         "properties": {
+          "answer_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quand l'auteur a lu le refus (`POST /budget/proposals/{id}/acknowledgements`) ; nulle tant qu'il ne l'a pas lu, et pour une proposition qui n'est pas refusée.",
+            "title": "Answer Seen At"
+          },
           "answered_at": {
             "anyOf": [
               {
@@ -25959,6 +25972,7 @@
           "i_am_author",
           "created_at",
           "answered_at",
+          "answer_seen_at",
           "changes",
           "effective_month",
           "current_transfers",
