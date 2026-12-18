@@ -15,6 +15,8 @@ from functools import partial
 from typing import Final, Literal
 from uuid import UUID
 
+from popote_api.domain.recipes.plausibility import GRAMS_PER_SERVING
+
 # K-C4 : le repas visé, pour toute barquette.
 MEAL_SHARE: Final = Fraction(35, 100)
 LIGHT_BELOW: Final = Fraction(80, 100)
@@ -159,8 +161,11 @@ def estimate_weight(ingredients: Iterable[IngredientWeight]) -> Decimal | None:
     return total
 
 
-def needs_confirmation(estimated_g: Decimal, weighed_g: int) -> bool:
-    """Moins de la moitié ou plus du double de l'estimation : « 1 180 g, sans le récipient ? »."""
+def needs_confirmation(weighed_g: int, *, estimated_g: Decimal | None, containers: int) -> bool:
+    """Moins de la moitié ou plus du double de l'estimation : « 1 180 g, sans le récipient ? ». Un plat qu'on
+    n'a pas pu estimer se mesure à ses barquettes : chacune doit peser ce qu'une part pèse d'habitude."""
+    if estimated_g is None:
+        return GRAMS_PER_SERVING.excludes(Decimal(weighed_g) / containers)
     return weighed_g * 2 < estimated_g or weighed_g > estimated_g * 2
 
 
