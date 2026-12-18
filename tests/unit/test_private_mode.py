@@ -205,6 +205,34 @@ def test_each_private_backup_reads_the_bucket_of_its_target(file: str, job: str,
         assert interpolate(bucket, context) == expected
 
 
+@pytest.mark.parametrize(
+    ("file", "job", "prefix"),
+    [
+        ("sauvegarde.yml", "prod", "PROD"),
+        ("sauvegarde.yml", "essai", "ESSAI"),
+        ("restauration.yml", "restauration", "ESSAI"),
+    ],
+)
+def test_each_private_backup_reads_the_storage_keys_of_its_target(file: str, job: str, prefix: str) -> None:
+    """Les clés du stockage ont le même nom dans les deux environnements, pas forcément la même valeur."""
+    environment = {"S3_ACCESS_KEY": "cle-environnement", "S3_SECRET_KEY": "secret-environnement"}
+    repository = {f"{prefix}_S3_ACCESS_KEY": "cle-depot", f"{prefix}_S3_SECRET_KEY": "secret-depot"}
+    schedule = _schedules(file)[0]
+    public, private = (
+        _context("schedule", private=visibility, schedule=schedule, secrets=environment | repository)
+        for visibility in (False, True)
+    )
+    found = 0
+    for step in _workflow(file)["jobs"][job]["steps"]:
+        for value in step.get("env", {}).values():
+            if interpolate(value, public) not in environment.values():
+                continue
+            found += 1
+            expected = interpolate(value, public).replace("environnement", "depot")
+            assert interpolate(value, private) == expected, (step.get("name"), value)
+    assert found >= 2
+
+
 @pytest.mark.parametrize(("job", "prefix"), [("prod", "PROD"), ("essai", "ESSAI")])
 def test_each_private_backup_signals_its_own_probe(job: str, prefix: str) -> None:
     secrets = {

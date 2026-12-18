@@ -265,10 +265,11 @@ présent dans la charge de chaque événement, `schedule` et `workflow_dispatch`
   `semgrep` et `pip-audit` restent.
 - **Les environnements n'ont plus ni secrets ni variables** (offre gratuite) : ils restent nommés dans les
   workflows, mais chaque valeur vient d'un secret ou d'une variable du dépôt. Les noms déjà propres à une cible
-  (`ESSAI_*`, `PROD_PG*`, `SCW_*`, `AGE_ESSAI_KEY`, `S3_ACCESS_KEY`…) se recopient tels quels ; ceux que les deux
-  environnements partagent prennent un préfixe : `ESSAI_` ou `PROD_` devant `POPOTE_INTERNAL_SECRET`, `S3_BUCKET` et
-  `SONDE_SAUVEGARDE_URL`. Ne jamais créer au niveau du dépôt ces trois noms sans préfixe, ni `POPOTE_API_URL` : ils
-  rempliraient en silence un environnement qui ne les a pas (une sauvegarde de prod dans le seau de l'essai ;
+  (`ESSAI_*`, `PROD_PG*`, `SCW_*`, `AGE_ESSAI_KEY`…) se recopient tels quels ; ceux que les deux environnements
+  partagent prennent un préfixe : `ESSAI_` ou `PROD_` devant `POPOTE_INTERNAL_SECRET`, `S3_BUCKET`,
+  `S3_ACCESS_KEY`, `S3_SECRET_KEY` et `SONDE_SAUVEGARDE_URL`. Ne jamais créer au niveau du dépôt ces cinq noms
+  sans préfixe, ni `POPOTE_API_URL` : ils rempliraient en silence un environnement qui ne les a pas (une
+  sauvegarde de prod dans le seau de l'essai ;
   `departs.yml` échoue déjà chaque jour sur l'essai faute de `POPOTE_API_URL`, et il est remplacé en privé).
 - **Risque accepté en privé** : les secrets de prod, isolés aujourd'hui dans des environnements limités aux branches
   protégées, deviennent lisibles par tout workflow de toute branche du dépôt ; et la protection de `main` disparaît
