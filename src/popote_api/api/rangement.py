@@ -506,6 +506,7 @@ def pantry_view(card: rangement.PantryCard) -> PantryCard:
                 measure=line.measure,
                 before=float(line.before),
                 after=float(line.after),
+                unit=line.unit,
                 volume=line.volume,
             )
             for line in card.lines

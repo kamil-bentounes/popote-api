@@ -43,9 +43,15 @@ class PantryItem(Sortie):
         "entrer sous son nom : une clé de la carte, que `pantry_corrections` rend telle quelle."
     )
     label: str
-    measure: Literal["mass", "count"] = Field(description="`mass` : en grammes ; `count` : en pièces.")
+    measure: Literal["mass", "count"] = Field(
+        description="`mass` : en grammes ; `count` : en pièces, ou dans `unit`."
+    )
     before: float
     after: float = Field(description="Ce qu'il resterait après la session ; jamais sous zéro.")
+    unit: str | None = Field(
+        description="L'unité d'un compte, au singulier : « boîte », « gousse » ; nulle pour des pièces ou "
+        "une masse."
+    )
     volume: bool = Field(
         description="Tout ce qui est compté au placard l'est en volume : `before`, `after` et la correction "
         "sont alors des millilitres (la liste compte un millilitre pour un gramme)."
