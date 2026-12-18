@@ -28558,6 +28558,18 @@
               }
             ]
           },
+          "example_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le libellé de la dernière opération que la règle reconnaît, tel que la banque l'écrit, dans son périmètre : de quoi la nommer à la personne. Nul si aucune opération gardée ne le porte.",
+            "title": "Example Label"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -28594,6 +28606,7 @@
         "required": [
           "id",
           "pattern",
+          "example_label",
           "target",
           "scope",
           "source",

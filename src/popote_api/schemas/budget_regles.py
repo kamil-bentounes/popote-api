@@ -27,6 +27,12 @@ class RegleRetenue(Sortie):
     pattern: str = Field(
         description="Le libellé normalisé : minuscules, sans accent, sans date ni référence."
     )
+    example_label: str | None = Field(
+        description=(
+            "Le libellé de la dernière opération que la règle reconnaît, tel que la banque l'écrit, dans son "
+            "périmètre : de quoi la nommer à la personne. Nul si aucune opération gardée ne le porte."
+        )
+    )
     target: CibleDeRegle
     scope: Perimetre = Field(
         description="`household` : elle range le joint ; `personal` : ton compte perso, et lui seul."
