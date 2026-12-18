@@ -106,6 +106,9 @@ class Need:
     count: Decimal | None
     unit: str | None
     millilitres: Decimal | None = None
+    to_confirm: bool = False
+    """`food_id` est alors une ligne de recette dont l'aliment est à confirmer (0700) : le placard n'en tient
+    que ce que sa ligne de la liste a fait entrer."""
 
     @property
     def listed_grams(self) -> Decimal | None:
@@ -130,6 +133,8 @@ class PantryLine:
     unit: str | None = None  # l'unité d'un compte, `None` pour des pièces ou une masse
     volume: bool = False
     """Tout ce qui est compté au placard l'est en volume : `before` et `after` sont des millilitres."""
+    to_confirm: bool = False
+    """Voir `Need.to_confirm`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,11 +149,13 @@ class Consume:
     measure: Measure
     remove: Decimal
     unit: str | None = None
+    to_confirm: bool = False
+    """Voir `Need.to_confirm`."""
 
     def as_json(self) -> dict[str, Any]:
         return {
             "kind": "consume",
-            "food_id": str(self.food_id),
+            _debited_key(self.to_confirm): str(self.food_id),
             "measure": self.measure,
             "unit": self.unit,
             "remove": str(self.remove),
@@ -161,15 +168,23 @@ class SetTo:
     measure: Measure
     remaining: Decimal
     unit: str | None = None
+    to_confirm: bool = False
+    """Voir `Need.to_confirm`."""
 
     def as_json(self) -> dict[str, Any]:
         return {
             "kind": "set_to",
-            "food_id": str(self.food_id),
+            _debited_key(self.to_confirm): str(self.food_id),
             "measure": self.measure,
             "unit": self.unit,
             "remaining": str(self.remaining),
         }
+
+
+def _debited_key(to_confirm: bool) -> str:
+    """Ce qu'un débit nomme pour la base (`private.cuisiner_debite_le_placard`) : un aliment, ou la ligne de
+    recette dont l'aliment est à confirmer."""
+    return "ingredient_id" if to_confirm else "food_id"
 
 
 def cooked_on_allowed(cooked_on: date, today: date) -> bool:
@@ -302,6 +317,7 @@ def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
         max(Decimal(0), before - taken),
         unit,
         volume=all(comparable_unit(item.unit) in VOLUME_UNITS for item in counted),
+        to_confirm=needs[0].to_confirm,
     )
 
 
@@ -346,7 +362,7 @@ def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consum
     result: list[Consume | SetTo] = []
     for food, line in lines.items():
         if food in corrections:
-            result.append(SetTo(food, line.measure, corrections[food], line.unit))
+            result.append(SetTo(food, line.measure, corrections[food], line.unit, line.to_confirm))
         elif line.after < line.before:
-            result.append(Consume(food, line.measure, line.before - line.after, line.unit))
+            result.append(Consume(food, line.measure, line.before - line.after, line.unit, line.to_confirm))
     return result

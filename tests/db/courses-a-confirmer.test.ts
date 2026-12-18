@@ -173,13 +173,14 @@ describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
     expect(await asSam('public.cuisiner_coche($1, $2, 0)', [doubtfulKey, JSON.stringify([{ amount: 200, unit: 'g' }])]))
       .toMatchObject({ status: 'ok', version: 1 })
     const { rows } = await owner.query(
-      'select label, food_id, quantity::float, unit from public.stock_item where shopping_line_id = $1', [doubtfulKey])
-    expect(rows).toEqual([{ label: BEANS_NAME, food_id: null, quantity: 200, unit: 'g' }])
+      'select label, food_id, quantity::float, unit, location from public.stock_item where shopping_line_id = $1',
+      [doubtfulKey])
+    expect(rows).toEqual([{ label: BEANS_NAME, food_id: null, quantity: 200, unit: 'g', location: 'frigo' }])
     expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'checked', covered: [session] })
     expect(await lineOf(foodKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
   }))
 
-  /** `doubtfulKey` prise il y a 30 h, et ce qu'elle a fait entrer au placard. */
+  /** `doubtfulKey` prise il y a 30 h, et ce qu'elle a fait entrer au frigo. */
   async function checkedYesterday(doubtfulKey: string) {
     await owner.query(
       `insert into public.shopping_line (household_id, line_key, label, taken, checked_by, checked_at)
@@ -187,7 +188,7 @@ describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
       [sam.householdId, doubtfulKey, BEANS, sam.userId, new Date(Date.now() - 30 * HOUR)])
     await owner.query(
       `insert into public.stock_item (household_id, label, quantity, unit, location, source, shopping_line_id)
-       values ($1, $2, 200, 'g', 'placard', 'courses', $3)`, [sam.householdId, BEANS, doubtfulKey])
+       values ($1, $2, 200, 'g', 'frigo', 'courses', $3)`, [sam.householdId, BEANS, doubtfulKey])
   }
 
   it('cochée il y a plus de 24 h, elle reste prise tant que la session la demande', rolledBack(async () => {
