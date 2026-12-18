@@ -1,0 +1,2 @@
+# Raison : Le choix d'une quantité sans unité dit des pièces (« 1 » ou « 2 » jaunes d'œufs) : unit devient nullable ; le front qui le lit suit dans sa demande liée (verif-banc, tour 4, T4-28).
+error at revision.json, in API GET /api/v1/recipe-drafts/{id} response property `oneOf[subschema #4: ReadyDraft]/questions/items/oneOf[subschema #6: QuantityQuestion]/choices/items/unit` list-of-types was widened by adding types `null` to media type `application/json` of response `200` [response-property-list-of-types-widened].

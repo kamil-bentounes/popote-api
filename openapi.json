@@ -26177,8 +26177,16 @@
             "type": "number"
           },
           "unit": {
-            "title": "Unit",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sans unité, des pièces (« 2 » jaunes d'œufs).",
+            "title": "Unit"
           }
         },
         "required": [
