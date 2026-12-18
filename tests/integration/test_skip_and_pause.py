@@ -1,10 +1,10 @@
 """« Passer », « Pause » et « Reprendre » (spec § 11.2, § 11.6 ; S10b).
 
-« Passer » remet à plus tard une étape du cuisinier que rien n'attend : elle ne revient plus comme carte, et
-« Terminer quand même » la nomme. « Pause » suspend la session pour tout le monde, les minuteurs continuent ;
-« Reprendre » la remet en cuisine et la finit si sa dernière étape s'est finie pendant la pause. En SQL, puis
-de bout en bout par `POST /api/v1/cooking-sessions/{id}/gestures` et `…/resumptions`. Données inventées ; un
-foyer neuf par cas.
+« Passer » remet à plus tard une étape du cuisinier que rien n'attend : elle revient comme carte quand il
+n'a plus rien d'autre à faire, et « Terminer quand même » la nomme. « Pause » suspend la session pour tout
+le monde, les minuteurs continuent ; « Reprendre » la remet en cuisine et la finit si sa dernière étape
+s'est finie pendant la pause. En SQL, puis de bout en bout par `POST /api/v1/cooking-sessions/{id}/gestures`
+et `…/resumptions`. Données inventées ; un foyer neuf par cas.
 """
 
 import threading
@@ -111,6 +111,14 @@ def paused(fabrique: Fabrique, session: UUID, since: datetime = NOW) -> None:
     )
 
 
+def all_done_but(fabrique: Fabrique, session: UUID, *left: str) -> None:
+    fabrique.admin.execute(
+        "update public.cook_step_state set state = 'done', done_at = %s"
+        " where session_id = %s and state = 'todo' and step_id <> all (%s)",
+        (STARTED_AT, session, list(left)),
+    )
+
+
 class TestSkip:
     def test_the_current_card_is_put_aside_and_the_next_one_comes(self, fabrique: Fabrique) -> None:
         session, member, _ = crew(fabrique)
@@ -198,19 +206,54 @@ class TestSkip:
         assert skip(fabrique, member, session, step_id) == {"status": status}
         assert written(fabrique, session) == before
 
-    def test_putting_aside_the_last_step_does_not_finish_the_cooking(self, fabrique: Fabrique) -> None:
+    def test_the_last_step_put_aside_comes_back_and_the_cooking_can_still_end_without_it(
+        self, fabrique: Fabrique
+    ) -> None:
         session, member, guest = crew(fabrique)
-        fabrique.admin.execute(
-            "update public.cook_step_state set state = 'done', done_at = %s"
-            " where session_id = %s and step_id <> 'garnish'",
-            (STARTED_AT, session),
-        )
+        all_done_but(fabrique, session, "garnish")
 
         skip(fabrique, member, session, "garnish", cook=guest)
 
         left = one(fabrique, "select private.cuisiner_reste_a_finir(%s, %s) as left", session, NOW)["left"]
         assert session_row(fabrique, session) == ("cooking", None)
+        assert read(fabrique, session, 2)["current"]["step_id"] == "garnish"
         assert [unfinished["step_id"] for unfinished in left["steps"]] == ["garnish"]
+
+    def test_a_step_put_aside_comes_back_when_the_cook_has_nothing_left(self, fabrique: Fabrique) -> None:
+        session, member, _ = crew(fabrique)
+        all_done_but(fabrique, session, "sauce", "plate", "bake")
+        skip(fabrique, member, session, "sauce")
+
+        # « plate » attend la cuisson : la carte passée ne revient pas avant ce qui reste du plan.
+        assert read(fabrique, session, 1)["current"] is None
+        all_done_but(fabrique, session, "sauce", "plate")
+        assert read(fabrique, session, 1)["current"]["step_id"] == "plate"
+        assert done(fabrique, member, session, "plate")["status"] == "ok"
+        assert read(fabrique, session, 1)["current"]["step_id"] == "sauce"
+
+    def test_done_on_the_step_back_finishes_the_cooking(self, fabrique: Fabrique) -> None:
+        session, member, guest = crew(fabrique)
+        all_done_but(fabrique, session, "garnish")
+        skip(fabrique, member, session, "garnish", cook=guest)
+
+        result = done(fabrique, member, session, "garnish", cook=guest)
+
+        assert result["status"] == "ok" and result["finished"] is not None
+        assert steps(fabrique, session)["garnish"] == ("done", NOW, member)
+        assert session_row(fabrique, session)[0] == "to_store"
+
+    def test_putting_aside_the_step_back_again_leaves_it_as_the_card(self, fabrique: Fabrique) -> None:
+        session, member, guest = crew(fabrique)
+        all_done_but(fabrique, session, "garnish")
+        skip(fabrique, member, session, "garnish", cook=guest)
+        before = epoch(fabrique, session)
+
+        again = skip(fabrique, member, session, "garnish", cook=guest)
+
+        assert again == {"status": "ok", "step_id": "garnish"}
+        assert steps(fabrique, session)["garnish"][0] == "skipped"
+        assert epoch(fabrique, session) == before
+        assert read(fabrique, session, 2)["current"]["step_id"] == "garnish"
 
     @pytest.mark.parametrize("state", ["paused", "to_store"])
     def test_out_of_the_cooking_it_is_refused(self, fabrique: Fabrique, state: str) -> None:

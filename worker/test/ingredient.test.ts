@@ -186,6 +186,8 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('1 grosse poignée d\'épinards')).toMatchObject({ unite: 'poignée', aliment: 'épinards' })
     expect(a('2 gros oignons')).toMatchObject({ unite: null, aliment: 'gros oignons' })
     expect(a('1 gros bouquet garni')).toMatchObject({ unite: null, aliment: 'gros bouquet garni' })
+    expect(a('1 bonne pincée de sel')).toMatchObject({ unite: 'pincée', aliment: 'sel' })
+    expect(a('1 belle branche de thym')).toMatchObject({ unite: 'branche', aliment: 'thym' })
   })
 
   it('ne compte rien après « quelques », mais l’unité n’est pas l’aliment', () => {
@@ -244,6 +246,12 @@ describe('analyse des lignes d\'ingrédients', () => {
     ['selon le goût Poivre et sel', null, null, 'Poivre et sel'],
     ['Sel au goût', null, null, 'Sel'],
     ['Glaçons à volonté', null, null, 'Glaçons'],
+    // Banc du 18/12, tour 4 : « écrasées », ce qu'on ajoute après « + » et la décoration aussi.
+    ["2 gousses d'ail écrasées", 2, 'gousse', 'ail'],
+    ['100 g de beurre + une noix pour le moule', 100, 'g', 'beurre'],
+    ['75 g de beurre + une noisette pour beurrer le plat', 75, 'g', 'beurre'],
+    ['persil pour décorer', null, null, 'persil'],
+    ['coriandre pour servir', null, null, 'coriandre'],
   ])('ne garde que l’aliment écrit autrement : %s', (ligne, qte, unite, aliment) => {
     expect(a(ligne)).toMatchObject({ qte, unite, aliment })
   })

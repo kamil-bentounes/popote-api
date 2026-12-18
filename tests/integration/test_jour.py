@@ -206,7 +206,7 @@ async def test_hier_ses_trois_blocs_ses_lignes_et_ses_jauges_contre_l_objectif(j
     assert reponse.headers["cache-control"] == "no-store"
     corps = reponse.json()
     assert corps.pop("server_now")
-    slot = {"person_id": str(jour.sam), "needs_noting": False, "set_by": None, "skipped": False}
+    slot = {"person_id": str(jour.sam), "needs_noting": False, "set_by": str(jour.sam), "skipped": False}
     plan_du_gratin = {
         "kind": "portion",
         "dish": {

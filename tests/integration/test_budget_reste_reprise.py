@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from _budget_etat import etat
+from _budget_etat import etat, sans_banque_pour_finir
 from _budget_foyers import Foyers, appelle_a, change_l_etat
 from _budget_mois import ouvre, prepare
 from _budget_point import (
@@ -167,6 +167,13 @@ def test_un_debit_etiquete_au_montant_exact_reprend_la_part(duo: Foyers) -> None
         (euros(3900), euros(3900)),
         (euros(2100), euros(0)),
     ]
+
+
+def test_sans_banque_une_part_reprise_quitte_le_compte_sans_changer_pour_finir(duo: Foyers) -> None:
+    novembre_repris(duo)
+    solde, pour_finir = sans_banque_pour_finir(duo, LE_4_DECEMBRE)
+    assert etiquette(duo, debit(duo, 3900))["status"] == "ok"
+    assert sans_banque_pour_finir(duo, LE_4_DECEMBRE) == (solde - 3900, pour_finir)
 
 
 def test_le_montant_decide_quelle_part_est_reprise_pas_qui_etiquette(duo: Foyers) -> None:

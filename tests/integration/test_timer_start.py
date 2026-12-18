@@ -62,7 +62,8 @@ def running(
 
 
 def resting_dough(fabrique: Fabrique, session: UUID) -> UUID:
-    """Une pâte qui repose dès le départ, puis encore ; étalée, elle repose une dernière fois."""
+    """Une pâte mise à reposer au départ, puis encore ; étalée, elle repose une dernière fois. Son premier
+    repos attend le geste d'une minute qui la met en route, `<recette>:1:hands`."""
     recipe = fabrique.recette(household_of(fabrique, session))
     fabrique.admin.execute("update public.recipe set yield_servings = 2 where id = %s", (recipe,))
     add_step(fabrique, recipe, 1, load_type="passif", duration_min=30)
@@ -118,20 +119,18 @@ async def cooking(application: httpx.AsyncClient, fabrique: Fabrique, session: U
 
 
 class TestAtTheStart:
-    async def test_a_step_without_you_that_waits_for_nothing_starts_with_the_cooking(
+    async def test_a_step_without_you_that_waits_for_nothing_starts_with_the_gesture_that_puts_it_on(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
         session = kitchen(fabrique, recipes=0, cooks=1)
         recipe = resting_dough(fabrique, session)
-
         person = await cooking(application, fabrique, session)
+        assert timers(fabrique, session) == {}, "rien ne repose tant que personne n'a mis la pâte en route"
 
-        started_at = one(fabrique, "select started_at from public.cook_session where id = %s", session)[
-            "started_at"
-        ]
-        assert timers(fabrique, session) == {
-            f"{recipe}:1": running(f"{recipe}:1", recipe, started_at, 30, person)
-        }
+        done(fabrique, session, f"{recipe}:1:hands", AT)
+        start_timers(fabrique, session, AT, person)
+
+        assert timers(fabrique, session) == {f"{recipe}:1": running(f"{recipe}:1", recipe, AT, 30, person)}
 
 
 class TestWhenTheirStepsAreDone:
@@ -141,6 +140,8 @@ class TestWhenTheirStepsAreDone:
         session = kitchen(fabrique, recipes=0, cooks=1)
         recipe = resting_dough(fabrique, session)
         await cooking(application, fabrique, session)
+        done(fabrique, session, f"{recipe}:1:hands", AT)
+        start_timers(fabrique, session, AT)
         first = timers(fabrique, session)[f"{recipe}:1"]
         rested = AT + timedelta(minutes=31)
         out(fabrique, session, f"{recipe}:1", rested)
@@ -158,6 +159,7 @@ class TestWhenTheirStepsAreDone:
         session = kitchen(fabrique, recipes=0, cooks=1)
         recipe = resting_dough(fabrique, session)
         person = await cooking(application, fabrique, session)
+        done(fabrique, session, f"{recipe}:1:hands", AT)
         out(fabrique, session, f"{recipe}:1", AT + timedelta(minutes=30))
         out(fabrique, session, f"{recipe}:2", AT + timedelta(minutes=40))
         rolled = AT + timedelta(minutes=47)
@@ -226,11 +228,14 @@ class TestWhenTheirStepsAreDone:
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
         session = kitchen(fabrique, recipes=0, cooks=1)
-        resting_dough(fabrique, session)
+        recipe = resting_dough(fabrique, session)
         await cooking(application, fabrique, session)
-        before = timers(fabrique, session)
-
+        done(fabrique, session, f"{recipe}:1:hands", AT)
         start_timers(fabrique, session, AT)
+        before = timers(fabrique, session)
+        assert list(before) == [f"{recipe}:1"]
+
+        start_timers(fabrique, session, AT + timedelta(minutes=1))
 
         assert timers(fabrique, session) == before
 

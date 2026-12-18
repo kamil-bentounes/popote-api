@@ -16,6 +16,7 @@ from popote_api.domain.plan.scaling import (
     MissingAppliance,
     PlanTooBig,
     Recipe,
+    RecipeStep,
     check_size,
     group_temperatures,
     places_taken,
@@ -227,6 +228,46 @@ def test_a_step_alone_holds_a_cook_for_the_gestures_written_before_its_wait() ->
     assert Dependency("tian:2:exit", "tian:3") in instance.dependencies
 
 
+@pytest.mark.parametrize(
+    "first",
+    [
+        step(1, ALONE, 25, appliance="plaques"),
+        step(1, ALONE, 120, gesture="tremper", food="pois chiches"),
+    ],
+    ids=["cuisson", "attente"],
+)
+def test_a_first_step_alone_is_started_by_a_gesture(first: RecipeStep) -> None:
+    """« Cuire les lentilles dans l'eau salée, 25 min » en tête de recette : quelqu'un les met sur le feu,
+    et c'est ce geste qui lance le minuteur, jamais « C'est parti »."""
+    salad = Recipe("salad", 4, (first, step(2, HANDS, 5)))
+
+    instance = retain([(salad, 8)], cooks=(0,), appliances=KITCHEN)
+
+    steps = {s.id: s for s in instance.steps}
+    gesture = steps["salad:1:hands"]
+    assert (gesture.label_code, gesture.nature, gesture.duration) == (None, HANDS, 1)
+    assert (gesture.appliance, gesture.places, gesture.recipes) == (None, 0, ("salad",))
+    assert Link("salad:1:hands", "salad:1", LinkKind.LAUNCH, 0) in instance.links
+    assert steps["salad:1"].duration == first.minutes
+
+
+def test_a_step_alone_after_a_preheat_alone_is_put_in_by_a_gesture() -> None:
+    """« Préchauffez le four à 200 °C », puis « Enfournez 30 min » : quelqu'un enfourne, four chaud."""
+    cake = Recipe(
+        "cake",
+        2,
+        (
+            step(1, ALONE, 10, appliance="four", temperature=200, gesture="préchauffer"),
+            step(2, ALONE, 30, appliance="four"),
+        ),
+    )
+
+    instance = retain([(cake, 2)], cooks=(0,), appliances=KITCHEN)
+
+    assert Link("cake:2:hands", "cake:2", LinkKind.LAUNCH, 0) in instance.links
+    assert Dependency("oven:200:heat", "cake:2") in instance.dependencies
+
+
 def test_the_gestures_of_a_chained_step_alone_follow_the_step_before_without_a_gap() -> None:
     """« Égouttez, puis mélangez la sauce et laissez reposer 30 min » enchaîné sur la cuisson : les gestes
     suivent la cuisson, le repos suit les gestes."""
@@ -400,6 +441,11 @@ def test_scaling_is_deterministic_and_launches_every_cooking(menu: list[tuple[Re
     launched = {link.after for link in instance.links if link.kind is LinkKind.LAUNCH}
     for recipe, _ in menu:
         for recipe_step in recipe.steps:
-            if recipe_step.nature is ALONE and recipe_step.appliance is not None and recipe_step.rank > 1:
+            if recipe_step.nature is ALONE and recipe_step.appliance is not None:
                 assert f"{recipe.id}:{recipe_step.rank}" in launched
+    # Rien ne se fait seul sans qu'une étape de sa recette l'ait précédé : le four chaud n'y suffit pas.
+    started = {link.after for link in instance.links} | {
+        d.after for d in instance.dependencies if not d.before.startswith("oven:")
+    }
+    assert all(s.id in started for s in instance.steps if s.nature is ALONE and not s.id.startswith("oven:"))
     assert len({link.after for link in instance.links}) == len(instance.links)  # au plus un lien entrant

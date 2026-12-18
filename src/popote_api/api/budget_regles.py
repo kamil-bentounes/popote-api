@@ -46,12 +46,23 @@ LIT_LES_REGLES: Final[LiteralString] = """
     select r.id, r.pattern, r.target_kind, r.charge_id, c.label as charge_label, r.seat_id,
            coalesce(u.display_name, s.display_name) as seat_name, r.source, r.created_at,
            r.created_by, a.display_name as author_name, r.created_by = auth.uid() as is_me,
-           case when r.owner_person_id is null then 'household' else 'personal' end as scope
+           case when r.owner_person_id is null then 'household' else 'personal' end as scope,
+           e.label as example_label
       from public.budget_label_rule r
       left join public.budget_charge c on c.id = r.charge_id
       left join public.budget_seat s on s.id = r.seat_id
       left join public.user_profile u on u.id = s.person_id
       left join public.user_profile a on a.id = r.created_by
+      -- Le dernier libellé que la règle reconnaît, dans son périmètre : le joint ou le perso du titulaire.
+      left join lateral (
+        select o.label from public.budget_operation o
+         where o.household_id = r.household_id
+           and o.scope = case when r.owner_person_id is null then 'household' else 'personal' end
+           and o.owner_person_id is not distinct from r.owner_person_id
+           and o.label_pattern = r.pattern
+         order by o.op_date desc, o.created_at desc
+         limit 1
+      ) e on true
      where r.owner_person_id is null or r.owner_person_id = auth.uid()
 """
 # Enveloppée : un `and` ajouté au `where` ne lierait que la règle du perso, pas celles du foyer.
@@ -64,6 +75,7 @@ def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:
     return RegleRetenue(
         id=ligne["id"],
         pattern=ligne["pattern"],
+        example_label=ligne["example_label"],
         target=CibleDeRegle(
             kind=ligne["target_kind"],
             charge_id=ligne["charge_id"],

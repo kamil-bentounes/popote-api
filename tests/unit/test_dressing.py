@@ -120,6 +120,13 @@ def test_le_poids_estime_corrige_ce_que_la_cuisson_change() -> None:
     assert estimate_weight([rice, chicken, sauce]) == Decimal(950)
 
 
+def test_un_ingredient_sans_poids_laisse_le_plat_a_peser() -> None:
+    # « 2 boîtes de pois chiches » sans poids de boîte : 96 g de houmous seraient faux, pas estimés.
+    tahini, chickpeas = IngredientWeight(Decimal(45), None), IngredientWeight(None, None)
+
+    assert estimate_weight([tahini, chickpeas]) is None
+
+
 def _member(row: list[Any]) -> Member:
     name, rank, kcal, protein = row
     targets = None if kcal is None else DailyTargets(Decimal(kcal), Decimal(protein))

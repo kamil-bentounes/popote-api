@@ -82,7 +82,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - une puce sans geste ni durée (« - sauce bolognaise ») n'est pas une étape ;
 - une étape aux mains sans durée écrite dure chacun de ses gestes de main, une fois par verbe ; un geste
   qu'on ne fait pas (« sans les éplucher ») ou laissé au choix (« ou sortez du sac ») n'en est pas un ;
-- lue dans sa recette, la température du four qu'une étape fait chauffer va à l'étape qui l'occupe.
+- lue dans sa recette, la température du four qu'une étape fait chauffer va à l'étape qui l'occupe ;
+- « un plat allant au four » ne met pas le geste au four : on remplit le plat avant de l'enfourner.
 """
 
 import re
@@ -292,6 +293,8 @@ _OPTIONAL: Final = re.compile(
 _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
 # « Sortez le flan du four » le libère : l'étape ne le prend pas ; « la température du four » le garde.
 _OUT_OF_THE_OVEN: Final = re.compile(r"(?<!temperature\s)\b(?:du|hors\s+du)\s+four\b")
+# « Un plat allant au four » dit le plat, pas l'appareil du geste : on le remplit avant de l'enfourner.
+_OVENPROOF: Final = re.compile(r"\ballant\s+au\s+four\b")
 # « Le couvercle d'une cocotte » sert de gabarit : la cocotte n'est pas sur le feu.
 _LID: Final = re.compile(r"\bcouvercle\s+(?:de\s+la|du|d\W?\s*une?)\s+\w+")
 # « Faites fondre sur feu doux ou au micro-ondes » : l'autre choix n'est pas l'ustensile du geste.
@@ -854,12 +857,16 @@ def opens_meanwhile(text: str) -> bool:
 
 def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | None:
     """L'appareil écrit pour le geste : ni l'autre choix (« sur feu doux ou au micro-ondes »), ni celui d'où
-    l'on sort un plat (« sortez les brioches du air-fryer »). Un préchauffage dit en passant chauffe le sien
-    pour une étape qui vient : il ne le donne au geste que si l'étape n'en écrit pas d'autre (« Préchauffez
-    le four. Faites fondre le beurre sur feu doux » : les plaques)."""
+    l'on sort un plat (« sortez les brioches du air-fryer »), ni celui que le plat supporte (« un plat allant
+    au four »). Un préchauffage dit en passant chauffe le sien pour une étape qui vient : il ne le donne au
+    geste que si l'étape n'en écrit pas d'autre (« Préchauffez le four. Faites fondre le beurre sur feu
+    doux » : les plaques)."""
     written = _blank(
         _OTHER_CHOICE,
-        _blank(_LID, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))),
+        _blank(
+            _OVENPROOF,
+            _blank(_LID, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))),
+        ),
     )
     if verb != _PREHEATING_VERB and (
         appliance := _written_appliance(_clauses_blanked(heads, written, _PREHEATING_VERB))

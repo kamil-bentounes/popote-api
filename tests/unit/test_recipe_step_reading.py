@@ -1180,6 +1180,8 @@ def test_ce_qui_vient_avant_de_servir_n_est_pas_le_geste(reader: StepReader, tex
         ("Épongez les crevettes avec de l'essuie-tout.", "éponger"),
         ("Effeuillez la coriandre.", "effeuiller"),
         ("Entaillez la croûte du fromage en faisant une croix au centre.", "entailler"),
+        ("Faites de petites incisions dans le rôti.", "entailler"),
+        ("Incisez la peau du canard en croisillons.", "entailler"),
         ("Recouvrez une plaque de cuisson avec du papier cuisson.", "couvrir"),
         ("Emballez dans du film étirable.", "emballer"),
         ("Plantez les clous de girofle dans les bouts d'oignons.", "piquer"),
@@ -1228,11 +1230,28 @@ def test_une_bechamel_se_surveille_sur_le_feu(reader: StepReader) -> None:
         "Servez accompagné d'une salade verte.",
         "Servir aussitôt.",
         "Pendant les deux dernières heures, laissez à découvert.",
+        # verif-banc, tour 4 : chacune était une étape « tes gestes » d'une minute.
+        "Pour la farce vous pouvez mettre du parmesan ou de la chair à saucisse à la place de la viande.",
+        "A servir chaud.",
+        "Pour plus de gourmandise, agrémentez le plat de piment d’Espelette & d’herbes de Provence.",
     ],
 )
 def test_ce_qui_ne_decrit_aucun_geste_n_est_pas_une_etape(reader: StepReader, text: str) -> None:
     """Gardées comme des gestes inconnus, sans durée, ces phrases effaçaient les temps de leur recette."""
     assert reader.says_no_gesture(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pour la farce, mélangez la viande hachée et le chèvre.",
+        "Pour finir, parsemez de ciboulette.",
+        "Pour la sauce, mélangez la crème et le citron, vous pouvez ajouter du poivre.",
+        "Pour plus de croustillant, passez le plat 5 minutes sous le gril.",
+    ],
+)
+def test_un_geste_dit_pour_quoi_il_est_fait_reste_une_etape(reader: StepReader, text: str) -> None:
+    assert not reader.says_no_gesture(text)
 
 
 def test_cuire_a_decouvert_reste_une_etape(reader: StepReader) -> None:
@@ -1585,6 +1604,24 @@ def test_la_temperature_d_un_prechauffage_en_passant_va_au_four(reader: StepRead
 
     assert (browned.appliance, browned.temperature_c) == ("plaques", None)
     assert (baked.appliance, baked.temperature_c) == ("four", 150)
+
+
+def test_un_plat_allant_au_four_laisse_la_temperature_a_la_cuisson(reader: StepReader) -> None:
+    """Rôti de veau (verif-banc, tour 4) : l'étape des incisions ne comptait que le préchauffage, et « un plat
+    allant au four » prenait ses 210 °C à la cuisson."""
+    larded, filled, baked = reader.read_in_order(
+        (
+            "Faire de petites incisions dans le rôti en y mettant des lamelles d'ail.Préchauffer le four "
+            "10 min à 210°C (thermostat 7).",
+            "Verser dans un plat allant au four les champignons et le jus, poser le rôti et entourer de "
+            "petits morceaux d'ail. Verser un filet d'huile de tournesol autour du rôti.",
+            "Ajouter 10 cl d'eau et mettre au four 1 h 30 (30 min par livre) en le retournant à mi-cuisson.",
+        )
+    )
+
+    assert (larded.verb, larded.nature) == ("entailler", StepNature.HANDS)
+    assert (filled.verb, filled.appliance, filled.temperature_c) == ("verser", None, None)
+    assert (baked.verb, baked.appliance, baked.temperature_c) == ("enfourner", "four", 210)
 
 
 @pytest.mark.parametrize(

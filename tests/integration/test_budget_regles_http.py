@@ -115,3 +115,46 @@ async def test_chacun_lit_les_regles_du_foyer_et_les_siennes_et_n_oublie_que_cel
     assert (refus.status_code, refus.json()["code"]) == (403, "compte_d_un_autre")
     assert [r["id"] for r in (await monde.lea.lit(REGLES)).json()["items"]] == [str(a_lea), str(du_foyer)]
     assert (await monde.sam.ecrit("DELETE", f"{REGLES}/{a_sam}")).status_code == 204
+
+
+def lue_a_la_banque(
+    monde: Monde, acteur: Acteur, libelle: str, jour: str, *, perso: bool = False, etat: str = "to_tell"
+) -> None:
+    """Une opération du joint, ou du perso de `acteur`, telle que la banque l'écrit."""
+    monde.fabrique.admin.execute(
+        "insert into public.budget_operation"
+        " (household_id, scope, owner_person_id, op_date, amount_cents, label, state, dedupe_key)"
+        " values (%s, %s, %s, %s, -1000, %s, %s, %s)",
+        (
+            foyer_de(monde, acteur),
+            "personal" if perso else "household",
+            acteur.id if perso else None,
+            jour,
+            libelle,
+            etat,
+            uuid4().bytes * 2,
+        ),
+    )
+
+
+async def test_une_regle_se_nomme_par_le_dernier_libelle_de_banque_qu_elle_reconnait(monde: Monde) -> None:
+    await monde.sam.brouillon()
+    retient(monde, monde.lea, "cb burger express")
+    retient(monde, monde.sam, "cb fnac", perso=True)
+    retient(monde, monde.sam, "cheque")
+    lue_a_la_banque(monde, monde.lea, "CB BURGER EXPRESS 1120", "2026-10-05")
+    lue_a_la_banque(monde, monde.lea, "CB Burger Express 12/11", "2026-11-12")
+    lue_a_la_banque(monde, monde.lea, "CB BURGER EXPRESS GARE", "2026-11-13")
+    # Une opération perso ne nomme pas une règle du joint, ni une du joint une règle perso, même récente.
+    lue_a_la_banque(monde, monde.lea, "CB BURGER EXPRESS 2311", "2026-11-20", perso=True)
+    lue_a_la_banque(monde, monde.sam, "CB FNAC 14/11", "2026-11-14", perso=True)
+    lue_a_la_banque(monde, monde.sam, "CB FNAC", "2026-11-15")
+    # L'historique d'avant la mise en place ne se montre jamais, pas même par le nom d'une règle.
+    lue_a_la_banque(monde, monde.lea, "CB BURGER EXPRESS AVANT", "2026-11-25", etat="history")
+
+    lues = (await monde.sam.lit(REGLES)).json()["items"]
+    assert {r["pattern"]: r["example_label"] for r in lues} == {
+        "cb burger express": "CB Burger Express 12/11",
+        "cb fnac": "CB FNAC 14/11",
+        "cheque": None,
+    }

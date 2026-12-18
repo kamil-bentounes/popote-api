@@ -1424,6 +1424,81 @@ async def test_sam_has_no_onions_left_and_they_go_back_on_the_list(
     assert _pantry_count(fabrique, sam.household) == 0
 
 
+def _in_the_fridge(fabrique: Fabrique, household: UUID, food: UUID, quantity: str, unit: str) -> None:
+    fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Au frigo', %s, %s, %s, 'frigo')",
+        (household, food, quantity, unit),
+    )
+
+
+async def test_the_semi_skimmed_milk_in_the_fridge_covers_the_whole_milk_of_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    """Vérification finale (T4-33) : « 50 cl de lait » se lit « Lait entier », le frigo tient 1,5 l de lait
+    demi-écrémé ; le lait est déjà chez soi, pas à racheter."""
+    sam = _member(fabrique)
+    whole_milk = _ciqual(fabrique, "19023")
+    shop.menu(sam.household, "Gratin de pâtes", {whole_milk: (50, "cl")})
+    _in_the_fridge(fabrique, sam.household, _ciqual(fabrique, "19041"), "1.5", "l")
+
+    body = (await application.get(URL, headers=sam.headers)).json()
+
+    assert f"food:{whole_milk}" not in _lines(body)
+    [line] = body["at_home"]
+    assert (line["line_key"], line["at_home_unknown"]) == (f"food:{whole_milk}", False)
+
+
+async def test_salted_butter_in_the_fridge_does_not_cover_unsalted_butter(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    unsalted_butter = _ciqual(fabrique, "16400")
+    shop.menu(sam.household, "Sablés", {unsalted_butter: (100, "g")})
+    _in_the_fridge(fabrique, sam.household, _ciqual(fabrique, "16402"), "250", "g")
+
+    body = (await application.get(URL, headers=sam.headers)).json()
+
+    assert body["at_home"] == []
+    assert _lines(body)[f"food:{unsalted_butter}"][1]["to_buy"] == [{"amount": 100.0, "unit": "g"}]
+
+
+async def test_the_milk_a_recipe_names_is_covered_by_its_own_carton_first(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    """Le demi-écrémé du frigo couvre le demi-écrémé demandé, pas le lait entier d'à côté."""
+    sam = _member(fabrique)
+    whole_milk, semi_skimmed_milk = _ciqual(fabrique, "19023"), _ciqual(fabrique, "19041")
+    shop.menu(sam.household, "Crêpes", {whole_milk: (50, "cl"), semi_skimmed_milk: (50, "cl")})
+    _in_the_fridge(fabrique, sam.household, semi_skimmed_milk, "0.5", "l")
+
+    body = (await application.get(URL, headers=sam.headers)).json()
+
+    assert [line["line_key"] for line in body["at_home"]] == [f"food:{semi_skimmed_milk}"]
+    assert _lines(body)[f"food:{whole_milk}"][1]["to_buy"] == [{"amount": 50.0, "unit": "cl"}]
+
+
+async def test_no_milk_left_takes_the_semi_skimmed_carton_out_of_the_fridge(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    """« Je n'en ai plus » sur le lait que couvre le demi-écrémé du frigo le sort, et rien d'autre."""
+    sam = _member(fabrique)
+    whole_milk = _ciqual(fabrique, "19023")
+    shop.menu(sam.household, "Gratin de pâtes", {whole_milk: (50, "cl")})
+    _in_the_fridge(fabrique, sam.household, _ciqual(fabrique, "19041"), "1.5", "l")
+    _in_the_fridge(fabrique, sam.household, _ciqual(fabrique, "16402"), "250", "g")
+    key = f"food:{whole_milk}"
+
+    out = await application.post(_at_home_out_url(key), headers=sam.headers | _once() | {"If-Match": '"v0"'})
+
+    assert out.status_code == 200, out.text
+    assert out.json() == {"outcome": "taken_out", "line_key": key, "version": 0}
+    after = (await application.get(URL, headers=sam.headers)).json()
+    assert after["at_home"] == []
+    assert _lines(after)[key][1]["to_buy"] == [{"amount": 50.0, "unit": "cl"}]
+    assert _pantry_count(fabrique, sam.household) == 1
+
+
 async def test_a_stale_at_home_out_answers_409_with_the_list(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
