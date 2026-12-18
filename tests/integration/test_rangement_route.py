@@ -105,6 +105,13 @@ def shelf(table: Table, food: UUID, quantity: str, unit: str | None = "g") -> No
     )
 
 
+def weighed(table: Table, session: UUID) -> None:
+    """Chaque plat pesé : une recette dont un ingrédient compté n'a pas de poids attend la balance."""
+    table.fabrique.admin.execute(
+        "update public.cook_dressing_recipe set weighed_g = 1450 where session_id = %s", (session,)
+    )
+
+
 def held(table: Table, food: UUID) -> Decimal:
     total: Decimal = one(
         table.fabrique,
@@ -244,6 +251,7 @@ class TestThePreview:
             table.kitchen.ingredient(recipe, 4, "du sel", food=salt)
             table.kitchen.ingredient(recipe, 5, "5 g de poivre", food=pepper, quantity=5, unit="g", grams=5)
         session = table.to_store(*recipes)
+        weighed(table, session)
         shelf(table, table.rice, "1000")
         shelf(table, onion, "5", None)
         shelf(table, salt, "500")
@@ -310,6 +318,7 @@ class TestThePreview:
             recipe, 4, "3 gousses d'ail", food=garlic, quantity=3, unit="gousse", grams=15
         )
         session = table.to_store(recipe)
+        weighed(table, session)
         shelf(table, onion, "3", "pièce")
         shelf(table, garlic, "3", "gousses")
 
@@ -352,6 +361,7 @@ class TestThePreview:
             (state, recipe),
         )
         session = table.to_store(recipe)
+        weighed(table, session)
         shelf(table, salmon, "2", "pièce")
 
         pantry = (await preview(application, sam, session)).json()["pantry"]
