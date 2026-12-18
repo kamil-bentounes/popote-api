@@ -5,7 +5,8 @@ durées suivent la règle de leur étape, les places d'un appareil les fois et d
 quantités ne sont pas réécrites ici : elles se montrent à part (§ 11.1). S'ajoutent les gestes que
 la recette ne dit pas : sortir ce qui cuit, allumer le four avant chaque groupe de températures. Les
 gestes écrits avant l'attente d'une étape sans toi (« coupez les courgettes et enfournez 40 min ») sont
-une étape à part, qui retient un cuisinier et lance l'attente.
+une étape à part, qui retient un cuisinier et lance l'attente ; une étape sans toi que rien ne précède en
+reçoit une d'une minute, le geste qui la met en route.
 """
 
 from collections import defaultdict
@@ -173,8 +174,23 @@ def _add_recipe(
     # « Préchauffez le four » ne cuit rien : le plan préchauffe pour le plat. Ce qui suivait l'étape attend
     # les gestes écrits avec elle (« et beurrez le moule »), sinon ce qu'elle attendait.
     preheats = {recipe_step.rank for recipe_step in recipe.steps if _is_preheat(recipe_step)}
-    with_hands = {recipe_step.rank for recipe_step in recipe.steps if recipe_step.hands is not None}
-    dropped = preheats - with_hands
+    gestures = {
+        recipe_step.rank: scaled_duration(recipe_step.hands, ScaleRule.LINEAR, decimal_factor)
+        for recipe_step in recipe.steps
+        if recipe_step.hands is not None
+    }
+    dropped = preheats - gestures.keys()
+    # Une étape sans toi que rien ne précède ne part pas seule à « C'est parti » : quelqu'un met les lentilles
+    # sur le feu, et ce geste lance le minuteur.
+    for recipe_step in recipe.steps:
+        if (
+            recipe_step.nature is StepNature.ALONE
+            and recipe_step.rank not in gestures
+            and recipe_step.rank not in preheats
+            and not _without_preheats(written[recipe_step.rank], written, dropped)
+        ):
+            gestures[recipe_step.rank] = _GESTURE_MINUTES
+    with_hands = gestures.keys()
 
     # Une étape de la recette commence par ses gestes d'avant l'attente, s'il y en a, et finit par son
     # attente ; il ne reste d'un préchauffage que ses gestes.
@@ -200,7 +216,7 @@ def _add_recipe(
         ranks = _without_preheats(written[recipe_step.rank], written, dropped)
         parents[recipe_step.rank] = ranks
         identifier = step_id(recipe_step.rank)
-        if recipe_step.hands is not None:
+        if recipe_step.rank in with_hands:
             # Le verbe de l'étape dit son attente, pas ses gestes : ils ne fusionnent pas sur lui.
             steps.append(
                 Step(
@@ -208,7 +224,7 @@ def _add_recipe(
                     recipes=(recipe.id,),
                     label_code=None,
                     nature=StepNature.HANDS,
-                    duration=scaled_duration(recipe_step.hands, ScaleRule.LINEAR, decimal_factor),
+                    duration=gestures[recipe_step.rank],
                     appliance=None,
                     temperature=None,
                     places=0,
@@ -232,13 +248,13 @@ def _add_recipe(
                     cut=recipe_step.cut,
                 )
             )
-            if recipe_step.hands is not None:
+            if recipe_step.rank in with_hands:
                 links.append(Link(entry(recipe_step.rank), identifier, LinkKind.LAUNCH, 0))
         if not ranks:
             continue
         # Le lien part de la plus récente des étapes attendues ; les autres restent des dépendances.
         latest = end(max(ranks))
-        if _is_cooking(recipe_step) and recipe_step.hands is None:
+        if _is_cooking(recipe_step) and recipe_step.rank not in with_hands:
             incoming[recipe_step.rank] = Link(latest, identifier, LinkKind.LAUNCH, 0)
         elif recipe_step.chained:
             incoming[recipe_step.rank] = Link(latest, entry(recipe_step.rank), LinkKind.CHAINED, chain_gap)

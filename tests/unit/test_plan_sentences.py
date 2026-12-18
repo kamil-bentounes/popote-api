@@ -152,14 +152,14 @@ def test_the_longest_recipe_first_in_the_menu_is_not_said() -> None:
 
 
 def test_at_most_three_sentences_in_the_order_of_the_spec() -> None:
-    """Ce menu a les cinq : fusion, four, cuisson, partage, le plus long d'abord."""
+    """Ce menu a les quatre : four, cuisson, partage, le plus long d'abord."""
     instance = retain(
         [(gratin(), 2), (curry(), 4), (lasagna(), 4)], cooks=(0, 1), appliances={"four": 1, "plaques": 4}
     )
     plan = search(instance, seed=1).plan
     assert plan is not None
 
-    assert kinds(sentences(instance, plan)) == [Merged, OvenChain, DuringCooking]
+    assert kinds(sentences(instance, plan)) == [OvenChain, DuringCooking, SharedWork]
 
 
 def gesture_plan(minutes: int) -> Plan:
