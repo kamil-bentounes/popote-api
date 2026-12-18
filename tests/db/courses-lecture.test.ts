@@ -4,7 +4,8 @@
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
  * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160 et 1193, les compteurs et ce rayon
  * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé, et
- * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies.
+ * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies ; depuis 1281, une ligne à la
+ * main prise aux courses d'avant ne compte plus.
  * Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -351,6 +352,52 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         ['produce', [['Courgette', 'checked'], ['Poivron', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
       expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
     })())
+
+  // Vérification finale du 18/12 : cinq lignes écrites à la main et cochées aux courses d'une session rangée ; la
+  // session suivante s'ouvrait sur « 12 articles », « 5 / 12 » avant tout achat.
+  it.each(['stored', 'cooking'] as const)(
+    'les lignes à la main prises aux courses d’avant (session %s) restent hors des compteurs ; les autres comptent',
+    (before) => rolledBack(async () => {
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      await addSession(owner, sam.householdId, before, [], hoursAgo(2))
+      await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea,
+        at: minutesAgo(10), aisle: 'cleaning' })
+      await owner.query(
+        `insert into public.shopping_line (household_id, line_key, label, aisle, detached)
+         values ($1, 'label:farine', 'Farine', 'dry_savory', true)`, [sam.householdId])
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }]), servings: 4 }],
+        minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(Object.fromEntries(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])]))).toEqual({
+        dry_savory: [['Farine', 'to_buy'], ['Riz', 'to_buy']], cleaning: [['Essuie-tout', 'checked']]})
+      expect(list).toMatchObject({ counts: { done: 0, total: 2 }, last_aisle_of_other: null })
+    })())
+
+  it('une session rangée depuis, sans autres courses : ses lignes à la main cochées ne comptent plus',
+    rolledBack(async () => {
+      const stored = await addSession(owner, sam.householdId, 'stored', [], hoursAgo(2))
+      await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea,
+        at: minutesAgo(10), aisle: 'cleaning' })
+      await owner.query('update public.cook_session set ended_at = $2 where id = $1', [stored, minutesAgo(5)])
+      await owner.query(
+        `insert into public.shopping_line (household_id, line_key, label, aisle, detached)
+         values ($1, 'label:farine', 'Farine', 'dry_savory', true)`, [sam.householdId])
+
+      expect(await readAs(sam.userId)).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
+    }))
+
+  it('sans aucune session, une ligne à la main cochée compte et dit où est l’autre', rolledBack(async () => {
+    await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea, at: minutesAgo(5),
+      aisle: 'cleaning' })
+
+    expect(await readAs(sam.userId)).toMatchObject({
+      counts: { done: 1, total: 1 },
+      last_aisle_of_other: { person_id: lea, aisle: 'cleaning' },
+    })
+  }))
 
   it('après « J’ai fini », sans autres courses, les coches de la session prête comptent encore',
     rolledBack(async () => {
