@@ -586,6 +586,40 @@
         "title": "AddedLine",
         "type": "object"
       },
+      "AddedQuantity": {
+        "additionalProperties": false,
+        "description": "Ce qu'on dit en ajoutant un article : au dixième, comme la liste l'écrit.\n\n« 0,0001 g » s'y lirait « 0 g ». Ce qu'on a pris (`taken`) reprend la quantité calculée de la ligne :\nelle n'est pas bornée ainsi.",
+        "properties": {
+          "amount": {
+            "minimum": 0.1,
+            "multipleOf": 0.1,
+            "title": "Amount",
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "cl",
+              "piece",
+              "pot",
+              "boîte",
+              "conserve",
+              "sachet",
+              "paquet",
+              "bouteille",
+              "bocal"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "title": "AddedQuantity",
+        "type": "object"
+      },
       "AdjustmentResult": {
         "properties": {
           "allergy_notice": {
@@ -18686,13 +18720,13 @@
           "quantity": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TakenQuantity"
+                "$ref": "#/components/schemas/AddedQuantity"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."
+            "description": "Au dixième, à partir de 0,1 (« Safran 0,1 g »), au plus 100 000 g, 10 000 cl, 1 000 pièces ou contenants. Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."
           }
         },
         "required": [
