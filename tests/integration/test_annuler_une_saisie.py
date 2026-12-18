@@ -371,12 +371,44 @@ async def test_annuler_manger_en_plus_rend_les_repas_encore_libres_et_dit_les_au
 
     assert reponse.status_code == 200, reponse.text
     assert reponse.json()["lost_meals"] == [
-        {"day": apres_demain.isoformat(), "meal": "lunch", "person_id": str(foyer.sam)}
+        {"day": apres_demain.isoformat(), "meal": "lunch", "person_id": str(foyer.sam), "reason": "taken"}
     ]
     assert foyer.fabrique.admin.execute(
         "select user_profile_id, portion_id from public.meal_slot where day = %s order by meal",
         (apres_demain,),
     ).fetchall() == [(foyer.sam, autre), (foyer.lea, lasagnes)]
+
+
+async def test_annuler_manger_en_plus_dit_le_repas_que_la_part_n_atteint_plus(foyer: Foyer) -> None:
+    """Sortie du congélateur, elle ne tient que jusqu'à demain : le dîner libre d'après-demain est perdu."""
+    lasagnes = foyer.parts(LASAGNES, 1)[0]
+    apres_demain = foyer.jour + timedelta(days=2)
+    foyer.fabrique.admin.execute(
+        "update public.portion set due_on = %s where id = %s", (foyer.jour + timedelta(days=1), lasagnes)
+    )
+    foyer.fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
+        " values (%s, %s, %s, 'diner', 'prevu', %s)",
+        (foyer.foyer, foyer.lea, apres_demain, lasagnes),
+    )
+    en_plus = await foyer.note(
+        foyer.sam,
+        {"type": "chosen_portion", "portion_id": str(lasagnes), "portion_version": foyer.version(lasagnes)},
+    )
+
+    reponse = await foyer.annule(foyer.sam, en_plus)
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["lost_meals"] == [
+        {
+            "day": apres_demain.isoformat(),
+            "meal": "dinner",
+            "person_id": str(foyer.lea),
+            "reason": "expires_before",
+        }
+    ]
+    rejeu = await foyer.annule(foyer.sam, en_plus)
+    assert rejeu.json()["lost_meals"] == reponse.json()["lost_meals"]
 
 
 async def test_les_lasagnes_liberees_mangees_par_lea_ne_reviennent_pas(foyer: Foyer) -> None:

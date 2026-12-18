@@ -15344,9 +15344,9 @@
             "type": "boolean"
           },
           "lost_meals": {
-            "description": "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris depuis, ou que la part n'atteint plus avant sa date. Les autres, encore libres, la portent de nouveau (spec Semaine et Frigo § 10). Les mêmes au rejeu.",
+            "description": "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris depuis (`taken`), ou que la part n'atteint plus avant sa date (`expires_before`). Les autres, encore libres, la portent de nouveau (spec Semaine et Frigo § 10). Les mêmes au rejeu.",
             "items": {
-              "$ref": "#/components/schemas/ReleasedMeal"
+              "$ref": "#/components/schemas/LostAgainMeal"
             },
             "title": "Lost Meals",
             "type": "array"
@@ -15544,6 +15544,46 @@
           "recipe_id"
         ],
         "title": "LongestFirstPhrase",
+        "type": "object"
+      },
+      "LostAgainMeal": {
+        "description": "Un repas que la part rendue ne reprend pas : « Le samedi soir de Sam a changé entre-temps ».",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`taken` : le repas a pris autre chose depuis ; `expires_before` : il est encore libre, mais la part, sortie du congélateur, n'y tient plus.",
+            "enum": [
+              "taken",
+              "expires_before"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "person_id",
+          "reason"
+        ],
+        "title": "LostAgainMeal",
         "type": "object"
       },
       "MaPart": {
@@ -15895,9 +15935,9 @@
             "$ref": "#/components/schemas/CancelledMealEntry"
           },
           "lost_meals": {
-            "description": "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris depuis, ou que la part n'atteint plus avant sa date. Les autres, encore libres, la portent de nouveau (spec Semaine et Frigo § 10). Les mêmes au rejeu.",
+            "description": "Les repas prévus que les parts mangées en plus avaient quittés et qu'elles ne reprennent pas : pris depuis (`taken`), ou que la part n'atteint plus avant sa date (`expires_before`). Les autres, encore libres, la portent de nouveau (spec Semaine et Frigo § 10). Les mêmes au rejeu.",
             "items": {
-              "$ref": "#/components/schemas/ReleasedMeal"
+              "$ref": "#/components/schemas/LostAgainMeal"
             },
             "title": "Lost Meals",
             "type": "array"
