@@ -108,7 +108,18 @@ def test_le_complement_et_le_diagnostic_ne_vont_qu_a_la_personne_concernee() -> 
 def test_critere_37_un_poids_hors_de_la_moitie_au_double_demande_confirmation(
     weighed_g: int, expected: bool
 ) -> None:
-    assert needs_confirmation(Decimal(1180), weighed_g) is expected
+    assert needs_confirmation(weighed_g, estimated_g=Decimal(1180), containers=4) is expected
+
+
+@pytest.mark.parametrize(
+    ("weighed_g", "expected"),
+    [(319, True), (320, False), (2000, False), (4800, False), (4801, True), (20000, True)],
+)
+def test_sans_estimation_un_poids_hors_des_bornes_d_une_part_par_barquette_demande_confirmation(
+    weighed_g: int, expected: bool
+) -> None:
+    # Vérification monde Cuisiner : « 20000 » pour 4 barquettes, un zéro de trop, passait sans un mot.
+    assert needs_confirmation(weighed_g, estimated_g=None, containers=4) is expected
 
 
 def test_le_poids_estime_corrige_ce_que_la_cuisson_change() -> None:

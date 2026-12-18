@@ -565,6 +565,23 @@ class TestTheScales:
 
         assert statuses == [200, 200, 422]
 
+    async def test_without_an_estimate_a_container_heavier_than_a_serving_asks_for_confirmation(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        # Vérification monde Cuisiner : 20 000 g pour 4 barquettes, un zéro de trop, faisaient 4 barquettes
+        # de 5 kg sans un mot.
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Soupe du marché", household=table.household, servings=4)
+        table.kitchen.ingredient(recipe, 1, "des légumes")
+        session = table.to_store(recipe)
+
+        refused = await weigh(application, sam, session, recipe, 20000)
+        confirmed = await weigh(application, sam, session, recipe, 20000, confirm=True)
+
+        assert refused.status_code == 422
+        assert (refused.json()["code"], refused.json()["confirm_required"]) == ("poids_hors_bornes", True)
+        assert confirmed.status_code == 200, confirmed.text
+
     async def test_weighing_the_same_weight_again_keeps_the_version(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:

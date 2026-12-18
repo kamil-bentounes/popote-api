@@ -112,7 +112,9 @@ class Weighing(Entree):
     recipe_id: UUID
     grams: int = Field(ge=1, le=MAX_WEIGHT_G, description="Le plat entier, sans le récipient.")
     confirm: bool = Field(
-        default=False, description="« Oui » à « 1 180 g, sans le récipient ? » : hors de la moitié au double."
+        default=False,
+        description="« Oui » à « 1 180 g, sans le récipient ? » : hors de la moitié au double de "
+        "l'estimation ou, sans estimation, hors des bornes d'une part par barquette.",
     )
 
 

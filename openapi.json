@@ -36880,7 +36880,7 @@
         "properties": {
           "confirm": {
             "default": false,
-            "description": "« Oui » à « 1 180 g, sans le récipient ? » : hors de la moitié au double.",
+            "description": "« Oui » à « 1 180 g, sans le récipient ? » : hors de la moitié au double de l'estimation ou, sans estimation, hors des bornes d'une part par barquette.",
             "title": "Confirm",
             "type": "boolean"
           },
@@ -62964,7 +62964,7 @@
     },
     "/api/v1/cooking-sessions/{id}/dressing/weighings": {
       "post": {
-        "description": "Pose le poids du plat entier, sans le récipient : les barquettes se partagent ce poids, leurs valeurs ne changent pas. Moins de la moitié ou plus du double du poids estimé : `422 poids_hors_bornes` avec `confirm_required`, à renvoyer avec `confirm: true` (« 1 180 g, sans le récipient ? »). Rend la nouvelle version ; l'écran relit le dressage. `422 recette_non_dressee` pour une recette qui n'a pas été cuite ; `409 session_etat_incompatible` (avec `state`) hors du rangement ; `404 session_introuvable` hors du foyer.",
+        "description": "Pose le poids du plat entier, sans le récipient : les barquettes se partagent ce poids, leurs valeurs ne changent pas. Moins de la moitié ou plus du double du poids estimé : `422 poids_hors_bornes` avec `confirm_required`, à renvoyer avec `confirm: true` (« 1 180 g, sans le récipient ? »). Sans estimation, la même question vient d'une barquette qui pèserait moins de 80 g ou plus de 1 200 g, les bornes d'une part. Rend la nouvelle version ; l'écran relit le dressage. `422 recette_non_dressee` pour une recette qui n'a pas été cuite ; `409 session_etat_incompatible` (avec `state`) hors du rangement ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_cooking_dressing_weighing",
         "parameters": [
           {

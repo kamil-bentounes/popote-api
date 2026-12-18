@@ -174,9 +174,10 @@ async def set_cooking_dressing(
         "Pose le poids du plat entier, sans le récipient : les barquettes se partagent ce poids, leurs "
         "valeurs ne changent pas. Moins de la moitié ou plus du double du poids estimé : `422 "
         "poids_hors_bornes` avec `confirm_required`, à renvoyer avec `confirm: true` (« 1 180 g, sans le "
-        "récipient ? »). Rend la nouvelle version ; l'écran relit le dressage. `422 recette_non_dressee` "
-        "pour une recette qui n'a pas été cuite ; `409 session_etat_incompatible` (avec `state`) hors du "
-        "rangement ; `404 session_introuvable` hors du foyer."
+        "récipient ? »). Sans estimation, la même question vient d'une barquette qui pèserait moins de 80 g "
+        "ou plus de 1 200 g, les bornes d'une part. Rend la nouvelle version ; l'écran relit le dressage. "
+        "`422 recette_non_dressee` pour une recette qui n'a pas été cuite ; `409 session_etat_incompatible` "
+        "(avec `state`) hors du rangement ; `404 session_introuvable` hors du foyer."
     ),
     response_model=WeighingAccepted,
     responses={
@@ -191,8 +192,8 @@ async def post_cooking_dressing_weighing(
     weighing: Weighing,
 ) -> WeighingAccepted:
     if not weighing.confirm:
-        estimated_g = await _estimate(member, session_id, weighing.recipe_id)
-        if estimated_g is not None and dressing.needs_confirmation(estimated_g, weighing.grams):
+        estimated_g, containers = await _estimate(member, session_id, weighing.recipe_id)
+        if dressing.needs_confirmation(weighing.grams, estimated_g=estimated_g, containers=containers):
             raise Probleme(
                 422,
                 "poids_hors_bornes",
@@ -326,13 +327,14 @@ async def _targets(base: Base, session_id: UUID, person_id: UUID) -> dict[UUID, 
     return {row["person_id"]: dressing.DailyTargets(row["kcal"], row["protein_g"]) for row in rows}
 
 
-async def _estimate(member: MembreDuFoyer, session_id: UUID, recipe_id: UUID) -> Decimal | None:
+async def _estimate(member: MembreDuFoyer, session_id: UUID, recipe_id: UUID) -> tuple[Decimal | None, int]:
+    """Le poids estimé du plat, s'il en a un, et ses barquettes."""
     cursor = member.personne.curseur
     *_, rows = await _recipes(cursor, session_id)
     row = next((row for row in rows if row["recipe_id"] == recipe_id), None)
     if row is None:
         raise NOT_DRESSED
-    return _estimated_g(row, (await _lines(cursor, session_id))[recipe_id])
+    return _estimated_g(row, (await _lines(cursor, session_id))[recipe_id]), row["containers"]
 
 
 def recipe_factor(row: Mapping[str, Any]) -> Fraction:
