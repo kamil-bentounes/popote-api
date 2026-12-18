@@ -647,6 +647,9 @@ def test_une_ligne_cuite_rend_sur_l_aliment_cuit(index: FoodIndex) -> None:
         "pâte de tomates",
         "30 ml de pâte de tomates",
         "2 c. à soupe de concentré de tomates",
+        # Concentré, il est en boîte : écrit, l'état lève la pénalité d'appertisé (il restait à 0,54).
+        "tomate concentrée",
+        "100 g de tomates concentrées",
     ],
 )
 def test_le_concentre_et_la_pate_de_tomates_rendent_surement_le_concentre(index: FoodIndex, raw: str) -> None:

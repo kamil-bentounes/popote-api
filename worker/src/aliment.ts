@@ -133,13 +133,13 @@ const CONTREDIT = 0.5
 /**
  * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
  * le visent : des tomates en conserve sont appertisées, de la levure sèche est
- * déshydratée.
+ * déshydratée, une tomate concentrée est en boîte.
  */
 const DEMANDE_PAR_ETAT: Partial<Record<Etat, string>> = {
   conserve: 'appertise en conserve',
   egoutte: 'appertise en conserve',
   sec: 'seche deshydrate lyophilise',
-  concentre: 'concentre',
+  concentre: 'concentre appertise',
 }
 
 /**

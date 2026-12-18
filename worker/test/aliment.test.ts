@@ -236,6 +236,8 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
   it.each([
     'concentré de tomates', 'concentré de tomate', 'pâte de tomates', '30 ml de pâte de tomates',
     '2 c. à soupe de concentré de tomates',
+    // Concentré, il est en boîte : écrit, l’état lève la pénalité d’appertisé (il restait à 0,54).
+    'tomate concentrée', '100 g de tomates concentrées',
   ])('lit « %s » comme le concentré de tomates, sûrement', (ligne) => {
     const lue = analyser(ligne)
     const trouve = rattacher(lue.aliment, index, { etats: lue.etats })

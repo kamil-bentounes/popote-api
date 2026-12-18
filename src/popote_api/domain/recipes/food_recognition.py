@@ -101,12 +101,12 @@ _PLANT_BASED: Final = re.compile(r"\bvegeta")
 # (générique et premier mot : 1,458) reste à confirmer, et qu'un aliment de la bonne forme passe devant.
 _CONTRADICTED_FACTOR: Final = 0.5
 # Ce que la forme écrite demande, ajouté à la demande pour lever les pénalités qui le visent : des tomates
-# en conserve sont appertisées, de la levure sèche est déshydratée.
+# en conserve sont appertisées, de la levure sèche est déshydratée, une tomate concentrée est en boîte.
 _DEMANDED_BY_FORM: Final[Mapping[WrittenForm, str]] = {
     WrittenForm.CANNED: "appertise en conserve",
     WrittenForm.DRAINED: "appertise en conserve",
     WrittenForm.DRIED: "seche deshydrate lyophilise",
-    WrittenForm.CONCENTRATED: "concentre",
+    WrittenForm.CONCENTRATED: "concentre appertise",
 }
 # Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le nomment jamais seuls. « Haricots
 # noirs » rendait « Lieu noir », « poudre de chili » une poudre cacaotée pour bébé, « colorant alimentaire »
