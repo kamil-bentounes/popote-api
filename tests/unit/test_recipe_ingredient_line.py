@@ -537,7 +537,7 @@ def test_le_nom_ne_garde_que_l_aliment(raw: str, quantity: Decimal, unit: str | 
             "pommes de terre à chair jaune",
         ),
         ("1 pâte feuilletée toute faite ou fait maison", Decimal(1), None, "pâte feuilletée"),
-        ("1 rouleau de pâte brisée du commerce", Decimal(1), None, "rouleau de pâte brisée"),
+        ("1 rouleau de pâte brisée du commerce", Decimal(1), None, "pâte brisée"),
         ("5 belles échalotes", Decimal(5), None, "échalotes"),
         ("1 paquet de 12 g de morilles séchées", Decimal(12), "g", "morilles séchées"),
         ("1 pot de 680 g ou 540 ml de griottes", Decimal(680), "g", "griottes"),
@@ -588,3 +588,36 @@ def test_le_calibre_et_la_preparation_restent_quand_ils_nomment_l_aliment(raw: s
 )
 def test_le_nom_garde_ce_qui_le_nomme(raw: str, name: str) -> None:
     assert read_line(raw).name == name
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("2 rouleaux de pâte feuilletée", Decimal(2), None, "pâte feuilletée"),
+        ("1 morceau de gingembre", Decimal(1), None, "gingembre"),
+        ("1 à 2 morceaux sucre de canne selon le goût", Decimal("1.5"), None, "sucre de canne"),
+        ("1 fragment bâton de cannelle", Decimal(1), None, "cannelle"),
+        ("2 bâtons de citronnelle", Decimal(2), None, "citronnelle"),
+        ("2 brique(s) Crème à fouetter", Decimal(2), "brique", "Crème à fouetter"),
+        ("1 cm Gingembre frais", Decimal(1), "cm", "Gingembre"),
+        ("3 cuillerées eau chaude", Decimal(3), "cuillère", "eau chaude"),
+        ("⅗ pot(s) Crème épaisse", Decimal("0.6"), "pot", "Crème épaisse"),
+        ("2 unité oignon haché très menu", Decimal(2), None, "oignon"),
+        ("oignon couper en petit morceau", None, None, "oignon"),
+        ("1 belle pintade label rouge vidée et attachée.", Decimal(1), None, "pintade"),
+    ],
+)
+def test_les_unites_et_les_preparations_du_catalogue_ne_restent_pas_dans_le_nom(
+    raw: str, quantity: Decimal | None, unit: str | None, name: str
+) -> None:
+    """Vérification du 18/12, tour 10 : le rouleau, le morceau, le fragment et le bâton se comptent comme des
+    pièces de l'aliment ; la brique, le centimètre, la cuillerée et ⅗ n'étaient pas lus, et le nom gardait
+    l'unité (« rouleaux de pâte feuilletée », « brique Crème à fouetter ») ; « très menu », « couper » et
+    « label rouge vidée et attachée » ne nomment pas l'aliment."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+def test_un_rouleau_de_printemps_reste_l_aliment() -> None:
+    assert read_line("4 rouleaux de printemps").name == "rouleaux de printemps"

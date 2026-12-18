@@ -239,7 +239,7 @@ describe('analyse des lignes d\'ingrédients', () => {
     ['2,5 ml (1/2 c. à thé) de poivre noir fraîchement moulu', 2.5, 'ml', 'poivre noir'],
     ['2 pommes de terre à chair jaune moyennes non pelées, tranchées', 2, null, 'pommes de terre à chair jaune'],
     ['1 pâte feuilletée toute faite ou fait maison', 1, null, 'pâte feuilletée'],
-    ['1 rouleau de pâte brisée du commerce', 1, null, 'rouleau de pâte brisée'],
+    ['1 rouleau de pâte brisée du commerce', 1, null, 'pâte brisée'],
     ['5 belles échalotes', 5, null, 'échalotes'],
     ['1 paquet de 12 g de morilles séchées', 12, 'g', 'morilles séchées'],
     ['1 pot de 680 g ou 540 ml de griottes', 680, 'g', 'griottes'],
@@ -273,5 +273,26 @@ describe('analyse des lignes d\'ingrédients', () => {
     ['200 g de pâtes pour lardons', 'pâtes pour lardons'],
   ])('garde ce qui nomme l’aliment : %s', (ligne, aliment) => {
     expect(a(ligne).aliment).toBe(aliment)
+  })
+
+  // Vérification du 18/12, tour 10 : le rouleau, le morceau, le fragment et le bâton se comptent comme des pièces
+  // de l'aliment ; la brique, le centimètre, la cuillerée et ⅗ n'étaient pas lus, et le nom gardait l'unité ;
+  // « très menu », « couper » et « label rouge vidée et attachée » ne nomment pas l'aliment.
+  it.each([
+    ['2 rouleaux de pâte feuilletée', 2, null, 'pâte feuilletée'],
+    ['1 morceau de gingembre', 1, null, 'gingembre'],
+    ['1 à 2 morceaux sucre de canne selon le goût', 1.5, null, 'sucre de canne'],
+    ['1 fragment bâton de cannelle', 1, null, 'cannelle'],
+    ['2 bâtons de citronnelle', 2, null, 'citronnelle'],
+    ['2 brique(s) Crème à fouetter', 2, 'brique', 'Crème à fouetter'],
+    ['1 cm Gingembre frais', 1, 'cm', 'Gingembre'],
+    ['3 cuillerées eau chaude', 3, 'cuillère', 'eau chaude'],
+    ['⅗ pot(s) Crème épaisse', 0.6, 'pot', 'Crème épaisse'],
+    ['2 unité oignon haché très menu', 2, null, 'oignon'],
+    ['oignon couper en petit morceau', null, null, 'oignon'],
+    ['1 belle pintade label rouge vidée et attachée.', 1, null, 'pintade'],
+    ['4 rouleaux de printemps', 4, null, 'rouleaux de printemps'],
+  ])('lit l’unité du catalogue sans la garder dans le nom : %s', (ligne, qte, unite, aliment) => {
+    expect(a(ligne)).toMatchObject({ qte, unite, aliment })
   })
 })

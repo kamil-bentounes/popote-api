@@ -376,6 +376,45 @@ describe('les lignes courantes du catalogue', () => {
     ['1 cuillère à café de chili en poudre', 'Poivre de Cayenne ou piment de Cayenne'],
     ['1 bouillon de poule', 'Bouillon de volaille, déshydraté reconstitué'],
     ['Morille', 'Champignon, morille, crue'],
+    // Vérification du 18/12, tour 10 : 32 fiches du catalogue sur 37 sans valeurs.
+    ['180 g de riz arborio', 'Riz blanc, cru'],
+    ['500 g Grenailles', 'Pomme de terre, sans peau, crue'],
+    ['1 kg de petites pommes de terre grenailles', 'Pomme de terre, sans peau, crue'],
+    ['180 g Linguine', 'Pâtes sèches standard, crues'],
+    ['1 pièce(s) Burrata', 'Mozzarella au lait de vache'],
+    ['2 rouleaux de pâte feuilletée', 'Pâte feuilletée, matière grasse végétale, crue'],
+    ['200 g couscous moyen', 'Graine de couscous (semoule de blé dur précuite), crue'],
+    ['300 g de farine de semoule', 'Semoule de blé dur, crue'],
+    ['150 g mie de pain rassis', 'Pain, baguette, courante'],
+    ['150 g foie gras mi-cuit', 'Foie gras, canard, entier, cuit'],
+    ['1 bouteille banyuls', 'Vin doux'],
+    ['1 morceau macis', 'Noix de muscade'],
+    ['1 pièce(s) Citronnelle fraîche', 'Herbes aromatiques fraîches (aliment moyen)'],
+    ['1 pièce(s) Pak choï', 'Chou chinois ou pak-choi ou pé-tsai, cru'],
+    ['100 g Champignons bruns', 'Champignon de Paris ou champignon de couche, cru'],
+    ['50 g Pins', 'Pignon de pin'],
+    ['2 brique(s) Crème à fouetter', 'Crème de lait, 30% MG, semi-épaisse, UHT'],
+    ['50 ml Crème fleurette', 'Crème de lait, 30% MG, semi-épaisse, UHT'],
+    ['⅗ pot(s) Crème épaisse', 'Crème de lait, 30% MG, épaisse, rayon frais'],
+    ['1 cm Gingembre frais', 'Gingembre, racine crue'],
+    ['1 sachet(s) Sauce poisson', 'Sauce Nuoc Mâm ou Sauce au poisson, préemballée'],
+    ['1 sachet(s) Ail des ours', 'Herbes aromatiques fraîches (aliment moyen)'],
+    ['100 g Pépites de chocolat noir', 'Chocolat noir à 40% de cacao minimum, à pâtisser, tablette'],
+    ['6 pièce(s) Mini tortillas', 'Tortilla souple (à garnir), à base de blé'],
+    ['1 belle pintade label rouge vidée et attachée.', 'Pintade, crue'],
+    ['3 cuillerées eau chaude', 'Eau du robinet'],
+    ['1 à 2 morceaux sucre de canne selon le goût', 'Sucre roux'],
+    ['400 g tomate roma ou coeur de boeuf', 'Tomate, crue'],
+    ['1 unité tomate mûre coupée en petits dés', 'Tomate, crue'],
+    ['2 unité oignon haché très menu', 'Oignon, cru'],
+    ['oignon couper en petit morceau', 'Oignon, cru'],
+    ['24 à 32 unité figue violette (3 à 4 par personne)', 'Figue, crue'],
+    ['1 fragment bâton de cannelle', 'Cannelle, poudre'],
+    ['50 gr de farne', 'Farine de blé tendre ou froment T55 (pour pains)'],
+    ['1 pièce(s) Pâte à tarte', 'Pâte brisée, crue'],
+    ['1 pot(s) Fromage frais aux herbes', 'Spécialité fromagère non affinée à tartiner environ 30-40 % MG aromatisée (ex: ail et fines herbes)'],
+    ['150 g Pâte de spéculoos', 'Spéculoos'],
+    ['250 g Fondant blanc', 'Sucre blanc'],
   ])('%s', (ligne, attendu) => {
     const trouve = lu(ligne)
     expect(trouve?.nom).toBe(attendu)
@@ -455,5 +494,13 @@ describe('la table des synonymes', () => {
       .filter(([, cible]) => rattacher(cible, index) === null)
       .map(([k, v]) => `${k} → ${v}`)
     expect(perdus, 'synonymes sans aliment correspondant').toEqual([])
+  })
+})
+
+describe('une pâte à tarte sans gluten', () => {
+  it('n’est pas une pâte brisée : celle-ci porte le gluten que la ligne évite', () => {
+    const lue = analyser('1 pièce(s) Pâte à tarte sans gluten')
+    const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+    expect(trouve === null || trouve.score < 0.8).toBe(true)
   })
 })

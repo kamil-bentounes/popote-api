@@ -1031,6 +1031,8 @@ async def test_adding_needs_an_idempotency_key(application: httpx.AsyncClient, f
         {"id": "ID", "name": "Lait\x7f"},
         {"id": "ID", "name": 3},
         {"id": "ID", "name": "Lait", "quantity": {"amount": 0, "unit": "g"}},
+        {"id": "ID", "name": "Sel", "quantity": {"amount": 0.0001, "unit": "g"}},
+        {"id": "ID", "name": "Sel", "quantity": {"amount": 12.34, "unit": "g"}},
         {"id": "ID", "name": "Lait", "quantity": {"amount": 1, "unit": "kg"}},
         {"id": "ID", "name": "Lait", "quantity": {"amount": 100_001, "unit": "g"}},
         {"id": "ID", "name": "Lait", "quantity": [{"amount": 2, "unit": "piece"}]},

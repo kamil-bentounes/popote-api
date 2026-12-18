@@ -1284,7 +1284,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # internes à la liste et à son déclencheur. Le nom d'un aliment est aussi lu par la fiche d'une recette,
     # sous le rôle de la personne (0898) : une fonction pure du nom.
     "private.cuisiner_nom_d_un_aliment(text)": {"authenticated"},
-    "private.cuisiner_nom_d_une_ligne(text, boolean)": set(),
+    # 1320 : la carte du placard lit, sous la personne, le nom d'une ligne à confirmer.
+    "private.cuisiner_nom_d_une_ligne(text, boolean)": {"authenticated"},
+    "private.cuisiner_nom_a_confirmer(uuid)": {"authenticated"},
     "private.cuisiner_forme_d_un_nom(text)": set(),
     "private.cuisiner_garde_le_rayon_du_cochage()": set(),
     # 0782 : les mots dits, que `ia_lit_aliment` (invoker) compare à la tête du nom d'un aliment.

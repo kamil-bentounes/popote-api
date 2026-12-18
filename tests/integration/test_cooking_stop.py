@@ -529,6 +529,46 @@ class TestTheRoutes:
         assert response.status_code == 200, response.text
         assert left_of(table, cooking.household, line) == [1]
 
+    async def test_a_food_to_confirm_shelved_by_hand_under_its_name_is_taken_by_the_recipe_begun(
+        self, application: httpx.AsyncClient, table: Table, cooking: Stove
+    ) -> None:
+        """Vérification monde Cuisiner (tour 7) : les pavés de saumon rangés à la main, sans aliment, sont
+        ceux de la ligne à confirmer du même nom ; ceux d'un autre nom restent."""
+        salmon = table.kitchen.food("saumon")
+        table.kitchen.ingredient(
+            cooking.gratin, 3, "2 pavés de saumon", food=salmon, quantity=2, confidence=0.5
+        )
+        line = table.fabrique.admin.execute(
+            "select id from public.recipe_ingredient where recipe_id = %s and ordinal = 3", (cooking.gratin,)
+        ).fetchone()
+        assert line is not None
+        for label in ("pavés de SAUMON", "Pavés de cabillaud"):
+            table.fabrique.admin.execute(
+                "insert into public.stock_item (household_id, label, quantity, unit, location)"
+                " values (%s, %s, 3, 'u', 'frigo')",
+                (cooking.household, label),
+            )
+
+        read = (await preview(application, table, cooking, cooking.gratin)).json()
+        response = await post_stop(application, table, cooking, {cooking.gratin: False})
+
+        assert {
+            "food_id": str(line[0]),
+            "label": "pavés de SAUMON",
+            "measure": "count",
+            "before": 3,
+            "after": 1,
+            "unit": None,
+            "volume": False,
+        } in read["pantry"]["items"]
+        assert response.status_code == 200, response.text
+        left = table.fabrique.admin.execute(
+            "select label, quantity from public.stock_item"
+            " where household_id = %s and food_id is null order by label",
+            (cooking.household,),
+        ).fetchall()
+        assert left == [("Pavés de cabillaud", 3), ("pavés de SAUMON", 1)]
+
     async def test_a_gratin_not_cooked_nor_begun_goes_nowhere_and_takes_nothing(
         self, application: httpx.AsyncClient, table: Table, cooking: Stove
     ) -> None:
