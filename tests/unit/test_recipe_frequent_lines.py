@@ -104,7 +104,7 @@ def index() -> FoodIndex:
         ("100 g Tomates cerises", "Tomate cerise, crue"),
         ("12 g Cassonade", "Sucre roux"),
         ("3 jaune d'œuf", "Oeuf, jaune (jaune d'oeuf), cru"),
-        ("500 g de poudre d'amandes", "Amande (avec peau)"),
+        ("500 g de poudre d'amandes", "Amande, mondée, émondée ou blanchie"),  # la poudre du commerce
         ("125 g beurre doux", "Beurre à 82% MG, doux"),
         ("6 Jaune(s) d'œuf(s)", "Oeuf, jaune (jaune d'oeuf), cru"),
         ("2 cuillères à café de miel liquide", "Miel"),

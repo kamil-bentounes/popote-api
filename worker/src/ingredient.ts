@@ -57,8 +57,8 @@ const CUIL = 'cuill?(?:[eè]?re?s?)?'
 const MASSE = /^(g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg)$/i
 const VOLUME = /^(ml|cl|dl|l|litres?|centilitres?|millilitres?)$/i
 const CUILLERE = new RegExp(
-  // « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
-  `^(c\\.?\\s*[àa]\\.?\\s*(?:s|c|soupe|caf[ée])\\.?|${CUIL}\\.?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?` +
+  // « c.à.s », « c. à s. », « c à soupe », « c-a-soupe » (marmiton) : les points peuvent être partout.
+  `^(c[.-]?\\s*[àa][.-]?\\s*(?:s|c|soupe|caf[ée])\\.?|${CUIL}\\.?(?:\\s*[àa]\\s*(?:soupe|caf[ée]))?` +
   '|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?' +
   '|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?' +
   '|briquettes?' +
@@ -71,6 +71,9 @@ const TAILLE = /^(?:petite?s?|gros|grosses?|grande?s?)$/i
 const CONTENANTS = new Set(['pot', 'boîte', 'conserve', 'sachet', 'paquet', 'bouteille', 'bocal'])
 /** « 1 boîte de pois chiches (400 g) » : le poids du contenant écrit à côté de lui pèse la ligne. */
 const CONTENU = /\(\s*(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s()]+)\s*\)/gi
+/** Ricardo l'écrit après « de » : « 1 paquet de 12 g de morilles », « 1 pot de 680 g ou 540 ml de griottes ». */
+const CONTENU_AVANT_L_ALIMENT =
+  /^\s*de\s+(\d+(?:[.,]\d+)?)\s*(\S+)(?:\s+ou\s+\d+(?:[.,]\d+)?\s*\S+)?\s+(?=(?:de|du|des)\s|d['’])/i
 
 /**
  * cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du
@@ -103,9 +106,9 @@ const AUTRE_FACON = /(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu
 
 /** Normalise les graphies d'une même unité vers celle de la table de conversion. */
 function normaliseUnite(u: string): string {
-  const t = u.toLowerCase().replace(/\./g, '').trim()
+  const t = u.toLowerCase().replace(/\./g, '').replace(/-/g, ' ').trim()
   // Les points ayant été retirés, « c. à s. » est devenu « c à s » et
-  // « c. à soupe » est devenu « c à soupe » : les deux doivent passer.
+  // « c. à soupe » est devenu « c à soupe » : les deux doivent passer, et « c-a-soupe » aussi.
   if (new RegExp(`^(?:c|${CUIL})\\s*[àa]\\s*(?:s|soupe)$|^c[àa]?s$`).test(t)) return 'c. à soupe'
   if (new RegExp(`^(?:c|${CUIL})\\s*[àa]\\s*(?:c|caf[ée])$|^c[àa]?c$`).test(t)) return 'c. à café'
   if (/^(gr|gramm?es?)$/.test(t)) return 'g'
@@ -152,13 +155,24 @@ function sansUniteRedite(reste: string, unite: string): string {
   return redite === unite && PREPOSITION.test(encore) ? encore : reste
 }
 
-/** Le poids ou le volume d'un contenant, écrit entre parenthèses ; jamais une autre façon (« ou… »). */
-function contenu(reste: string): [number, string] | null {
+/**
+ * Le poids ou le volume d'un contenant, et le reste sans lui quand il précède l'aliment ; entre parenthèses,
+ * jamais une autre façon (« ou… »).
+ */
+function contenu(reste: string): [number, string, string] | null {
+  const avant = reste.match(CONTENU_AVANT_L_ALIMENT)
+  const mesureAvant = avant && mesure(avant[1], avant[2])
+  if (avant && mesureAvant) return [...mesureAvant, reste.slice(avant[0].length)]
   for (const m of reste.matchAll(CONTENU)) {
-    const qte = nombre(m[1])
-    if (qte !== null && qte > 0 && (MASSE.test(m[2]) || VOLUME.test(m[2]))) return [qte, normaliseUnite(m[2])]
+    const mesuree = mesure(m[1], m[2])
+    if (mesuree) return [...mesuree, reste]
   }
   return null
+}
+
+function mesure(quantite: string, unite: string): [number, string] | null {
+  const qte = nombre(quantite)
+  return qte !== null && qte > 0 && (MASSE.test(unite) || VOLUME.test(unite)) ? [qte, normaliseUnite(unite)] : null
 }
 
 /** Une ligne comme « Pour la pâte : » n'est pas un ingrédient, c'est un intertitre. */
@@ -168,14 +182,22 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 
 /** Précisions de préparation à retirer du nom de l'aliment. */
 // `\b` ne connaît que l'ASCII : « haché » s'y couperait en « hach » et « é ».
-// L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo).
+// L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo). D'où vient l'aliment
+// (« toute faite », « du commerce », « fait maison ») ne dit pas lequel, ni combien laissé à la personne (« Sel
+// au goût », « selon le goût Poivre et sel » de Jow). Le calibre (« belles ») ne se retire que
+// devant l'aliment : la « belle de Fontenay » est une pomme de terre, la « poire belle Hélène » un dessert.
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement)\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement))?)(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de(?![\p{L}\d_]))|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement))?)(?![\p{L}\d_])/giu
 
-/** CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment. */
+/**
+ * CIQUAL nomme « Crème fraîche », « Fromage frais », « steak haché », des tomates concassées et des amandes
+ * mondées : là, le mot fait partie de l'aliment.
+ */
 const PARTIE_DU_NOM: [RegExp, RegExp][] = [
   [/^(?:frais|fra[îi]che?s?)$/i, /\b(?:cr[èe]mes?|fromages?|ch[èe]vres?|levures?)\s+$/i],
   [/^hach[ée]e?s?$/i, /\b(?:steaks?|viandes?|b(?:oe|œ)ufs?)\s+$/i],
+  [/^concass[ée]e?s?$/i, /\btomates?\s+$/i],
+  [/^mond[ée]e?s?$/i, /\bamandes?\s+$/i],
 ]
 
 // `\b` ne connaît que l'ASCII : les bornes de mot se disent à la main, comme pour `PREPARATION`.
@@ -248,7 +270,7 @@ export function analyser(brut: string): LigneAnalysee {
   }
   // Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
   const pese = qte === 1 && unite !== null && CONTENANTS.has(unite) ? contenu(reste) : null
-  if (pese) [qte, unite] = pese
+  if (pese) [qte, unite, reste] = pese
   if (unite !== null) reste = reste.replace(ADJECTIF_D_UNITE, '')
   // « de farine », « d'huile » : la préposition n'appartient pas au nom
   reste = reste.replace(PREPOSITION, '')
