@@ -332,19 +332,22 @@ function enEtapePrete(
 }
 
 const INTERTITRE = /:\s*$/
+// « - sauce bolognaise » : une puce dont le premier mot n'est pas un verbe liste ce qui accompagne.
+const PUCE_SANS_GESTE = /^\W*?[-–—•*·]\s*\w+(?<!er|ir|re|ez|faites)\b/
 
 /**
  * Un geste que le référentiel ne connaît pas (« Mettre la farine dans une terrine
  * et former un puits ») reste une étape aux mains, sans durée, à sa place dans la
  * chaîne : l'API garde de même un tel geste (`reading.read_step`), et la fiche
  * qui le perdait commençait par « Y déposer les oeufs ». Seuls un texte vide, un
- * intertitre (« Pour la pâte : ») ou une phrase sans geste (« Bon appétit ! »)
- * ne sont pas des étapes.
+ * intertitre (« Pour la pâte : »), une puce sans geste (« - sauce bolognaise »)
+ * ou une phrase sans geste (« Bon appétit ! ») ne sont pas des étapes.
  */
 function gesteInconnuGarde(e: EtapeAnalysee, ref: Referentiel): EtapeAnalysee {
   const texte = e.brut.trim()
   if (e.estAction || texte.length === 0 || INTERTITRE.test(texte)) return e
-  if (ref.nonActions.some(m => m.test(pliure(texte)))) return e
+  const plie = pliure(texte)
+  if (PUCE_SANS_GESTE.test(plie) || ref.nonActions.some(m => m.test(plie))) return e
   return { ...e, brut: texte, estAction: true, charge: 'actif' }
 }
 

@@ -1552,14 +1552,14 @@
  },
  {
   "etape": "Faites frire dans une friteuse sans huile.",
-  "action": false,
-  "verbe": null,
-  "appareil": null,
-  "duree": null,
-  "source_duree": null,
+  "action": true,
+  "verbe": "frire",
+  "appareil": "air_fryer",
+  "duree": 8,
+  "source_duree": "defaut",
   "temperature": null,
   "source_temperature": null,
-  "charge": null
+  "charge": "bloquant"
  },
  {
   "etape": "Fourrez les crêpes.",

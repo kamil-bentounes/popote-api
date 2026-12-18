@@ -86,11 +86,12 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         None,
         StepNature.ALONE,
     ),
+    # Chaque geste de main de l'étape compte, une fois par verbe.
     "Salez, poivrez et assaisonnez de piment d’Espelette.": (
         True,
         "saler",
         None,
-        Decimal("0.5"),
+        Decimal(2),
         TimeOrigin.ESTIMATED,
         None,
         StepNature.HANDS,
@@ -99,7 +100,7 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         True,
         "saler",
         None,
-        Decimal("0.5"),
+        Decimal(1),
         TimeOrigin.ESTIMATED,
         None,
         StepNature.HANDS,
@@ -108,7 +109,7 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         True,
         "saler",
         None,
-        Decimal("0.5"),
+        Decimal(1),
         TimeOrigin.ESTIMATED,
         None,
         StepNature.HANDS,
@@ -149,6 +150,62 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
         TimeOrigin.WRITTEN,
         None,
         StepNature.WATCH,
+    ),
+    "Épluchez les pommes de terre et coupez-les en cubes.": (
+        True,
+        "éplucher",
+        None,
+        Decimal(7),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Épluchez et émincez les oignons.": (
+        True,
+        "éplucher",
+        None,
+        Decimal(7),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Mélange le tout puis verse dans le moule.": (
+        True,
+        "mélanger",
+        None,
+        Decimal(2),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    "Ajoutez 1,5 kg de farine et pétrissez.": (
+        True,
+        "ajouter",
+        None,
+        Decimal(9),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    # « poivre », sans article après « et », se lit poivrer : une demi-minute de trop.
+    "Dans la poêle, ajoute sel et poivre.": (
+        True,
+        "ajouter",
+        "plaques",
+        Decimal("1.5"),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
+    ),
+    # Le geste qu'on ne fait pas n'est pas celui de l'étape.
+    "Sans les éplucher, coupez les pommes.": (
+        True,
+        "couper",
+        None,
+        Decimal(3),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.HANDS,
     ),
     # La plaque qu'on enfourne est celle du four, pas les plaques de cuisson.
     "Enfourner la plaque.": (
@@ -328,7 +385,8 @@ def test_un_participe_qui_dit_un_etat_n_est_pas_le_geste(reader: StepReader) -> 
     )
     drained = reader.read("Une fois cuites, égouttez les pâtes.")
 
-    assert (served.verb, served.appliance, served.minutes) == ("mettre", None, Decimal(1))
+    # Le sortir, puis le mettre dans le plat : deux gestes d'une minute.
+    assert (served.verb, served.appliance, served.minutes) == ("mettre", None, Decimal(2))
     assert (drained.verb, drained.nature) == ("égoutter", StepNature.HANDS)
     assert reader.read("Faites cuire jusqu'à ce que le riz soit cuit.").verb == "cuire"
 
@@ -1217,22 +1275,26 @@ def test_une_etape_sans_prechauffage_se_lit_comme_seule(reader: StepReader) -> N
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "minutes"),
     [
-        "Une fois bien dorées, sortez les brioches perdues du air-fryer. Servez-les chaudes dans une assiette"
-        " avec les rondelles de banane et un filet de caramel. C'est prêt !",
-        "Sortir le gratin du four.",
-        "Sortez le plat de l'air fryer.",
-        "Sortez les ramequins hors du micro-ondes.",
+        # Les sortir, puis les servir : deux gestes d'une minute.
+        (
+            "Une fois bien dorées, sortez les brioches perdues du air-fryer. Servez-les chaudes dans une"
+            " assiette avec les rondelles de banane et un filet de caramel. C'est prêt !",
+            2,
+        ),
+        ("Sortir le gratin du four.", 1),
+        ("Sortez le plat de l'air fryer.", 1),
+        ("Sortez les ramequins hors du micro-ondes.", 1),
     ],
 )
-def test_sortir_est_un_geste_d_une_minute_sans_appareil(reader: StepReader, text: str) -> None:
+def test_sortir_est_un_geste_d_une_minute_sans_appareil(reader: StepReader, text: str, minutes: int) -> None:
     """Sans durée, la dernière étape ôtait son temps à toute la fiche ; ce qu'on sort de l'air-fryer ne le
     prend pas. Servir, lui, n'est pas une étape (« Servir accompagné de riz »)."""
     step = reader.read(text)
 
     assert (step.minutes, step.time_origin, step.nature, step.appliance) == (
-        Decimal(1),
+        Decimal(minutes),
         TimeOrigin.ESTIMATED,
         StepNature.HANDS,
         None,
@@ -1606,3 +1668,170 @@ def test_ce_qu_on_remue_a_mi_cuisson_dans_l_air_fryer_cuit_sans_toi(reader: Step
 
     assert (step.appliance, step.minutes, step.nature) == ("air_fryer", Decimal("22.5"), StepNature.ALONE)
     assert step.hands_minutes is not None and step.hands_minutes < Decimal("22.5")
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        ("Couvrez et laissez reposer la pâte entre 30 min et 1 h.", Decimal(45)),
+        ("Laissez lever de 45 min à 1 h 30.", Decimal("67.5")),
+        ("Laissez reposer 1 heure et 30 minutes.", Decimal(90)),
+    ],
+    ids=["entre … et …", "de … à …", "une somme"],
+)
+def test_une_fourchette_ecrite_en_deux_unites_en_vaut_le_milieu(
+    reader: StepReader, text: str, minutes: Decimal
+) -> None:
+    """« entre 30 min et 1 h » se lisait 90 minutes, la somme des deux bornes (Raviolis maison) ; sans
+    « entre », « et » ajoute toujours."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.nature) == (minutes, StepNature.ALONE)
+
+
+def test_une_duree_par_livre_est_une_regle_pas_la_cuisson(reader: StepReader) -> None:
+    """« 1 h 30 (30 min par livre) » cuisait deux heures (Rôti de veau au four)."""
+    step = reader.read(
+        "Ajouter 10 cl d'eau et mettre au four 1 h 30 (30 min par livre) en le retournant à mi-cuisson. "
+        "Vérifier qu'il ne manque pas de jus sinon ajouter un peu d'eau."
+    )
+
+    assert (step.verb, step.minutes, step.time_origin) == ("enfourner", Decimal(90), TimeOrigin.WRITTEN)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        ("Faites bouillir, couvrez et laissez cuire 1 bonne heure.", Decimal(60)),
+        ("Laissez cuire 2 bonnes heures.", Decimal(120)),
+        ("Laissez mijoter une bonne heure.", Decimal(60)),
+        ("Laissez reposer une petite demi-heure.", Decimal(30)),
+        ("Laissez cuire un bon quart d'heure.", Decimal(15)),
+    ],
+)
+def test_un_adjectif_entre_le_nombre_et_l_unite_n_efface_pas_la_duree(
+    reader: StepReader, text: str, minutes: Decimal
+) -> None:
+    """« 1 bonne heure » n'était pas lue : la soupe cuisait les 12 minutes du référentiel (Soupe poireaux -
+    pommes de terre)."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin, step.nature) == (minutes, TimeOrigin.WRITTEN, StepNature.ALONE)
+
+
+def test_ce_qui_repose_four_eteint_attend_sans_toi(reader: StepReader) -> None:
+    """Le rôti qui repose « four éteint » comptait dix minutes de gestes (Rôti de veau au four)."""
+    step = reader.read(
+        "A la fin de la cuisson laisser le rôti 10 min four éteint dans une assiette, la viande sera"
+        " beaucoup plus tendre."
+    )
+
+    assert (step.minutes, step.nature, step.hands_minutes) == (Decimal(10), StepNature.ALONE, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "verb", "nature"),
+    [
+        (
+            "Faire bouillir 3 litres d'eau. Y jeter les légumes coupés, assaisonner, puis baisser le feu"
+            " pour faire cuire à feu doux.",
+            "cuire",
+            StepNature.ALONE,
+        ),
+        (
+            "La cuisson : Faites frire à feu moyen jusqu'à ce qu'ils soient bien dorés. Vous pouvez ajouter "
+            "deux gousses d'ail dans l'huile de friture, ça donne un parfum très doux aux nems.",
+            "frire",
+            StepNature.WATCH,
+        ),
+        (
+            "Mettre à chauffer le lait. Lorsque le lait est tiède (au bout de 3-4 min) ajouter le mélange "
+            "oeufs/farine/sucre/lait et la gousse de vanille fendue et grattée avec ses graines.",
+            "faire chauffer",
+            StepNature.ALONE,
+        ),
+        ("Mélanger au fouet jusqu'à ébullition.", "porter à ébullition", StepNature.WATCH),
+        (
+            "Lorsque le vin 'frétille', versez le fromage (en plusieurs fois) sans cesser de remuer (avec"
+            " une spatule en bois) sur feu doux/moyen.",
+            "cuire",
+            StepNature.WATCH,
+        ),
+    ],
+    ids=["pour faire cuire", "frire", "mettre à chauffer", "jusqu'à ébullition", "sur feu doux"],
+)
+def test_une_cuisson_sans_duree_ecrite_est_estimee_sur_le_feu(
+    reader: StepReader, text: str, verb: str, nature: StepNature
+) -> None:
+    """Une cuisson sans durée écrite comptait une minute de gestes, sans appareil (Soupe de régime au chou,
+    nems, crème pâtissière, fondue savoyarde)."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.time_origin, step.nature) == (
+        verb,
+        "plaques",
+        TimeOrigin.ESTIMATED,
+        nature,
+    )
+    assert step.minutes is not None and step.minutes >= 3
+
+
+def test_le_four_qu_on_fait_chauffer_donne_sa_temperature_a_la_cuisson(reader: StepReader) -> None:
+    """« Faire chauffer le four Th 7/8 » préchauffe : le gigot enfourné plus loin cuit à 210 °C, pas à une
+    température inconnue (Gigot d'agneau)."""
+    heated, *_, baked = reader.read_in_order(
+        (
+            "Faire chauffer le four Th 7/8. Préparer le gigot en enlevant, à l'aide d'un couteau, le gras"
+            " de la viande de façon à ce que la chair soit à vif.",
+            "Faire une pommade avec la graisse, l'ail écrasé, le romarin effeuillé et le gros sel.",
+            "Mettre au four et arroser tous les 1/4 d'heure avec un mélange d'eau chaude et de graisse.",
+        )
+    )
+
+    assert (heated.verb, heated.appliance, heated.temperature_c) == ("préchauffer", "four", 210)
+    assert (baked.verb, baked.appliance, baked.temperature_c) == ("enfourner", "four", 210)
+
+
+@pytest.mark.parametrize(
+    "text", ["- sauce bolognaise", "- tomate/champignons", "• parmesan/basilic/poivrons"]
+)
+def test_une_puce_sans_geste_est_une_note(reader: StepReader, text: str) -> None:
+    """Les sauces proposées en fin de recette, en liste, comptaient chacune une étape (Raviolis maison)."""
+    assert reader.says_no_gesture(text)
+
+
+@pytest.mark.parametrize(
+    "text", ["- Former un puits au centre.", "- Couper les légumes.", "- 10 min au four"]
+)
+def test_une_puce_qui_dit_un_geste_reste_une_etape(reader: StepReader, text: str) -> None:
+    assert not reader.says_no_gesture(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        # laver 2, éplucher 4, couper 3
+        ("Laver, éplucher tous les légumes, et les couper en morceaux assez gros.", Decimal(9)),
+        # éponger 1, peler 5, hacher 3, laver 2, ciseler 3
+        (
+            "Épongez soigneusement les noix de Saint-Jacques avec du papier absorbant pour éliminer "
+            "l'excédent d'humidité. Pelez et hachez finement l'ail. Lavez, séchez et ciselez le persil.",
+            Decimal(14),
+        ),
+        # déposer 1, rouler 6
+        (
+            "Déposez une cuillère à soupe de farce sur un bord et rouler la galette. Secret de grand mère : "
+            "il ne faut pas trop serrer le nem sinon il éclate lors de la cuisson).",
+            Decimal(7),
+        ),
+        # émincer 3 fois 2 (500 g), saler 0,5 : un verbe compte une fois
+        ("Émincez 500 g d'oignons, salez, puis émincez l'ail.", Decimal("6.5")),
+    ],
+    ids=["pot-au-feu", "saint-jacques", "nems", "une fois par verbe"],
+)
+def test_chaque_geste_de_l_etape_compte_pour_toi(reader: StepReader, text: str, minutes: Decimal) -> None:
+    """Le temps d'une étape aux mains était celui de son premier geste : laver, éplucher et couper les
+    légumes d'un pot-au-feu prenaient deux minutes."""
+    step = reader.read(text)
+
+    assert (step.nature, step.time_origin, step.minutes) == (StepNature.HANDS, TimeOrigin.ESTIMATED, minutes)
