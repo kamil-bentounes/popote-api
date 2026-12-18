@@ -457,6 +457,7 @@ def test_reconnait_l_aliment_qu_un_texte_libre_nomme(index: FoodIndex, text: str
         ("Saler, poivrer et cuire à cœur.", r"^(Salers|Coeur)"),
         ("Ajoutez son jus et laissez reposer une demi-heure.", r"^(Son|Lait)"),
         ("Battez les œufs en omelette.", r"^Omelette"),
+        ("Réduisez les carottes en purée.", r"^Pomme de terre"),
         ("Saupoudrez de sucre glace.", r"^Glace"),
         ("Incorporez une noix de beurre.", r"^Noix"),
         ("Des pâtes sans gluten au pesto", r"^Pâtes sèches standard"),
@@ -1082,3 +1083,19 @@ def test_le_sucre_de_canne_est_le_sucre_roux_sans_doute(index: FoodIndex) -> Non
 
     assert found is not None
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == ("Sucre roux", True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("300 g de purée", "Pomme de terre, purée (aliment moyen)"),
+        ("500 g de purée de pommes de terre", "Pomme de terre, purée (aliment moyen)"),
+        ("200 g de purée de pommes", 'Purée de pommes, type "compote sans sucres ajoutés"'),
+    ],
+)
+def test_la_puree_sans_autre_mot_est_de_pommes_de_terre(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification du 18/12, tour 9 : la purée du hachis parmentier rendait une compote de pommes, sûre."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)

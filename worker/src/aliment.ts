@@ -532,6 +532,7 @@ export const SYNONYMES: Record<string, string> = {
   'filet anchois': 'anchois',
   'epice cinq parfums': 'epice aliment moyen',
   'cinq parfums': 'epice aliment moyen',
+  'puree': 'pomme de terre puree aliment moyen',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])

@@ -1490,6 +1490,11 @@
   "confiance": 0.904
  },
  {
+  "ecrit": "puree",
+  "code": "4047",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1987,6 +1992,11 @@
  {
   "ecrit": "anchois",
   "code": "26000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pomme de terre puree aliment moyen",
+  "code": "4047",
   "confiance": 1
  },
  {
