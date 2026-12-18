@@ -427,6 +427,8 @@ def test_lit_les_unites_abregees_de_jow(raw: str, quantity: Decimal, unit: str, 
         ("1 grosse poignée d'épinards", "poignée", "épinards"),
         ("2 gros oignons", None, "gros oignons"),
         ("1 gros bouquet garni", None, "gros bouquet garni"),
+        ("1 bonne pincée de sel", "pincée", "sel"),
+        ("1 belle branche de thym", "branche", "thym"),
     ],
 )
 def test_la_taille_ecrite_devant_l_unite_ne_la_cache_pas(raw: str, unit: str | None, name: str) -> None:
@@ -542,6 +544,11 @@ def test_le_nom_ne_garde_que_l_aliment(raw: str, quantity: Decimal, unit: str | 
         ("selon le goût Poivre et sel", None, None, "Poivre et sel"),
         ("Sel au goût", None, None, "Sel"),
         ("Glaçons à volonté", None, None, "Glaçons"),
+        ("2 gousses d'ail écrasées", Decimal(2), "gousse", "ail"),
+        ("100 g de beurre + une noix pour le moule", Decimal(100), "g", "beurre"),
+        ("75 g de beurre + une noisette pour beurrer le plat", Decimal(75), "g", "beurre"),
+        ("persil pour décorer", None, None, "persil"),
+        ("coriandre pour servir", None, None, "coriandre"),
     ],
 )
 def test_le_nom_perd_la_preparation_et_le_calibre_ecrits_autrement(
@@ -549,7 +556,8 @@ def test_le_nom_perd_la_preparation_et_le_calibre_ecrits_autrement(
 ) -> None:
     """Vérification du 18/12, tour 8 : marmiton abrège « c-a-soupe » ; ricardo écrit « émietté », « mondées »,
     « fraîchement moulu », « non pelées », « du commerce », « au goût » et le poids du paquet après « de » ;
-    Jow écrit « selon le goût » en tête. Le nom gardait ces mots, et l'aliment restait à confirmer."""
+    Jow écrit « selon le goût » en tête. Le nom gardait ces mots, et l'aliment restait à confirmer. Tour 4 du
+    banc : « écrasées », ce qu'on ajoute après « + » (« une noix pour le moule ») et la décoration aussi."""
     line = read_line(raw)
 
     assert (line.quantity, line.unit, line.name) == (quantity, unit, name)

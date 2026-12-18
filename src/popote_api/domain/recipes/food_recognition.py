@@ -393,6 +393,29 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # Vérification du 18/12, tour 9 : la purée d'une recette, sans autre mot, est de pommes de terre ; elle
     # rendait une compote de pommes, sûre.
     "puree": "pomme de terre puree aliment moyen",
+    # Banc du 18/12, tour 4 : 95 fiches du catalogue sur 122 sans valeurs. CIQUAL n'écrit l'origan et les
+    # herbes de Provence que séchés, le chocolat pâtissier « à pâtisser », le yaourt grec « à la grecque »,
+    # le nuoc-mâm en sauce du commerce ; le kirsch et l'armagnac sont des eaux-de-vie, le sel de Guérande un
+    # sel gris. Ni paprika fumé, ni épices mexicaines, ni chili, ni bouillon de poule : le plus proche.
+    "sucre fin": "sucre blanc",
+    "chocolat patissier": "chocolat noir 40 cacao minimum patisser tablette",
+    "chocolat a patisser": "chocolat noir 40 cacao minimum patisser tablette",
+    "yaourt grec": "yaourt a la grecque nature",
+    "origan": "origan seche",
+    "herbes de provence": "herbes de provence sechees",
+    "kirsch": "eau de vie",
+    "armagnac": "eau de vie de vin type armagnac cognac",
+    "cognac": "eau de vie de vin type armagnac cognac",
+    "sel de guerande": "sel marin gris non iode non fluore",
+    "sel gris": "sel marin gris non iode non fluore",
+    "sel gris fin": "sel marin gris non iode non fluore",
+    "nuoc mam": "sauce nuoc mam ou sauce au poisson preemballee",
+    "morille": "champignon morille crue",
+    "paprika fume": "paprika",
+    "paprika fume en poudre": "paprika",
+    "epices mexicaines": "epice aliment moyen",
+    "chili en poudre": "poivre de cayenne piment",
+    "bouillon de poule": "bouillon de volaille deshydrate reconstitue",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en

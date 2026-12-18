@@ -34,7 +34,7 @@ def test_the_same_inputs_give_the_same_version_whatever_the_order_of_the_applian
 
 
 def test_the_version_is_pinned_so_that_changing_it_is_a_decision() -> None:
-    assert fingerprint(example()) == "47746c4347ddcea6180329bab8cd66d8"
+    assert fingerprint(example()) == "4d611c62afaa33d4b3118b73e7c6f39f"
 
 
 def test_the_algorithm_version_is_part_of_the_fingerprint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,7 +95,7 @@ def test_the_seed_comes_from_the_session_and_the_inputs_and_is_pinned() -> None:
 
     seed = plan_seed(SESSION, hashed)
 
-    assert seed == 17399342351089935441
+    assert seed == 5725088897083796786
     assert 0 <= seed < 2**64
     assert seed != plan_seed(UUID(int=SESSION.int + 1), hashed)
     assert seed != plan_seed(SESSION, inputs_hash(fingerprint(example()), hashed[:32]))
