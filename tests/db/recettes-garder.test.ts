@@ -233,6 +233,21 @@ describe('garder un brouillon lu', () => {
     expect(times).toEqual({ for_you_min: 11, in_all_min: 51 })
   })
 
+  it('une étape « pendant ce temps » se fait pendant celle d’avant, malgré la chaîne écrite en arcs (1310)', async () => {
+    const draft = await readyDraft(sam)
+    const result = await keep(sam, draft, 2, recipeOf('Mijoté', {
+      steps: [
+        step(1, 'Émincer', { load_type: 'actif', minutes: 5, time_origin: 'estimated' }),
+        step(2, 'Laisser mijoter', { load_type: 'passif', minutes: 30, time_origin: 'written' }),
+        step(3, 'Pendant ce temps, râper le fromage', { load_type: 'actif', minutes: 4, time_origin: 'estimated' }),
+        step(4, 'Servir', { load_type: 'actif', minutes: 3, time_origin: 'estimated' }),
+      ],
+    }))
+    const { rows: [times] } = await owner.query(
+      'select in_all_min::float from public.recipe where id = $1', [result.recipe_id])
+    expect(times.in_all_min).toBe(38)
+  })
+
   it('Léa, du même foyer, retrouve la recette gardée par Sam', async () => {
     const draft = await readyDraft(sam)
     const { recipe_id: recipe } = await keep(sam, draft, 2, recipeOf('Du foyer'))

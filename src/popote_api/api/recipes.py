@@ -42,6 +42,7 @@ from popote_api.domain.recipes.servings import (
     scaled_quantity,
     step_minutes,
 )
+from popote_api.domain.recipes.step_reading import meanwhile_steps
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.pagination import CurseurInvalide, Page, curseur_invalide
 from popote_api.schemas.recipes import (
@@ -334,7 +335,7 @@ def weight_of(row: Mapping[str, Any]) -> Weight:
     return stored_or_derived(None if row["state"] is None else LineState(row["state"]), derived)
 
 
-def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
+def _sheet_step(row: Mapping[str, Any], meanwhile: bool) -> SheetStep:
     return SheetStep(
         rank=row["ordinal"],
         nature=nature_from_load_type(row["load_type"]),
@@ -344,6 +345,7 @@ def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
         verb=row["verb"],
         appliance=row["appliance_type"],
         hands_minutes=row["hands_min"],
+        meanwhile=meanwhile,
     )
 
 
@@ -453,7 +455,8 @@ async def get_recipe(
 
     weights = [weight_of(row) for row in ingredient_rows]
     values, values_unknown = _values(weights, ingredient_rows, written)
-    steps = [_sheet_step(row) for row in step_rows]
+    meanwhile = meanwhile_steps([row["text"] for row in step_rows])
+    steps = [_sheet_step(row, during) for row, during in zip(step_rows, meanwhile, strict=True)]
     times = recipe_times(steps, factor)
     sheet = RecipeSheet(
         id=recipe["id"],

@@ -29,6 +29,7 @@ def step(
     verb: str | None = None,
     appliance: str | None = None,
     hands: int | None = None,
+    meanwhile: bool = False,
 ) -> SheetStep:
     return SheetStep(
         rank=rank,
@@ -39,6 +40,7 @@ def step(
         verb=verb,
         appliance=appliance,
         hands_minutes=None if hands is None else Decimal(hands),
+        meanwhile=meanwhile,
     )
 
 
@@ -218,3 +220,56 @@ def test_heating_an_appliance_with_another_verb_still_holds_up_what_follows() ->
         step(3, WATCH, 5, verb="faire revenir", appliance="poele"),
     ]
     assert recipe_times(steps, Fraction(1)) == Times(for_you=7, in_all=10)
+
+
+def test_a_step_written_meanwhile_is_done_during_the_step_before_it() -> None:
+    """« Laissez mijoter 30 min. » puis « Pendant ce temps, râpez le fromage. » : le fromage se râpe pendant
+    que ça mijote, et le service attend les deux (le plan le fait déjà, la fiche comptait 42 min)."""
+    steps = [
+        step(1, HANDS, 5),
+        step(2, ALONE, 30),
+        step(3, HANDS, 4, meanwhile=True),
+        step(4, HANDS, 3),
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=12, in_all=38)
+
+
+def test_the_steps_written_meanwhile_one_after_the_other_all_wait_what_the_first_one_waited() -> None:
+    steps = [
+        step(1, HANDS, 5),
+        step(2, ALONE, 30),
+        step(3, HANDS, 20, meanwhile=True),
+        step(4, HANDS, 20, meanwhile=True),
+        step(5, HANDS, 3),
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=48, in_all=48)
+
+
+def test_a_step_written_meanwhile_does_not_wait_for_the_preheated_oven() -> None:
+    # Le gratin cuit au four préchauffé ; la salade se lave pendant, sans attendre que le four chauffe.
+    steps = [preheat(1, 15), bake(2, 30), step(3, HANDS, 5, meanwhile=True), step(4, HANDS, 2)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=7, in_all=47)
+
+
+def test_a_meanwhile_step_keeps_the_default_arc_a_kept_recipe_writes_but_not_another_arc() -> None:
+    """Une recette gardée écrit la chaîne par défaut en arcs, comme le plan les lit : l'arc vers l'étape
+    d'avant ne retient pas l'étape « pendant ce temps » ; un arc vers une autre étape, si."""
+    chained = [
+        step(1, HANDS, 5),
+        step(2, ALONE, 30, depends_on=(1,)),
+        step(3, HANDS, 4, depends_on=(2,), meanwhile=True),
+        step(4, HANDS, 3, depends_on=(3,)),
+    ]
+    elsewhere = [
+        step(1, HANDS, 5),
+        step(2, ALONE, 30, depends_on=(1,)),
+        step(3, HANDS, 4, depends_on=(1, 2), meanwhile=True),
+        step(4, HANDS, 3, depends_on=(3,)),
+    ]
+    assert recipe_times(chained, Fraction(1)).in_all == 38
+    assert recipe_times(elsewhere, Fraction(1)).in_all == 42
+
+
+def test_the_first_step_is_never_written_meanwhile() -> None:
+    steps = [step(1, HANDS, 5, meanwhile=True), step(2, ALONE, 30)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=5, in_all=35)

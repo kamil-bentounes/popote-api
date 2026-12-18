@@ -237,7 +237,9 @@ _IN_THE_COLD: Final = re.compile(
 _HANDS_STILL_BUSY: Final = re.compile(r"\b(remu|fouett|melang|tourn|surveill|arros|retourn|verifi)")
 # « Pendant ce temps » ou « en attendant » disent quand vient le geste, ni une attente ni un verbe.
 _MEANWHILE: Final = re.compile(r"\bpendant\s+ce\s+temps\b|\ben\s+attendant\b")
-_OPENING_MEANWHILE: Final = re.compile(r"^\W*(?:pendant\s+ce\s+temps|en\s+attendant)\b")
+_OPENING_MEANWHILE: Final = re.compile(r"^\W*(?:pendant\s+ce\s+temps|en\s+attendant|pendant\s+que?)\b")
+# « Enfournez le temps de réaliser l'étape 2 » : l'étape qui suit se fait pendant celle-ci.
+_LEAVES_TIME_FOR_THE_NEXT: Final = re.compile(r"\ble\s+temps\s+de\s+(?:realiser|faire|preparer)\b")
 # « (laisser le refroidir un peu avant de l'incorporer) » dit comment préparer un ingrédient, pas l'étape.
 _ASIDE: Final = re.compile(r"\([^)]*\)")
 # Ce qui cuit à la poêle ou au gaufrier se retourne ou se sort à point : on le surveille, à la différence de
@@ -849,10 +851,20 @@ class StepReader:
         return next((row for row in rows if row.appliance_type is None), rows[0] if rows else None)
 
 
-def opens_meanwhile(text: str) -> bool:
-    """« Pendant ce temps, coupez les tomates. » : l'étape se fait pendant celle d'avant. Dit plus loin dans
-    l'étape (« Faites cuire le riz ; pendant ce temps, … »), il ne parle que de l'étape elle-même."""
-    return _OPENING_MEANWHILE.match(_fold(text)) is not None
+def meanwhile_steps(texts: Sequence[str]) -> list[bool]:
+    """Les étapes d'une recette qui se font pendant celle d'avant : celle qui s'ouvre sur « Pendant ce
+    temps, » ou « Pendant que la pâte repose, », et celle qui suit « Enfournez le temps de réaliser l'étape
+    2 ». Dit plus loin dans l'étape (« Faites cuire le riz ; pendant ce temps, … »), « pendant ce temps » ne
+    parle que de l'étape elle-même."""
+    folded = [_fold(text) for text in texts]
+    return [
+        index > 0
+        and (
+            _OPENING_MEANWHILE.match(text) is not None
+            or _LEAVES_TIME_FOR_THE_NEXT.search(folded[index - 1]) is not None
+        )
+        for index, text in enumerate(folded)
+    ]
 
 
 def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | None:

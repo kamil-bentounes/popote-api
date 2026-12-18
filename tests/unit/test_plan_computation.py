@@ -374,6 +374,23 @@ def test_a_step_opening_with_meanwhile_is_given_during_the_cooking_before_it() -
     assert steps["salad:3"]["depends_on"] == ["salad:1:exit", "salad:2"]
 
 
+def test_the_step_after_a_cooking_left_for_the_time_of_the_next_is_given_during_it() -> None:
+    """« Enfournez le temps de réaliser l'étape 2. » : la cuisine dore le poulet pendant que les grenailles
+    cuisent, et ce qui suit attend les deux."""
+    chicken = Recipe(
+        "chicken", 2, (step(1, ALONE, 25, appliance="four"), step(2, HANDS, 6), step(3, HANDS, 2))
+    )
+    inputs = inputs_of([(chicken, 2)])
+    texts = ("Enfournez le temps de réaliser l'étape 2.", "Faites dorer le poulet côté peau.", "")
+    for read, text in zip(inputs["menu"][0]["recipe"]["steps"], texts, strict=True):
+        read["text"] = text
+
+    steps = {posed["id"]: posed for posed in compute(inputs)["steps"]}
+
+    assert steps["chicken:2"]["depends_on"] == []
+    assert steps["chicken:3"]["depends_on"] == ["chicken:1:exit", "chicken:2"]
+
+
 def written_menu(*texts: str) -> dict[str, Any]:
     """Une recette par texte, d'une étape « émincer » sans aliment dit (rien ne l'écrit en base), de 8 puis 4
     minutes, et une étape après elle ; les lignes de chaque recette ont l'oignon rouge et le poulet."""
