@@ -967,6 +967,24 @@ async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
     ]
 
 
+async def test_a_line_says_the_name_it_writes_without_its_quantity_nor_its_measure(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """Vérification finale (verif-banc, tour 4, T4-7) : une ligne sans aliment, « 1 cuil. à café Piment
+    doux », ne se reconnaissait pas dans l'étape qui dit « le piment doux » : la cuisine la nomme ainsi."""
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Ramen", household=member.household)
+    kitchen.ingredient(recipe, 0, "1 cuil. à café Piment doux", quantity=1, unit="c. à café")
+    kitchen.ingredient(
+        recipe, 1, "2 Cuil. à soupe Velouté de tomates, aux herbes", quantity=2, unit="c. à soupe"
+    )
+    kitchen.ingredient(recipe, 2, "Sel")
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert [line["name"] for line in sheet["ingredients"]] == ["Piment doux", "Velouté de tomates", "Sel"]
+
+
 async def test_a_recognized_food_says_its_name_in_the_table_and_its_everyday_name(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

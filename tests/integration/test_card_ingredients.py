@@ -113,11 +113,12 @@ def catalogue_recipe(fabrique: Fabrique) -> Iterator[UUID]:
 
 
 def line(
-    recipe: UUID, text: str, quantity: float | None, unit: str | None, food: Any = None
+    recipe: UUID, text: str, name: str, quantity: float | None, unit: str | None, food: Any = None
 ) -> dict[str, Any]:
     return {
         "recipe_id": str(recipe),
         "text": text,
+        "name": name,
         "quantity": quantity,
         "unit": unit,
         "food": None
@@ -346,10 +347,10 @@ class TestKitchen:
         backs = {card["text"]: card["ingredients"] for card in cards if card["label_code"] is None}
         assert backs == {
             "Soupe : émince les oignons": [
-                line(recipe, "3 oignons", 4.5, None, food),
-                line(recipe, "Sel", None, None),
+                line(recipe, "3 oignons", "oignons", 4.5, None, food),
+                line(recipe, "Sel", "Sel", None, None),
             ],
-            "Soupe : mélange": [line(recipe, "50 cl de bouillon", 0.75, "l")],
+            "Soupe : mélange": [line(recipe, "50 cl de bouillon", "bouillon", 0.75, "l")],
         }
         assert {str(card["ingredients"]) for card in cards if card["label_code"]} == {"[]"}
 
@@ -372,8 +373,8 @@ class TestKitchen:
         cards = [response.json()["current"], *response.json()["ahead"]]
         backs = {card["text"]: card["ingredients"] for card in cards if card["label_code"] is None}
         assert backs == {
-            "Soupe : émince les oignons": [line(recipe, "Sel", None, None)],
-            "Soupe : mélange": [line(recipe, "50 cl de bouillon", 0.75, "l")],
+            "Soupe : émince les oignons": [line(recipe, "Sel", "Sel", None, None)],
+            "Soupe : mélange": [line(recipe, "50 cl de bouillon", "bouillon", 0.75, "l")],
         }
 
     async def test_a_quantity_is_scaled_exactly_then_rounded_to_the_hundredth(
@@ -394,8 +395,8 @@ class TestKitchen:
 
         assert response.status_code == 200, response.text
         assert response.json()["current"]["ingredients"] == [
-            line(recipe, "100 g de riz", 233.33, "g"),
-            line(recipe, "0,15 l d'eau", 0.35, "l"),
+            line(recipe, "100 g de riz", "riz", 233.33, "g"),
+            line(recipe, "0,15 l d'eau", "eau", 0.35, "l"),
         ]
 
     async def test_a_food_recognized_without_certainty_is_not_named_the_line_is(
@@ -435,8 +436,8 @@ class TestKitchen:
 
         assert response.status_code == 200, response.text
         assert response.json()["current"]["ingredients"] == [
-            line(recipe, "100 g Pois chiches (cuits)", 100, "g"),
-            line(recipe, "3 oignons", 3, None, food),
+            line(recipe, "100 g Pois chiches (cuits)", "Pois chiches", 100, "g"),
+            line(recipe, "3 oignons", "oignons", 3, None, food),
         ]
 
     async def test_a_merged_step_lists_the_ingredients_of_each_recipe_at_its_own_servings(
@@ -462,8 +463,14 @@ class TestKitchen:
             if step["step_id"] == merged["step_id"]
         ]
         backs = {
-            str(soup): [line(soup, "3 oignons", 3, None, food), line(soup, "Sel", None, None)],
-            str(gratin): [line(gratin, "3 oignons", 1.5, None, food), line(gratin, "Sel", None, None)],
+            str(soup): [
+                line(soup, "3 oignons", "oignons", 3, None, food),
+                line(soup, "Sel", "Sel", None, None),
+            ],
+            str(gratin): [
+                line(gratin, "3 oignons", "oignons", 1.5, None, food),
+                line(gratin, "Sel", "Sel", None, None),
+            ],
         }
         assert len(origins) == 2
         assert merged["ingredients"] == [line for origin in origins for line in backs[origin.split(":")[0]]]

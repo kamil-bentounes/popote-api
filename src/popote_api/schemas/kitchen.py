@@ -13,13 +13,14 @@ from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 from popote_api.schemas.rangement import PantryAnswer, PantryCard
-from popote_api.schemas.recipes import LineFood
+from popote_api.schemas.recipes import WRITTEN_NAME, LineFood
 from popote_api.schemas.shopping_list import Quantity
 
 
 class CardIngredient(Sortie):
     recipe_id: UUID
     text: str = Field(description="La ligne de la recette copiée à « C'est parti ! », brute : à afficher.")
+    name: str = Field(description=WRITTEN_NAME)
     quantity: float | None = Field(
         description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
     )
