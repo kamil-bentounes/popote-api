@@ -241,6 +241,7 @@ _ASIDE: Final = re.compile(r"\([^)]*\)")
 # soit le verbe (« faire chauffer une poêle… avant de la retourner », « faites-les rissoler en remuant »).
 _COOKING_VERB: Final = "cuire"
 _ON_THE_HEAT: Final = "plaques"
+_MICROWAVE: Final = "micro_ondes"
 _PAN: Final = re.compile(r"\b(?:poele|sauteuse|wok|plancha|crepiere|gaufrier|appareil\s+a\s+gaufres)")
 _FLIPPED: Final = re.compile(
     r"\b(?:chaque|des\s+(?:deux|2)|les\s+(?:deux|2))\s+(?:cotes?|faces?)\b|\bretourn"
@@ -444,7 +445,13 @@ class StepReader:
         """L'étape lue seule. `pieces` : ce que fait la recette, pour une durée écrite par crêpe ; sans lui,
         elle en vaut une."""
         return self._read(
-            text, pieces, heated=None, baked_after=False, unwritten_wait=None, served_later=False
+            text,
+            pieces,
+            heated=None,
+            on_the_heat=False,
+            baked_after=False,
+            unwritten_wait=None,
+            served_later=False,
         )
 
     def read_in_order(self, texts: Sequence[str], pieces: int | None = None) -> tuple[ReadStep, ...]:
@@ -455,11 +462,14 @@ class StepReader:
         puis « Faire cuire 12 minutes ») : la cuisson ne se compte qu'une fois. Les heures qui précèdent le
         service, quand une étape suivante écrit cette attente (« 6 heures avant de servir, démoulez », puis
         « réservez au frais 6 heures »), ne se comptent qu'une fois aussi. La température d'un préchauffage
-        dit en passant va à l'étape qui occupe l'appareil."""
+        dit en passant va à l'étape qui occupe l'appareil. Un geste que le référentiel fait au micro-ondes
+        (« réchauffer »), sans appareil écrit, juste après une étape sur le feu, se fait dans ce qui chauffe
+        déjà (« … à feu doux », puis « ajouter les haricots et réchauffer »)."""
         alone = [self.read(text, pieces) for text in texts]
         steps: list[ReadStep] = []
         heated: str | None = None
         heated_to: int | None = None
+        on_the_heat = False
         written: set[Decimal] = set()
         for index, text in enumerate(texts):
             later = alone[index + 1 :]
@@ -487,6 +497,7 @@ class StepReader:
                 text,
                 pieces,
                 heated=heated,
+                on_the_heat=on_the_heat,
                 baked_after=baked_after,
                 unwritten_wait=unwritten_wait,
                 served_later=served_later,
@@ -501,6 +512,8 @@ class StepReader:
                 if step.temperature_c is None and heated_to is not None:
                     step = replace(step, temperature_c=heated_to)
                 heated, heated_to = None, None
+            if step.is_action:
+                on_the_heat = step.appliance == _ON_THE_HEAT
             steps.append(step)
         return tuple(steps)
 
@@ -510,13 +523,15 @@ class StepReader:
         pieces: int | None,
         *,
         heated: str | None,
+        on_the_heat: bool,
         baked_after: bool,
         unwritten_wait: Decimal | None,
         served_later: bool,
     ) -> ReadStep:
-        """`heated` : l'appareil préchauffé que rien n'a pris depuis ; `baked_after` : l'étape suivante
-        écrit la cuisson ; `unwritten_wait` : l'attente qui ouvre l'étape, qu'aucune autre n'a écrite ;
-        `served_later` : une étape suivante écrit les heures qui précèdent le service."""
+        """`heated` : l'appareil préchauffé que rien n'a pris depuis ; `on_the_heat` : l'étape d'avant est sur
+        le feu ; `baked_after` : l'étape suivante écrit la cuisson ; `unwritten_wait` : l'attente qui ouvre
+        l'étape, qu'aucune autre n'a écrite ; `served_later` : une étape suivante écrit les heures qui
+        précèdent le service."""
         if self.says_no_gesture(text):
             return _NOT_AN_ACTION
         folded = _blank(_OPTIONAL, _fold(text.strip()))
@@ -544,6 +559,13 @@ class StepReader:
             and not _ON_THE_HOB.search(folded)
         ):
             verb, written_appliance = _BAKING_VERB, heated
+        if (
+            written_appliance is None
+            and on_the_heat
+            and (default := self._row(verb, None)) is not None
+            and default.appliance_type == _MICROWAVE
+        ):
+            written_appliance = _ON_THE_HEAT
         row = self._row(verb, written_appliance)
         boiled = _UNTIL_BOILING.search(folded) is not None
         stirred = _is_stirred(folded) or (verb is not None and _STIRRING.match(_fold(verb)) is not None)

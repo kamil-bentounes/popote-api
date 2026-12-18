@@ -45,6 +45,9 @@ _STOP_WORDS: Final = frozenset(
 )  # fmt: skip
 # « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
 _MEAT_OF: Final = re.compile(r"^viandes? d(?:e|u)? (?=\S)")
+# Le poulet jaune est une race que CIQUAL ne nomme pas, pas une couleur : « jaune » cachait le poulet de son
+# synonyme, et « 2 filets de poulet jaune » rendait le pilon, sûr.
+_YELLOW_CHICKEN: Final = re.compile(r"\b(poulets?) jaunes?\b")
 # Le mot nié ne nomme pas l'aliment : chercher « salé » dans « beurre non salé » choisissait le beurre salé.
 _NEGATED_WORD: Final = re.compile(r"\bnon \S+")
 # Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre.
@@ -201,6 +204,11 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "tagliatelles": "pates seches standard crues",
     "penne": "pates seches standard crues",
     "macaroni": "pates seches standard crues",
+    # Un ticket nomme les pâtes par leur forme : « COQUILLETTES » ne trouvait rien, « PATES COQUILLETTES » un
+    # pâté.
+    "coquillettes": "pates seches standard crues",
+    "pates coquillettes": "pates seches standard crues",
+    "penne rigate": "pates seches standard crues",
     # « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
     "pates cuites": "pates seches standard cuites non salees",
     "pates crues": "pates seches standard crues",
@@ -294,6 +302,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
     "gingembre": "gingembre racine crue",
     "tahini": "tahin puree sesame",
+    "tahin": "tahin puree sesame",
     # Vérification finale du 17/12 : à score égal, le nom le plus court passait devant l'aliment nommé (le
     # sucre roux, le beurre salé, le céleri-rave, la graine de coriandre, le magret, la pomme sèche) ;
     # « pamplemousse » rendait le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas de
@@ -511,7 +520,7 @@ def recognize(
     written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
 ) -> Recognition | None:
     """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
-    folded = _MEAT_OF.sub("", _fold(written))
+    folded = _YELLOW_CHICKEN.sub(r"\1", _MEAT_OF.sub("", _fold(written)))
     # Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
     # y départage les pâtes cuites des crues.
     name = folded if index.names(folded) else _without_negations_nor_typos(folded)

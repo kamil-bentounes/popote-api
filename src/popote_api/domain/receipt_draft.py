@@ -12,7 +12,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from popote_api.domain.receipt import QUANTITY_DECIMALS, QUANTITY_MIN, Receipt, ReceiptLine, needs_check
-from popote_api.domain.recipes.food_recognition import FoodIndex, recognize
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, recognize
+from popote_api.domain.recipes.ingredient_line import WrittenForm
 from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 
 # Les unités dont `tg_receipt_line_apprend` tire un prix au kilo ou au litre, celui que l'estimation de la
@@ -20,14 +21,21 @@ from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 LEARNED_UNITS: Final = frozenset({"g", "kg", "ml", "l"})
 CENTILITRES_PER_LITRE: Final = 100
 # Ce que le ticket imprime autour du nom (poids, volume, nombre, lot « 6X1L », initiales « V.E. », mentions
-# de vente) : `recognize` le lisait comme des mots en trop, et « AUBERGINE VRAC » n'était plus sûre.
+# de vente, calibre « extra fins », coupe « pavé ») : `recognize` le lisait comme des mots en trop, et
+# « AUBERGINE VRAC » n'était plus sûre.
 _PRINTED_NOISE: Final = re.compile(
     r"(?<!\S)(?:"
     r"(?:\d+x)?\d+(?:[.,]\d+)?(?:kg|gr?|mg|cl|ml|l|x)?|x\d+"
     r"|(?:[a-z]\.)+"
     r"|vrac|plein air|label rouge|ao[cp]|igp"
+    r"|(?:extra|tr[eè]s) fins?|pav[eé]s?(?: de)?"
     r")(?!\S)"
 )
+# « CHOCOLAT NOIR DESSERT » est du chocolat à pâtisser, pas une crème dessert.
+_BAKING_CHOCOLATE: Final = re.compile(r"(?<!\S)(chocolat(?: noir)?) dessert(?!\S)")
+# La boîte et son format (« BTE 4/4 ») disent la conserve, que le nom de l'aliment ne dit pas.
+_CAN: Final = re.compile(r"(?<!\S)(?:bte|bo[iî]te|conserve)(?: \d/\d)?(?!\S)")
+_POTATOES: Final = re.compile(r"(?<!\S)pdt(?!\S)")
 # Sans son « demi », « LAIT 1/2 ECREME » devenait sûrement du lait écrémé.
 _HALF: Final = re.compile(r"(?<!\S)1/2(?!\S)")
 
@@ -71,29 +79,40 @@ def draft_of(receipt: Receipt, index: FoodIndex, list_keys: frozenset[str]) -> D
 
 
 def _matched(line: ReceiptLine, index: FoodIndex, list_keys: frozenset[str]) -> DraftLine:
-    recognition = recognize(_food_name(line.label), index)
-    food_id = None
-    confidence = 0.0
-    if recognition is not None and recognition.confidence >= SURE_CONFIDENCE:
-        food_id, confidence = recognition.food_id, float(recognition.confidence)
-    key = None if food_id is None else f"food:{food_id}"
+    food = _sure_food(line.label, index, list_keys)
+    key = None if food is None else f"food:{food.food_id}"
     quantity, unit = _measure(line.quantity, line.unit)
     return DraftLine(
         label=line.label,
         quantity=quantity,
         unit=unit,
         price_cents=line.price_cents,
-        food_id=food_id,
-        confidence=confidence,
+        food_id=None if food is None else food.food_id,
+        confidence=0.0 if food is None else float(food.confidence),
         line_key=key if key in list_keys else None,
-        needs_check=food_id is None or line.price_cents is None,
+        needs_check=food is None or line.price_cents is None,
     )
 
 
-def _food_name(label: str) -> str:
-    """Le nom de l'aliment dans le libellé imprimé ; le libellé entier s'il n'est fait que de bruit."""
-    named = _PRINTED_NOISE.sub(" ", _HALF.sub("demi", label.casefold()))
-    return " ".join(named.split()) or label
+def _sure_food(label: str, index: FoodIndex, list_keys: frozenset[str]) -> Candidate | None:
+    """L'aliment sûr que la liste attend, sinon le premier sûr. Le ticket ne dit ni « cru » ni « d'élevage » :
+    entre aliments aussi sûrs l'un que l'autre, la liste tranche."""
+    name, forms = _food_name(label)
+    recognition = recognize(name, index, forms)
+    if recognition is None:
+        return None
+    sure = [candidate for candidate in recognition.candidates if candidate.confidence >= SURE_CONFIDENCE]
+    listed = (candidate for candidate in sure if f"food:{candidate.food_id}" in list_keys)
+    return next(listed, sure[0] if sure else None)
+
+
+def _food_name(label: str) -> tuple[str, frozenset[WrittenForm]]:
+    """Le nom de l'aliment dans le libellé imprimé, le libellé entier s'il n'est fait que de bruit, et l'état
+    que le libellé en dit."""
+    named, cans = _CAN.subn(" ", label.casefold())
+    named = _BAKING_CHOCOLATE.sub(r"\1", _POTATOES.sub("pomme de terre", _HALF.sub("demi", named)))
+    named = " ".join(_PRINTED_NOISE.sub(" ", named).split())
+    return named or label, frozenset({WrittenForm.CANNED}) if cans else frozenset()
 
 
 def _measure(quantity: float | None, unit: str | None) -> tuple[float | None, str | None]:

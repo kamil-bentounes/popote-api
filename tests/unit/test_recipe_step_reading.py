@@ -1220,6 +1220,38 @@ def test_ce_qui_cuit_dans_l_eau_ou_dans_un_ustensile_nomme_reste_sur_le_feu(
     assert (step.verb, step.appliance) == ("cuire", "plaques")
 
 
+ON_THE_HOB = "Faire revenir l'oignon dans l'huile à feu doux."
+REHEATED = "Ajouter une boîte d'haricots rouges égouttés et réchauffer."
+
+
+def test_rechauffer_apres_une_etape_sur_le_feu_reste_sur_le_feu(reader: StepReader) -> None:
+    """« Purée de haricots rouges à la mexicaine » se réchauffait au micro-ondes au milieu de sa poêle
+    (verif-banc, tour 4)."""
+    steps = reader.read_in_order((ON_THE_HOB, REHEATED, "Couper le feu et écraser à la fourchette."))
+
+    assert (steps[1].verb, steps[1].appliance, steps[1].time_origin) == (
+        "réchauffer",
+        "plaques",
+        TimeOrigin.ESTIMATED,
+    )
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        (REHEATED,),
+        ("Écraser les haricots rouges à la fourchette.", "Réchauffer la purée."),
+        (ON_THE_HOB, "Réchauffer la purée au micro-ondes."),
+        (ON_THE_HOB, "Laisser refroidir 1 heure.", "Réchauffer la purée."),
+    ],
+    ids=["seule", "apres-un-geste-sans-feu", "micro-ondes-ecrit", "feu-coupe-depuis"],
+)
+def test_rechauffer_sans_poele_qui_chauffe_reste_au_micro_ondes(
+    reader: StepReader, texts: tuple[str, ...]
+) -> None:
+    assert reader.read_in_order(texts)[-1].appliance == "micro_ondes"
+
+
 def test_un_four_qui_a_servi_ne_cuit_plus_ce_qui_ne_le_nomme_pas(reader: StepReader) -> None:
     steps = reader.read_in_order(
         ("Préchauffer le four à 200 °C.", "Enfourner la pâte 10 minutes.", "Cuire la sauce 5 minutes.")

@@ -227,6 +227,26 @@ def test_reconnait_l_aliment_ecrit_plutot_qu_un_voisin_qui_partage_un_mot(
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
+# Vérification du 18/12 sur un ticket : « tahin », que la liste écrit, ne trouvait rien, et des pâtes nommées
+# par leur forme non plus ; « pâtes coquillettes » rendait un pâté.
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("tahin", "Tahin ou Purée de sésame"),
+        ("coquillettes", "Pâtes sèches standard, crues"),
+        ("pâtes coquillettes", "Pâtes sèches standard, crues"),
+        ("penne rigate", "Pâtes sèches standard, crues"),
+    ],
+)
+def test_reconnait_le_nom_courant_que_le_referentiel_ne_porte_pas(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
 @pytest.mark.parametrize(
     ("written", "expected"),
     [("vinaigre de framboise", "Vinaigre"), ("épices douces", "Epice (aliment moyen)")],
@@ -660,6 +680,24 @@ def test_le_concentre_et_la_pate_de_tomates_rendent_surement_le_concentre(index:
         "Tomate, concentré, appertisé",
         True,
     )
+
+
+# Vérification finale du 18/12 : « 2 Filet(s) de Poulet jaune » (jow) rendait le pilon, sûr ; « jaune » y est
+# une race, pas une couleur, et cachait le poulet du synonyme.
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2 Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("400 g Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("1 poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("2 cuisses de poulets jaunes", "Poulet, cuisse, viande et peau, cru"),
+    ],
+)
+def test_le_poulet_jaune_se_lit_comme_le_poulet(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
 @pytest.mark.parametrize(

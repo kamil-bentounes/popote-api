@@ -47,6 +47,13 @@ async function lineOf(key: string, household = sam.householdId) {
   return rows[0]
 }
 
+/** La ligne telle que l'écran la lit, rangée dans son rayon. */
+async function shownLine(key: string) {
+  const list = await as(sam.userId, 'public.cuisiner_lit_la_liste()', []) as unknown as
+    { aisles: { lines: { line_key: string; state: string; version: number }[] }[] }
+  return list.aisles.flatMap(aisle => aisle.lines).find(line => line.line_key === key)!
+}
+
 async function savedLine(key: string, household = sam.householdId) {
   const { rows } = await owner.query(
     `select detached, detached_amount::float as detached_amount, detached_unit, resume_later, checked_at, version
@@ -232,6 +239,21 @@ describe('« Je repasserai » (keep_them, critère 11)', () => {
     expect(await overrides(session)).toEqual([])
     expect(await lineOf(keyOf(nutmeg))).toMatchObject({ state: 'partly', to_buy: { g: 100 } })
   }))
+
+  it('une ligne prise en partie se lit « à reprendre », de son reste, et se complète encore de sa coche',
+    rolledBack(async () => {
+      const { nutmeg, session } = await onlyNutmeg()
+      await owner.query('update public.recipe_ingredient set qty = 120, grams_reference = 20 where food_id = $1', [nutmeg])
+      await as(sam.userId, 'public.cuisiner_coche($1, $2, 0)', [keyOf(nutmeg), JSON.stringify([{ amount: 50, unit: 'g' }])])
+      await finish(session, 'keep_them')
+
+      const shown = await shownLine(keyOf(nutmeg))
+      expect(shown).toMatchObject({ state: 'to_resume', to_buy: [{ amount: 100, unit: 'g' }] })
+
+      expect(await as(sam.userId, 'public.cuisiner_coche($1, $2, $3)',
+        [keyOf(nutmeg), JSON.stringify([{ amount: 100, unit: 'g' }]), shown.version])).toMatchObject({ status: 'ok' })
+      expect(await lineOf(keyOf(nutmeg))).toMatchObject({ state: 'checked', to_buy: {} })
+    }))
 
   it('une ligne cochée il y a longtemps repart détachée, sans sa vieille coche ni le lien au placard',
     rolledBack(async () => {

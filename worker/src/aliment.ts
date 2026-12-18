@@ -327,6 +327,11 @@ export const SYNONYMES: Record<string, string> = {
   'tagliatelles': 'pates seches standard crues',
   'penne': 'pates seches standard crues',
   'macaroni': 'pates seches standard crues',
+  // Un ticket nomme les pâtes par leur forme : « COQUILLETTES » ne trouvait rien, « PATES COQUILLETTES » un
+  // pâté.
+  'coquillettes': 'pates seches standard crues',
+  'pates coquillettes': 'pates seches standard crues',
+  'penne rigate': 'pates seches standard crues',
   // « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
   'pates cuites': 'pates seches standard cuites non salees',
   'pates crues': 'pates seches standard crues',
@@ -431,6 +436,7 @@ export const SYNONYMES: Record<string, string> = {
   // « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
   'gingembre': 'gingembre racine crue',
   'tahini': 'tahin puree sesame',
+  'tahin': 'tahin puree sesame',
   /*
    * Vérification finale du 17/12 : à score égal, le nom le plus court passait
    * devant l'aliment nommé (le sucre roux, le beurre salé, le céleri-rave, la
@@ -710,8 +716,9 @@ export function rattacher(
    * passe à côté. On cherche les deux, le texte brut d'abord — il peut porter
    * une expression que le nettoyage casserait.
    */
-  // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
-  const plie = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '')
+  // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ». Le poulet jaune est
+  // une race que CIQUAL ne nomme pas, pas une couleur : « jaune » cachait le poulet de son synonyme.
+  const plie = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '').replace(/\b(poulets?) jaunes?\b/, '$1')
   // Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
   // y départage les pâtes cuites des crues.
   const nom = index.some(a => a._plie === plie) ? plie : sansNegationNiCoquille(plie)
