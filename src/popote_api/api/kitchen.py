@@ -41,6 +41,7 @@ from popote_api.domain.gestures import (
     read_sync_token,
     sign_sync_token,
 )
+from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.servings import scale_factor, scaled_quantity
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
@@ -711,6 +712,7 @@ def _ingredient_at_the_servings(line: Mapping[str, Any]) -> CardIngredient:
     return CardIngredient(
         recipe_id=line["recipe_id"],
         text=line["text"],
+        name=read_line(line["text"]).name,
         quantity=None if quantity is None else float(scaled_quantity(Decimal(quantity), factor)),
         unit=line["unit"],
         food=line["food"],

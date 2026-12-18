@@ -304,6 +304,7 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 200,
+                    "unit": None,
                     "volume": False,
                 },
                 {
@@ -312,6 +313,7 @@ class TestThePreview:
                     "measure": "count",
                     "before": 5,
                     "after": 2,
+                    "unit": None,
                     "volume": False,
                 },
             ],
@@ -336,6 +338,7 @@ class TestThePreview:
                     "measure": "mass",
                     "before": 1000,
                     "after": 600,
+                    "unit": None,
                     "volume": True,
                 }
             ],
@@ -368,6 +371,7 @@ class TestThePreview:
                 "measure": "count",
                 "before": 3,
                 "after": 2,
+                "unit": None,
                 "volume": False,
             },
             {
@@ -376,10 +380,40 @@ class TestThePreview:
                 "measure": "count",
                 "before": 3,
                 "after": 0,
+                "unit": "gousse",
                 "volume": False,
             },
         ]
         assert pantry["uncountable"] == 0
+
+    async def test_the_card_names_what_it_counts_in(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Banc du 18/12 (692) : « 2 boîtes de pois chiches » du Houmous, deux boîtes au placard ; « Voir »
+        écrivait « Pois chiche : 2, il en reste 0 », sans dire deux quoi."""
+        sam = table.eater()
+        chickpeas = table.kitchen.food("pois chiche")
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(
+            recipe, 3, "2 boîtes de pois chiches", food=chickpeas, quantity=2, unit="boîtes"
+        )
+        session = table.to_store(recipe)
+        weighed(table, session)
+        shelf(table, chickpeas, "2", "boîtes")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert pantry["items"] == [
+            {
+                "food_id": str(chickpeas),
+                "label": "Au placard",
+                "measure": "count",
+                "before": 2,
+                "after": 0,
+                "unit": "boîte",
+                "volume": False,
+            }
+        ]
 
     @pytest.mark.parametrize(("state", "confidence"), [("to_confirm", None), (None, 0.5)])
     async def test_a_food_guessed_without_certainty_is_not_taken_from_the_pantry(
@@ -453,6 +487,7 @@ class TestThePreview:
                     "measure": measure,
                     "before": int(bought),
                     "after": sum(after),
+                    "unit": None,
                     "volume": False,
                 }
             ],
@@ -536,6 +571,7 @@ class TestThePreview:
                 "measure": "mass",
                 "before": 800,
                 "after": 400,
+                "unit": None,
                 "volume": True,
             }
         ]
@@ -566,6 +602,7 @@ class TestThePreview:
                 "measure": "mass",
                 "before": 1500,
                 "after": 1000,
+                "unit": None,
                 "volume": True,
             }
         ]

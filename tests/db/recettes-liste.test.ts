@@ -301,6 +301,22 @@ describe('la recherche', () => {
     expect(await found('saint-frites')).toEqual(new Set())
   })
 
+  // Vérification finale (verif-banc, tour 4, T4-4) : « pommes-de-terre » ne trouvait que le titre au trait d'union,
+  // « pommes de terre » les deux.
+  it('un mot composé trouve aussi le titre qui l’écrit en mots séparés', async () => {
+    const word = token()
+    const joined = await addRecipe({ title: `Purée de pommes-de-terre ${word}` })
+    const spaced = await addRecipe({ title: `Gratin de pommes de terre ${word}` })
+    const scallops = await addRecipe({ title: `Coquilles St Jacques ${word}` })
+    await addRecipe({ title: `Pommes au four ${word}` })
+    const found = async (query: string) =>
+      new Set((await list(cook, { query: `${query} ${word}` })).map(row => row.id))
+
+    expect(await found('pommes-de-terre')).toEqual(new Set([joined, spaced]))
+    expect(await found('pommes de terre')).toEqual(new Set([joined, spaced]))
+    expect(await found('saint-jacques')).toEqual(new Set([scallops]))
+  })
+
   it('un mot qui n’est pas une lettre (un emoji) se cherche aussi, sans début de mot', async () => {
     const word = token()
     const gratin = await addRecipe({ title: `Gratin dauphinois 🥔 ${word}` })

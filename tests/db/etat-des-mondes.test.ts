@@ -187,7 +187,9 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
     expect(await semaine(sam)).toEqual({ state: 'nothing_planned' })
   })
 
-  it('deux plats au même repas : celui que le plus de personnes mangent, puis le libellé ; une recette fait un plat', async () => {
+  // Vérification finale (verif-banc, tour 4, T4-37) : Sam a la soupe ce soir, Léa la brioche ; la tuile de Sam disait
+  // « Ce soir : brioche », le premier libellé.
+  it('deux plats au même repas : celui que le plus de personnes mangent, puis le mien ; une recette fait un plat', async () => {
     const { sam, lea } = await foyer('semaine-plats')
     const tom = await makeActor('semaine-plats-tom')
     await rejoint(tom, sam)
@@ -197,13 +199,11 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
     await repas(tom, DEMAIN, 'dejeuner', 'prevu', await part(tom, 'Ailes de poulet'))
     await repas(sam, DEMAIN, 'diner', 'prevu', await part(sam, 'Velouté'))
     await repas(lea, DEMAIN, 'diner', 'prevu', await part(lea, 'Burger'))
-    expect(await semaine(sam)).toEqual({
-      state: 'upcoming',
-      next: [
-        { day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Tajine' },
-        { day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: 'Burger' },
-      ],
-    })
+    const lunch = { day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Tajine' }
+    const dinner = (shortName: string) => ({ day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: shortName })
+    expect(await semaine(sam)).toEqual({ state: 'upcoming', next: [lunch, dinner('Velouté')] })
+    expect(await semaine(lea)).toEqual({ state: 'upcoming', next: [lunch, dinner('Burger')] })
+    expect(await semaine(tom)).toEqual({ state: 'upcoming', next: [lunch, dinner('Burger')] })
   })
 })
 
