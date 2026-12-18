@@ -1,0 +1,2 @@
+# Raison : Un article ajouté à la main se dit au dixième, à partir de 0,1 (AddedQuantity remplace TakenQuantity dans le corps de POST /v1/shopping-lines) : « Sel 0,0001 g » s'écrivait « Sel 0 g » ; le front suit dans sa demande liée (verif-monde-cuisine, defauts l.947).
+error at revision.json, in API POST /api/v1/shopping-lines removed `#/components/schemas/TakenQuantity` from the `quantity` request property `anyOf` list [request-property-any-of-removed].

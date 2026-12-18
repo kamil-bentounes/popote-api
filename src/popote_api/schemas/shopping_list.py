@@ -9,6 +9,7 @@ from pydantic import AfterValidator, Field, model_validator
 from popote_api.domain.shown_text import HIDDEN_CHARACTER
 from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.valeurs import AU_DIXIEME
 
 Aisle = Literal[
     "produce",
@@ -169,6 +170,16 @@ class TakenQuantity(Entree):
         return self
 
 
+class AddedQuantity(TakenQuantity):
+    """Ce qu'on dit en ajoutant un article : au dixième, comme la liste l'écrit.
+
+    « 0,0001 g » s'y lirait « 0 g ». Ce qu'on a pris (`taken`) reprend la quantité calculée de la ligne :
+    elle n'est pas bornée ainsi.
+    """
+
+    amount: Annotated[float, Field(ge=0.1, strict=True, allow_inf_nan=False), AU_DIXIEME]
+
+
 class TakenChange(Entree):
     taken: list[TakenQuantity] = Field(
         max_length=2,
@@ -209,8 +220,10 @@ class NewItem(Entree):
         "porte aucune : de 1 à 80 caractères, sans caractère de contrôle, marque de sens d'écriture ni "
         "caractère invisible."
     )
-    quantity: TakenQuantity | None = Field(
-        default=None, description="Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."
+    quantity: AddedQuantity | None = Field(
+        default=None,
+        description="Au dixième, à partir de 0,1 (« Safran 0,1 g »), au plus 100 000 g, 10 000 cl, "
+        "1 000 pièces ou contenants. Sans quantité dite, la ligne n'en porte pas (« du sopalin »).",
     )
 
 
