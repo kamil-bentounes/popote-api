@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from _budget_etat import etat
+from _budget_etat import etat, sans_banque_pour_finir
 from _budget_foyers import Foyers, appelle_a
 from _budget_mois import ouvre, prepare, transferts
 from _budget_point import (
@@ -366,6 +366,49 @@ def test_le_deduire_baisse_janvier_et_reste_mis_de_cote_jusqu_au_1er(duo: Foyers
     prepare(duo, JANVIER, LE_29_DECEMBRE)
     assert montants(duo, JANVIER) == [(95100, -3900, 91200), (51200, -2100, 49100)]
     assert etat(duo, duo.lea, LE_2_JANVIER)["set_aside"]["to_deduct"] == euros(0)
+
+
+@pytest.mark.parametrize("choix", [None, "take", "deduct", "cushion"])
+def test_sans_banque_le_reste_reste_sur_le_compte_et_pour_finir_ne_bouge_pas(
+    duo: Foyers, choix: str | None
+) -> None:
+    # Le reste est sur le joint tant qu'on ne l'a ni repris ni fait servir à un virement : à décider, à
+    # reprendre, à déduire ou au coussin, « Sur le compte » le porte et « Pour finir » ne change pas.
+    commence_avec_les_courses(duo)
+    un_mois_avec_un_reste(duo, 6000)
+    solde, pour_finir = sans_banque_pour_finir(duo, LE_1ER_DECEMBRE_A_12_H)
+    valide = appelle_a(
+        duo.sam, LE_1ER_DECEMBRE_A_12_H, "select public.budget_valide_le_point(%s, 1)", NOVEMBRE
+    )
+    assert valide["status"] == "ok"
+    if choix is not None:
+        proposee = propose(
+            duo, question(duo, instant=LE_1ER_DECEMBRE_A_12_H), choix, instant=LE_1ER_DECEMBRE_A_12_H
+        )
+        assert (
+            repond(duo, proposee["proposal_id"], "accept", instant=LE_1ER_DECEMBRE_A_12_H)["state"]
+            == "accepted"
+        )
+    assert sans_banque_pour_finir(duo, LE_1ER_DECEMBRE_A_12_H) == (solde + 6000, pour_finir)
+
+
+def test_sans_banque_le_reste_deduit_est_sur_le_compte_jusqu_a_la_fin_du_mois_du_virement_baisse(
+    duo: Foyers,
+) -> None:
+    novembre_valide(duo)
+    accepte(duo, "deduct")
+    ouvre(duo, DECEMBRE, LE_1ER_DECEMBRE_A_0_H)
+    prepare(duo, JANVIER, LE_29_DECEMBRE)
+    fin_decembre, debut_janvier = (
+        sans_banque_pour_finir(duo, LE_31_DECEMBRE),
+        sans_banque_pour_finir(duo, LE_2_JANVIER),
+    )
+
+    # Les 60 € sont sur le joint, mis de côté en décembre, à dépenser en janvier où les virements ont baissé
+    # d'autant : sans les lignes de la déduction, le solde perdrait 60 € et janvier aussi.
+    duo.admin.execute("delete from public.budget_transfer_deduction where household_id = %s", (duo.a,))
+    assert sans_banque_pour_finir(duo, LE_31_DECEMBRE) == (fin_decembre[0] - 6000, fin_decembre[1])
+    assert sans_banque_pour_finir(duo, LE_2_JANVIER) == (debut_janvier[0] - 6000, debut_janvier[1] - 6000)
 
 
 def test_le_deduire_accepte_apres_la_preparation_de_janvier_vise_fevrier(duo: Foyers) -> None:
