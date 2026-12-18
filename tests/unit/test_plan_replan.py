@@ -166,7 +166,9 @@ def test_the_steps_of_a_cook_who_left_go_to_those_who_stayed() -> None:
 
 
 def test_a_step_three_minutes_longer_moves_none_of_the_next_cards() -> None:
-    posed = first_plan()
+    # sans le gratin : la première carte serait le geste qui le met au four, et ce geste en retard retarde
+    # forcément les cartes qui suivent la cuisson
+    posed = first_plan([(lasagna(), 4), (curry(), 4)])
     late = next(s for s in posed["steps"] if s["cook"] == 1 and s["start"] == 0)
 
     replanned = compute_replan(remaining_of(posed, under_way={late["id"]: (1, late["duration"] + 3)}))
