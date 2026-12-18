@@ -4,6 +4,7 @@ Elle ne change que ce qu'elle dit, et seulement si elle répond à cette questio
 (un contenant, une pièce) ne touche pas le brouillon : il se relit avec.
 """
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -11,11 +12,13 @@ from pydantic import TypeAdapter
 
 from popote_api.api.recipe_drafts import WRONG_ANSWER, apply_answer, quantity_choices
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
+from popote_api.domain.recipes.quantity import Food
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
 from popote_api.errors import Probleme
 from popote_api.schemas.recipe_drafts import Answer, DraftContent, StoredIngredient, StoredStep
 
 CREAM, YOGHURT, FLOUR = uuid4(), uuid4(), uuid4()
+OIL, LENTILS, YOLK = uuid4(), uuid4(), uuid4()
 LINE = StoredIngredient(
     id=uuid4(), text="1 pot de crème", quantity=1, unit="pot", name="crème", food_id=CREAM, confidence=0.6,
     candidates=[CREAM, YOGHURT],
@@ -94,19 +97,22 @@ def test_a_quantity_said_is_written_on_its_line() -> None:
 
 
 @pytest.mark.parametrize(
-    ("subgroup", "choices"),
+    ("food", "choices"),
     [
-        ("huiles et graisses végétales", [(1, "c. à soupe"), (2, "c. à soupe")]),
-        ("beurres", [(1, "c. à soupe"), (2, "c. à soupe")]),
-        ("sauces", [(1, "c. à soupe"), (2, "c. à soupe")]),
-        ("sucres, miels et assimilés", [(1, "c. à soupe"), (2, "c. à soupe")]),
-        ("légumineuses", [(100, "g"), (200, "g")]),
+        (Food(id=OIL, subgroup="huiles et graisses végétales"), [(1, "c. à soupe"), (2, "c. à soupe")]),
+        (Food(id=OIL, subgroup="beurres"), [(1, "c. à soupe"), (2, "c. à soupe")]),
+        (Food(id=OIL, subgroup="sauces"), [(1, "c. à soupe"), (2, "c. à soupe")]),
+        (Food(id=OIL, subgroup="sucres, miels et assimilés"), [(1, "c. à soupe"), (2, "c. à soupe")]),
+        (Food(id=LENTILS, subgroup="légumineuses"), [(100, "g"), (200, "g")]),
+        (Food(id=YOLK, subgroup="œufs", reference_piece_grams=Decimal(17)), [(1, None), (2, None)]),
         (None, [(100, "g"), (200, "g")]),
     ],
+    ids=["huile", "beurre", "sauce", "sucre", "lentilles", "jaune-d-oeuf", "inconnu"],
 )
-def test_the_quantity_choices_fit_the_food(subgroup: str | None, choices: list[tuple[int, str]]) -> None:
-    """Une cuillère mesure un gras, une sauce ou du sucre ; des lentilles se pèsent (verif-banc, tour 3)."""
-    assert [(choice.quantity, choice.unit) for choice in quantity_choices(subgroup)] == choices
+def test_the_quantity_choices_fit_the_food(food: Food | None, choices: list[tuple[int, str | None]]) -> None:
+    """Une cuillère mesure un gras, une sauce ou du sucre ; des lentilles se pèsent ; un jaune d'œuf se compte
+    (verif-banc, tours 3 et 4)."""
+    assert [(choice.quantity, choice.unit) for choice in quantity_choices(food)] == choices
 
 
 def test_a_line_said_not_counted_counts_for_nothing() -> None:
