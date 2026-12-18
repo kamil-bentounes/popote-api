@@ -80,8 +80,8 @@ _SPOON: Final = r"cuill?(?:[eè]?re?s?)?"
 _MASS: Final = re.compile(r"g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg", re.IGNORECASE)
 _VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.IGNORECASE)
 _MEASURE: Final = re.compile(
-    # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
-    rf"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
+    # « c.à.s », « c. à s. », « c à soupe », « c-a-soupe » (marmiton) : les points peuvent être partout.
+    rf"c[.-]?\s*[àa][.-]?\s*(?:s|c|soupe|caf[ée])\.?|{_SPOON}\.?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
     r"|c[àa]?[sc]|pinc[ée]es?|poign[ée]es?|verres?|fl[ûu]tes?|bols?|tasses?|sachets?|gousses?|brins?|branches?"
     r"|bouquets?|bottes?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?|doses?"
     r"|briquettes?"
@@ -141,20 +141,29 @@ _UNIT_ADJECTIVE: Final = re.compile(
     r"^(?:fines?|[ée]paisses?|rases?|bomb[ée]es?)\s+(?=(?:de|du|des)\s|d['\u2019])", re.IGNORECASE
 )
 # L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo).
-_MANNER: Final = r"(?:finement|grossi[èe]rement|l[ée]g[èe]rement)"
+_MANNER: Final = r"(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)"
 _PREPARATION: Final = re.compile(
-    rf"\b((?:{_MANNER}\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
+    rf"\b((?:{_MANNER}\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
     r"|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\w+)?"
     r"|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
     r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de"
+    r"|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?"
+    r"|d[ée]graiss[ée]e?s?|filtr[ée]e?s?"
+    # D'où vient l'aliment, pas lequel : « pâte feuilletée toute faite », « du commerce », « fait maison ».
+    r"|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison"
+    # Combien, laissé à la personne : « Sel au goût », « selon le goût Poivre et sel » (Jow).
+    r"|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]"
     r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)"
     r"|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)"
-    # Le calibre et l'élevage : « 4 oeufs moyens extra frais », « 6 œufs de plein air ».
-    r"|moyen(?:ne)?s?|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)"
+    # Le calibre et l'élevage : « 4 oeufs moyens extra frais », « 5 belles échalotes », « 6 œufs de plein
+    # air ». Devant l'aliment seulement : la « belle de Fontenay » est une pomme de terre, la « poire belle
+    # Hélène » un dessert.
+    r"|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de\b)|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)"
     rf"(?:\s+{_MANNER})?)\b",
     re.IGNORECASE,
 )
-# CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment.
+# CIQUAL nomme « Crème fraîche », « Fromage frais », « steak haché », des tomates concassées et des amandes
+# mondées : là, le mot fait partie de l'aliment.
 _PART_OF_THE_NAME: Final = (
     (
         re.compile(r"frais|fra[îi]che?s?", re.IGNORECASE),
@@ -164,6 +173,8 @@ _PART_OF_THE_NAME: Final = (
         re.compile(r"hach[ée]e?s?", re.IGNORECASE),
         re.compile(r"\b(?:steaks?|viandes?|b(?:oe|œ)ufs?)\s+$", re.IGNORECASE),
     ),
+    (re.compile(r"concass[ée]e?s?", re.IGNORECASE), re.compile(r"\btomates?\s+$", re.IGNORECASE)),
+    (re.compile(r"mond[ée]e?s?", re.IGNORECASE), re.compile(r"\bamandes?\s+$", re.IGNORECASE)),
 )
 _ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
 # Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte,
@@ -171,6 +182,11 @@ _ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
 _OTHER_WAY: Final = re.compile(r"\bou\b", re.IGNORECASE)
 # « 1 boîte de pois chiches (400 g) » : le poids du contenant écrit à côté de lui pèse la ligne.
 _CONTAINER_CONTENT: Final = re.compile(rf"\(\s*(?:environ\s+)?({_DECIMAL})\s*([^\s()]+)\s*\)", re.IGNORECASE)
+# Ricardo l'écrit après « de » : « 1 paquet de 12 g de morilles », « 1 pot de 680 g ou 540 ml de griottes ».
+_CONTAINER_CONTENT_BEFORE_THE_FOOD: Final = re.compile(
+    rf"^\s*de\s+({_DECIMAL})\s*(\S+)(?:\s+ou\s+{_DECIMAL}\s*\S+)?\s+(?=(?:de|du|des)\s|d['\u2019])",
+    re.IGNORECASE,
+)
 _CONTAINERS: Final = frozenset({"pot", "boîte", "conserve", "sachet", "paquet", "bouteille", "bocal"})
 _NOT: Final = r"(?<!\bnon )"
 _FORMS: Final = tuple(
@@ -232,7 +248,7 @@ def read_line(raw: str) -> ParsedLine:
         quantity, unit, rest = trailing
     # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
     if quantity == 1 and unit in _CONTAINERS and (content := _container_content(rest)):
-        quantity, unit = content
+        quantity, unit, rest = content
     if unit is not None:
         rest = _UNIT_ADJECTIVE.sub("", rest, count=1)
     rest = _PREPOSITION.sub("", rest, count=1)
@@ -293,13 +309,24 @@ def _without_repeated_unit(rest: str, unit: str) -> str:
     return again if repeated == unit and _PREPOSITION.match(again) else rest
 
 
-def _container_content(rest: str) -> tuple[Decimal, str] | None:
-    """Le poids ou le volume d'un contenant, écrit entre parenthèses ; jamais une autre façon (« ou… »)."""
+def _container_content(rest: str) -> tuple[Decimal, str, str] | None:
+    """Le poids ou le volume d'un contenant, et le reste sans lui quand il précède l'aliment ; entre
+    parenthèses, jamais une autre façon (« ou… »)."""
+    if (before := _CONTAINER_CONTENT_BEFORE_THE_FOOD.match(rest)) and (
+        measured := _measured(*before.groups())
+    ):
+        return *measured, rest[before.end() :]
     for content in _CONTAINER_CONTENT.finditer(rest):
-        amount, written = _amount(content.group(1)), content.group(2)
-        if amount is not None and (_MASS.fullmatch(written) or _VOLUME.fullmatch(written)):
-            return amount, _normalized_unit(written)
+        if measured := _measured(*content.groups()):
+            return *measured, rest
     return None
+
+
+def _measured(amount: str, written: str) -> tuple[Decimal, str] | None:
+    quantity = _amount(amount)
+    if quantity is None or not (_MASS.fullmatch(written) or _VOLUME.fullmatch(written)):
+        return None
+    return quantity, _normalized_unit(written)
 
 
 def _forms(text: str) -> frozenset[WrittenForm]:
@@ -345,8 +372,8 @@ def _leading_unit(rest: str) -> tuple[str, str | None]:
 
 
 def _normalized_unit(written: str) -> str:
-    # Les points retirés, « c. à s. » devient « c à s » et « c. à soupe » « c à soupe ».
-    unit = written.lower().replace(".", "").strip()
+    # Les points retirés, « c. à s. » devient « c à s » et « c. à soupe » « c à soupe » ; « c-a-soupe » aussi.
+    unit = written.lower().replace(".", "").replace("-", " ").strip()
     if _TABLESPOON.fullmatch(unit):
         return "c. à soupe"
     if _TEASPOON.fullmatch(unit):
