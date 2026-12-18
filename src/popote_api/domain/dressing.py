@@ -69,7 +69,8 @@ class CookedRecipe:
 
 @dataclass(frozen=True, slots=True)
 class IngredientWeight:
-    grams: Decimal
+    # Inconnu : la quantité est écrite, mais pas son poids (« 2 boîtes » sans le poids d'une boîte).
+    grams: Decimal | None
     # Ce que la cuisson fait du poids (le riz prend de l'eau, la viande en perd) ; inconnu : rien.
     cooking_yield: Decimal | None
 
@@ -147,9 +148,15 @@ class Dressing:
         return tuple(recipe.view_for(person_id) for recipe in self.recipes)
 
 
-def estimate_weight(ingredients: Iterable[IngredientWeight]) -> Decimal:
-    """Le poids du plat cuit tant qu'on ne l'a pas pesé : chaque ingrédient corrigé de sa cuisson."""
-    return sum((ingredient.grams * (ingredient.cooking_yield or 1) for ingredient in ingredients), Decimal(0))
+def estimate_weight(ingredients: Iterable[IngredientWeight]) -> Decimal | None:
+    """Le poids du plat cuit tant qu'on ne l'a pas pesé : chaque ingrédient corrigé de sa cuisson. Un seul
+    ingrédient sans poids et ce n'est plus le plat : rien, la balance le dira."""
+    total = Decimal(0)
+    for ingredient in ingredients:
+        if ingredient.grams is None:
+            return None
+        total += ingredient.grams * (ingredient.cooking_yield or 1)
+    return total
 
 
 def needs_confirmation(estimated_g: Decimal, weighed_g: int) -> bool:

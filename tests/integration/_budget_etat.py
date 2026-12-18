@@ -76,6 +76,13 @@ def etat(duo: Foyers, personne: UUID, instant: str, **crochets: dict[str, Any]) 
     return resultat
 
 
+def sans_banque_pour_finir(duo: Foyers, instant: str) -> tuple[int, int]:
+    """Sans banque, lu par Léa : le solde estimé du joint et « Pour finir le mois »."""
+    bloc = etat(duo, duo.lea, instant)["to_finish"]
+    assert (bloc["mode"], bloc["balance_kind"]) == ("finish", "estimated")
+    return int(bloc["balance"]["amount_cents"]), int(bloc["amount"]["amount_cents"])
+
+
 def banque(
     solde: int, *, en_attente: int = 0, lecture: str = "fresh", etat_banque: str = "connected"
 ) -> dict[str, Any]:

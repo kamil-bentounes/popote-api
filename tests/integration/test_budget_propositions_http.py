@@ -191,6 +191,21 @@ async def test_lea_lit_le_non_de_sam_dans_sa_bulle_jusqu_a_l_avoir_vu(monde: Mon
     assert (await bulle(monde.lea))["situation"] != "proposal_refused"
 
 
+async def test_la_derniere_reponse_dit_quand_son_auteur_a_lu_le_refus(monde: Monde) -> None:
+    # Les réglages redisent le « non » tant qu'il n'est pas lu, pas au-delà : la proposition dit s'il l'est.
+    await budget_pose_et_accepte(monde)
+    proposition = await lea_passe_a_zero(monde)
+    base = f"/api/v1/budget/proposals/{proposition['id']}"
+    assert proposition["answer_seen_at"] is None
+    assert (await monde.sam.ecrit("POST", f"{base}/answers", {"answer": "refuse"})).status_code == 201
+    assert (await monde.lea.lit(COURANTE)).json()["last_answered"]["answer_seen_at"] is None
+
+    assert (await monde.lea.ecrit("POST", f"{base}/acknowledgements")).status_code == 201
+    vu_par_lea = (await monde.lea.lit(COURANTE)).json()["last_answered"]["answer_seen_at"]
+    assert vu_par_lea is not None
+    assert (await monde.sam.lit(COURANTE)).json()["last_answered"]["answer_seen_at"] == vu_par_lea
+
+
 async def test_lea_lit_le_non_de_sam_avant_sa_part_qu_elle_n_a_pas_encore_confirmee(monde: Monde) -> None:
     # Le « non » se lit une fois, puis la part à confirmer revient : passée avant, elle le cachait.
     await budget_pose_par_sam(monde)
