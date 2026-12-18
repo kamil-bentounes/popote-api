@@ -605,6 +605,33 @@ async def test_le_plat_du_stock_prend_la_part_de_l_autre_en_dernier(repas: Repas
     assert repas.etat(de_personne) == "mangee"
 
 
+async def test_la_saisie_dit_qui_a_rempli_la_case(repas: Repas) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    hier = repas.jour - timedelta(days=1)
+    [prevue] = repas.parts(LASAGNES, 1)
+    repas.fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id, set_by)"
+        " values (%s, %s, %s, 'diner', 'prevu', %s, %s)",
+        (repas.foyer, repas.sam, repas.jour, prevue, lea),
+    )
+
+    reponses = [
+        await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(prevue))),
+        await repas.note(repas.sam, saisie(hier, "lunch", libre())),
+        await repas.note(lea, saisie(hier, "rest", libre()), pour=repas.sam),
+    ]
+
+    assert [reponse.status_code for reponse in reponses] == [201] * 3, [reponse.text for reponse in reponses]
+    cases = repas.fabrique.admin.execute(
+        "select day, meal, set_by from public.meal_slot where user_profile_id = %s", (repas.sam,)
+    ).fetchall()
+    assert {(jour, meal): auteur for jour, meal, auteur in cases} == {
+        (repas.jour, "diner"): repas.sam,
+        (hier, "dejeuner"): repas.sam,
+        (hier, "collation"): lea,
+    }
+
+
 async def test_sam_note_pour_lea_eve_ou_une_inconnue_ont_le_meme_404(repas: Repas) -> None:
     lea = repas.fabrique.personne(repas.foyer).id
     corps = saisie(repas.jour - timedelta(days=1), "dinner", libre())

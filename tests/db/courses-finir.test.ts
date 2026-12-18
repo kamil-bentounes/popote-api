@@ -3,6 +3,7 @@
  * `public.cuisiner_finit_les_courses(session, choix)` : « J'ai fini », et ses trois choix pour les articles qui restent
  * à la session : `have_them` (« Je les ai déjà »), `keep_them` (« Je repasserai »), `remove` (« Enlève-les »).
  * `public.cuisiner_en_ai(ligne, version)` : « Non, j'en ai », sur une ligne qu'une recette demande.
+ * Depuis 1271, une session annulée ôte la marque « à reprendre » des lignes non détachées qu'elle seule demandait.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux connexions, sur un foyer à eux, validés.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -313,6 +314,51 @@ describe('« Je repasserai » (keep_them, critère 11)', () => {
 
     expect(await savedLine(keyOf(spinach))).toEqual(spinachLine)
     expect(await savedLine(keyOf(nutmeg))).toEqual(nutmegLine)
+  }))
+})
+
+// Vérification finale du 18/12 (T4-42) : après deux sessions annulées, une nouvelle session s'ouvrait sur « Œuf 2 à
+// reprendre », que personne n'avait gardé pour elle.
+describe('« Je repasserai », puis la session annulée (§ 9.5)', () => {
+  const cancel = (session: string) => as(sam.userId, 'public.cuisiner_annule_la_session($1)', [session])
+
+  it('la ligne détachée reste « à reprendre » ; celle qu’elle seule demandait part sans sa marque',
+    rolledBack(async () => {
+      const { spinach, nutmeg, session } = await lasagna()
+      await finish(session, 'keep_them')
+
+      expect(await cancel(session)).toMatchObject({ status: 'ok' })
+
+      expect(await lineOf(keyOf(nutmeg))).toMatchObject({ state: 'to_resume', to_buy: { g: 50 }, sessions: [] })
+      expect(await lineOf(keyOf(spinach))).toBeUndefined()
+      expect(await savedLine(keyOf(spinach))).toMatchObject({ detached: false, resume_later: false })
+      const next = await cooking([{ food: spinach, qty: 800, unit: 'g', grams: 800 }], 'Épinards à la crème')
+      expect(await lineOf(keyOf(spinach)))
+        .toMatchObject({ state: 'to_buy', to_buy: { g: 800 }, sessions: [next.session] })
+    }))
+
+  it('la marque reste tant qu’une autre session demande la ligne', rolledBack(async () => {
+    const { spinach, session } = await lasagna()
+    const other = await cooking([{ food: spinach, qty: 400, unit: 'g', grams: 400 }], 'Tarte aux épinards')
+    await finish(session, 'keep_them')
+
+    await cancel(session)
+    expect(await lineOf(keyOf(spinach))).toMatchObject({ state: 'to_resume', sessions: [other.session] })
+
+    await cancel(other.session)
+    expect(await savedLine(keyOf(spinach))).toMatchObject({ resume_later: false })
+  }))
+
+  it('une ligne prise en partie garde sa coche, sans la marque', rolledBack(async () => {
+    const { nutmeg, session } = await onlyNutmeg()
+    await owner.query('update public.recipe_ingredient set qty = 120, grams_reference = 20 where food_id = $1', [nutmeg])
+    await as(sam.userId, 'public.cuisiner_coche($1, $2, 0)', [keyOf(nutmeg), JSON.stringify([{ amount: 50, unit: 'g' }])])
+    await finish(session, 'keep_them')
+
+    await cancel(session)
+
+    expect(await savedLine(keyOf(nutmeg))).toMatchObject({ resume_later: false, checked_at: expect.any(Date) })
+    expect(await lineOf(keyOf(nutmeg))).toMatchObject({ state: 'checked', sessions: [] })
   }))
 })
 

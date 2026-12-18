@@ -350,6 +350,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_accord(boolean)": set(),
     "private.budget_lie_les_membres(uuid, uuid)": set(),
     "private.budget_etat_banque(uuid, uuid, timestamptz)": set(),
+    "private.budget_acces_remplace(uuid)": set(),
     "private.budget_etat_operations(uuid, uuid, date)": set(),
     "private.budget_etat_avances(uuid, uuid, date)": set(),
     "private.budget_etat_du_point(uuid, date, timestamptz)": set(),
@@ -394,6 +395,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
     # 0915 : sans banque, un virement annoncé tient lieu de reçu dans les lectures de `budget_etat_calcule`.
     "private.budget_tenu_pour_recu(jsonb, boolean)": set(),
+    # 1253 : sans banque, le reste d'un mois fini encore sur le joint compte dans `budget_etat_calcule`.
+    "private.budget_reste_sur_le_joint(uuid, date)": set(),
     # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
     "private.budget_creneau(timestamptz)": set(),
     "private.budget_lectures_dues(timestamptz)": set(),
@@ -529,9 +532,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_etiquette_une_operation(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_corrige_une_operation_perso(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_propose_un_reste(uuid, uuid, text, boolean, integer)": {"authenticated"},
-    "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
-        "authenticated"
-    },
+    (
+        "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text,"
+        " boolean)"
+    ): {"authenticated"},
     "public.budget_corrige_une_charge(uuid, integer, jsonb, uuid)": {"authenticated"},
     "public.budget_modifie_une_charge(uuid, uuid, integer, jsonb)": {"authenticated"},
     "public.budget_retire_une_charge(uuid, integer)": {"authenticated"},
@@ -939,6 +943,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_demarre_les_minuteurs(uuid, timestamp with time zone, uuid)": set(),
     "private.cuisiner_etapes_finies(uuid, timestamp with time zone)": set(),
     "private.cuisiner_cartes_en_cours(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_cartes_montrees(uuid, timestamp with time zone)": set(),
     "private.cuisiner_attend_un_appareil(cook_step_state)": set(),
     "private.cuisiner_carte(cook_step_state)": set(),
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
@@ -1259,6 +1264,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_decide_d_une_duree(uuid, uuid, integer, boolean)": {"authenticated"},
     "public.cuisiner_donne_un_pouce(uuid, uuid, text, text)": {"authenticated"},
     "private.cuisiner_voisins()": set(),
+    # 1251 : la carte du placard la lit sous la personne.
+    "private.cuisiner_aliment_tenu(uuid, uuid[])": {"authenticated"},
     "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
     "private.cuisiner_cle_a_confirmer(uuid)": set(),
     "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),

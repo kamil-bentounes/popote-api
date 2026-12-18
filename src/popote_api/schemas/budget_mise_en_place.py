@@ -8,9 +8,9 @@ from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
-from popote_api.domain.budget.catalogue import CODES
+from popote_api.domain.budget.catalogue import CODES, CODES_DES_OUBLIS
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Mois, Montant
 from popote_api.infra.mails_textes import prenom_valide
@@ -84,6 +84,20 @@ class ChargeDite(Entree):
         None, ge=1, le=12, description="Le mois de l'échéance ; obligatoire si la période n'est pas `month`."
     )
     nature: Nature
+    from_forgotten: bool = Field(
+        False,
+        description=(
+            "Posée depuis la carte « On oublie souvent » : `code` est alors l'un de ses oublis, et la carte "
+            "la garde (`forgotten` du brouillon). Une charge qui change de mains garde ce qu'elle était."
+        ),
+    )
+
+    @field_validator("from_forgotten")
+    @classmethod
+    def _un_oubli_de_la_carte(cls, vient_des_oublis: bool, info: ValidationInfo) -> bool:
+        if vient_des_oublis and info.data.get("code") not in CODES_DES_OUBLIS:
+            raise ValeurRefusee("Seuls les oublis fréquents se posent depuis leur carte.")
+        return vient_des_oublis
 
 
 class ChangementDeCharge(Entree):
@@ -230,7 +244,10 @@ class Setup(Sortie):
     charges: list[Charge]
     totals: Totaux
     forgotten: list[Oubli] = Field(
-        description="Les oublis fréquents sans aucune charge déjà posée dans le foyer, les annuelles d'abord."
+        description=(
+            "La carte « On oublie souvent » : les oublis fréquents qu'aucune charge du foyer ne pose "
+            "ailleurs (ceux posés depuis la carte y restent), les annuelles d'abord."
+        )
     )
 
 

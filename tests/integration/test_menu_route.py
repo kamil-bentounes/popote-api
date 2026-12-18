@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from _catalogue import CatalogueLock
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from test_plan_jobs_http import StartedJobs
@@ -94,9 +95,11 @@ class Kitchen:
         self._admin = fabrique.admin
         self._recipes: list[UUID] = []
         self._foods: list[UUID] = []
+        self._catalogue = CatalogueLock(self._admin, shared=True)
 
     def member(self) -> Member:
         household = self._fabrique.foyer()
+        self._catalogue.hold()
         # Une recette du catalogue qu'un test voisin supprime pendant l'insertion est sautée, au lieu de
         # rompre la clé étrangère.
         self._admin.execute(
@@ -193,6 +196,7 @@ class Kitchen:
     def clean(self) -> None:
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
+        self._catalogue.release()
 
 
 @pytest.fixture
@@ -325,6 +329,33 @@ async def test_the_summary_estimates_what_the_menu_shown_makes_the_household_buy
     kitchen.ingredient(recipe, 1, kitchen.food("Oignon"), 100)  # sans prix connu
 
     assert (await _menu(application, member, session))["summary"]["estimate_cents"] is None
+
+
+async def test_the_semi_skimmed_milk_in_the_fridge_is_not_in_the_estimate_of_the_whole_milk(
+    application: httpx.AsyncClient, kitchen: Kitchen, fabrique: Fabrique
+) -> None:
+    member = kitchen.member()
+    recipe = kitchen.recipe(member.household)
+    whole_milk, semi_skimmed_milk = (
+        row[0]
+        for row in fabrique.admin.execute(
+            "select id from public.food where source = 'ciqual' and source_code = any(%s)"
+            " order by source_code",
+            (["19023", "19041"],),
+        ).fetchall()
+    )
+    kitchen.ingredient(recipe, 0, whole_milk, 400)
+    kitchen.price(member.household, whole_milk, 1.2)
+    session = kitchen.session(member.household, servings=3)
+    fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Lait demi-écrémé', %s, 200, 'g', 'frigo')",
+        (member.household, semi_skimmed_milk),
+    )
+
+    menu = await _menu(application, member, session)
+
+    assert menu["summary"]["estimate_cents"] == 12  # 300 g de lait, 200 au frigo : 100 g à 1,20 € le kilo
 
 
 async def test_a_recipe_written_without_a_title_is_offered_without_one(

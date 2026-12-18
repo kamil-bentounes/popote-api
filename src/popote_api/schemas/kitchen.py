@@ -59,6 +59,11 @@ class CardAhead(Card):
         description="Au plus tôt, la fin de ce qu'elle attend sans le cuisinier : un minuteur en cours, ou "
         "une étape qui se fera seule derrière un minuteur, comptée sur toute sa durée ; nul sans minuteur."
     )
+    after_done_min: int | None = Field(
+        description="Les minutes au moins entre le « Fait » de la carte en cours et elle, quand ce qu'elle "
+        "attend se fait seul après ce « Fait » ; nul sinon. Hors ligne, l'écran en tire l'heure de son "
+        "« Fait »."
+    )
 
 
 class Awaited(Sortie):
@@ -238,6 +243,13 @@ class CookingKitchen(Sortie):
         description="Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan."
     )
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
+    without_food_ids: list[UUID] = Field(
+        description=(
+            "Les aliments dont la session fait sans (« On fait sans » d'un aliment pas trouvé aux courses). "
+            "Le dos d'une carte sans ligne liée montre la fiche de la recette, qui les compte encore : "
+            "l'écran les en retire."
+        )
+    )
     finished: CookingEnd | None = Field(
         description="« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
     )
@@ -555,10 +567,10 @@ class MissingIngredient(Entree):
 
 class IngredientReplacement(Sortie):
     food_id: UUID = Field(description="À rendre en `replacement_food_id` avec `choice: replace`.")
-    name: str
+    name: str = Field(description="Son nom courant, comme aux courses : « Oignon surgelé ».")
     quantities: list[Quantity] = Field(
         description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
-        "manquant."
+        "manquant, une pièce ou un contenant entamé compté entier."
     )
 
 

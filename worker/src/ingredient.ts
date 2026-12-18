@@ -66,8 +66,8 @@ const CUILLERE = new RegExp(
   '|(?:tran|gou|bou|pinc)\\.' +
   // Les contenants : le foyer en dit le poids pour un aliment (`quantity.container_of`, côté API).
   '|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux)$', 'i')
-/** « 1 petit pot de crème », « 1 grosse poignée d'épinards » : la taille précise l'unité sans la cacher. */
-const TAILLE = /^(?:petite?s?|gros|grosses?|grande?s?)$/i
+/** « 1 petit pot de crème », « 1 grosse poignée d'épinards », « 1 bonne pincée de sel » : la taille précise l'unité sans la cacher. */
+const TAILLE = /^(?:petite?s?|gros|grosses?|grande?s?|bonnes?|belles?|beaux?)$/i
 const CONTENANTS = new Set(['pot', 'boîte', 'conserve', 'sachet', 'paquet', 'bouteille', 'bocal'])
 /** « 1 boîte de pois chiches (400 g) » : le poids du contenant écrit à côté de lui pèse la ligne. */
 const CONTENU = /\(\s*(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s()]+)\s*\)/gi
@@ -99,8 +99,10 @@ const ADJECTIF_D_UNITE = /^(?:fines?|[ée]paisses?|rases?|bomb[ée]es?)\s+(?=(?:
  * article y nomme la partie qu'on en garde (« 2 citrons, le zeste râpé »), qui reste.
  */
 const PRECISION = /,(?!\s*(?:le|la|les)\s|\s*l['’])/i
-/** La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse ». */
-const DESTINATION = /\s+pour\s+(?:(?:la|le|les)\s|l['’]).*$/i
+/** La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse », « persil pour décorer ». */
+const DESTINATION = /\s+pour\s+(?:(?:la|le|les)\s|l['’]|d[ée]corer(?![\p{L}\d_])|servir(?![\p{L}\d_])).*$/iu
+/** Ce qu'on ajoute à part : « 100 g de beurre + une noix pour le moule » est du beurre. */
+const AJOUT = /\s*\+.*$/
 /** Ce qui suit « ou » est une autre façon de faire : « huile d'olive ou beurre » est de l'huile d'olive. */
 const AUTRE_FACON = /(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu
 
@@ -187,7 +189,7 @@ const SECTION = /^pour\s+(?:la|le|les|l['’])\s*\S/i
 // au goût », « selon le goût Poivre et sel » de Jow). Le calibre (« belles ») ne se retire que
 // devant l'aliment : la « belle de Fontenay » est une pomme de terre, la « poire belle Hélène » un dessert.
 const PREPARATION =
-  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de(?![\p{L}\d_]))|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement))?)(?![\p{L}\d_])/giu
+  /(?<![\p{L}\d_])((?:(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement)\s+)?(?:non\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?|coup[ée]e?s?(?:\s+en\s+(?:(?:fine?s?|petite?s?|gros(?:ses)?)\s+)?\p{L}+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?|d[ée]noyaut[ée]e?s?|[ée]gouttt?[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|battue?s?|fondue?s?|ramollie?s?|moulue?s?|ti[èe]de|[ée]miett[ée]e?s?|cisel[ée]e?s?|concass[ée]e?s?|effil[ée]e?s?|mond[ée]e?s?|[ée]cal[ée]e?s?|d[ée]soss[ée]e?s?|d[ée]graiss[ée]e?s?|filtr[ée]e?s?|[ée]cras[ée]e?s?|toute?s?\s+(?:faite?s?|pr[êe]te?s?)|du\s+commerce|faite?s?\s+maison|(?:selon\s+(?:le|votre)\s+|au\s+)go[uû]t|[àa]\s+volont[ée]|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)|sans\s+(?:la\s+|les\s+)?(?:peau|ar[êe]tes?)|moyen(?:ne)?s?|^(?:belles?|beaux?)(?!\s+de(?![\p{L}\d_]))|extra[\s-]+(?:frais|fra[îi]che?s?)|(?:de\s+)?plein\s+air)(?:\s+(?:finement|grossi[èe]rement|l[ée]g[èe]rement|fra[îi]chement))?)(?![\p{L}\d_])/giu
 
 /**
  * CIQUAL nomme « Crème fraîche », « Fromage frais », « steak haché », des tomates concassées et des amandes
@@ -284,6 +286,7 @@ export function analyser(brut: string): LigneAnalysee {
     })
     .replace(/\([^)]*\)/g, '')       // « (ou 2 rouleaux de pâte) »
     .split(AUTRE_FACON)[0]
+    .replace(AJOUT, '')
     .split(PRECISION)[0]
     .replace(MARQUE_DISTRIBUTEUR, '')
     .replace(DESTINATION, '')

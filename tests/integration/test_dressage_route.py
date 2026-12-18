@@ -241,6 +241,47 @@ class TestTheDressing:
         recipe_now = (await dressing(application, sam, session)).json()["recipes"][0]
         assert recipe_now["shares"] == shares((sam, [450, 450, 450, 450]))
 
+    async def test_a_counted_ingredient_without_a_weight_waits_for_the_scales(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        # Deux boîtes dont le foyer n'a pas dit le poids : le riz seul (1 000 g cuits) ne serait pas le plat,
+        # et une vraie pesée ne doit pas passer pour un oubli du récipient.
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Riz aux pois chiches", household=table.household, servings=4)
+        table.kitchen.ingredient(
+            recipe, 1, "400 g de riz", food=table.rice, quantity=400, unit="g", grams=400
+        )
+        chickpeas = table.kitchen.food("pois chiche", {"energie_kcal": 120, "proteines_g": 7})
+        table.kitchen.ingredient(
+            recipe, 2, "2 boîtes de pois chiches", food=chickpeas, quantity=2, unit="boîte"
+        )
+        table.kitchen.step(recipe, 1, "Cuire le riz.", minutes=12, load_type="passif", appliance="plaques")
+        session = table.to_store(recipe)
+
+        waiting = (await dressing(application, sam, session)).json()["recipes"][0]
+        weighed = await weigh(application, sam, session, recipe, 2600)
+
+        assert (waiting["estimated_g"], waiting["shares"]) == (None, [])
+        assert weighed.status_code == 200, weighed.text
+
+    async def test_a_measured_seasoning_keeps_the_estimate(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        # Une cuillère de sel ne pèse rien qui compte : le plat reste estimé sans elle.
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Riz salé à la cuillère", household=table.household, servings=4)
+        table.kitchen.ingredient(
+            recipe, 1, "400 g de riz", food=table.rice, quantity=400, unit="g", grams=400
+        )
+        salt = table.kitchen.food("sel", subgroup="sels")
+        table.kitchen.ingredient(recipe, 2, "1 c. à café de sel", food=salt, quantity=1, unit="c. à café")
+        table.kitchen.step(recipe, 1, "Cuire le riz.", minutes=12, load_type="passif", appliance="plaques")
+        session = table.to_store(recipe)
+
+        body = (await dressing(application, sam, session)).json()
+
+        assert body["recipes"][0]["estimated_g"] == 1000
+
     async def test_a_recipe_lighter_than_a_gram_waits_for_the_scales(
         self, application: httpx.AsyncClient, table: Table
     ) -> None:

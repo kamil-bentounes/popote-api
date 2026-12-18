@@ -10,6 +10,8 @@
 -- l'ont vue naître. Sans courses en cours, une coche compte si aucune session n'a commencé ni fini depuis : la liste
 -- n'est alors que celle écrite à la main.
 --
+-- APRÈS 1271 : 1271 faisait déjà taire une ligne détachée cochée avant les courses en cours ; 1281 reprend son passage
+--   (une ligne détachée compte tant qu'elle reste à prendre) et y ajoute le cas sans courses en cours.
 -- NUMÉRO : tranche 1280-1289.
 -- DROITS : inchangés (`create or replace` les garde).
 -- VERROUS : aucun, une lecture.
@@ -37,7 +39,8 @@ begin
 end $$;
 
 select pg_temp.reecrit('public.cuisiner_lit_la_liste()', array[
-  [$p$           coalesce(s.detached, false)
+  [$p$           (coalesce(s.detached, false)
+              and (l.checked_at is null or not exists (select 1 from shopping_round)))
              or exists (select 1 from jsonb_array_elements(l.needs) n
 $p$,
    $p$           (coalesce(s.detached, false) and l.state <> 'checked')

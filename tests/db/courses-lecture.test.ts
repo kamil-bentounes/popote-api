@@ -4,8 +4,8 @@
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
  * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160 et 1193, les compteurs et ce rayon
  * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé, et
- * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies ; depuis 1281, une ligne à la
- * main prise aux courses d'avant ne compte plus.
+ * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies, ni depuis 1271 une ligne
+ * détachée cochée avant elles ; depuis 1281, une ligne à la main prise aux courses d'avant ne compte plus.
  * Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -463,6 +463,33 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         counts: { done: 2, total: 3 },
         last_aisle_of_other: { person_id: lea, aisle: 'cleaning' },
       })
+    }))
+
+  // Vérification finale du 18/12 (T4-42) : l'ail gardé par « Je repasserai » et coché par Sam à la fin de ses courses
+  // faisait ouvrir celles de Léa sur « 1 / 6 » et « Sam est aux fruits et légumes ».
+  it('les courses ouvertes après une ligne détachée cochée ne la comptent plus ; sans courses, elle compte',
+    rolledBack(async () => {
+      const garlic = await addFood(owner, 'Ail', 'légumes')
+      const rice = await addFood(owner, 'Riz', null, CEREALS)
+      await owner.query(
+        `insert into public.shopping_line (household_id, line_key, food_id, label, taken, checked_by, checked_at,
+                                           detached, detached_amount, detached_unit)
+         values ($1, $2, $3, 'Ail', '[{"amount": 50, "unit": "g"}]', $4, $5, true, 50, 'g')`,
+        [sam.householdId, `food:${garlic}`, garlic, lea, minutesAgo(9)])
+      expect(await readAs(sam.userId)).toMatchObject({
+        counts: { done: 1, total: 1 },
+        last_aisle_of_other: { person_id: lea, aisle: 'produce' },
+      })
+
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, [{ food: rice, qty: 300, unit: 'g' }]), servings: 4 }],
+        minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
+        ['produce', [['Ail', 'checked']]], ['dry_savory', [['Riz', 'to_buy']]]])
+      expect(list).toMatchObject({ counts: { done: 0, total: 1 }, last_aisle_of_other: null })
     }))
 
   it('une coche que la session encore ouverte ne demande plus reste comptée, et dit où est l’autre',

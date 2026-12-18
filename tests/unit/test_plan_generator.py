@@ -78,8 +78,8 @@ def test_a_gesture_waits_so_that_its_cooking_starts_the_moment_the_appliance_is_
     sauce = Recipe("sauce", 2, (step(1, HANDS, 3), step(2, ALONE, 10, appliance="plaques")))
     instance = retain([(pot, 2), (sauce, 2)], cooks=(0,), appliances={"plaques": 1})
     placements = generated(instance)
-    assert placements["pot:1"].end == 10
-    assert (placements["sauce:1"].start, placements["sauce:2"].start) == (7, 10)
+    assert placements["pot:1"].end == 11  # après la minute du geste qui l'a mise sur le feu
+    assert (placements["sauce:1"].start, placements["sauce:2"].start) == (8, 11)
 
 
 def test_a_place_is_free_the_minute_its_cooking_ends() -> None:
@@ -88,8 +88,9 @@ def test_a_place_is_free_the_minute_its_cooking_ends() -> None:
     second = Recipe("second", 2, (step(1, HANDS, 5), step(2, ALONE, 10, appliance="plaques")))
     instance = retain([(first, 2), (third, 2), (second, 2)], cooks=(0, 1), appliances={"plaques": 2})
     placements = generated(instance)
-    assert (placements["first:1"].end, placements["third:2"].start) == (10, 10)
-    assert placements["second:2"].start == 5  # avec « first » puis « third », jamais plus de deux à la fois
+    assert placements["third:2"].start == 10
+    # jamais plus de deux à la fois : « second » prend la place de « first » la minute où elle se libère
+    assert (placements["first:1"].end, placements["second:2"].start) == (11, 11)
 
 
 def two_gestures() -> Instance:
@@ -118,7 +119,7 @@ def test_a_gesture_goes_to_the_cook_with_fewer_minutes_taken() -> None:
     instance = retain([(long, 2), (short, 2), (rest, 2)], cooks=(0, 1), appliances=KITCHEN)
     placements = generated(instance)
     assert (placements["long:1"].cook, placements["short:1"].cook) == (0, 1)
-    assert placements["rest:2"] == Placement("rest:2", 1, 8, 10)  # les deux sont libres ; 1 a moins travaillé
+    assert placements["rest:2"] == Placement("rest:2", 1, 11, 13)  # tous deux libres ; 1 a moins travaillé
 
 
 @pytest.mark.parametrize(("first", "second"), [(150, 220), (220, 150)])
@@ -420,7 +421,7 @@ def test_an_empty_menu_gives_an_empty_plan() -> None:
 
 def three_gestures(*pins: Pin) -> Instance:
     """Trois gestes de 10 minutes sans ordre, deux cuisiniers, et deux plats de 20 minutes pour un four
-    d'une place."""
+    d'une place. Un plat épinglé est déjà au four : le geste qui l'y a mis est fait, il sort du plan."""
     instance = retain(
         [
             (Recipe("a", 2, (step(1, HANDS, 10),)), 2),
@@ -432,7 +433,13 @@ def three_gestures(*pins: Pin) -> Instance:
         cooks=(0, 1),
         appliances={"four": 1},
     )
-    return replace(instance, pins=pins)
+    launched = {f"{pin.step}:hands" for pin in pins}
+    return replace(
+        instance,
+        steps=tuple(step for step in instance.steps if step.id not in launched),
+        links=tuple(link for link in instance.links if link.before not in launched),
+        pins=pins,
+    )
 
 
 def test_a_pinned_step_starts_now_with_its_cook_whatever_the_priority() -> None:

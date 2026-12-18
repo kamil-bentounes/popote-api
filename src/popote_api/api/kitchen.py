@@ -5,7 +5,8 @@ parti ! », à l'heure de la base. L'écran la relit toutes les 3 s : `ETag` for
 serveur, qui change à chaque lecture, et `304`. Elle lance aussi le recalcul qui attend (S13c) : un geste
 qui défait le plan le met en file dans sa transaction, et l'écran qui relit sa cuisine le fait partir sans
 attendre la reprise de `pg_cron`. Le dos de chaque carte : les lignes d'ingrédients copiées avec les parts à
-« C'est parti ! », mises à l'échelle ici par le calcul de la fiche.
+« C'est parti ! », mises à l'échelle ici par le calcul de la fiche ; sans ligne liée, l'écran lit la fiche, et
+la cuisine dit les aliments dont la session fait sans, qu'il en retire.
 
 `POST …/gestures` : le geste et sa clé s'écrivent sous le verrou de la session, « Fait » dans
 `public.cuisiner_fait`, « Passer » dans `public.cuisiner_passe`, « Sorti » et « + 5 min » dans
@@ -76,7 +77,9 @@ KITCHEN: Final[LiteralString] = (
     "select public.cuisiner_cuisine(%s, %s) as result, public.cuisiner_qui_ecoute(%s, %s) as listener,"
     " public.cuisiner_faits_annulables(%s) as undoable_dones, public.cuisiner_appareils_pris(%s) as out,"
     " exists(select from public.cook_job j"
-    " where j.session_id = %s and j.kind = 'replan' and j.state in ('queued', 'running')) as replanning"
+    " where j.session_id = %s and j.kind = 'replan' and j.state in ('queued', 'running')) as replanning,"
+    " array(select o.food_id from public.cook_need_override o"
+    " where o.session_id = %s and o.mode = 'without' order by o.food_id) as without"
 )
 WAITING_REPLANS: Final[LiteralString] = (
     "select j.id from public.cook_job j"
@@ -169,8 +172,9 @@ async def read_kitchen(
     description=(
         "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. "
         "`skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne "
-        "l'attend (`passable` de la carte) : elle ne revient plus comme carte, et « Terminer quand même » la "
-        "nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session "
+        "l'attend (`passable` de la carte) : elle revient comme carte quand le cuisinier n'a plus rien "
+        "d'autre à faire, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout "
+        "le monde, les minuteurs continuent ; une session "
         "déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, "
         "pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` "
         "le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, "
@@ -645,7 +649,16 @@ async def _kitchen(
     cursor = member.personne.curseur
     await cursor.execute(
         KITCHEN,
-        (session_id, cook_id, session_id, member.personne.session, session_id, session_id, session_id),
+        (
+            session_id,
+            cook_id,
+            session_id,
+            member.personne.session,
+            session_id,
+            session_id,
+            session_id,
+            session_id,
+        ),
     )
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
@@ -670,6 +683,7 @@ async def _kitchen(
             "appliances_out": row["out"],
             "undoable_dones": row["undoable_dones"],
             "replanning": row["replanning"],
+            "without_food_ids": row["without"],
             "server_now": result["server_now"],
             "sync_token": token,
         }

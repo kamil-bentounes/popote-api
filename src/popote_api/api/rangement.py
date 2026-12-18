@@ -71,13 +71,15 @@ select user_profile_id, count(*)::int as meals
 """
 # Dans l'ordre où la base les retire : les plus anciennes d'abord. Une ligne de recette dont l'aliment est à
 # confirmer ne tient que ce que sa ligne de la liste a fait entrer (`private.cuisiner_cle_a_confirmer`, 0700).
+# Un aliment tient ce qui est rangé sous son nom ou sous une variante (`private.cuisiner_aliment_tenu`, 1251).
 STOCK: Final[LiteralString] = """
-select key.id as food_id, s.label, s.quantity, s.unit
+select key.id as food_id, nullif(s.food_id, key.id) as variant_id, s.label, s.quantity, s.unit
   from public.stock_item s
+ cross join lateral (select private.cuisiner_aliment_tenu(s.food_id, %s::uuid[]) as food_id) held
   join unnest(%s::uuid[], %s::boolean[]) as key(id, to_confirm)
     on case when key.to_confirm
             then s.food_id is null and s.shopping_line_id = 'label:a-confirmer--' || key.id
-            else s.food_id = key.id end
+            else held.food_id = key.id end
  order by s.created_at, s.id
 """
 STORE: Final[LiteralString] = "select public.cuisiner_range_la_session(%s, %s, %s, %s, %s, %s, %s) as result"
@@ -486,9 +488,10 @@ async def pantry_card(
             grams = written if to_confirm else weight.grams
             needs.append(rangement.Need(key, grams, count, unit, millilitres, to_confirm))
     keys = {need.food_id: need.to_confirm for need in needs}
-    await cursor.execute(STOCK, (list(keys), list(keys.values())))
+    foods = [key for key, to_confirm in keys.items() if not to_confirm]
+    await cursor.execute(STOCK, (foods, list(keys), list(keys.values())))
     stock = [
-        rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
+        rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"], row["variant_id"])
         for row in await cursor.fetchall()
     ]
     return rangement.pantry_card(needs, stock)
