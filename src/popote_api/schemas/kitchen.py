@@ -59,6 +59,11 @@ class CardAhead(Card):
         description="Au plus tôt, la fin de ce qu'elle attend sans le cuisinier : un minuteur en cours, ou "
         "une étape qui se fera seule derrière un minuteur, comptée sur toute sa durée ; nul sans minuteur."
     )
+    after_done_min: int | None = Field(
+        description="Les minutes au moins entre le « Fait » de la carte en cours et elle, quand ce qu'elle "
+        "attend se fait seul après ce « Fait » ; nul sinon. Hors ligne, l'écran en tire l'heure de son "
+        "« Fait »."
+    )
 
 
 class Awaited(Sortie):
