@@ -56,8 +56,8 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - l'autre choix n'est pas l'ustensile du geste (« sur feu doux ou au micro-ondes »), ni l'appareil qui manque
   (« si vous n'avez pas de micro-ondes », « à défaut de ») ; le robot culinaire, ou ménager, est le mixeur ;
   « à feu doux » ou « sur le feu » disent les plaques, pas « une plaque », qui va au four ; le four
-  préchauffé en passant ne prend l'étape que si elle n'écrit pas d'autre appareil, et sa température va à
-  l'étape qui l'occupe ;
+  préchauffé en passant ne prend l'étape que si elle n'écrit pas d'autre appareil ni ne cuit dans l'eau
+  (« portez le bouillon à ébullition »), et sa température va à l'étape qui l'occupe ;
 - des oignons qui fondent, ou ce qu'on ajoute dans la poêle ou le wok chauds, se surveillent ;
 - une vitesse, le sens inverse ou le Varoma disent le robot cuiseur sans qu'il soit nommé ;
 - lue dans sa recette (`read_in_order`), « cuire » sans ustensile écrit, dans le four qu'une étape a
@@ -83,7 +83,15 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 - une étape aux mains sans durée écrite dure chacun de ses gestes de main, une fois par verbe ; un geste
   qu'on ne fait pas (« sans les éplucher ») ou laissé au choix (« ou sortez du sac ») n'en est pas un ;
 - lue dans sa recette, la température du four qu'une étape fait chauffer va à l'étape qui l'occupe ;
-- « un plat allant au four » ne met pas le geste au four : on remplit le plat avant de l'enfourner.
+- « un plat allant au four » ne met pas le geste au four : on remplit le plat avant de l'enfourner ;
+- une durée conseillée (« au mieux une nuit », « idéalement 2 heures ») ne s'ajoute pas à la durée écrite :
+  elle ne compte que seule ;
+- « cuire » sans ustensile écrit, à une température de four (100 °C et plus, « four 180 », thermostat), est
+  enfourner, sauf celle du sucre, de l'huile ou à cœur ; un nombre nu après « four » est sa température ;
+- « une fois la feta dorée » dit un état, pas le geste ; sortir un plat d'un appareil (« sortez-les du air
+  fryer ») ne fait pas de l'appareil le geste, qui reste sortir ;
+- ajouter un bouillon « jusqu'à ce que le riz l'ait absorbé » cuit sur les plaques et se surveille ;
+- « laissez ainsi », « telle quelle » ou « comme ça » attendent comme « laissez reposer ».
 """
 
 import re
@@ -116,6 +124,14 @@ _TAKING_OUT_VERB: Final = "sortir"
 # « 45 min au four », sans verbe : le four cuit seul.
 _IN_THE_OVEN: Final = re.compile(r"\bau\s+four\b")
 _BAKING_VERB: Final = "enfourner"
+_OVEN: Final = "four"
+# « Faites cuire 7 heures à 170 °C » : sans ustensile écrit, une cuisson à cette chaleur se fait au four ; pas
+# celle du sucre, de la friture ou d'une viande mesurée à cœur.
+_OVEN_MINIMUM_CELSIUS: Final = 100
+_NOT_AN_OVEN_HEAT: Final = re.compile(
+    r"\b(?:le|du)\s+sucre\b|\bsirop\b|\bcaramel\b|\bdans\s+(?:l\W?\s*|un\s+bain\s+d\W?\s*)huile\b"
+    r"|\bfriture\b|\ba\s+coeur\b|\bthermometre\b|\bsonde\b"
+)
 _GRAMS_PER_STEP: Final = Decimal(250)
 _MAXIMUM_FACTOR: Final = Decimal(3)
 _TENTH: Final = Decimal("0.1")
@@ -196,6 +212,8 @@ _BEFORE_SERVING: Final = re.compile(
     rf"(?:^|(?<=[.;:!?,]))\W*(?:{_DURATION.pattern})\W*{_BEFORE}(?:servir|deguster)\b"
 )
 _NOT_THE_STEP_LENGTH_AFTER: Final = re.compile(r"\W*avant\s+la\s+fin\b")
+# « 1 h 30 minimum, au mieux une nuit » : la durée conseillée ne compte que si l'étape n'en écrit pas d'autre.
+_ADVISED_BEFORE: Final = re.compile(r"\b(?:au\s+mieux|idealement|de\s+preference|si\s+possible)\W*$")
 # « 30 min par livre » est la règle d'où vient la cuisson écrite à côté (« 1 h 30 »), pas une durée de plus.
 _PER_WEIGHT: Final = re.compile(
     r"\s*(?:par|au)\s+(?:livre|demi[-\s]?kilo|kilo|kg)\b|\s*par\s+[0-9]+\s*(?:g|gr|grammes?|kg|kilos?)\b"
@@ -214,6 +232,11 @@ _PER_PIECE: Final = re.compile(r"\s*(?:par|pour\s+chaque)\s+(?:crepe|galette|gau
 # « 225 ° » ou « 180° » sont des degrés Celsius ; « 350 °F » n'en est pas.
 _DEGREES: Final = re.compile(r"([0-9]{2,3})\s*(?:°(?!\s*f\b)|c\b)|\b([0-9]{2,3})\s*degres?")
 _THERMOSTAT: Final = re.compile(r"\bth(?:ermostat)?\.?\s*([0-9]{1,2})\b")
+# « Préchauffez le four 180 (Th7) », « votre four à 200 » : le nombre nu qui suit le four est en degrés, et
+# passe avant le thermostat qui le traduit. « au four 150 minutes » est une durée.
+_OVEN_DEGREES: Final = re.compile(
+    r"\bfour\s+(?:a\s+)?([12][0-9]{2})\b(?!\s*(?:min|mn|h\b|heures?|sec|g\b|gr|grammes?|kg|ml|cl|l\b|°\s*f\b))"
+)
 # Le thermostat français vaut 30 °C par cran : une convention, universelle dans les recettes.
 _DEGREES_PER_NOTCH: Final = 30
 _GRAMS: Final = re.compile(r"([0-9]+(?:[.,][0-9]+)?)\s*(kg|kilos?|g|gr|grammes?)\b")
@@ -226,6 +249,8 @@ _WAITING: Final = re.compile(
     r"|tiedir|lever|pousser|mariner|macerer|infuser|prendre|figer|durcir|degorger|dessale|tremper|egoutter"
     r"|au frais|au froid|au refrigerateur|au frigo|a temperature ambiante|four eteint)"
     r"|\b(?:attendre|attendez|patienter|patientez)\b"
+    # « Laissez ainsi une demi-heure », « laissez-la telle quelle 30 minutes ».
+    r"|\blaisse[rz]?\b(?:\W+(?:les?|la|l))?\W+(?:ainsi|tel(?:le)?s?\s+quel(?:le)?s?|comme\s+(?:ca|cela))\b"
 )
 _WAITING_HEADER: Final = re.compile(r"^\s*(repos|attente|temps de (repos|pousse|levee|pause))\b")
 # Au froid, on attend, que la phrase dise « laisser » ou non : « mettre dans le frigo 2 heures ».
@@ -275,6 +300,8 @@ _DETERMINER: Final = re.compile(
     r"|fines?|grosses?|petites?|belles?|epaisses?)\W*$"
 )
 _WORD: Final = re.compile(r"\w+")
+# « Une fois la feta dorée et les figues cuites, sortez-les » : la proposition dit quand vient le geste.
+_ONCE_DONE: Final = re.compile(r"(?:^|(?<=[.;:!?]))\W*une\s+fois\s+[^.,;:!?]*")
 # « jusqu'à ce que le mélange blanchisse » dit quand s'arrêter, « afin de mélanger le gelé » à quoi sert le
 # geste : ce qui les suit n'est pas un geste de plus.
 _TARGET_STATE: Final = re.compile(r"\b(?:jusqu\W*a\s+ce\s+qu|afin\s+(?:de|d|qu))\b[^.,;:!?]*")
@@ -293,6 +320,12 @@ _OPTIONAL: Final = re.compile(
 _OUT_OF_THE_COLD: Final = re.compile(r"\b(?:du|hors\s+du)\s+(?:frigo|refrigerateur|congelateur)\b")
 # « Sortez le flan du four » le libère : l'étape ne le prend pas ; « la température du four » le garde.
 _OUT_OF_THE_OVEN: Final = re.compile(r"(?<!temperature\s)\b(?:du|hors\s+du)\s+four\b")
+# De même « sortez-la du air fryer », où l'air fryer n'est pas non plus le geste du référentiel ; « le panier
+# du air-fryer » le garde.
+_TAKEN_OUT_OF_AN_APPLIANCE: Final = re.compile(
+    r"\b(?:sort|retir)\w*[^.;:!?]*?(?P<appliance>\b(?:du|de\s+la|de\s+l\W?)\s*"
+    r"(?:air[-\s]?fry(?:er|euse)|micro[-\s]?ondes?|autocuiseur|cookeo|robot\s+cuiseur)\b)"
+)
 # « Un plat allant au four » dit le plat, pas l'appareil du geste : on le remplit avant de l'enfourner.
 _OVENPROOF: Final = re.compile(r"\ballant\s+au\s+four\b")
 # « Le couvercle d'une cocotte » sert de gabarit : la cocotte n'est pas sur le feu.
@@ -318,6 +351,11 @@ _ON_THE_HOB: Final = re.compile(
 # fromage sans cesser de remuer sur feu doux »), cuit sur le feu, et s'y surveille s'il est remué ; le beurre
 # posé « dans une poêle sur feu vif » n'est que posé.
 _UNTIL_BOILING: Final = re.compile(r"\bjusqu\W*a\s+(?:l\W?\s*)?ebullition\b")
+# « Ajouter petit à petit le bouillon jusqu'à ce que le riz ait tout absorbé » : un risotto, qui cuit sur le
+# feu et se surveille ; la semoule qui gonfle hors du feu ne s'ajoute pas.
+_UNTIL_ABSORBED: Final = re.compile(
+    r"\bjusqu\W*a\s+(?:ce\s+qu[^.;:!?]*\babsorbe|(?:complete\s+|totale\s+)?absorption)\b"
+)
 # « Arrêter la cuisson lorsque les pommes de terre sont tendres » attend l'état visé : c'est la cuisson sur le
 # feu, quand l'étape qui l'a lancée n'en écrit pas la durée.
 _STOPPED_WHEN_DONE: Final = re.compile(
@@ -577,13 +615,11 @@ class StepReader:
         if verb is None and _IN_THE_OVEN.search(folded):
             verb = _BAKING_VERB
         written_appliance = _gesture_appliance(heads, folded, verb)
-        if (
-            verb == _COOKING_VERB
-            and written_appliance is None
-            and heated is not None
-            and not _ON_THE_HOB.search(folded)
-        ):
-            verb, written_appliance = _BAKING_VERB, heated
+        if verb == _COOKING_VERB and written_appliance is None and not _ON_THE_HOB.search(folded):
+            if heated is not None:
+                verb, written_appliance = _BAKING_VERB, heated
+            elif _bakes(folded) and not self._cooks_in(verb, _OVEN):
+                verb, written_appliance = _BAKING_VERB, _OVEN
         if (
             written_appliance is None
             and on_the_heat
@@ -593,11 +629,14 @@ class StepReader:
             written_appliance = _ON_THE_HEAT
         row = self._row(verb, written_appliance)
         boiled = _UNTIL_BOILING.search(folded) is not None
-        stirred = _is_stirred(folded) or (verb is not None and _STIRRING.match(_fold(verb)) is not None)
+        absorbed = _UNTIL_ABSORBED.search(folded) is not None and _ADDED.search(folded) is not None
+        stirred = (
+            _is_stirred(folded) or absorbed or (verb is not None and _STIRRING.match(_fold(verb)) is not None)
+        )
         heat_cooks = (
             written_minutes is None
             and _is_a_hand_gesture(row)
-            and (boiled or (stirred and _HEAT_SETTING.search(folded) is not None))
+            and (boiled or absorbed or (stirred and _HEAT_SETTING.search(folded) is not None))
         )
         if heat_cooks:
             verb = _BOILING_VERB if boiled else _COOKING_VERB
@@ -687,7 +726,8 @@ class StepReader:
         proposition."""
         if (opening := _opening_wait_match(folded)) is not None:
             folded = " " * opening.end() + folded[opening.end() :]
-        text = _blank(_OUT_OF_THE_COLD, _blank(_LATER, _blank(_TARGET_STATE, _blank(_STATE, folded))))
+        text = _blank(_STATE, _blank(_ONCE_DONE, folded))
+        text = _taken_out_blanked(_blank(_OUT_OF_THE_COLD, _blank(_LATER, _blank(_TARGET_STATE, text))))
         found = _outermost({verb: match for verb in self._verbs if (match := verb.gesture(text))})
         clause_heads = _clause_heads(text)
         positions = {
@@ -839,6 +879,11 @@ class StepReader:
                 rows.setdefault(hand.verb, hand)
         return sum((_default_minutes(each, grams) for each in rows.values()), Decimal(0))
 
+    def _cooks_in(self, verb: str, appliance: str) -> bool:
+        """Le référentiel fait déjà cuire ce verbe dans cet appareil (« enfourner », alias de « cuire »)."""
+        row = self._row(verb, None)
+        return row is not None and _catalogue_appliance(row.appliance_type) == appliance
+
     def _row(self, verb: str | None, written_appliance: str | None) -> DurationRow | None:
         """Ce qui est écrit prime sur ce que le référentiel suppose : l'appareil écrit choisit la ligne."""
         rows = [row for row in self._durations if row.verb == verb]
@@ -860,18 +905,26 @@ def _gesture_appliance(heads: _Heads, folded: str, verb: str | None) -> str | No
     l'on sort un plat (« sortez les brioches du air-fryer »), ni celui que le plat supporte (« un plat allant
     au four »). Un préchauffage dit en passant chauffe le sien pour une étape qui vient : il ne le donne au
     geste que si l'étape n'en écrit pas d'autre (« Préchauffez le four. Faites fondre le beurre sur feu
-    doux » : les plaques)."""
+    doux » : les plaques) et ne cuit pas dans l'eau (« Préchauffez le four. Portez le bouillon à
+    ébullition » : l'appareil du référentiel)."""
     written = _blank(
         _OTHER_CHOICE,
         _blank(
             _OVENPROOF,
-            _blank(_LID, _blank(_OUT_OF_THE_OVEN, _clauses_blanked(heads, folded, _TAKING_OUT_VERB))),
+            _blank(
+                _LID,
+                _blank(
+                    _OUT_OF_THE_OVEN, _taken_out_blanked(_clauses_blanked(heads, folded, _TAKING_OUT_VERB))
+                ),
+            ),
         ),
     )
-    if verb != _PREHEATING_VERB and (
-        appliance := _written_appliance(_clauses_blanked(heads, written, _PREHEATING_VERB))
-    ):
-        return appliance
+    if verb != _PREHEATING_VERB:
+        gesture = _clauses_blanked(heads, written, _PREHEATING_VERB)
+        if appliance := _written_appliance(gesture):
+            return appliance
+        if _ON_THE_HOB.search(gesture):
+            return None
     return _written_appliance(written)
 
 
@@ -887,6 +940,14 @@ def _clauses_blanked(heads: _Heads, folded: str, canonical: str) -> str:
 def _written_appliance(folded: str) -> str | None:
     present = _blank(_MISSING_APPLIANCE, folded)
     return next((appliance for pattern, appliance in _WRITTEN_APPLIANCES if pattern.search(present)), None)
+
+
+def _taken_out_blanked(folded: str) -> str:
+    """L'appareil d'où l'on sort un plat effacé, le verbe gardé."""
+    for match in _TAKEN_OUT_OF_AN_APPLIANCE.finditer(folded):
+        start, end = match.span("appliance")
+        folded = folded[:start] + " " * (end - start) + folded[end:]
+    return folded
 
 
 def _blank(pattern: re.Pattern[str], text: str) -> str:
@@ -1017,8 +1078,10 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
 
 def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
     """« 1 h 30 », « 10 à 15 minutes » (le milieu), « 25 min », « une demi-heure », « une nuit » : leur somme,
-    ou la durée d'une crêpe autant de fois que la recette en fait. Une durée par face compte les deux."""
+    ou la durée d'une crêpe autant de fois que la recette en fait. Une durée par face compte les deux ; une
+    durée conseillée (« au mieux une nuit ») seulement s'il n'y en a pas d'autre."""
     lengths: list[Decimal] = []
+    advised: list[Decimal] = []
     for start, end, minutes in _durations(folded):
         if (
             _NOT_THE_STEP_LENGTH_BEFORE.search(folded, 0, start)
@@ -1030,8 +1093,9 @@ def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
             minutes, end = 2 * minutes, each_face.end()
         if _PER_PIECE.match(folded, end):
             return minutes * (pieces or 1)
-        lengths.append(minutes)
-    return sum(lengths, Decimal(0)) if lengths else None
+        (advised if _ADVISED_BEFORE.search(folded, 0, start) else lengths).append(minutes)
+    chosen = lengths or advised
+    return sum(chosen, Decimal(0)) if chosen else None
 
 
 def _durations(folded: str) -> Iterator[tuple[int, int, Decimal]]:
@@ -1105,12 +1169,23 @@ def _minutes(match: re.Match[str]) -> Decimal:
 
 
 def _written_temperature(folded: str) -> int | None:
-    """« 180 °C », « 210 degrés », « th. 6 »."""
+    """« 180 °C », « 210 degrés », « four 180 », « th. 6 »."""
     if degrees := _DEGREES.search(folded):
         return int(degrees[1] or degrees[2])
+    if oven := _OVEN_DEGREES.search(folded):
+        return int(oven[1])
     if thermostat := _THERMOSTAT.search(folded):
         return int(thermostat[1]) * _DEGREES_PER_NOTCH
     return None
+
+
+def _bakes(folded: str) -> bool:
+    temperature = _written_temperature(folded)
+    return (
+        temperature is not None
+        and temperature >= _OVEN_MINIMUM_CELSIUS
+        and _NOT_AN_OVEN_HEAT.search(folded) is None
+    )
 
 
 def _written_grams(folded: str) -> Decimal | None:

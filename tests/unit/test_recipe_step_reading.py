@@ -70,8 +70,8 @@ _DEVIATIONS: dict[str, tuple[object, ...]] = {
     ),
     "Faites cuire 1 h 30 à 150 °C, puis 15 minutes à 200 °C.": (
         True,
-        "cuire",
-        "plaques",
+        "enfourner",
+        "four",
         Decimal(105),
         TimeOrigin.WRITTEN,
         150,
@@ -1974,3 +1974,160 @@ def test_chaque_geste_de_l_etape_compte_pour_toi(reader: StepReader, text: str, 
 )
 def test_only_a_step_opening_with_meanwhile_runs_during_the_one_before(text: str, opens: bool) -> None:
     assert opens_meanwhile(text) is opens
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes"),
+    [
+        ("Placez au réfrigérateur pendant 1 heure et 30 minutes minimum, au mieux une nuit.", Decimal(90)),
+        ("Réservez au frais 2 heures, idéalement une nuit.", Decimal(120)),
+        ("Laissez reposer 4 heures, de préférence 24 h.", Decimal(240)),
+        ("Réservez au frais, idéalement une nuit.", Decimal(480)),
+    ],
+    ids=["au mieux", "idéalement", "de préférence", "seul conseil"],
+)
+def test_une_duree_conseillee_ne_s_ajoute_pas_a_la_duree_ecrite(
+    reader: StepReader, text: str, minutes: Decimal
+) -> None:
+    """« 1 heure et 30 minutes minimum, au mieux une nuit » attendait 9 h 30 (Beurre aromatisé au miso) : la
+    nuit n'est qu'un conseil, qui ne compte que si l'étape n'écrit rien d'autre."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin, step.nature) == (minutes, TimeOrigin.WRITTEN, StepNature.ALONE)
+
+
+@pytest.mark.parametrize(
+    ("text", "minutes", "temperature"),
+    [
+        ("Faites cuire 7 heures à 170°C.", Decimal(420), 170),
+        (
+            "Verser la préparation dans un moule rectangulaire beurré et laisser cuire 25 minutes à 150 °C.",
+            Decimal(25),
+            150,
+        ),
+        ("Faites cuire 40 min th. 6.", Decimal(40), 180),
+    ],
+    ids=["gigot de sept heures", "brownies", "thermostat"],
+)
+def test_une_cuisson_a_une_temperature_du_four_est_au_four(
+    reader: StepReader, text: str, minutes: Decimal, temperature: int
+) -> None:
+    """« Faites cuire 7 heures à 170 °C » cuisait sur les plaques, à 170 °C (Le gigot de sept heures)."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.minutes, step.temperature_c, step.nature) == (
+        "enfourner",
+        "four",
+        minutes,
+        temperature,
+        StepNature.ALONE,
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Faites cuire le sucre à 118 °C.",
+        "Faites cuire les beignets dans l'huile à 170 °C.",
+        "Faites cuire la viande jusqu'à 65 °C à cœur.",
+        "Faites cuire les pâtes 10 minutes dans l'eau à 100 °C.",
+    ],
+    ids=["sucre", "friture", "à cœur", "eau"],
+)
+def test_une_temperature_qui_n_est_pas_celle_d_un_four_laisse_la_cuisson_sur_le_feu(
+    reader: StepReader, text: str
+) -> None:
+    assert reader.read(text).appliance == "plaques"
+
+
+@pytest.mark.parametrize(
+    ("text", "temperature"),
+    [
+        ("Préchauffez le four 180 (Th7).", 180),
+        ("Préchauffez le four à 200 (th. 6-7).", 200),
+        ("Préchauffez votre four à 200.", 200),
+    ],
+)
+def test_les_degres_ecrits_sans_unite_apres_le_four_passent_avant_le_thermostat(
+    reader: StepReader, text: str, temperature: int
+) -> None:
+    """« Préchauffez le four 180 (Th7) » chauffait à 210 °C."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.temperature_c) == ("préchauffer", "four", temperature)
+
+
+def test_un_nombre_apres_le_four_qui_n_est_pas_une_temperature_ne_l_est_pas(reader: StepReader) -> None:
+    assert reader.read("Laissez le plat au four 150 minutes.").temperature_c is None
+
+
+def test_le_four_prechauffe_en_passant_ne_prend_pas_l_ebullition(reader: StepReader) -> None:
+    """« Préchauffez le four à 180 degrés. Portez le bouillon à ébullition. » ne lisait que le four, à
+    180 °C : les plaques semblaient libres. Le préchauffage va à l'étape qui enfourne."""
+    boiled, baked = reader.read_in_order(
+        ("Préchauffez le four à 180 degrés. Portez le bouillon à ébullition.", "Enfournez 20 minutes.")
+    )
+
+    assert (boiled.verb, boiled.appliance, boiled.temperature_c) == ("porter à ébullition", "plaques", None)
+    assert (baked.appliance, baked.temperature_c) == ("four", 180)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Une fois la feta dorée et les figues cuites, sortez-les du air fryer.",
+        "Une fois la feta dorée, sortez-la du air fryer.",
+        "Une fois bien dorée et cuite à cœur, sortez la tresse feuilletée du four.",
+        "Une fois réchauffé, sortez le plat du micro-ondes.",
+    ],
+    ids=["air fryer", "une seule", "four", "micro-ondes"],
+)
+def test_sortir_un_plat_cuit_est_un_geste(reader: StepReader, text: str) -> None:
+    """« Une fois la feta dorée, sortez-la du air fryer » cuisait encore 18 minutes sans toi (Feta & figues
+    rôties au air-fryer) : la cuisson est à l'étape d'avant."""
+    step = reader.read(text)
+
+    assert (step.verb, step.appliance, step.minutes, step.nature) == (
+        "sortir",
+        None,
+        Decimal(1),
+        StepNature.HANDS,
+    )
+
+
+def test_un_risotto_qui_absorbe_son_bouillon_cuit_sur_le_feu(reader: StepReader) -> None:
+    """« Ajouter petit à petit le bouillon jusqu'à ce que le riz ait tout absorbé » comptait une minute de
+    gestes, sans appareil (Risotto haricots verts)."""
+    step = reader.read("Ajouter petit à petit le bouillon jusqu'à ce que le riz ait tout absorbé le liquide.")
+
+    assert (step.verb, step.appliance, step.time_origin, step.nature) == (
+        "cuire",
+        "plaques",
+        TimeOrigin.ESTIMATED,
+        StepNature.WATCH,
+    )
+    assert step.minutes is not None and step.minutes >= 12
+
+
+def test_une_semoule_qui_gonfle_hors_du_feu_n_y_cuit_pas(reader: StepReader) -> None:
+    assert reader.read("Couvrez et laissez gonfler la semoule jusqu'à absorption de l'eau.").appliance is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mettez le couscous dans un saladier, couvrez-le d'eau froide. Laissez ainsi une demi-heure en"
+        " soulevant de temps en temps les graines à la fourchette pour aérer le couscous.",
+        "Couvrez la pâte et laissez-la telle quelle 30 minutes.",
+    ],
+    ids=["taboulé", "telle quelle"],
+)
+def test_laisser_ainsi_est_une_attente(reader: StepReader, text: str) -> None:
+    """« Laissez ainsi une demi-heure » comptait trente minutes de gestes (Taboulé)."""
+    step = reader.read(text)
+
+    assert (step.minutes, step.time_origin, step.nature) == (
+        Decimal(30),
+        TimeOrigin.WRITTEN,
+        StepNature.ALONE,
+    )
