@@ -137,7 +137,20 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a('1 boîte de pêches au sirop (environ 500 g)')).toMatchObject({ qte: 500, unite: 'g' })
     expect(a('2 boîtes de tomates (400 g)')).toMatchObject({ qte: 2, unite: 'boîte' })
     expect(a('1 boîte de pois chiches (ou 200 g secs)')).toMatchObject({ qte: 1, unite: 'boîte' })
-    expect(a('1 oignon (150 g)')).toMatchObject({ qte: 1, unite: null })
+  })
+
+  it('pèse la ligne au poids écrit d’une seule pièce', () => {
+    expect(a("1 gigot d'agneau de 2,5 kg")).toMatchObject({ qte: 2.5, unite: 'kg', aliment: "gigot d'agneau" })
+    expect(a('1 unité chapon (3 kg)')).toMatchObject({ qte: 3, unite: 'kg', aliment: 'chapon', forme: 'masse' })
+    expect(a('1 poulet de 1,5 kg environ')).toMatchObject({ qte: 1.5, unite: 'kg', aliment: 'poulet' })
+    expect(a('1 oignon (150 g)')).toMatchObject({ qte: 150, unite: 'g', aliment: 'oignon' })
+    expect(a('2 cuisses de poulet (400 g)')).toMatchObject({ qte: 2, unite: null })
+    expect(a('1 citron (5 cl)')).toMatchObject({ qte: 1, unite: null })
+  })
+
+  it('lit deux quantités au choix à leur milieu', () => {
+    expect(a('150 ou 200 g sucre semoule')).toMatchObject({ qte: 175, unite: 'g', aliment: 'sucre semoule' })
+    expect(a('1 ou 2 sachet sucre vanillé')).toMatchObject({ qte: 1.5, unite: 'sachet', aliment: 'sucre vanillé' })
   })
 
   it('garde ce qui précède « ou » et retire « moulu » du nom', () => {

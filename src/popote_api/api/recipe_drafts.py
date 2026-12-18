@@ -533,7 +533,12 @@ def with_written_steps_read(read: DraftContent, content: DraftContent, reader: S
     before = {step.id: step for step in read.steps}
     as_read = _as_read(read, reader)
     written = _written_steps(read, content)
-    readings = read_steps([step.text for step in content.steps], reader, content.servings)
+    readings = read_steps(
+        [step.text for step in content.steps],
+        reader,
+        content.servings,
+        [line.text for line in content.ingredients],
+    )
     steps = [
         _read_by_hand(before.get(step.id), as_read.get(step.id), step, reading)
         if step.id in written
@@ -570,7 +575,9 @@ def _joined(text: str, sentence: str) -> str:
 
 def _as_read(read: DraftContent, reader: StepReader) -> dict[UUID, StoredStep]:
     """Chaque étape telle que son texte d'avant se lit, à sa place dans la recette."""
-    readings = read_steps([step.text for step in read.steps], reader, read.servings)
+    readings = read_steps(
+        [step.text for step in read.steps], reader, read.servings, [line.text for line in read.ingredients]
+    )
     return {
         step.id: stored_step(reading, step.id)
         for step, reading in zip(read.steps, readings, strict=True)

@@ -34,7 +34,7 @@ from popote_api.domain.recipes.food_recognition import (
     named_in_text,
     recognize,
 )
-from popote_api.domain.recipes.ingredient_line import LineShape, ParsedLine, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, ParsedLine, heaviest_kilograms, read_line
 from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.step_reading import ReadStep, StepReader
@@ -294,7 +294,7 @@ def read_recipe(
     }
     recipe_steps = {
         rank: step
-        for rank, step in enumerate(read_steps(written.steps, steps, written.servings))
+        for rank, step in enumerate(read_steps(written.steps, steps, written.servings, written.lines))
         if step is not None
     }
     if not lines and not recipe_steps:
@@ -440,15 +440,13 @@ def _recognition(
 
 
 def read_steps(
-    texts: Sequence[str], reader: StepReader, servings: int | None
+    texts: Sequence[str], reader: StepReader, servings: int | None, lines: Iterable[str]
 ) -> tuple[ReadRecipeStep | None, ...]:
     """Les étapes d'une recette, chacune lue après celles qui la précèdent (`StepReader.read_in_order`) :
     `None` pour un titre ou une phrase sans geste (« Bon appétit ! ») ; `servings` compte les crêpes d'une
-    durée écrite par crêpe."""
-    return tuple(
-        _recipe_step(text, read, reader)
-        for text, read in zip(texts, reader.read_in_order(texts, servings), strict=True)
-    )
+    durée écrite par crêpe, la ligne pesée la plus lourde des `lines` pèse la pièce d'une durée par kilo."""
+    readings = reader.read_in_order(texts, servings, kilograms=heaviest_kilograms(lines))
+    return tuple(_recipe_step(text, read, reader) for text, read in zip(texts, readings, strict=True))
 
 
 def _recipe_step(text: str, read: ReadStep, reader: StepReader) -> ReadRecipeStep | None:

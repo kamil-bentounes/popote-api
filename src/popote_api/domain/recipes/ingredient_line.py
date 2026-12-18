@@ -6,6 +6,7 @@ compte, 16 % sans aucune quantité. La lecture rend cette structure ; la pesée 
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -63,13 +64,14 @@ _DECIMAL: Final = f"{_INTEGER}(?:[.,][0-9]+)?"
 # mixte est suivi d'une espace : « 11/2 » est onze demis, pas un et demi.
 _LEADING_AMOUNT: Final = re.compile(
     rf"({_INTEGER}\s+{_INTEGER}/{_INTEGER}|{_INTEGER}\s*{_VULGAR}|{_INTEGER}/{_INTEGER}|{_VULGAR}"
-    rf"|{_DECIMAL}\s*(?:à|-)\s*{_DECIMAL}|{_DECIMAL})\s*"
+    rf"|{_DECIMAL}\s*(?:à|-|ou)\s*{_DECIMAL}|{_DECIMAL})\s*"
 )
 # « Salade verte, 100 g » : écrite à la main, la quantité suit aussi le nom.
 _BEFORE_A_TRAILING_AMOUNT: Final = re.compile(rf"(?<=\S)[\s,;]+(?=[0-9]|{_VULGAR})")
 _MIXED: Final = re.compile(rf"({_INTEGER})(?:\s+({_INTEGER})/({_INTEGER})|\s*({_VULGAR}))")
 _FRACTION: Final = re.compile(rf"({_INTEGER})/({_INTEGER})")
-_RANGE: Final = re.compile(rf"({_DECIMAL})\s*(?:à|-)\s*({_DECIMAL})")
+# « 60 à 70 g », « 150 ou 200 g » : une quantité au choix entre deux.
+_RANGE: Final = re.compile(rf"({_DECIMAL})\s*(?:à|-|ou)\s*({_DECIMAL})")
 # « 1 boîte 1/2 », « 2 sachets ½ » : la demie s'écrit aussi après l'unité.
 _FRACTION_AFTER_UNIT: Final = re.compile(rf"({_INTEGER}/{_INTEGER}|{_VULGAR})(?:\s+|$)")
 # Collée d'une liste, la ligne garde sa puce : « - 2 oeufs », « -3 flûtes de rosé », « • 200 g de farine ».
@@ -189,6 +191,10 @@ _CONTAINER_CONTENT_BEFORE_THE_FOOD: Final = re.compile(
     re.IGNORECASE,
 )
 _CONTAINERS: Final = frozenset({"pot", "boîte", "conserve", "sachet", "paquet", "bouteille", "bocal"})
+# « 1 gigot d'agneau de 2,5 kg » : le poids d'une pièce s'écrit aussi après son nom.
+_PIECE_WEIGHT_AFTER_THE_NAME: Final = re.compile(
+    rf"\s+de\s+(?:environ\s+)?({_DECIMAL})\s*([^\s,;()]+)(?:\s+environ\b)?", re.IGNORECASE
+)
 _NOT: Final = r"(?<!\bnon )"
 _FORMS: Final = tuple(
     (form, re.compile(rf"{_NOT}\b(?:{pattern})\b", re.IGNORECASE))
@@ -214,6 +220,20 @@ _DESTINATION: Final = re.compile(
 # Ce qu'on ajoute à part : « 100 g de beurre + une noix pour le moule » est du beurre.
 _ADDITION: Final = re.compile(r"\s*\+.*$")
 _SPACES: Final = re.compile(r"\s+")
+_KILOGRAMS_PER_UNIT: Final = {"kg": Decimal(1), "g": Decimal("0.001"), "mg": Decimal("0.000001")}
+
+
+def heaviest_kilograms(raws: Iterable[str]) -> Decimal | None:
+    """Le poids, en kilos, de la ligne pesée la plus lourde : la pièce qu'une étape cuit « 50 minutes par
+    kilo » (« 1 unité chapon (3 kg) ») ; `None` quand aucune ligne n'écrit de masse."""
+    return max(
+        (
+            line.quantity * _KILOGRAMS_PER_UNIT[line.unit]
+            for line in map(read_line, raws)
+            if line.quantity is not None and line.unit in _KILOGRAMS_PER_UNIT
+        ),
+        default=None,
+    )
 
 
 def read_line(raw: str) -> ParsedLine:
@@ -252,9 +272,11 @@ def read_line(raw: str) -> ParsedLine:
         rest = uncounted[0]
     elif trailing := _trailing_quantity(text):
         quantity, unit, rest = trailing
-    # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
+    # Pour un contenant ou une pièce, seuls : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
     if quantity == 1 and unit in _CONTAINERS and (content := _container_content(rest)):
         quantity, unit, rest = content
+    elif quantity == 1 and unit is None and (weight := _piece_weight(rest)):
+        quantity, unit, rest = weight
     if unit is not None:
         rest = _UNIT_ADJECTIVE.sub("", rest, count=1)
     rest = _PREPOSITION.sub("", rest, count=1)
@@ -325,6 +347,18 @@ def _container_content(rest: str) -> tuple[Decimal, str, str] | None:
     for content in _CONTAINER_CONTENT.finditer(rest):
         if measured := _measured(*content.groups()):
             return *measured, rest
+    return None
+
+
+def _piece_weight(rest: str) -> tuple[Decimal, str, str] | None:
+    """Le poids écrit d'une seule pièce (« 1 chapon (3 kg) »), et le reste sans lui quand il suit le nom ;
+    un volume ne pèse pas une pièce."""
+    for content in _CONTAINER_CONTENT.finditer(rest):
+        if (measured := _measured(*content.groups())) and _MASS.fullmatch(measured[1]):
+            return *measured, rest
+    for after in _PIECE_WEIGHT_AFTER_THE_NAME.finditer(rest):
+        if (measured := _measured(*after.groups())) and _MASS.fullmatch(measured[1]):
+            return *measured, rest[: after.start()] + rest[after.end() :]
     return None
 
 

@@ -196,10 +196,19 @@ _BEFORE_SERVING: Final = re.compile(
     rf"(?:^|(?<=[.;:!?,]))\W*(?:{_DURATION.pattern})\W*{_BEFORE}(?:servir|deguster)\b"
 )
 _NOT_THE_STEP_LENGTH_AFTER: Final = re.compile(r"\W*avant\s+la\s+fin\b")
-# « 30 min par livre » est la règle d'où vient la cuisson écrite à côté (« 1 h 30 »), pas une durée de plus.
+# « 50 minutes de cuisson par kilo » vaut pour le poids de la pièce ; écrite à côté de la cuisson (« 1 h 30
+# (30 min par livre) »), c'est la règle d'où elle vient, pas une durée de plus.
 _PER_WEIGHT: Final = re.compile(
-    r"\s*(?:par|au)\s+(?:livre|demi[-\s]?kilo|kilo|kg)\b|\s*par\s+[0-9]+\s*(?:g|gr|grammes?|kg|kilos?)\b"
+    r"\s*(?:de\s+cuisson\s+)?(?:(?:par|au)\s+(?:(?P<half_kilo>livre|demi[-\s]?kilo)|kilo|kg)\b"
+    r"|par\s+(?P<rule_amount>[1-9][0-9]*)\s*(?:(?P<rule_grams>g|gr|grammes?)|kg|kilos?)\b)"
 )
+# « Comptez environ 50 minutes de cuisson par kilo » : la pièce cuit sans toi.
+_COUNTED_COOKING: Final = re.compile(
+    rf"\bcompte[rz]\s+(?:environ\s+)?(?=(?:{_DURATION.pattern})(?:{_PER_WEIGHT.pattern}))"
+)
+# Une pièce qu'on cuit au poids pèse au moins une livre : en dessous, la ligne la plus lourde n'est pas elle.
+_LIGHTEST_PIECE_KILOGRAMS: Final = Decimal("0.5")
+_SENTENCE_END: Final = re.compile(r"[.;!?](?=\s|$)")
 # « entre 30 min et 1 h », « de 45 min à 1 h 30 » : deux durées écrites chacune avec son unité font une
 # fourchette. Sans « entre », « et » ajoute (« 1 heure et 30 minutes »).
 _SPAN_JOIN: Final = re.compile(r"\s*(?:a|-)\s*")
@@ -454,12 +463,14 @@ class StepReader:
             for verb in sorted(verbs, key=lambda verb: -len(_fold(verb)))
         )
 
-    def read(self, text: str, pieces: int | None = None) -> ReadStep:
+    def read(self, text: str, pieces: int | None = None, *, kilograms: Decimal | None = None) -> ReadStep:
         """L'étape lue seule. `pieces` : ce que fait la recette, pour une durée écrite par crêpe ; sans lui,
-        elle en vaut une."""
+        elle en vaut une. `kilograms` : le poids de la pièce, pour une durée écrite par kilo ; sans lui, elle
+        compte une fois."""
         return self._read(
             text,
             pieces,
+            kilograms,
             heated=None,
             on_the_heat=False,
             cooking_unweighed=False,
@@ -468,7 +479,9 @@ class StepReader:
             served_later=False,
         )
 
-    def read_in_order(self, texts: Sequence[str], pieces: int | None = None) -> tuple[ReadStep, ...]:
+    def read_in_order(
+        self, texts: Sequence[str], pieces: int | None = None, *, kilograms: Decimal | None = None
+    ) -> tuple[ReadStep, ...]:
         """Les étapes d'une recette, chacune lue après celles qui la précèdent. « Cuire » sans ustensile
         écrit, dans l'appareil qu'une étape a préchauffé et qu'aucune n'a encore pris, est enfourner
         (« Préchauffer le four… », puis « Cuire 45 min. ») ; « enfourner » sans durée, quand l'étape
@@ -481,7 +494,7 @@ class StepReader:
         déjà (« … à feu doux », puis « ajouter les haricots et réchauffer »). Arrêter la cuisson à l'état
         visé (« lorsque les pommes de terre sont tendres »), après une cuisson sur le feu sans durée écrite,
         est cette cuisson, comptée une fois."""
-        alone = [self.read(text, pieces) for text in texts]
+        alone = [self.read(text, pieces, kilograms=kilograms) for text in texts]
         steps: list[ReadStep] = []
         heated: str | None = None
         heated_to: int | None = None
@@ -513,6 +526,7 @@ class StepReader:
             step = self._read(
                 text,
                 pieces,
+                kilograms,
                 heated=heated,
                 on_the_heat=on_the_heat,
                 cooking_unweighed=cooking_unweighed,
@@ -545,6 +559,7 @@ class StepReader:
         self,
         text: str,
         pieces: int | None,
+        kilograms: Decimal | None,
         *,
         heated: str | None,
         on_the_heat: bool,
@@ -565,11 +580,11 @@ class StepReader:
         gestures = _blank(_MEANWHILE, folded)
         heads = self._heads(gestures)
         waiting = _is_waiting(_blank(_ASIDE, gestures))
-        written_minutes = _written_minutes(folded, pieces)
+        written_minutes = _written_minutes(folded, pieces, kilograms)
         if unwritten_wait is not None:
             written_minutes = (written_minutes or Decimal(0)) + unwritten_wait
         weighed = written_minutes is not None
-        stretches = self._stretches(gestures, heads, pieces)
+        stretches = self._stretches(gestures, heads, pieces, kilograms)
         waits_most = weighed and self._waits_most(stretches, unwritten_wait or Decimal(0))
         verb, clause = self._verb(
             heads, waits_most if weighed else waiting, weighed, baked_after and not weighed
@@ -758,13 +773,19 @@ class StepReader:
         )
         return None if appliance is None else _Preheating(appliance, _written_temperature(clause))
 
-    def _stretches(self, folded: str, heads: _Heads, pieces: int | None) -> list[_Stretch]:
+    def _stretches(
+        self, folded: str, heads: _Heads, pieces: int | None, kilograms: Decimal | None
+    ) -> list[_Stretch]:
         """L'étape coupée à chaque geste et à chaque attente lus. Chaque durée écrite va au geste ou à
         l'attente lus avant elle. Un verbe attendu (« laissez-le s'égoutter ») est l'attente, pas un geste ;
         un geste qui part au froid (« mettre 1/2 heure au congélateur ») ou au four (« couvrir et cuire au
         four 1 h 30 ») attend aussi, sauf si les mains y restent occupées (« en remuant »)."""
         quiet = _blank(_ASIDE, heads.text)
-        waits = [match.span() for pattern in (_WAITING, _WAITING_HEADER) for match in pattern.finditer(quiet)]
+        waits = [
+            match.span()
+            for pattern in (_WAITING, _WAITING_HEADER, _COUNTED_COOKING)
+            for match in pattern.finditer(quiet)
+        ]
         # « avant de servir » est effacé des gestes : l'attente se lit dans le texte reçu.
         waits += [match.span() for match in _BEFORE_SERVING.finditer(_blank(_ASIDE, folded))]
         wait_starts = {start for start, _ in waits} | {
@@ -779,13 +800,17 @@ class StepReader:
         starts = sorted(wait_starts | set(gestures) | {0})
         stretches: list[_Stretch] = []
         for start, end in zip(starts, [*starts[1:], len(folded)], strict=True):
-            minutes = _written_minutes(folded[start:end], pieces)
+            minutes = _written_minutes(folded[start:end], pieces, kilograms)
             away = _IN_THE_COLD.search(quiet, start, end) or _IN_THE_OVEN.search(quiet, start, end)
             if start in wait_starts:
                 waiting_from: int | None = start
             else:
                 waiting_from = None if away is None else away.start()
-            waited = waiting_from is not None and not _HANDS_STILL_BUSY.search(quiet, waiting_from, end)
+            # Le geste qui tient les mains pendant l'attente s'écrit dans sa phrase : « Tournez régulièrement
+            # la volaille », la phrase d'après, se fait de temps en temps.
+            waited = waiting_from is not None and not _HANDS_STILL_BUSY.search(
+                quiet, waiting_from, _sentence_end(quiet, waiting_from, end)
+            )
             verb = None if start in wait_starts else gestures.get(start)
             # « Laissez cuire… en remuant » : le « laissez » est avant le geste, dans sa proposition.
             stretch = quiet[_clause_span(quiet, start)[0] : end]
@@ -1015,23 +1040,46 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
     return re.compile(rf"\b(?:{re.escape(stem)}{singular})\S*\s+(?:\w+\s+){{0,2}}{rest}")
 
 
-def _written_minutes(folded: str, pieces: int | None) -> Decimal | None:
+def _written_minutes(folded: str, pieces: int | None, kilograms: Decimal | None) -> Decimal | None:
     """« 1 h 30 », « 10 à 15 minutes » (le milieu), « 25 min », « une demi-heure », « une nuit » : leur somme,
-    ou la durée d'une crêpe autant de fois que la recette en fait. Une durée par face compte les deux."""
-    lengths: list[Decimal] = []
+    ou la durée d'une crêpe autant de fois que la recette en fait. Une durée par face compte les deux ; une
+    durée par poids vaut pour les `kilograms` de la pièce, une fois sans eux (ou moins d'une livre), et rien
+    quand sa phrase écrit la cuisson."""
+    lengths: list[tuple[int, Decimal]] = []
+    rules: list[tuple[int, Decimal]] = []
     for start, end, minutes in _durations(folded):
-        if (
-            _NOT_THE_STEP_LENGTH_BEFORE.search(folded, 0, start)
-            or _NOT_THE_STEP_LENGTH_AFTER.match(folded, end)
-            or _PER_WEIGHT.match(folded, end)
+        if _NOT_THE_STEP_LENGTH_BEFORE.search(folded, 0, start) or _NOT_THE_STEP_LENGTH_AFTER.match(
+            folded, end
         ):
+            continue
+        sentence = len(_SENTENCE_END.findall(folded, 0, start))
+        if rule := _PER_WEIGHT.match(folded, end):
+            weighed = kilograms is not None and kilograms >= _LIGHTEST_PIECE_KILOGRAMS
+            rules.append((sentence, minutes * kilograms / _rule_kilograms(rule) if weighed else minutes))
             continue
         if each_face := _EACH_FACE.match(folded, end):
             minutes, end = 2 * minutes, each_face.end()
         if _PER_PIECE.match(folded, end):
             return minutes * (pieces or 1)
-        lengths.append(minutes)
-    return sum(lengths, Decimal(0)) if lengths else None
+        lengths.append((sentence, minutes))
+    written = {sentence for sentence, _ in lengths}
+    counted = [minutes for _, minutes in lengths] + [
+        minutes for sentence, minutes in rules if sentence not in written
+    ]
+    return sum(counted, Decimal(0)) if counted else None
+
+
+def _sentence_end(text: str, start: int, end: int) -> int:
+    """La fin de la phrase où est `start`, au plus `end`."""
+    found = _SENTENCE_END.search(text, start, end)
+    return end if found is None else found.end()
+
+
+def _rule_kilograms(rule: re.Match[str]) -> Decimal:
+    """Le poids pour lequel vaut une durée par poids : « par livre », « par kilo », « par 500 g »."""
+    if rule["rule_amount"] is not None:
+        return Decimal(rule["rule_amount"]) / (1000 if rule["rule_grams"] else 1)
+    return Decimal("0.5") if rule["half_kilo"] else Decimal(1)
 
 
 def _durations(folded: str) -> Iterator[tuple[int, int, Decimal]]:

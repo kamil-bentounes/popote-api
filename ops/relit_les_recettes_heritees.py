@@ -65,7 +65,7 @@ from popote_api.api.recipes import serving_values, weight_of
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin, load_type_of
 from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
-from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, heaviest_kilograms, read_line
 from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, weigh
 from popote_api.domain.recipes.step_reading import ReadStep, StepReader
 from popote_api.schemas.recipe_drafts import STEP_MINUTES_MAX
@@ -380,7 +380,11 @@ class References:
         changed_steps: dict[UUID, StepReading] = {}
         # Les étapes arrivent dans l'ordre de la recette : chacune se lit après celles qui la précèdent.
         remaining = [step for step in steps if step["id"] not in dropped]
-        readings = self.steps.read_in_order([step["text"] for step in remaining], servings)
+        readings = self.steps.read_in_order(
+            [step["text"] for step in remaining],
+            servings,
+            kilograms=heaviest_kilograms(line["raw_text"] for line in lines),
+        )
         for step, read in zip(remaining, readings, strict=True):
             step_reading = self.step_reading(step, read)
             if step_reading is None:

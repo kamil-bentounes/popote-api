@@ -44,8 +44,8 @@ function nombre(s: string): number | null {
   }
   const fraction = t.match(/^(\d+)\/(\d+)$/)
   if (fraction) return Number(fraction[1]) / Number(fraction[2])
-  // « 60 à 70 g » : on prend le milieu, et on le dit dans la forme
-  const plage = t.match(/^(\d+(?:\.\d+)?)\s*(?:à|-)\s*(\d+(?:\.\d+)?)$/)
+  // « 60 à 70 g », « 150 ou 200 g » : on prend le milieu, et on le dit dans la forme
+  const plage = t.match(/^(\d+(?:\.\d+)?)\s*(?:à|-|ou)\s*(\d+(?:\.\d+)?)$/)
   if (plage) return (Number(plage[1]) + Number(plage[2])) / 2
   const simple = t.match(/^(\d+(?:\.\d+)?)$/)
   return simple ? Number(simple[1]) : null
@@ -74,6 +74,8 @@ const CONTENU = /\(\s*(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s()]+)\s*\)/gi
 /** Ricardo l'écrit après « de » : « 1 paquet de 12 g de morilles », « 1 pot de 680 g ou 540 ml de griottes ». */
 const CONTENU_AVANT_L_ALIMENT =
   /^\s*de\s+(\d+(?:[.,]\d+)?)\s*(\S+)(?:\s+ou\s+\d+(?:[.,]\d+)?\s*\S+)?\s+(?=(?:de|du|des)\s|d['’])/i
+/** « 1 gigot d'agneau de 2,5 kg » : le poids d'une pièce s'écrit aussi après son nom. */
+const POIDS_APRES_LE_NOM = /\s+de\s+(?:environ\s+)?(\d+(?:[.,]\d+)?)\s*([^\s,;()]+)(?:\s+environ\b)?/gi
 
 /**
  * cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du
@@ -172,6 +174,24 @@ function contenu(reste: string): [number, string, string] | null {
   return null
 }
 
+/**
+ * Le poids écrit d'une seule pièce (« 1 chapon (3 kg) »), et le reste sans lui quand il suit le nom ; un volume ne
+ * pèse pas une pièce.
+ */
+function poidsDeLaPiece(reste: string): [number, string, string] | null {
+  for (const m of reste.matchAll(CONTENU)) {
+    const mesuree = mesure(m[1], m[2])
+    if (mesuree && MASSE.test(mesuree[1])) return [...mesuree, reste]
+  }
+  for (const m of reste.matchAll(POIDS_APRES_LE_NOM)) {
+    const mesuree = mesure(m[1], m[2])
+    if (mesuree && MASSE.test(mesuree[1])) {
+      return [...mesuree, reste.slice(0, m.index) + reste.slice(m.index + m[0].length)]
+    }
+  }
+  return null
+}
+
 function mesure(quantite: string, unite: string): [number, string] | null {
   const qte = nombre(quantite)
   return qte !== null && qte > 0 && (MASSE.test(unite) || VOLUME.test(unite)) ? [qte, normaliseUnite(unite)] : null
@@ -233,7 +253,7 @@ export function analyser(brut: string): LigneAnalysee {
 
   // ⚠️ L'ordre des alternatives compte : « 1/2 » doit être tenté AVANT « 1 »,
   // sinon la fraction est tronquée et « 1/2 oignon » vaut 1.
-  const NOMBRE = /^(\d+\s*\d+\/\d+|\d+\s*[½⅓⅔¼¾⅛]|\d+\/\d+|[½⅓⅔¼¾⅛]|\d+(?:[.,]\d+)?\s*(?:à|-)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*/
+  const NOMBRE = /^(\d+\s*\d+\/\d+|\d+\s*[½⅓⅔¼¾⅛]|\d+\/\d+|[½⅓⅔¼¾⅛]|\d+(?:[.,]\d+)?\s*(?:à|-|ou)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)\s*/
 
   let qte: number | null = null
   let unite: string | null = null
@@ -270,8 +290,9 @@ export function analyser(brut: string): LigneAnalysee {
   } else if (quelques && quelques[1] !== null) {
     reste = quelques[0]
   }
-  // Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
-  const pese = qte === 1 && unite !== null && CONTENANTS.has(unite) ? contenu(reste) : null
+  // Pour un contenant ou une pièce, seuls : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
+  const pese =
+    qte !== 1 ? null : unite === null ? poidsDeLaPiece(reste) : CONTENANTS.has(unite) ? contenu(reste) : null
   if (pese) [qte, unite, reste] = pese
   if (unite !== null) reste = reste.replace(ADJECTIF_D_UNITE, '')
   // « de farine », « d'huile » : la préposition n'appartient pas au nom

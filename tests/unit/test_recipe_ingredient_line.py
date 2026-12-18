@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from popote_api.domain.recipes.ingredient_line import LineShape, WrittenForm, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, WrittenForm, heaviest_kilograms, read_line
 
 
 def test_lit_une_masse() -> None:
@@ -302,14 +302,50 @@ def test_un_article_devant_une_unite_compte_un() -> None:
         # Le poids d'une boîte ou des deux : la question reste posée.
         ("2 boîtes de tomates (400 g)", Decimal(2), "boîte"),
         ("1 boîte de pois chiches (ou 200 g secs)", Decimal(1), "boîte"),
-        # Le poids d'une pièce n'est pas celui d'un contenant.
-        ("1 oignon (150 g)", Decimal(1), None),
     ],
 )
 def test_le_poids_ecrit_d_un_contenant_pese_la_ligne(raw: str, quantity: Decimal, unit: str | None) -> None:
     line = read_line(raw)
 
     assert (line.quantity, line.unit) == (quantity, unit)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("1 gigot d'agneau de 2,5 kg", Decimal("2.5"), "kg", "gigot d'agneau"),
+        ("1 unité chapon (3 kg)", Decimal(3), "kg", "chapon"),
+        ("1 poulet de 1,5 kg environ", Decimal("1.5"), "kg", "poulet"),
+        ("1 oignon (150 g)", Decimal(150), "g", "oignon"),
+        # Le poids d'une pièce ou des deux : la question reste posée.
+        ("2 cuisses de poulet (400 g)", Decimal(2), None, "cuisses de poulet"),
+        # Un volume ne pèse pas une pièce.
+        ("1 citron (5 cl)", Decimal(1), None, "citron"),
+    ],
+)
+def test_le_poids_ecrit_d_une_seule_piece_pese_la_ligne(
+    raw: str, quantity: Decimal, unit: str | None, name: str
+) -> None:
+    """« 1 gigot d'agneau de 2,5 kg » demandait combien pèse un gigot (Le gigot de sept heures)."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("150 ou 200 g sucre semoule", Decimal(175), "g", "sucre semoule"),
+        ("1 ou 2 sachet sucre vanillé", Decimal("1.5"), "sachet", "sucre vanillé"),
+    ],
+)
+def test_deux_quantites_au_choix_valent_leur_milieu(
+    raw: str, quantity: Decimal, unit: str, name: str
+) -> None:
+    """« 150 ou 200 g » perdait son unité : « g sucre semoule » n'était pas un aliment."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
 
 
 def test_ce_qui_suit_ou_dans_le_nom_est_une_autre_facon_de_faire() -> None:
@@ -588,3 +624,17 @@ def test_le_calibre_et_la_preparation_restent_quand_ils_nomment_l_aliment(raw: s
 )
 def test_le_nom_garde_ce_qui_le_nomme(raw: str, name: str) -> None:
     assert read_line(raw).name == name
+
+
+@pytest.mark.parametrize(
+    ("raws", "kilograms"),
+    [
+        (("1 unité chapon (3 kg)", "200 g de foie gras", "1 oignon"), Decimal(3)),
+        (("500 g de farine", "1,2 kg de pommes de terre", "50 cl de lait"), Decimal("1.2")),
+        (("2 oignons", "1 l de bouillon"), None),
+    ],
+)
+def test_la_piece_pesee_la_plus_lourde_donne_son_poids_en_kilos(
+    raws: tuple[str, ...], kilograms: Decimal | None
+) -> None:
+    assert heaviest_kilograms(raws) == kilograms
