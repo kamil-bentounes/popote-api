@@ -184,6 +184,19 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(sur('200 g de gruyère râpé')).toBe('Gruyère')
   })
 
+  // Vérification du 18/12 sur un ticket : « tahin » ne trouvait rien, des pâtes nommées par leur forme non
+  // plus, et « pâtes coquillettes » rendait un pâté.
+  it('reconnaît sûrement le nom courant que CIQUAL ne porte pas', () => {
+    const sur = (ecrit: string) => {
+      const trouve = rattacher(ecrit, index)
+      return trouve && trouve.score >= 0.8 ? trouve.nom : null
+    }
+    expect(sur('tahin')).toBe('Tahin ou Purée de sésame')
+    expect(sur('coquillettes')).toBe('Pâtes sèches standard, crues')
+    expect(sur('pâtes coquillettes')).toBe('Pâtes sèches standard, crues')
+    expect(sur('penne rigate')).toBe('Pâtes sèches standard, crues')
+  })
+
   it('lit « sel et poivre » comme un assaisonnement', () => {
     expect(rattacher('Sel et poivre', index)).toMatchObject({ nom: expect.stringMatching(/^Sel blanc/), score: 1 })
     expect(rattacher('Poivre et sel', index)).toMatchObject({ nom: 'Poivre noir, poudre', score: 1 })
