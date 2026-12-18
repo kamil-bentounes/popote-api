@@ -1054,8 +1054,9 @@ def _written_minutes(folded: str, pieces: int | None, kilograms: Decimal | None)
             continue
         sentence = len(_SENTENCE_END.findall(folded, 0, start))
         if rule := _PER_WEIGHT.match(folded, end):
-            weighed = kilograms is not None and kilograms >= _LIGHTEST_PIECE_KILOGRAMS
-            rules.append((sentence, minutes * kilograms / _rule_kilograms(rule) if weighed else minutes))
+            if kilograms is not None and kilograms >= _LIGHTEST_PIECE_KILOGRAMS:
+                minutes = minutes * kilograms / _rule_kilograms(rule)
+            rules.append((sentence, minutes))
             continue
         if each_face := _EACH_FACE.match(folded, end):
             minutes, end = 2 * minutes, each_face.end()
