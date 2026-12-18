@@ -53,8 +53,11 @@ jobs:
         run: zizmor --format plain .github
   dependances:
     name: ${{ github.event.pull_request.draft && 'dependances (au passage en prêt)' || 'dependances' }}
-    # Seulement sur une demande de fusion prête : l'action compare la base et la tête.
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    # Seulement sur une demande de fusion prête : l'action compare la base et la tête. Jamais en dépôt privé : elle y
+    # exige Code Security, payant ; `pip-audit` (job `python` de `ci.yml`) reste (docs/ci.md, « Le dépôt en privé »).
+    if: >-
+      ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft
+      && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

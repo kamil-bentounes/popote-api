@@ -1,0 +1,94 @@
+name: Passes quotidiennes (dépôt privé)
+# En dépôt privé, les minutes d'Actions sont comptées et chaque job est arrondi à la minute : les cinq filets
+# quotidiens (`departs.yml`, `push-veille.yml`, `budget-lectures.yml`, `reveil-essai.yml`, `reveil-prod.yml`, sautés
+# en privé) passent ici dans un seul job, deux fois par jour (docs/ci.md, « Le dépôt en privé »). Le matin, le réveil
+# puis chaque passe, sur l'essai et sur la prod (celle-ci seulement si `PROD_ACTIVE` vaut `oui`) ; le soir, les
+# lectures de la banque seules, dans leur créneau. Une passe en échec n'arrête pas les suivantes ; le run échoue
+# et GitHub prévient par mail. Les environnements n'ont plus de secrets en privé (offre gratuite) : ceux de chaque
+# cible sont des secrets du dépôt, préfixés. En dépôt public, ce workflow ne lance rien.
+on:
+  schedule:
+    - cron: "40 6 * * *" # 07:40 ou 08:40 à Paris : dans le créneau du matin des lectures (07:00 à 12:00)
+    - cron: "40 22 * * *" # 23:40 ou 00:40 à Paris : dans le créneau du soir des lectures (21:00 à 03:00)
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: quotidien-prive
+  cancel-in-progress: false
+jobs:
+  passes:
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # Même version que `required-version` du pyproject et que l'image.
+          version: 0.10.7
+          # Un job qui porte un secret ne restaure pas un cache qu'un autre run a pu écrire.
+          enable-cache: false
+      # Les dépendances s'installent avant que le moindre secret n'entre dans l'environnement.
+      - run: uv sync --frozen
+        timeout-minutes: 5
+      # Le matin, le réveil d'abord : un projet Supabase gratuit inactif est mis en pause.
+      - name: Réveil (essai)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' }}
+        timeout-minutes: 5
+        env:
+          ESSAI_SUPABASE_URL: ${{ vars.ESSAI_SUPABASE_URL }}
+        run: bash ops/reveille.sh essai
+      - name: Réveil (prod)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' && vars.PROD_ACTIVE == 'oui' }}
+        timeout-minutes: 5
+        env:
+          PROD_SUPABASE_URL: ${{ vars.PROD_SUPABASE_URL }}
+          # Clé publiable du projet de prod : publique par conception (elle part dans le bundle du front).
+          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PROD_SUPABASE_PUBLISHABLE_KEY }}
+        run: bash ops/reveille.sh prod
+      - name: Départs (essai)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.ESSAI_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.ESSAI_API_INTERNE_URL }}
+        run: uv run --frozen python ops/traite_les_departs.py "$API_INTERNE"
+      - name: Départs (prod)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' && vars.PROD_ACTIVE == 'oui' }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.PROD_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.PROD_API_INTERNE_URL }}
+        run: uv run --frozen python ops/traite_les_departs.py "$API_INTERNE"
+      - name: Veille des notifications push (essai)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.ESSAI_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.ESSAI_API_INTERNE_URL }}
+        run: bash ops/passe_interne.sh veille "$API_INTERNE"
+      - name: Veille des notifications push (prod)
+        if: ${{ !cancelled() && github.event.schedule != '40 22 * * *' && vars.PROD_ACTIVE == 'oui' }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.PROD_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.PROD_API_INTERNE_URL }}
+        run: bash ops/passe_interne.sh veille "$API_INTERNE"
+      - name: Lectures de la banque (essai)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.ESSAI_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.ESSAI_API_INTERNE_URL }}
+        run: bash ops/passe_interne.sh lectures "$API_INTERNE"
+      - name: Lectures de la banque (prod)
+        if: ${{ !cancelled() && vars.PROD_ACTIVE == 'oui' }}
+        timeout-minutes: 5
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.PROD_POPOTE_INTERNAL_SECRET }}
+          API_INTERNE: ${{ secrets.PROD_API_INTERNE_URL }}
+        run: bash ops/passe_interne.sh lectures "$API_INTERNE"

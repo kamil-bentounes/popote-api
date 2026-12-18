@@ -5,6 +5,8 @@ name: Contrôles
 # restent absents tant que la CI complète n'a pas tourné sur le dernier commit, ce qui bloque la fusion.
 # Une demande ordinaire ne joue que les tests liés à ses changements ; main, la nuit, un train et une demande qui
 # change ce que lisent tous les tests jouent tout (scripts/choisit_les_tests.py, docs/ci.md).
+# En dépôt privé, chaque minute compte (docs/ci.md, « Le dépôt en privé ») : un brouillon ne joue que `secrets`, une
+# demande prête tout sauf `base`, la nuit rien ; main joue tout, puis déploie. En public, rien de cela ne change.
 on:
   push:
     branches: [main]
@@ -20,6 +22,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   python:
+    name: >-
+      ${{ github.event.repository.private && github.event.pull_request.draft && 'python (au passage en prêt)' || 'python' }}
+    if: >-
+      ${{ !(github.event.repository.private && (github.event.pull_request.draft || github.event_name == 'schedule')) }}
     runs-on: ubuntu-24.04
     # Les tests unitaires prennent déjà près de 9 min : à 10, un run sain était annulé et la PR bloquée.
     timeout-minutes: 20
@@ -78,7 +84,7 @@ jobs:
   contrat:
     # Le contrat OpenAPI vient du code : il est régénéré, comparé au fichier versionné, puis à `main`.
     name: ${{ github.event.pull_request.draft && 'contrat (au passage en prêt)' || 'contrat' }}
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.event.repository.private && github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -164,8 +170,8 @@ jobs:
     # (tests/db/helpers/horloge.ts), so it cannot share one with pytest (docs/ci.md).
     name: base, part ${{ matrix.part }}
     # Pas de `needs: python` : un job qui attend un autre n'entre dans la file qu'à sa fin, et la file dure plus
-    # que `python`. Les contrôles rapides ont déjà joué sur le brouillon.
-    if: ${{ !github.event.pull_request.draft }}
+    # que `python`. Les contrôles rapides ont déjà joué sur le brouillon. En privé, sur main seulement.
+    if: ${{ !github.event.pull_request.draft && (!github.event.repository.private || github.event_name == 'push') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -291,7 +297,9 @@ jobs:
     # The required `base` check passes when every part passed. On a draft it is skipped under another name,
     # because branch protection counts a skipped `base` as a success.
     name: ${{ github.event.pull_request.draft && 'base (au passage en prêt)' || 'base' }}
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: >-
+      ${{ always() && !github.event.pull_request.draft
+      && (!github.event.repository.private || github.event_name == 'push') }}
     needs: [base-part]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -307,7 +315,7 @@ jobs:
           fi
   image:
     name: ${{ github.event.pull_request.draft && 'image (au passage en prêt)' || 'image' }}
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.event.repository.private && github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -354,6 +362,7 @@ jobs:
           if-no-files-found: error
   secrets:
     # Aussi sur un brouillon : le dépôt est public, un secret poussé est exposé tout de suite.
+    if: ${{ !(github.event.repository.private && github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -373,7 +382,7 @@ jobs:
           GITLEAKS_VERSION: "8.30.1"
   semgrep:
     name: ${{ github.event.pull_request.draft && 'semgrep (au passage en prêt)' || 'semgrep' }}
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.event.repository.private && github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
