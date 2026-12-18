@@ -1518,6 +1518,8 @@ sous un seul plafond.
   libellés tronqués à 32 caractères, virements entre membres et vers l'épargne, remboursements, retraits et
   frais, 10 libellés-consignes et 20 ambigus (« À toi de dire », moins de 8 %). Ce qui ne se fabrique pas :
   un vrai relevé du propriétaire, qui seul dirait l'écart avec ses libellés.
+  `banque.v2` (600 libellés) : le même jeu, où le motif appris ne garde plus le mois en lettres qui finit un
+  libellé (« … LOYER NOVEMBRE ») ; le loyer de décembre porte donc sa règle (223 cas en portent une).
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une

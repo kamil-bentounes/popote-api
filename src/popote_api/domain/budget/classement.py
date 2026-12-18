@@ -35,6 +35,12 @@ MOTS_DE_VIREMENT: Final = frozenset({"vir", "virt", "virement"})
 _MOT: Final = re.compile(r"[a-z0-9]+")
 _DATE: Final = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?")
 _NOMBRE_LONG: Final = re.compile(r"\d{4,}")
+_MOIS: Final = frozenset(
+    {
+        "janvier", "fevrier", "mars", "avril", "mai", "juin",
+        "juillet", "aout", "septembre", "octobre", "novembre", "decembre",
+    }
+)  # fmt: skip
 
 Genre = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other"]
 Resultat = Literal[
@@ -98,12 +104,20 @@ def normalise(libelle: str) -> str:
 
 
 def motif(libelle: str) -> str:
-    """Le motif à retenir pour un libellé : ses mots normalisés, coupés au mot près à 60 caractères."""
+    """Le motif à retenir pour un libellé : ses mots normalisés, coupés au mot près à 60 caractères.
+
+    Les mois en lettres qui le finissent (« VIREMENT AVRIL », « LOYER MARS 2026 ») partent : ils changent
+    d'une fois à l'autre, comme une date, et la règle doit resservir le mois suivant. Un mois reste quand rien
+    ne compte avant lui : c'est peut-être un prénom (« VIR SEPA AVRIL »), et « vir sepa » rangerait tout
+    virement.
+    """
     retenus: list[str] = []
     for mot in normalise(libelle).split():
         if len(" ".join([*retenus, mot])) > LONGUEUR_MAX_DU_MOTIF:
             break
         retenus.append(mot)
+    while retenus and retenus[-1] in _MOIS and _mots_utiles(" ".join(retenus[:-1])):
+        retenus.pop()
     return " ".join(retenus)
 
 
