@@ -466,7 +466,8 @@ class TestPlan:
         assert plan.kept_steps == 1
 
     def test_each_step_is_read_after_the_ones_before(self, references: script.References) -> None:
-        """« Cuire 45 minutes » après « Préchauffer le four » cuit au four, pas sur les plaques (l.560)."""
+        """« Cuire 45 minutes » après « Préchauffer le four » cuit au four, pas sur les plaques (l.560), à la
+        température du four préchauffé."""
         preheat = legacy_step(
             "Préchauffer le four à 180 °C.",
             verb="préchauffer",
@@ -492,8 +493,8 @@ class TestPlan:
                 duration_min=Decimal(45),
                 duration_source="declaree",
                 hands_min=None,
-                temperature_c=None,
-                temperature_source=None,
+                temperature_c=180,
+                temperature_source="declaree",
             )
         }
 

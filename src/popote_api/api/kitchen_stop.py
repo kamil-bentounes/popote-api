@@ -41,7 +41,8 @@ select r.recipe_id, r.servings, recipe.yield_servings as recipe_servings
 """
 # Les lignes de `recipes.INGREDIENTS`, que `weight_of` lit.
 LINES: Final[LiteralString] = """
-select i.recipe_id, i.food_id, f.ciqual_subgroup, i.qty, i.unit, i.state, i.grams_reference, i.confidence
+select i.recipe_id, i.id as ingredient_id, i.food_id, f.ciqual_subgroup, i.qty, i.unit, i.state,
+       i.grams_reference, i.confidence
   from public.recipe_ingredient i
   left join public.food f on f.id = i.food_id
  where i.recipe_id = any(%s)

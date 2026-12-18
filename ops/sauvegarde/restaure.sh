@@ -6,11 +6,13 @@
 #
 # La pile (`supabase start`) a déjà appliqué les migrations du dépôt. Ce script :
 #   1. vérifie que la pile est locale, neuve, et au niveau des migrations du dépôt ;
-#   2. vide les tables à restaurer (les migrations y ont pu semer des lignes) ;
-#   3. `pg_restore --data-only --disable-triggers` en `supabase_admin` (super-utilisateur local) des
-#      données de `public` et d'`auth`, et de `storage.buckets` seulement ;
-#   4. redépose les fichiers par l'API Storage locale, qui recrée `storage.objects` ;
-#   5. compare les comptes au manifeste.
+#   2. vérifie que la pile a toutes les colonnes des tables à rejouer ;
+#   3. vide les tables à restaurer (les migrations y ont pu semer des lignes) ;
+#   4. `pg_restore --data-only --disable-triggers` en `supabase_admin` (super-utilisateur local) des
+#      données de `public` et d'`auth`, et de `storage.buckets` seulement, sauf les tables à 0 ligne dans
+#      le manifeste : elles restent vidées, sans rien à rejouer, et sont comparées comme les autres ;
+#   5. redépose les fichiers par l'API Storage locale, qui recrée `storage.objects` ;
+#   6. compare les comptes au manifeste.
 # Ne sont pas restaurées : `auth.schema_migrations` et les tables propres à Storage (sauf `buckets`) :
 # elles appartiennent aux services de la pile, qui les tiennent à jour.
 #
@@ -55,6 +57,10 @@ awk -F'\t' '$1 !~ /^(public|auth|storage)\.[A-Za-z0-9_]+$/ || $2 !~ /^[0-9]+$/ {
 LC_ALL=C sort "$dossier/comptes.txt" > "$travail/manifeste.txt"
 awk -F'\t' '$1 ~ /^(public|auth)\./ && $1 != "auth.schema_migrations" || $1 == "storage.buckets" { print $1 }' \
   "$travail/manifeste.txt" > "$travail/a-restaurer.txt"
+# À rejouer : celles qui ont des lignes. Une table vide n'a rien à rejouer, et l'Auth hébergé a parfois une
+# version d'avance, avec une colonne que la pile n'a pas.
+awk -F'\t' 'NR == FNR { compte[$1] = $2; next } compte[$1] > 0 { print $1 }' \
+  "$travail/manifeste.txt" "$travail/a-restaurer.txt" > "$travail/a-rejouer.txt"
 # À comparer : ces tables, plus storage.objects (recréée par l'API Storage).
 awk -F'\t' '$1 ~ /^(public|auth)\./ && $1 != "auth.schema_migrations" || $1 == "storage.buckets" || $1 == "storage.objects"' \
   "$travail/manifeste.txt" > "$travail/attendu.txt"
@@ -81,17 +87,13 @@ sql -c "select n.nspname || '.' || c.relname from pg_class c join pg_namespace n
 if [ -s "$travail/en-plus.txt" ]; then
   echo "restauration: avertissement, tables de la pile absentes de la sauvegarde : $(paste -sd' ' "$travail/en-plus.txt")"
 fi
-echo "restauration: pile neuve, $appliquees migrations, $(wc -l < "$travail/a-restaurer.txt") tables à restaurer"
+echo "restauration: pile neuve, $appliquees migrations, $(wc -l < "$travail/a-restaurer.txt") tables à restaurer, dont $(($(wc -l < "$travail/a-restaurer.txt") - $(wc -l < "$travail/a-rejouer.txt"))) vides, non rejouées"
 
-# --- 2. Vider les tables à restaurer -------------------------------------------------------------------
-liste_sql=$(awk -F. '{ printf "%s\"%s\".\"%s\"", sep, $1, $2; sep = ", " }' "$travail/a-restaurer.txt")
-sql -c "truncate table $liste_sql cascade" > /dev/null
-
-# --- 3. Les données, en supabase_admin -----------------------------------------------------------------
+# --- 2. Ce que le dump rejoue : ses tables, puis leurs colonnes -------------------------------------------
 # On n'extrait de la table des matières du dump que les entrées voulues : données et valeurs de séquences
 # de public et d'auth (sauf schema_migrations), et la table des seaux.
 pg_restore --list "$dossier/base.dump" > "$travail/matieres.txt"
-awk -v voulues="$travail/a-restaurer.txt" '
+awk -v voulues="$travail/a-rejouer.txt" '
   BEGIN { while ((getline t < voulues) > 0) voulue[t] = 1 }
   # « 4242; 0 16385 TABLE DATA public household owner » et « …; 0 0 SEQUENCE SET public household_id_seq owner »
   $4 == "TABLE" && $5 == "DATA" { if (($6 "." $7) in voulue) { print; vues[$6 "." $7] = 1 } next }
@@ -100,18 +102,57 @@ awk -v voulues="$travail/a-restaurer.txt" '
 ' "$travail/matieres.txt" > "$travail/voulues.txt" 2> "$travail/absentes-du-dump.txt"
 [ ! -s "$travail/absentes-du-dump.txt" ] || echoue "tables du manifeste sans données dans le dump : $(sed 's/^ABSENTE //' "$travail/absentes-du-dump.txt" | paste -sd' ')"
 
-# Les messages de pg_restore peuvent citer une valeur (DETAIL, CONTEXT) : on ne montre que l'essentiel.
+# Les colonnes que le dump remplit sont dans l'en-tête de chaque bloc : « COPY public.t (a, "b") FROM stdin; ».
+# Les lignes de données ne sont jamais lues comme des en-têtes (un texte peut commencer par « COPY »), ni gardées.
+pg_restore --data-only --use-list="$travail/voulues.txt" --file=- "$dossier/base.dump" | awk '
+  !dans_un_bloc && /^COPY / {
+    dans_un_bloc = 1
+    colonnes = $0
+    sub(/^COPY [^ ]+ \(/, "", colonnes); sub(/\) FROM stdin;$/, "", colonnes); gsub(/"/, "", colonnes)
+    n = split(colonnes, nom, ", ")
+    for (i = 1; i <= n; i++) print $2 "\t" nom[i]
+    next
+  }
+  dans_un_bloc && $0 == "\\." { dans_un_bloc = 0 }
+' | LC_ALL=C sort -u > "$travail/colonnes-du-dump.txt"
+awk -F'\t' '$1 !~ /^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$/ || $2 !~ /^[A-Za-z0-9_]+$/ { bad = 1 } END { exit bad }' \
+  "$travail/colonnes-du-dump.txt" || echoue "le dump contient un en-tête de table qui n'a pas la forme attendue"
+sql -c "select n.nspname || '.' || c.relname || E'\t' || a.attname
+          from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname in ('public', 'auth') and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped" |
+  LC_ALL=C sort > "$travail/colonnes-de-la-pile.txt"
+LC_ALL=C comm -23 "$travail/colonnes-du-dump.txt" "$travail/colonnes-de-la-pile.txt" > "$travail/colonnes-absentes.txt"
+if [ -s "$travail/colonnes-absentes.txt" ]; then
+  awk -F'\t' '{ colonnes[$1] = colonnes[$1] (colonnes[$1] == "" ? "" : ", ") $2 }
+    END { for (t in colonnes) print "restauration: " t " : colonnes absentes de la pile : " colonnes[t] }' \
+    "$travail/colonnes-absentes.txt" | LC_ALL=C sort >&2
+  echoue "la pile n'a pas toutes les colonnes de la sauvegarde (migrations ou version d'Auth différentes)"
+fi
+
+# --- 3. Vider les tables à restaurer, vides comprises ---------------------------------------------------
+liste_sql=$(awk -F. '{ printf "%s\"%s\".\"%s\"", sep, $1, $2; sep = ", " }' "$travail/a-restaurer.txt")
+sql -c "truncate table $liste_sql cascade" > /dev/null
+
+# --- 4. Les données, en supabase_admin -----------------------------------------------------------------
+# Un message de pg_restore peut citer une valeur (le texte de l'erreur, DETAIL, CONTEXT) : on n'en garde que
+# la table et le début du message, fait de mots (il s'arrête à la première citation ou ponctuation).
+resume_de_l_echec() {
+  local table type
+  table=$(sed -nE 's/^pg_restore: error: COPY failed for table "([A-Za-z0-9_]+)".*/\1/p; s/^Command was: COPY ([A-Za-z0-9_.]+) .*/\1/p' "$1" | head -n 1)
+  type=$(sed -nE 's|^pg_restore: error: [^:]*: ERROR:  ([A-Za-z /-]*).*|\1|p' "$1" |
+    head -n 1 | sed 's/ *$//')
+  echo "pg_restore a échoué${table:+ sur la table $table} : ${type:-erreur sans type reconnu} (détails retenus : ils pourraient citer des valeurs)"
+}
 if ! pg_restore --data-only --disable-triggers --single-transaction --exit-on-error --no-owner \
       --use-list="$travail/voulues.txt" --dbname="$PGDATABASE" "$dossier/base.dump" 2> "$travail/pg_restore.err"; then
-  grep -E '^pg_restore: error: [^:]*(:|$)' "$travail/pg_restore.err" | cut -c1-160 >&2 || true
-  echoue "pg_restore a échoué (détails retenus : ils pourraient citer des valeurs)"
+  echoue "$(resume_de_l_echec "$travail/pg_restore.err")"
 fi
 echo "restauration: données de public et d'auth, et storage.buckets, restaurées"
 
-# --- 4. Les fichiers, par l'API Storage -----------------------------------------------------------------
+# --- 5. Les fichiers, par l'API Storage -----------------------------------------------------------------
 node "$racine/ops/sauvegarde/depose-seaux.mjs" "$dossier/seaux"
 
-# --- 5. Les comptes, un par un ---------------------------------------------------------------------------
+# --- 6. Les comptes, un par un ---------------------------------------------------------------------------
 requete=$(awk -F'\t' '{ n = split($1, p, "."); printf "%sselect '\''%s'\'' as t, count(*) as c from \"%s\".\"%s\"", sep, $1, p[1], p[2]; sep = " union all " }' \
   "$travail/attendu.txt")
 sql -c "select t, c from ($requete) x order by t" | LC_ALL=C sort > "$travail/obtenu.txt"
