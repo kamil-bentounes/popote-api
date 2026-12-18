@@ -1940,6 +1940,20 @@
       "_source": "pot du commerce, 125 g"
     },
     {
+      "ciqual_code": "19860",
+      "label": "pot de yaourt",
+      "grams": 150,
+      "confidence": 0.7,
+      "_source": "pot du commerce, par 4 × 150 g"
+    },
+    {
+      "ciqual_code": "19862",
+      "label": "pot de yaourt",
+      "grams": 150,
+      "confidence": 0.7,
+      "_source": "pot du commerce, par 4 × 150 g"
+    },
+    {
       "ciqual_code": "23420",
       "label": "rouleau de pâte feuilletée",
       "grams": 230,

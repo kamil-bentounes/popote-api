@@ -93,7 +93,8 @@ class ShoppingLine(Sortie):
     )
     needed: list[Quantity] = Field(
         description="Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui "
-        "fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi."
+        "fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi ; en pièces quand le "
+        "placard n'en a qu'en pièces et que la pièce a un poids (« il t'en faut 1, tu en as 4 »)."
     )
     for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
     recurring: bool = Field(description="« Le remettre à chaque fois ».")

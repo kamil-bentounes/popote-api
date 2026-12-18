@@ -4,7 +4,8 @@
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
  * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160 et 1193, les compteurs et ce rayon
  * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé, et
- * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies.
+ * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies ; depuis 1272, `needed` se dit
+ * en pièces quand le placard n'en a qu'en pièces.
  * Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -497,6 +498,26 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
     expect(line).toMatchObject({ name: 'Beurre', at_home: [{ amount: 125, unit: 'g' }], needs: [],
       needed: [{ amount: 60, unit: 'g' }] })
   }))
+
+  // Vérification finale du 18/12 : un yaourt demandé en grammes, contre « Yaourt nature 4 pièces » au frigo, disait
+  // « il t'en faut 125 g, tu en as 4 ».
+  it.each<[string, [number, string][], Quantity[], Quantity[]]>([
+    ['en pièces seulement, le besoin pesé se dit en pièces',
+      [[4, 'u']], [{ amount: 4, unit: 'piece' }], [{ amount: 2, unit: 'piece' }]],
+    ['aussi en grammes, il reste en grammes',
+      [[4, 'u'], [100, 'g']], [{ amount: 100, unit: 'g' }, { amount: 4, unit: 'piece' }], [{ amount: 160, unit: 'g' }]],
+  ])('« Déjà chez toi » au placard %s', (_, held, atHome, needed) => rolledBack(async () => {
+    const yogurt = await addFood(owner, 'Yaourt nature')
+    await owner.query(
+      `insert into public.unit_weight (food_id, label, grams, confidence) values ($1, 'pot de yaourt', 125, 0.8)`,
+      [yogurt])
+    await menu('Raïta', [{ food: yogurt, qty: 100, unit: 'g' }])
+    await menu('Tzatziki', [{ food: yogurt, qty: 60, unit: 'g' }])
+    for (const [quantity, unit] of held) await stock(yogurt, quantity, unit)
+
+    const [line] = (await readAs(sam.userId)).at_home
+    expect(line).toMatchObject({ name: 'Yaourt nature', at_home: atHome, needed })
+  })())
 
   it('un foyer ne lit que sa liste', rolledBack(async () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
