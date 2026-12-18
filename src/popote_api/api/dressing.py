@@ -32,7 +32,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.domain import dressing
 from popote_api.domain.recipes import nutrition
-from popote_api.domain.recipes.quantity import Weight
+from popote_api.domain.recipes.quantity import LineState, Weight
 from popote_api.domain.recipes.servings import scale_factor
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Base, Curseur
@@ -355,13 +355,18 @@ def scaled_weights(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -
 
 
 def _estimated_g(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> Decimal | None:
-    """Le poids cuit des ingrédients pesés ; nul sous un gramme, et quand aucun n'est pesé."""
+    """Le poids cuit des ingrédients ; nul sous un gramme, et quand une quantité écrite n'a pas de poids.
+    L'assaisonnement et ce qui se met sans mesure (« un peu de sel ») n'y comptent pas."""
     estimated = dressing.estimate_weight(
         dressing.IngredientWeight(weight.grams, line["cooking_yield"])
         for weight, line in zip(scaled_weights(row, lines), lines, strict=True)
-        if weight.grams is not None
+        if weight.grams is not None or _measured(weight, line)
     )
-    return estimated if estimated.quantize(WHOLE, ROUND_HALF_UP) >= 1 else None
+    return estimated if estimated is not None and estimated.quantize(WHOLE, ROUND_HALF_UP) >= 1 else None
+
+
+def _measured(weight: Weight, line: Mapping[str, Any]) -> bool:
+    return line["qty"] is not None and weight.state is not LineState.SEASONING
 
 
 def _values(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> nutrition.ServingValues | None:
