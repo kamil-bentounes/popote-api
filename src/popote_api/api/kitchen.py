@@ -169,8 +169,9 @@ async def read_kitchen(
     description=(
         "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. "
         "`skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne "
-        "l'attend (`passable` de la carte) : elle ne revient plus comme carte, et « Terminer quand même » la "
-        "nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session "
+        "l'attend (`passable` de la carte) : elle revient comme carte quand le cuisinier n'a plus rien "
+        "d'autre à faire, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout "
+        "le monde, les minuteurs continuent ; une session "
         "déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, "
         "pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` "
         "le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, "
