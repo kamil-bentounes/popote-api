@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 1164 · LA CARTE D'AVANCE DIT QUAND, MÊME APRÈS LE « FAIT » DU CUISINIER (vérification finale, verif-banc T4-32 :
+-- 1250 · LA CARTE D'AVANCE DIT QUAND, MÊME APRÈS LE « FAIT » DU CUISINIER (vérification finale, verif-banc T4-32 :
 --        spec Cuisiner § 19, « "Fait" montre la suivante de la liste »)
 --
 -- Sans réseau, « Couper le feu » venait dès le « Fait » de « Faire revenir les oignons », sans « Pas avant » : le chili
@@ -11,7 +11,8 @@
 -- hors ligne, qui connaît l'heure de son « Fait », en tire l'heure. Comme `not_before`, le compte ne part que de ce qui
 -- est sûr : une étape qui attend une autre carte du cuisinier n'en a pas. Le reste du corps est celui de 1194.
 --
--- NUMÉRO : tranche 1160-1169.
+-- NUMÉRO : tranche 1250-1259, au-dessus de 1194, qui a retouché la fonction en dernier (règle du superviseur :
+--   une migration qui remplace une fonction retouchée par un numéro plus haut prend un numéro au-dessus du plus haut).
 -- DROITS : inchangés (`create or replace` les garde ; la fonction est dans `private`, sans droit pour personne).
 -- VERROUS : aucun, une lecture.
 -- COMPATIBLE avec l'appli en ligne : même signature ; chaque carte d'avance gagne une clé, que l'appli ignore.
