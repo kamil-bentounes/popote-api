@@ -2,8 +2,9 @@
  * Ce que la migration 0700 doit tenir : une ligne de recette dont l'aliment reste à confirmer (état `to_confirm`, ou
  * confiance sous 0,80 sans état écrit) ne fait jamais nommer l'aliment deviné par la liste de courses. Elle y est une
  * ligne à elle, sous le nom que la recette écrit (sans sa quantité depuis 0751) : jamais cumulée avec l'aliment
- * deviné, jamais couverte par son placard, et rangée au frigo sous ce nom, sans aliment. Les gestes de la liste la
- * traitent comme une ligne qu'aucun voisin ne remplace. Chaque cas joue dans une transaction annulée.
+ * deviné, jamais couverte par son placard (seulement, depuis 1320, par un article sans aliment de son nom), et rangée
+ * au frigo sous ce nom, sans aliment. Les gestes de la liste la traitent comme une ligne qu'aucun voisin ne remplace.
+ * Chaque cas joue dans une transaction annulée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -275,6 +276,58 @@ describe('une ligne de recette à confirmer, et les gestes de la liste', () => {
       .toMatchObject({ status: 'ok', blocking: [] })
     expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'at_home', covered: [session] })
     expect(await lineOf(foodKey)).toMatchObject({ state: 'at_home', covered: [session] })
+  }))
+})
+
+// Vérification du monde Cuisiner (18/12, tour 7) : « 300 g de riz arborio » restait à acheter avec 500 g de « Riz
+// arborio » rangés au frigo à la main, sans aliment.
+describe('une ligne de recette à confirmer, et le placard du même nom', () => {
+  /** Un article rangé à la main, sans aliment sauf `food`, et que nulle ligne de la liste n'a fait entrer. */
+  async function shelved(label: string, quantity: number, food: string | null = null) {
+    const { rows } = await owner.query(
+      `insert into public.stock_item (household_id, label, food_id, quantity, unit, location)
+       values ($1, $2, $3, $4, 'g', 'frigo') returning id`, [sam.householdId, label, food, quantity])
+    return rows[0].id as string
+  }
+
+  it('un article sans aliment au même nom la dit chez toi', rolledBack(async () => {
+    const { doubtfulKey, foodKey } = await menu()
+    await shelved('haricots NOIRS', 500)
+    await shelved('Haricots rouges', 1000)
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'at_home', to_buy: {}, at_home: { g: 500 } })
+    expect(await lineOf(foodKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 }, at_home: { g: 100 } })
+  }))
+
+  it('un article du même nom rangé sous un aliment ne la couvre pas', rolledBack(async () => {
+    const { blackCod, doubtfulKey } = await menu()
+    await shelved(BEANS_NAME, 500, blackCod)
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 }, at_home: {} })
+  }))
+
+  it('deux lignes du même nom ne comptent l’article qu’une fois', rolledBack(async () => {
+    const blackCod = await ciqual('26134')
+    const beans = { food: blackCod, qty: 200, unit: 'g', text: BEANS, confidence: 0.5 }
+    const [chili, salad] = [await addRecipe(owner, sam.householdId, [beans]),
+      await addRecipe(owner, sam.householdId, [beans])]
+    await addSession(owner, sam.householdId, 'shopping',
+      [{ recipe: chili, servings: 4, title: 'Chili' }, { recipe: salad, servings: 4, title: 'Salade' }])
+    const keys = [`label:a-confirmer--${await ingredientOf(chili)}`, `label:a-confirmer--${await ingredientOf(salad)}`]
+    await shelved(BEANS_NAME, 300)
+    const lines = (await list()).filter(line => keys.includes(line.line_key))
+    expect(lines.map(line => line.at_home.g ?? 0).reduce((sum, grams) => sum + grams, 0)).toBe(300)
+    expect(lines.map(line => line.state).sort()).toEqual(['at_home', 'to_buy'])
+  }))
+
+  it('« Je n’en ai plus » le sort du placard et la remet à acheter', rolledBack(async () => {
+    const { doubtfulKey } = await menu()
+    const beans = await shelved(BEANS_NAME, 500)
+    const other = await shelved('Haricots rouges', 1000)
+    const { version } = (await lineOf(doubtfulKey))!
+    expect(await asSam('public.cuisiner_sort_du_placard($1, $2)', [doubtfulKey, version]))
+      .toMatchObject({ status: 'ok' })
+    const { rows } = await owner.query('select id from public.stock_item where id = any($1)', [[beans, other]])
+    expect(rows).toEqual([{ id: other }])
+    expect(await lineOf(doubtfulKey)).toMatchObject({ state: 'to_buy', to_buy: { g: 200 } })
   }))
 })
 
