@@ -52,6 +52,12 @@ class Proposition(Sortie):
     i_am_author: bool
     created_at: datetime
     answered_at: datetime | None
+    answer_seen_at: datetime | None = Field(
+        description=(
+            "Quand l'auteur a lu le refus (`POST /budget/proposals/{id}/acknowledgements`) ; nulle tant "
+            "qu'il ne l'a pas lu, et pour une proposition qui n'est pas refusée."
+        )
+    )
     changes: list[ChangementPropose]
     effective_month: date = Field(
         description="Le premier virement pas encore préparé : celui où le changement vaudrait."
