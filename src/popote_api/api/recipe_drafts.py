@@ -217,6 +217,7 @@ _SPOONED_SUBGROUPS: Final = frozenset(
 )
 _SPOON_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
 _GRAM_CHOICES: Final = (QuantityChoice(quantity=100, unit="g"), QuantityChoice(quantity=200, unit="g"))
+_PIECE_CHOICES: Final = (QuantityChoice(quantity=1, unit=None), QuantityChoice(quantity=2, unit=None))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -351,7 +352,7 @@ def _question(
             return QuantityQuestion(
                 id=question.id,
                 ingredient_id=subject,
-                choices=quantity_choices(None if recognized is None else recognized.subgroup),
+                choices=quantity_choices(recognized),
             )
         case QuestionKind.MEASURE_WEIGHT:
             return MeasureWeightQuestion(id=question.id, ingredient_id=subject)
@@ -370,8 +371,14 @@ def _question(
     )
 
 
-def quantity_choices(subgroup: str | None) -> list[QuantityChoice]:
-    return list(_SPOON_CHOICES if subgroup in _SPOONED_SUBGROUPS else _GRAM_CHOICES)
+def quantity_choices(food: Food | None) -> list[QuantityChoice]:
+    """Des cuillères pour un gras, une sauce ou du sucre ; des pièces pour ce qui en a une au référentiel (un
+    jaune d'œuf : 100 g en feraient six) ; des grammes pour le reste."""
+    if food is not None and food.subgroup in _SPOONED_SUBGROUPS:
+        return list(_SPOON_CHOICES)
+    if food is not None and food.reference_piece_grams is not None:
+        return list(_PIECE_CHOICES)
+    return list(_GRAM_CHOICES)
 
 
 def _values(

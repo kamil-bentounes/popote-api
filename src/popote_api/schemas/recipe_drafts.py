@@ -425,7 +425,7 @@ class MeasureWeightQuestion(Sortie):
 
 class QuantityChoice(Sortie):
     quantity: float
-    unit: str
+    unit: str | None = Field(description="Sans unité, des pièces (« 2 » jaunes d'œufs).")
 
 
 class QuantityQuestion(Sortie):
