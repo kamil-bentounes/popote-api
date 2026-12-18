@@ -216,7 +216,10 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "chocolat noir": "chocolat noir croquer tablette",
     "coulis de tomates": "tomate coulis appertise puree",
     "coulis de tomate": "tomate coulis appertise puree",
-    "concentre de tomates": "tomate concentre",
+    # Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+    # sans forme écrite, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
+    "concentre de tomates": "tomate concentre appertise",
+    "pate de tomates": "tomate concentre appertise",
     "huile": "huile olive vierge extra",
     # Les deux aliments les plus rattachés tombaient à côté : « sel » rendait « Sel au céleri » (658 lignes),
     # « eau » « Eau de vie » (171 lignes).

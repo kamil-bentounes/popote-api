@@ -341,7 +341,10 @@ export const SYNONYMES: Record<string, string> = {
   'chocolat noir': 'chocolat noir croquer tablette',
   'coulis de tomates': 'tomate coulis appertise puree',
   'coulis de tomate': 'tomate coulis appertise puree',
-  'concentre de tomates': 'tomate concentre',
+  // Le nom entier : « tomate concentre » rendait la tomate crue, sûre, que « concentré » ne contredit pas
+  // sans état écrit, et la pâte de tomates (le mot anglais traduit) un pâté (vérification du 18/12).
+  'concentre de tomates': 'tomate concentre appertise',
+  'pate de tomates': 'tomate concentre appertise',
   'huile': 'huile olive vierge extra',
 
   /*

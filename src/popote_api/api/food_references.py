@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.domain.recipes.food_recognition import recognize
+from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 from popote_api.errors import reponses_erreur
 from popote_api.schemas.food_references import FoodReferences
@@ -80,7 +81,8 @@ async def search_food_references(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Le nombre d'aliments rendus.")] = MAX_LIMIT,
 ) -> Response:
     cursor = member.personne.curseur
-    recognition = recognize(q, await FOOD_INDEXES.current(cursor))
+    # La forme tapée choisit l'aliment comme dans une ligne : « pois chiches cuits » ne rend pas le sec.
+    recognition = recognize(q, await FOOD_INDEXES.current(cursor), read_line(q).forms)
     candidates = [
         candidate
         for candidate in (() if recognition is None else recognition.candidates)
