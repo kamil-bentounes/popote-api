@@ -350,6 +350,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_accord(boolean)": set(),
     "private.budget_lie_les_membres(uuid, uuid)": set(),
     "private.budget_etat_banque(uuid, uuid, timestamptz)": set(),
+    "private.budget_acces_remplace(uuid)": set(),
     "private.budget_etat_operations(uuid, uuid, date)": set(),
     "private.budget_etat_avances(uuid, uuid, date)": set(),
     "private.budget_etat_du_point(uuid, date, timestamptz)": set(),
