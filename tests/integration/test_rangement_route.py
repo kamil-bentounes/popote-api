@@ -433,6 +433,7 @@ class TestThePreview:
         line = bought_to_confirm(table, table.household, recipe, 3, label, bought, bought_unit)
         shelf(table, salmon, "2", "pièce")
         session = table.to_store(recipe)
+        weighed(table, session)
 
         pantry = (await preview(application, sam, session)).json()["pantry"]
         response = await store(application, sam, session, await as_proposed(application, sam, session))
@@ -463,6 +464,7 @@ class TestThePreview:
         )
         line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "6", "u")
         session = table.to_store(recipe)
+        weighed(table, session)
         corrections = [{"food_id": str(line), "remaining": 1}]
 
         response = await store(
@@ -486,6 +488,7 @@ class TestThePreview:
         )
         line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "4", "u")
         session = table.to_store(recipe)
+        weighed(table, session)
         table.fabrique.admin.execute(
             "update public.cook_dressing_recipe"
             " set snapshot = jsonb_set(snapshot, '{lines}',"
