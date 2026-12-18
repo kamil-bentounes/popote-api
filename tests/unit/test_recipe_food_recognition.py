@@ -227,6 +227,26 @@ def test_reconnait_l_aliment_ecrit_plutot_qu_un_voisin_qui_partage_un_mot(
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
+# Vérification du 18/12 sur un ticket : « tahin », que la liste écrit, ne trouvait rien, et des pâtes nommées
+# par leur forme non plus ; « pâtes coquillettes » rendait un pâté.
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("tahin", "Tahin ou Purée de sésame"),
+        ("coquillettes", "Pâtes sèches standard, crues"),
+        ("pâtes coquillettes", "Pâtes sèches standard, crues"),
+        ("penne rigate", "Pâtes sèches standard, crues"),
+    ],
+)
+def test_reconnait_le_nom_courant_que_le_referentiel_ne_porte_pas(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    found = recognize(written, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
 @pytest.mark.parametrize(
     ("written", "expected"),
     [("vinaigre de framboise", "Vinaigre"), ("épices douces", "Epice (aliment moyen)")],
@@ -457,6 +477,7 @@ def test_reconnait_l_aliment_qu_un_texte_libre_nomme(index: FoodIndex, text: str
         ("Saler, poivrer et cuire à cœur.", r"^(Salers|Coeur)"),
         ("Ajoutez son jus et laissez reposer une demi-heure.", r"^(Son|Lait)"),
         ("Battez les œufs en omelette.", r"^Omelette"),
+        ("Réduisez les carottes en purée.", r"^Pomme de terre"),
         ("Saupoudrez de sucre glace.", r"^Glace"),
         ("Incorporez une noix de beurre.", r"^Noix"),
         ("Des pâtes sans gluten au pesto", r"^Pâtes sèches standard"),
@@ -660,6 +681,24 @@ def test_le_concentre_et_la_pate_de_tomates_rendent_surement_le_concentre(index:
         "Tomate, concentré, appertisé",
         True,
     )
+
+
+# Vérification finale du 18/12 : « 2 Filet(s) de Poulet jaune » (jow) rendait le pilon, sûr ; « jaune » y est
+# une race, pas une couleur, et cachait le poulet du synonyme.
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2 Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("400 g Filet(s) de Poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("1 poulet jaune", "Poulet, filet, sans peau, cru"),
+        ("2 cuisses de poulets jaunes", "Poulet, cuisse, viande et peau, cru"),
+    ],
+)
+def test_le_poulet_jaune_se_lit_comme_le_poulet(index: FoodIndex, raw: str, expected: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
 
 
 @pytest.mark.parametrize(
@@ -899,7 +938,7 @@ def test_la_negation_ne_porte_que_sur_le_mot_qui_la_suit(index: FoodIndex) -> No
         ("2 Blancs de poireaux", "Poireau, cru"),
         ("1 sachet(s) Graines de tournesol", "Tournesol, graine"),
         ("1 pièce(s) Tête d'ail", "Ail, cru"),
-        ("1 belle aubergine", "Aubergine, crue"),
+        ("12 carottes nantaises, coupées en deux sur la longueur", "Carotte, crue"),
         ("1/2 bouquet persil plat", "Persil, frais"),
         ("2 cuillères à soupe de miel d'acacia", "Miel"),
         ("Cacao amer (type Van Houten)", "Cacao, non sucré, poudre soluble"),
@@ -920,7 +959,7 @@ def test_un_premier_sans_rival_qui_porte_les_mots_ecrits_est_sur(
         "300 g de filet de saumon",  # sauvage et élevage se valent
         "10 g Harissa",  # préemballée
         "10 cl Crème allégée",  # « Crème dessert » : sa tête dit autre chose
-        "1 sachet(s) Noix concassées",  # « concassées » n'est pas une simple description
+        "50 g de lard salé",  # « salé » n'est pas une simple description
     ],
 )
 def test_un_premier_qu_un_autre_vaut_ou_qui_dit_autre_chose_reste_a_confirmer(
@@ -1002,6 +1041,62 @@ def test_le_premier_choix_est_l_aliment_que_la_ligne_ecrit(index: FoodIndex, raw
     assert found.candidates[0].name == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("45 ml (3 c. à soupe) de moutarde de Dijon", "Moutarde"),
+        ("60 g (1/2 tasse) de fromage feta émietté", "Fromage type feta, au lait de vache"),
+        ("250 g Petits oignons botte", "Oignon, cru"),
+        ("20 g (1/4 tasse) de fromage parmesan frais râpé finement", "Parmesan"),
+        ("1 pâte feuilletée toute faite ou fait maison", "Pâte feuilletée, matière grasse végétale, crue"),
+        ("12 carottes nantaises, coupées en deux sur la longueur", "Carotte, crue"),
+        ("5 belles échalotes", "Échalote, crue"),
+        ("2 pommes de terre à chair jaune moyennes non pelées, tranchées", "Pomme de terre, sans peau, crue"),
+        ("1 cuillère à soupe de concentré de tomates", "Tomate, concentré, appertisé"),
+        ("30 ml (2 c. à soupe) de pâte de tomates", "Tomate, concentré, appertisé"),
+        ("2,5 ml (1/2 c. à thé) de grains de poivre rose", "Epice (aliment moyen)"),
+        ("225 g (1/2 lb) de champignons blancs, coupés", "Champignon de Paris ou champignon de couche, cru"),
+        ("200 g de champignons", "Champignon de Paris ou champignon de couche, cru"),
+        ("1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé", "Boeuf, paleron, cru"),
+        ("180 ml (3/4 tasse) de crème 35 %", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("625 ml (2 1/2 tasses) de crème 35 % à fouetter", "Crème de lait, 30% MG, semi-épaisse, UHT"),
+        ("5 ml (1 c. à thé) d’extrait de vanille", "Vanille, extrait aqueux"),
+        ("15 ml (1 c. à soupe) de feuilles de sauge ciselées", "Sauge, fraîche"),
+        ("40 g de poudre d'amandes", "Amande, mondée, émondée ou blanchie"),
+        ("1 sachet(s) Noix concassées", "Noix, séchée, cerneaux"),
+        ("10 ml (2 c. à thé) de garam masala", "Epice (aliment moyen)"),
+        ("1 cuillère à soupe de ras el hanout", "Epice (aliment moyen)"),
+        ("2 c-a-soupe miel", "Miel"),
+        ("1 ml (1/4 c. à thé) de poudre à pâte", "Levure chimique ou Poudre à lever"),
+        ("5 ml (1 c. à thé) de sauce soya", "Sauce soja, préemballée"),
+        ("450 g (1 lb) de boeuf haché mi-maigre", "Boeuf, steak haché 20% MG, cru"),
+        ("1 cuil. à café Piment doux", "Paprika"),
+        ("160 g chocolat noir amer", "Chocolat noir à 70% cacao minimum, extra, dégustation, tablette"),
+        ("200 g d'orge perlé", "Orge perlée, crue"),
+        ("200 g (7 oz) de pleurotes, déchirés", "Champignon, pleurote, crue"),
+        ("1,5 litre (6 tasses) de bouillon de champignons", "Bouillon de légumes, déshydraté reconstitué"),
+        ("2,5 ml (1/2 c. à thé) de piment de la Jamaïque moulu", "Epice (aliment moyen)"),
+        ("5 cuil. à soupe NUTELLA®", "Pâte à tartiner chocolat et noisette"),
+        ("8 Chamallow (Marshmallow, j'ai utilise 16 petits)", "Guimauve ou marshmallow"),
+        ("375 ml (1 1/2 tasse) de prosecco ou autre vin mousseux sec, froid", "Vin blanc mousseux"),
+        ("30 ml (2 c. à soupe) de limoncello (voir note)", "Liqueur"),
+        ("poivre du moulin, au goût", "Poivre noir, poudre"),
+        ("selon le goût Poivre et sel", "Poivre noir, poudre"),
+        ("1 gousse de vanille de Madagascar", "Vanille, gousse"),
+        ("8 g Filet(s) d'anchois", "Anchois, filets à l'huile, semi-conserve, égoutté"),
+        ("1 cuillère à café d'épice cinq parfums", "Epice (aliment moyen)"),
+    ],
+)
+def test_les_lignes_courantes_du_catalogue_sont_sures(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification du 18/12, tour 8 : 56 fiches du catalogue sur 64 restaient sans valeurs. Un mot de
+    préparation ou de variété (« émietté », « nantaises », « botte ») laissait un doute, « pâte de tomates »
+    rendait un pâté, « champignons blancs » un cèpe sûr, « crème 35 % » une crème dessert."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
 def test_le_fruit_seche_ecrit_reste_le_premier_choix(index: FoodIndex) -> None:
     line = read_line("100 g de pêches sèches")
     found = recognize(line.name, index, line.forms)
@@ -1026,3 +1121,19 @@ def test_le_sucre_de_canne_est_le_sucre_roux_sans_doute(index: FoodIndex) -> Non
 
     assert found is not None
     assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == ("Sucre roux", True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("300 g de purée", "Pomme de terre, purée (aliment moyen)"),
+        ("500 g de purée de pommes de terre", "Pomme de terre, purée (aliment moyen)"),
+        ("200 g de purée de pommes", 'Purée de pommes, type "compote sans sucres ajoutés"'),
+    ],
+)
+def test_la_puree_sans_autre_mot_est_de_pommes_de_terre(index: FoodIndex, raw: str, expected: str) -> None:
+    """Vérification du 18/12, tour 9 : la purée du hachis parmentier rendait une compote de pommes, sûre."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)

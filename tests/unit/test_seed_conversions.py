@@ -97,6 +97,54 @@ def test_une_base_neuve_pese_les_pieces_courantes_du_catalogue(
 
 
 @pytest.mark.parametrize(
+    ("line", "food", "grams"),
+    [
+        ("2 pêches", "Pêche, pulpe et peau, crue", "300"),
+        ("1 clémentine", "Clémentine ou Mandarine, pulpe, crue", "74"),
+        ("24 huîtres moyennes, brossées et lavées", "Huître, sans précision, crue", "336"),
+        ("6 cerises fraîches (facultatif)", "Cerise, dénoyautée, crue", "48"),
+        ("1 pièce(s) (Mini) Concombre", "Concombre, pulpe, cru", "300"),
+        ("3 clous de girofle", "Clou de girofle", "0.3"),
+        ("2 citrons, le zeste râpé finement", "Citron, zeste, cru", "12"),
+        ("30 ml (2 c. à soupe) de concentré de tomate", "Tomate, concentré, appertisé", "33.30"),
+    ],
+)
+def test_une_base_neuve_pese_les_fruits_le_zeste_et_le_concentre(
+    referential: Referential, line: str, food: str, grams: str
+) -> None:
+    """Vérification du 18/12, tour 8 : ces pièces n'avaient pas de poids, ni le concentré de tomate de
+    densité ; la fiche demandait « combien ? »."""
+    assert _weighed(line, referential) == (food, LineState.RECOGNIZED, Decimal(grams))
+
+
+@pytest.mark.parametrize(
+    ("line", "food", "grams"),
+    [
+        ("30 ml (2 c. à soupe) de beurre non salé", "Beurre à 82% MG, doux", "28.80"),
+        ("60 ml (1/4 tasse) d’huile végétale", "Huile végétale (aliment moyen)", "55.20"),
+        ("45 ml (3 c. à soupe) de moutarde de Dijon", "Moutarde", "47.25"),
+        ("5 ml (1 c. à thé) de moutarde à l’ancienne", "Moutarde à l'ancienne", "5.25"),
+        ("15 ml (1 c. à soupe) de miso", "Miso", "17.40"),
+        ("30 ml (2 c. à soupe) de cacao", "Cacao, non sucré, poudre soluble", "10.80"),
+        ("30 ml (2 c. à soupe) de fécule de maïs", "Amidon de maïs ou fécule de maïs", "16.20"),
+        ("30 ml (2 c. à soupe) de chapelure", "Chapelure", "13.80"),
+        ("60 ml (1/4 tasse) de confiture de framboises", "Confiture de framboise (extra ou classique)", "81"),
+        ("15 ml (1 c. à soupe) de mélasse", "Mélasse de canne", "21.30"),
+        ("1 ml (1/4 c. à thé) de bicarbonate de soude", "Bicarbonate de soude", "0.93"),
+        ("1 ml (1/4 c. à thé) de poudre à pâte", "Levure chimique ou Poudre à lever", "0.93"),
+        ("30 ml (2 c. à soupe) de limoncello (voir note)", "Liqueur", "35.40"),
+        ("2 c. à soupe de rhum", "Rhum", "28.20"),
+    ],
+)
+def test_une_base_neuve_pese_en_volume_le_beurre_l_huile_les_poudres_et_les_alcools(
+    referential: Referential, line: str, food: str, grams: str
+) -> None:
+    """Vérification du 18/12, tour 8 : sans densité, « 30 ml (2 c. à soupe) de beurre » demandait
+    « combien ? » ; la poudre à pâte du Québec était un pâté."""
+    assert _weighed(line, referential) == (food, LineState.RECOGNIZED, Decimal(grams))
+
+
+@pytest.mark.parametrize(
     "step", ["Mixez le tout.", "Dans un mixeur, versez le lait et la banane. Mixez.", "Mixez 30 secondes."]
 )
 def test_mixer_prend_les_mains(referential: Referential, step: str) -> None:

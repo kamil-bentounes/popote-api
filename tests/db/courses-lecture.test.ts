@@ -3,7 +3,8 @@
  * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
  * depuis 0382 qui a ajouté une ligne à la main, depuis 0383 l'âge du dernier prix (`rayons.test.ts`), et depuis 0751
  * le rayon de l'autre tant que son cochage a moins d'un quart d'heure ; depuis 1160 et 1193, les compteurs et ce rayon
- * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé.
+ * laissent les coches gardées d'une session rangée, ou aux courses finies quand d'autres courses ont commencé, et
+ * depuis 1220 ces courses ne reprennent pas une coche d'une session aux courses finies.
  * Chaque cas joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -363,6 +364,39 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         counts: { done: 1, total: 1 },
         last_aisle_of_other: { person_id: lea, aisle: 'produce' },
       })
+    }))
+
+  // Vérification finale du 18/12 : après « J’ai fini », Léa ouvre d’autres courses qui redemandent l’ail, les pois
+  // chiches et le chocolat ; l’écran disait « 1 / 9 », « Sam est à l’épicerie sucrée » et « coché par Sam ».
+  it('les courses ouvertes après « J’ai fini » ne reprennent pas les coches de la session prête',
+    rolledBack(async () => {
+      const garlic = await addFood(owner, 'Ail', 'légumes')
+      const chickpea = await addFood(owner, 'Pois chiche', null, CEREALS)
+      const chocolate = await addFood(owner, 'Chocolat noir', 'chocolats et produits à base de chocolat',
+        'produits sucrés')
+      const zucchini = await addFood(owner, 'Courgette', 'légumes')
+      const wanted = [{ food: garlic, qty: 1 }, { food: chickpea, qty: 200, unit: 'g' },
+        { food: chocolate, qty: 100, unit: 'g' }]
+      await addSession(owner, sam.householdId, 'ready',
+        [{ recipe: await addRecipe(owner, sam.householdId, [...wanted, { food: zucchini, qty: 2 }]), servings: 4 }],
+        hoursAgo(2))
+      await check({ food: garlic, name: 'Ail', taken: [{ amount: 2, unit: 'piece' }], by: lea, at: minutesAgo(12) })
+      await check({ food: chickpea, name: 'Pois chiche', taken: [{ amount: 200, unit: 'g' }], by: lea,
+        at: minutesAgo(11) })
+      await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea,
+        at: minutesAgo(10) })
+      await check({ food: chocolate, name: 'Chocolat noir', taken: [{ amount: 100, unit: 'g' }], by: lea,
+        at: minutesAgo(9) })
+      await addSession(owner, sam.householdId, 'menu',
+        [{ recipe: await addRecipe(owner, sam.householdId, wanted), servings: 4 }], minutesAgo(2))
+
+      const list = await readAs(sam.userId)
+      expect(list.aisles.map((aisle: { aisle: string; lines: { name: string; state: string }[] }) =>
+        [aisle.aisle, aisle.lines.map(line => [line.name, line.state])])).toEqual([
+        ['produce', [['Courgette', 'checked']]], ['dry_savory', [['Pois chiche', 'to_buy']]],
+        ['dry_sweet', [['Chocolat noir', 'to_buy']]]])
+      expect(list.at_home.map((line: { name: string }) => line.name)).toEqual(['Ail'])
+      expect(list).toMatchObject({ checked_by: {}, counts: { done: 0, total: 2 }, last_aisle_of_other: null })
     }))
 
   it('une ligne ajoutée à la main ou gardée par « Je repasserai », cochée, compte et dit où est l’autre',

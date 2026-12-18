@@ -73,7 +73,7 @@ LINES: Final[LiteralString] = """
 select d.recipe_id, line.*
   from public.cook_dressing_recipe d
  cross join lateral jsonb_to_recordset(d.snapshot -> 'lines')
-       as line(food_id uuid, ciqual_subgroup text, qty numeric, unit text, state text,
+       as line(ingredient_id uuid, food_id uuid, ciqual_subgroup text, qty numeric, unit text, state text,
                grams_reference numeric, confidence numeric, nutrients jsonb, cooking_yield numeric)
  where d.session_id = %s and d.cooked
 """

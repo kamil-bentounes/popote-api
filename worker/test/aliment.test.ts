@@ -184,6 +184,19 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(sur('200 g de gruyère râpé')).toBe('Gruyère')
   })
 
+  // Vérification du 18/12 sur un ticket : « tahin » ne trouvait rien, des pâtes nommées par leur forme non
+  // plus, et « pâtes coquillettes » rendait un pâté.
+  it('reconnaît sûrement le nom courant que CIQUAL ne porte pas', () => {
+    const sur = (ecrit: string) => {
+      const trouve = rattacher(ecrit, index)
+      return trouve && trouve.score >= 0.8 ? trouve.nom : null
+    }
+    expect(sur('tahin')).toBe('Tahin ou Purée de sésame')
+    expect(sur('coquillettes')).toBe('Pâtes sèches standard, crues')
+    expect(sur('pâtes coquillettes')).toBe('Pâtes sèches standard, crues')
+    expect(sur('penne rigate')).toBe('Pâtes sèches standard, crues')
+  })
+
   it('lit « sel et poivre » comme un assaisonnement', () => {
     expect(rattacher('Sel et poivre', index)).toMatchObject({ nom: expect.stringMatching(/^Sel blanc/), score: 1 })
     expect(rattacher('Poivre et sel', index)).toMatchObject({ nom: 'Poivre noir, poudre', score: 1 })
@@ -244,6 +257,20 @@ describe('un mot écrit que l’aliment ne porte pas', () => {
     expect(trouve?.nom).toBe('Tomate, concentré, appertisé')
     expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
   })
+
+  // Vérification finale du 18/12 : « 2 Filet(s) de Poulet jaune » (jow) rendait le pilon, sûr ; « jaune » y
+  // est une race, pas une couleur, et cachait le poulet du synonyme.
+  it.each([
+    ['2 Filet(s) de Poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['400 g Filet(s) de Poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['1 poulet jaune', 'Poulet, filet, sans peau, cru'],
+    ['2 cuisses de poulets jaunes', 'Poulet, cuisse, viande et peau, cru'],
+  ])('lit « %s » comme le poulet : %s, sûrement', (ligne, attendu) => {
+    const lue = analyser(ligne)
+    const trouve = rattacher(lue.aliment, index, { etats: lue.etats })
+    expect(trouve?.nom).toBe(attendu)
+    expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
+  })
 })
 
 // Deuxième vérification du 17/12/2026 sur 37 recettes du catalogue : 36 « Valeurs inconnues », dont des
@@ -261,17 +288,78 @@ describe('un premier sans rival', () => {
     expect(lu("1 pièce(s) Tête d'ail")).toMatchObject({ nom: 'Ail, cru', score: 0.8 })
     expect(lu('1/2 bouquet persil plat')).toMatchObject({ nom: 'Persil, frais', score: 0.8 })
     expect(lu("2 cuillères à soupe de miel d'acacia")).toMatchObject({ nom: 'Miel', score: 0.8 })
+    expect(lu('12 carottes nantaises, coupées en deux sur la longueur')).toMatchObject({
+      nom: 'Carotte, crue',
+      score: 0.8,
+    })
   })
 
   it('reste à confirmer quand un autre le vaut, qu’il est préparé ou que sa tête dit autre chose', () => {
     expect(lu('300 g de filet de saumon')?.score).toBeLessThan(0.8)
     expect(lu('10 g Harissa')?.score).toBeLessThan(0.8)
     expect(lu('10 cl Crème allégée')?.score).toBeLessThan(0.8)
-    expect(lu('1 sachet(s) Noix concassées')?.score).toBeLessThan(0.8)
+    expect(lu('50 g de lard salé')?.score).toBeLessThan(0.8)
   })
 
   it('ne rend pas sûr un synonyme qui laisse un doute', () => {
     expect(rattacher('lentilles', index)?.score).toBeLessThan(0.8)
+  })
+})
+
+// Vérification du 18/12, tour 8 : sur 64 recettes du catalogue, 56 sans valeurs. Le nom courant que CIQUAL
+// écrit autrement, le voisin de nom pris pour l'aliment, la description que CIQUAL ne porte pas.
+describe('les lignes courantes du catalogue', () => {
+  const lu = (ligne: string) => {
+    const lue = analyser(ligne)
+    return rattacher(lue.aliment, index, { etats: lue.etats })
+  }
+
+  it.each([
+    ['45 ml (3 c. à soupe) de moutarde de Dijon', 'Moutarde'],
+    ['60 g (1/2 tasse) de fromage feta émietté', 'Fromage type feta, au lait de vache'],
+    ['250 g Petits oignons botte', 'Oignon, cru'],
+    ['20 g (1/4 tasse) de fromage parmesan frais râpé finement', 'Parmesan'],
+    ['1 pâte feuilletée toute faite ou fait maison', 'Pâte feuilletée, matière grasse végétale, crue'],
+    ['12 carottes nantaises, coupées en deux sur la longueur', 'Carotte, crue'],
+    ['5 belles échalotes', 'Échalote, crue'],
+    ['2 pommes de terre à chair jaune moyennes non pelées, tranchées', 'Pomme de terre, sans peau, crue'],
+    ['1 cuillère à soupe de concentré de tomates', 'Tomate, concentré, appertisé'],
+    ['30 ml (2 c. à soupe) de pâte de tomates', 'Tomate, concentré, appertisé'],
+    ['2,5 ml (1/2 c. à thé) de grains de poivre rose', 'Epice (aliment moyen)'],
+    ['225 g (1/2 lb) de champignons blancs, coupés', 'Champignon de Paris ou champignon de couche, cru'],
+    ['200 g de champignons', 'Champignon de Paris ou champignon de couche, cru'],
+    ['1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé', 'Boeuf, paleron, cru'],
+    ['180 ml (3/4 tasse) de crème 35 %', 'Crème de lait, 30% MG, semi-épaisse, UHT'],
+    ['625 ml (2 1/2 tasses) de crème 35 % à fouetter', 'Crème de lait, 30% MG, semi-épaisse, UHT'],
+    ['5 ml (1 c. à thé) d’extrait de vanille', 'Vanille, extrait aqueux'],
+    ['15 ml (1 c. à soupe) de feuilles de sauge ciselées', 'Sauge, fraîche'],
+    ["40 g de poudre d'amandes", 'Amande, mondée, émondée ou blanchie'],
+    ['1 sachet(s) Noix concassées', 'Noix, séchée, cerneaux'],
+    ['10 ml (2 c. à thé) de garam masala', 'Epice (aliment moyen)'],
+    ['1 cuillère à soupe de ras el hanout', 'Epice (aliment moyen)'],
+    ['2 c-a-soupe miel', 'Miel'],
+    ['1 ml (1/4 c. à thé) de poudre à pâte', 'Levure chimique ou Poudre à lever'],
+    ['5 ml (1 c. à thé) de sauce soya', 'Sauce soja, préemballée'],
+    ['450 g (1 lb) de boeuf haché mi-maigre', 'Boeuf, steak haché 20% MG, cru'],
+    ['1 cuil. à café Piment doux', 'Paprika'],
+    ['160 g chocolat noir amer', 'Chocolat noir à 70% cacao minimum, extra, dégustation, tablette'],
+    ["200 g d'orge perlé", 'Orge perlée, crue'],
+    ['200 g (7 oz) de pleurotes, déchirés', 'Champignon, pleurote, crue'],
+    ['1,5 litre (6 tasses) de bouillon de champignons', 'Bouillon de légumes, déshydraté reconstitué'],
+    ['2,5 ml (1/2 c. à thé) de piment de la Jamaïque moulu', 'Epice (aliment moyen)'],
+    ['5 cuil. à soupe NUTELLA®', 'Pâte à tartiner chocolat et noisette'],
+    ["8 Chamallow (Marshmallow, j'ai utilise 16 petits)", 'Guimauve ou marshmallow'],
+    ['375 ml (1 1/2 tasse) de prosecco ou autre vin mousseux sec, froid', 'Vin blanc mousseux'],
+    ['30 ml (2 c. à soupe) de limoncello (voir note)', 'Liqueur'],
+    ['poivre du moulin, au goût', 'Poivre noir, poudre'],
+    ['selon le goût Poivre et sel', 'Poivre noir, poudre'],
+    ['1 gousse de vanille de Madagascar', 'Vanille, gousse'],
+    ["8 g Filet(s) d'anchois", "Anchois, filets à l'huile, semi-conserve, égoutté"],
+    ["1 cuillère à café d'épice cinq parfums", 'Epice (aliment moyen)'],
+  ])('%s', (ligne, attendu) => {
+    const trouve = lu(ligne)
+    expect(trouve?.nom).toBe(attendu)
+    expect(trouve?.score).toBeGreaterThanOrEqual(0.8)
   })
 })
 

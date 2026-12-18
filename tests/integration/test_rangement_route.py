@@ -123,6 +123,36 @@ def held(table: Table, food: UUID) -> Decimal:
     return total
 
 
+def bought_to_confirm(
+    table: Table, household: UUID, recipe: UUID, ordinal: int, label: str, quantity: str, unit: str
+) -> UUID:
+    """Ce que la coche de la ligne de recette `ordinal`, à confirmer, a fait entrer chez `household` (0700) :
+    sans aliment, sous le nom de la recette, lié à sa ligne de la liste. Rend la ligne de recette."""
+    line: UUID = one(
+        table.fabrique,
+        "select id from public.recipe_ingredient where recipe_id = %s and ordinal = %s",
+        recipe,
+        ordinal,
+    )["id"]
+    table.fabrique.admin.execute(
+        "insert into public.stock_item"
+        " (household_id, label, quantity, unit, location, source, shopping_line_id)"
+        " values (%s, %s, %s, %s, 'frigo', 'courses', %s)",
+        (household, label, quantity, unit, f"label:a-confirmer--{line}"),
+    )
+    return line
+
+
+def left_of(table: Table, household: UUID, line: UUID) -> list[Decimal]:
+    return [
+        row[0]  # type: ignore[misc]
+        for row in table.fabrique.admin.execute(
+            "select quantity from public.stock_item where household_id = %s and shopping_line_id = %s",
+            (household, f"label:a-confirmer--{line}"),
+        ).fetchall()
+    ]
+
+
 def name_of(table: Table, eater: Eater) -> str:
     name: str = one(
         table.fabrique, "select display_name from public.user_profile where id = %s", eater.person
@@ -370,6 +400,106 @@ class TestThePreview:
         assert pantry == {"items": [], "uncountable": 0}
         assert response.status_code == 200, response.text
         assert held(table, salmon) == 2
+
+    @pytest.mark.parametrize(
+        ("written", "quantity", "unit", "label", "bought", "bought_unit", "measure", "after"),
+        [
+            ("4 pavés de saumon", 4, None, "Pavés de saumon", "4", "u", "count", []),
+            ("200 g de saumon", 200, "g", "Saumon", "300", "g", "mass", [Decimal(100)]),
+        ],
+    )
+    async def test_what_a_food_to_confirm_brought_home_is_what_its_session_takes(
+        self,
+        application: httpx.AsyncClient,
+        table: Table,
+        written: str,
+        quantity: int,
+        unit: str | None,
+        label: str,
+        bought: str,
+        bought_unit: str,
+        measure: str,
+        after: list[Decimal],
+    ) -> None:
+        """Vérification monde Cuisiner : « 4 pavés de saumon », Saumon à confirmer, cochés aux courses, sont
+        entrés sans aliment sous le nom de la recette ; la session qui les cuit les retire, et les 2 saumons
+        reconnus restent."""
+        sam = table.eater()
+        salmon = table.kitchen.food("saumon")
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(
+            recipe, 3, written, food=salmon, quantity=quantity, unit=unit, confidence=0.5
+        )
+        line = bought_to_confirm(table, table.household, recipe, 3, label, bought, bought_unit)
+        shelf(table, salmon, "2", "pièce")
+        session = table.to_store(recipe)
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry == {
+            "items": [
+                {
+                    "food_id": str(line),
+                    "label": label,
+                    "measure": measure,
+                    "before": int(bought),
+                    "after": sum(after),
+                    "volume": False,
+                }
+            ],
+            "uncountable": 0,
+        }
+        assert response.status_code == 200, response.text
+        assert (left_of(table, table.household, line), held(table, salmon)) == (after, 2)
+
+    async def test_what_the_cook_says_is_left_of_a_food_to_confirm_is_what_is_left(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(
+            recipe, 3, "4 pavés de saumon", food=table.kitchen.food("saumon"), quantity=4, confidence=0.5
+        )
+        line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "6", "u")
+        session = table.to_store(recipe)
+        corrections = [{"food_id": str(line), "remaining": 1}]
+
+        response = await store(
+            application,
+            sam,
+            session,
+            await as_proposed(application, sam, session, pantry_corrections=corrections),
+        )
+
+        assert response.status_code == 200, response.text
+        assert left_of(table, table.household, line) == [1]
+
+    async def test_a_dressing_frozen_before_the_line_to_confirm_was_known_leaves_it_alone(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Une session à ranger d'avant 1200 : son instantané ne nomme pas sa ligne de recette."""
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(
+            recipe, 3, "4 pavés de saumon", food=table.kitchen.food("saumon"), quantity=4, confidence=0.5
+        )
+        line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "4", "u")
+        session = table.to_store(recipe)
+        table.fabrique.admin.execute(
+            "update public.cook_dressing_recipe"
+            " set snapshot = jsonb_set(snapshot, '{lines}',"
+            "     (select jsonb_agg(l - 'ingredient_id') from jsonb_array_elements(snapshot -> 'lines') l))"
+            " where session_id = %s",
+            (session,),
+        )
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry == {"items": [], "uncountable": 0}
+        assert response.status_code == 200, response.text
+        assert left_of(table, table.household, line) == [4]
 
     @pytest.mark.parametrize("grams", [412, 768])
     async def test_a_volume_the_recipe_writes_is_what_the_pantry_loses(

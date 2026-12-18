@@ -220,6 +220,42 @@ describe('analyse des lignes d\'ingrédients', () => {
     expect(a(ligne)).toMatchObject({ qte, unite, aliment })
   })
 
+  // Vérification du 18/12, tour 8 : marmiton abrège « c-a-soupe » ; ricardo écrit « émietté », « mondées »,
+  // « fraîchement moulu », « non pelées », « du commerce », « au goût » et le poids du paquet après « de » ;
+  // Jow écrit « selon le goût » en tête.
+  it.each([
+    ['2 c-a-soupe miel', 2, 'c. à soupe', 'miel'],
+    ['1 c-a-café cumin (moulu)', 1, 'c. à café', 'cumin'],
+    ['60 g (1/2 tasse) de fromage feta émietté', 60, 'g', 'fromage feta'],
+    ['15 ml (1 c. à soupe) de feuilles de sauge ciselées', 15, 'ml', 'feuilles de sauge'],
+    ['1 cuillère à soupe de noisettes concassées', 1, 'c. à soupe', 'noisettes'],
+    ['105 g (3/4 tasse) de noisettes mondées (pelées), grillées', 105, 'g', 'noisettes'],
+    ['35 g (1/4 tasse) de pistaches écalées, grillées', 35, 'g', 'pistaches'],
+    ["Une poignée d'amandes effilées", 1, 'poignée', 'amandes'],
+    ['1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé', 1.4, 'kg', 'rôti de palette de boeuf'],
+    ['50 ml de jus de citron filtré', 50, 'ml', 'jus de citron'],
+    ['2,5 ml (1/2 c. à thé) de poivre noir fraîchement moulu', 2.5, 'ml', 'poivre noir'],
+    ['2 pommes de terre à chair jaune moyennes non pelées, tranchées', 2, null, 'pommes de terre à chair jaune'],
+    ['1 pâte feuilletée toute faite ou fait maison', 1, null, 'pâte feuilletée'],
+    ['1 rouleau de pâte brisée du commerce', 1, null, 'rouleau de pâte brisée'],
+    ['5 belles échalotes', 5, null, 'échalotes'],
+    ['1 paquet de 12 g de morilles séchées', 12, 'g', 'morilles séchées'],
+    ['1 pot de 680 g ou 540 ml de griottes', 680, 'g', 'griottes'],
+    ['selon le goût Poivre et sel', null, null, 'Poivre et sel'],
+    ['Sel au goût', null, null, 'Sel'],
+    ['Glaçons à volonté', null, null, 'Glaçons'],
+  ])('ne garde que l’aliment écrit autrement : %s', (ligne, qte, unite, aliment) => {
+    expect(a(ligne)).toMatchObject({ qte, unite, aliment })
+  })
+
+  it.each([
+    ['1 kg de pommes de terre belle de Fontenay', 'pommes de terre belle de Fontenay'],
+    ['1 poire belle Hélène', 'poire belle Hélène'],
+    ["100 g d'amandes mondées", 'amandes mondées'],
+  ])('garde le calibre et la préparation qui nomment l’aliment : %s', (ligne, aliment) => {
+    expect(a(ligne).aliment).toBe(aliment)
+  })
+
   it.each([
     ['12 fines de claire', 'fines de claire'],
     ['250 g de beurre demi-sel', 'beurre demi-sel'],

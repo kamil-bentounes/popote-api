@@ -311,17 +311,35 @@ describe('ce qui ne garde rien', () => {
     expect(await recipesTitled(`Non lu ${state}`)).toEqual([])
   })
 
-  it('une correction ne se garde pas ici : elle remplace sa recette', async () => {
-    const corrected = await keep(sam, await readyDraft(sam), 2, recipeOf('Corrigée'))
+  async function correctionOf(recipe: string) {
     const draft = crypto.randomUUID()
     await owner.query(
       `insert into public.recipe_draft
          (id, household_id, person_id, state, source_kind, version, replaces_recipe_id, replaces_version)
-       values ($1, $2, $3, 'ready', 'correction', 2, $4, 1)`, [draft, sam.householdId, sam.userId, corrected.recipe_id])
-    expect(await keep(sam, draft, 2, recipeOf('Correction'))).toEqual({
-      status: 'transition_refusee', state: 'ready', version: 2,
-    })
+       values ($1, $2, $3, 'ready', 'correction', 2, $4, 1)`, [draft, sam.householdId, sam.userId, recipe])
+    return draft
+  }
+
+  it('une correction dont la recette est là ne se garde pas ici : elle la remplace en place', async () => {
+    const corrected = await keep(sam, await readyDraft(sam), 2, recipeOf('Corrigée'))
+    const draft = await correctionOf(corrected.recipe_id)
+    expect(await keep(sam, draft, 2, recipeOf('Correction'))).toEqual({ status: 'recette_presente', version: 2 })
     expect(await recipesTitled('Correction')).toEqual([])
+    expect(await draftRow(draft)).toMatchObject({ state: 'ready', version: 2 })
+  })
+
+  it('une correction dont la recette a été supprimée se garde ici, comme une recette neuve du foyer (1241)', async () => {
+    const corrected = await keep(sam, await readyDraft(sam), 2, recipeOf('Supprimée'))
+    const draft = await correctionOf(corrected.recipe_id)
+    expect((await sam.client.from('recipe').delete().eq('id', corrected.recipe_id)).error).toBeNull()
+
+    const kept = await keep(sam, draft, 2, recipeOf('Correction gardée'))
+
+    expect(kept).toMatchObject({ status: 'ok', version: 3 })
+    expect(kept.recipe_id).not.toBe(corrected.recipe_id)
+    expect(await recipesTitled('Correction gardée')).toMatchObject([
+      { id: kept.recipe_id, owner_household_id: sam.householdId, origin: 'manuelle' },
+    ])
   })
 
   it("le brouillon de Sam ne se garde ni par Léa, du même foyer, ni par le voisin ; inconnu ou échu non plus", async () => {

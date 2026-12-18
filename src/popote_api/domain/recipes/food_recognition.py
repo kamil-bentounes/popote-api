@@ -45,6 +45,9 @@ _STOP_WORDS: Final = frozenset(
 )  # fmt: skip
 # « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
 _MEAT_OF: Final = re.compile(r"^viandes? d(?:e|u)? (?=\S)")
+# Le poulet jaune est une race que CIQUAL ne nomme pas, pas une couleur : « jaune » cachait le poulet de son
+# synonyme, et « 2 filets de poulet jaune » rendait le pilon, sûr.
+_YELLOW_CHICKEN: Final = re.compile(r"\b(poulets?) jaunes?\b")
 # Le mot nié ne nomme pas l'aliment : chercher « salé » dans « beurre non salé » choisissait le beurre salé.
 _NEGATED_WORD: Final = re.compile(r"\bnon \S+")
 # Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre.
@@ -132,11 +135,15 @@ _WRITTEN_FORM_WORD: Final = re.compile(
 )
 _SURE: Final = SURE_CONFIDENCE.quantize(_CONFIDENCE_STEP)
 # Ce qui dit comment la recette choisit ou compte l'aliment, jamais lequel (mesure du 17/12 sur 37 recettes du
-# catalogue : « tête d'ail », « belle aubergine », « persil plat », « miel d'acacia », « cacao amer ») : un
-# premier sans rival qui ne les porte pas est sûr (`_unrivalled`). Pliés, sans pluriel.
+# catalogue : « tête d'ail », « belle aubergine », « persil plat », « miel d'acacia », « cacao amer » ; du
+# 18/12 : « carottes nantaises », « oignons botte », « pommes de terre à chair jaune », « feuilles de
+# thym ») : un premier sans rival qui ne les porte pas est sûr (`_unrivalled`). Pliés, sans pluriel.
 _DESCRIPTIONS: Final = frozenset(
-    {"gousse", "tete", "belle", "beau", "plat", "liquide", "acacia", "amer", "amere"}
-)
+    {
+        "gousse", "tete", "belle", "beau", "plat", "liquide", "acacia", "amer", "amere", "nantaise", "botte",
+        "chair", "feuille",
+    }
+)  # fmt: skip
 # Une autre couleur que celle écrite est un autre aliment : « vinaigre de vin blanc » rendait le vin rouge.
 _COLOURS: Final[Mapping[str, str]] = {
     "blanc": "blanc", "blanche": "blanc", "rouge": "rouge", "vert": "vert", "verte": "vert",
@@ -197,6 +204,11 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "tagliatelles": "pates seches standard crues",
     "penne": "pates seches standard crues",
     "macaroni": "pates seches standard crues",
+    # Un ticket nomme les pâtes par leur forme : « COQUILLETTES » ne trouvait rien, « PATES COQUILLETTES » un
+    # pâté.
+    "coquillettes": "pates seches standard crues",
+    "pates coquillettes": "pates seches standard crues",
+    "penne rigate": "pates seches standard crues",
     # « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
     "pates cuites": "pates seches standard cuites non salees",
     "pates crues": "pates seches standard crues",
@@ -290,6 +302,7 @@ SYNONYMS: Final[Mapping[str, str]] = {
     # « 75 g de gingembre frais » : la ligne perd « frais », et la racine est ce qu'une recette pèse.
     "gingembre": "gingembre racine crue",
     "tahini": "tahin puree sesame",
+    "tahin": "tahin puree sesame",
     # Vérification finale du 17/12 : à score égal, le nom le plus court passait devant l'aliment nommé (le
     # sucre roux, le beurre salé, le céleri-rave, la graine de coriandre, le magret, la pomme sèche) ;
     # « pamplemousse » rendait le pamplemousse chinois, et « poisson » une croquette frite. CIQUAL n'a pas de
@@ -332,6 +345,54 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "baguette": "pain baguette courante",
     # Une recette pèse la noix de coco râpée, sèche ; à score égal, le frais passerait devant.
     "noix de coco": "noix de coco amande seche",
+    # Vérification du 18/12, tour 8 : le nom courant que CIQUAL écrit autrement (la moutarde de Dijon, le
+    # parmesan, la crème à 35 % à fouetter, le paleron que le Québec appelle palette), ou un voisin de nom
+    # pris pour l'aliment (« poivre rose » rendait un vin rosé, « champignons » un cèpe sûr). Les noix
+    # d'une recette sont des cerneaux secs ; la poudre d'amandes est d'amandes émondées.
+    # CIQUAL n'a ni garam masala ni ras el hanout : l'épice moyenne, comme la baie rose.
+    "moutarde de dijon": "moutarde",
+    "fromage parmesan": "parmesan",
+    "poivre rose": "epice aliment moyen",
+    "grain de poivre rose": "epice aliment moyen",
+    "garam masala": "epice aliment moyen",
+    "ras el hanout": "epice aliment moyen",
+    "champignon": "champignon de paris ou champignon de couche",
+    "champignon blanc": "champignon de paris ou champignon de couche",
+    "palette de boeuf": "boeuf paleron cru",
+    "roti de palette de boeuf": "boeuf paleron cru",
+    "creme 35": "creme de lait 30 mg semi epaisse uht",
+    "creme 35 a fouetter": "creme de lait 30 mg semi epaisse uht",
+    "creme a fouetter": "creme de lait 30 mg semi epaisse uht",
+    "extrait de vanille": "vanille extrait aqueux",
+    "noix": "noix sechee cerneaux",
+    "poudre d amande": "amande mondee",
+    "amande en poudre": "amande mondee",
+    # Le Québec dit poudre à pâte la levure chimique (elle rendait un pâté) et sauce soya la sauce soja ;
+    # le bœuf haché mi-maigre y a au plus 23 % de gras, le maigre 17. Le piment doux est le paprika.
+    "poudre a pate": "levure chimique ou poudre a lever",
+    "sauce soya": "sauce soja preemballee",
+    "boeuf hache mi maigre": "boeuf hache 20",
+    "boeuf hache maigre": "boeuf hache 15",
+    "piment doux": "paprika",
+    "chocolat noir amer": "chocolat noir a 70 cacao minimum extra degustation tablette",
+    "orge perle": "orge perlee crue",
+    "pleurote": "champignon pleurote crue",
+    "bouillon de champignon": "bouillon de legumes deshydrate reconstitue",
+    "piment de la jamaique": "epice aliment moyen",
+    "nutella": "pate a tartiner chocolat et noisette",
+    "chamallow": "guimauve ou marshmallow",
+    "marshmallow": "guimauve ou marshmallow",
+    "prosecco": "vin blanc mousseux",
+    "vin mousseux": "vin blanc mousseux",
+    "limoncello": "liqueur",
+    "poivre du moulin": "poivre noir poudre",
+    "vanille de madagascar": "vanille gousse",
+    "filet anchois": "anchois",
+    "epice cinq parfums": "epice aliment moyen",
+    "cinq parfums": "epice aliment moyen",
+    # Vérification du 18/12, tour 9 : la purée d'une recette, sans autre mot, est de pommes de terre ; elle
+    # rendait une compote de pommes, sûre.
+    "puree": "pomme de terre puree aliment moyen",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -342,9 +403,9 @@ _NEGATIONS: Final = frozenset({"sans", "ni"})
 _ALTERNATIVE: Final = re.compile(r"\bou\b")
 # Seuls, ces mots nomment dans une étape la préparation en cours, un ustensile ou un geste : « la pâte » est
 # celle qu'on a faite, « le moule » va au four, « saler » est un verbe, « à cœur » une cuisson, « son jus »
-# celui du plat, « battre en omelette » un geste. Au pluriel ou dans un nom plus long (« les moules », « pâte
-# brisée »), ils restent des aliments.
-_NOT_A_FOOD_ALONE: Final = frozenset({"pate", "moule", "saler", "coeur", "son", "omelette"})
+# celui du plat, « battre en omelette » ou « réduire en purée » un geste. Au pluriel ou dans un nom plus long
+# (« les moules », « pâte brisée »), ils restent des aliments.
+_NOT_A_FOOD_ALONE: Final = frozenset({"pate", "moule", "saler", "coeur", "son", "omelette", "puree"})
 # Des noms en plusieurs mots que ni la tête d'un nom ni un synonyme n'écrivent : lu mot à mot, le sucre glace
 # était un sucre et une glace, qui contient du lait.
 _WHOLE_NAMES: Final = frozenset({"sucre glace"})
@@ -462,7 +523,7 @@ def recognize(
     written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
 ) -> Recognition | None:
     """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
-    folded = _MEAT_OF.sub("", _fold(written))
+    folded = _YELLOW_CHICKEN.sub(r"\1", _MEAT_OF.sub("", _fold(written)))
     # Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
     # y départage les pâtes cuites des crues.
     name = folded if index.names(folded) else _without_negations_nor_typos(folded)
