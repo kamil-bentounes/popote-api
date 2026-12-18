@@ -330,6 +330,33 @@ def test_sans_repas_vide_la_proposition_est_vide() -> None:
     )
 
 
+def test_la_part_de_l_autre_attend_son_repas_quand_il_en_a_un_avant_sa_date() -> None:
+    # Le banc du 18/12, sur quatre jours : Sam remplit midis et soirs, Léa ses soirs. Au quatrième midi,
+    # Sam seul à table n'a plus rien à lui ; le dernier curry de Léa remplirait son soir : il l'y attend.
+    parts = [
+        *portions("lasagnes", 3, "fridge", day(2)),
+        *portions("curry", 2, "fridge", day(4), for_person_id=SAM),
+        *portions("curry", 2, "fridge", day(4), for_person_id=LEA),
+        *portions("poelee", 2, "fridge", day(4), for_person_id=SAM),
+        *portions("poelee", 1, "fridge", day(4), for_person_id=LEA),
+    ]
+    sam_lunches = [MealToFill(day=day(n), meal="lunch", person_id=SAM, slot_version=0) for n in range(4)]
+    placement = run(parts, [*sam_lunches, *dinners(0, 3, SAM, LEA)])
+    served = {(a.meal.day, a.meal.meal, a.meal.person_id): a.kind for a in placement.assignments}
+    assert served[(day(3), "dinner", LEA)] == "own"
+    assert (day(3), "lunch", SAM) not in served
+    assert "other" not in served.values()
+
+
+def test_la_part_que_la_date_force_au_midi_attend_le_soir_de_qui_elle_est_dressee() -> None:
+    parts = portions("soupe", 1, "fridge", day(1), for_person_id=LEA)
+    sam_lunch = MealToFill(day=day(0), meal="lunch", person_id=SAM, slot_version=0)
+    placement = run(parts, [sam_lunch, *dinners(0, 0, LEA)])
+    assert [(a.meal.meal, a.meal.person_id, a.kind) for a in placement.assignments] == [
+        ("dinner", LEA, "own")
+    ]
+
+
 def test_un_convive_sans_rang_est_une_erreur() -> None:
     inconnu = MealToFill(day=day(0), meal="dinner", person_id=UUID(int=3), slot_version=0)
     with pytest.raises(KeyError):

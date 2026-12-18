@@ -64,9 +64,10 @@ LECTURES = {
 ECRITURES_DE_BLOC = {
     "public.budget_note_une_depense(uuid, uuid, date, uuid, bigint)": "p_id",
     "public.budget_note_une_avance(uuid, uuid, date, jsonb, text)": "p_id",
-    "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": (
-        "p_id"
-    ),
+    (
+        "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text,"
+        " boolean)"
+    ): "p_id",
     "public.budget_modifie_une_charge(uuid, uuid, integer, jsonb)": "p_bloc",
     "public.budget_etiquette_une_operation(uuid, uuid, text, uuid, boolean, integer)": "p_bloc",
     "public.budget_corrige_une_operation_perso(uuid, uuid, text, uuid, boolean, integer)": "p_bloc",

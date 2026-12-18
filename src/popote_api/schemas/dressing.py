@@ -45,7 +45,8 @@ class DressedRecipe(Sortie):
         description="Les barquettes de chacun, posées à la main ; nul : à parts égales."
     )
     estimated_g: int | None = Field(
-        description="Le poids cuit estimé ; nul quand aucun ingrédient n'a de poids : il faut peser le plat."
+        description="Le poids cuit estimé ; nul quand un ingrédient dont la quantité est écrite n'a pas de "
+        "poids (« 2 boîtes » sans le poids d'une boîte), ou qu'aucun n'en a : il faut peser le plat."
     )
     weighed_g: int | None
     values_unknown: bool = Field(

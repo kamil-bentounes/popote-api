@@ -105,6 +105,13 @@ def shelf(table: Table, food: UUID, quantity: str, unit: str | None = "g") -> No
     )
 
 
+def weighed(table: Table, session: UUID) -> None:
+    """Chaque plat pesé : une recette dont un ingrédient compté n'a pas de poids attend la balance."""
+    table.fabrique.admin.execute(
+        "update public.cook_dressing_recipe set weighed_g = 1450 where session_id = %s", (session,)
+    )
+
+
 def held(table: Table, food: UUID) -> Decimal:
     total: Decimal = one(
         table.fabrique,
@@ -114,6 +121,13 @@ def held(table: Table, food: UUID) -> Decimal:
         food,
     )["total"]
     return total
+
+
+def ciqual(table: Table, code: str) -> UUID:
+    food: UUID = one(
+        table.fabrique, "select id from public.food where source = 'ciqual' and source_code = %s", code
+    )["id"]
+    return food
 
 
 def bought_to_confirm(
@@ -274,6 +288,7 @@ class TestThePreview:
             table.kitchen.ingredient(recipe, 4, "du sel", food=salt)
             table.kitchen.ingredient(recipe, 5, "5 g de poivre", food=pepper, quantity=5, unit="g", grams=5)
         session = table.to_store(*recipes)
+        weighed(table, session)
         shelf(table, table.rice, "1000")
         shelf(table, onion, "5", None)
         shelf(table, salt, "500")
@@ -340,6 +355,7 @@ class TestThePreview:
             recipe, 4, "3 gousses d'ail", food=garlic, quantity=3, unit="gousse", grams=15
         )
         session = table.to_store(recipe)
+        weighed(table, session)
         shelf(table, onion, "3", "pièce")
         shelf(table, garlic, "3", "gousses")
 
@@ -382,6 +398,7 @@ class TestThePreview:
             (state, recipe),
         )
         session = table.to_store(recipe)
+        weighed(table, session)
         shelf(table, salmon, "2", "pièce")
 
         pantry = (await preview(application, sam, session)).json()["pantry"]
@@ -423,6 +440,7 @@ class TestThePreview:
         line = bought_to_confirm(table, table.household, recipe, 3, label, bought, bought_unit)
         shelf(table, salmon, "2", "pièce")
         session = table.to_store(recipe)
+        weighed(table, session)
 
         pantry = (await preview(application, sam, session)).json()["pantry"]
         response = await store(application, sam, session, await as_proposed(application, sam, session))
@@ -453,6 +471,7 @@ class TestThePreview:
         )
         line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "6", "u")
         session = table.to_store(recipe)
+        weighed(table, session)
         corrections = [{"food_id": str(line), "remaining": 1}]
 
         response = await store(
@@ -476,6 +495,7 @@ class TestThePreview:
         )
         line = bought_to_confirm(table, table.household, recipe, 3, "Pavés de saumon", "4", "u")
         session = table.to_store(recipe)
+        weighed(table, session)
         table.fabrique.admin.execute(
             "update public.cook_dressing_recipe"
             " set snapshot = jsonb_set(snapshot, '{lines}',"
@@ -521,6 +541,54 @@ class TestThePreview:
         ]
         assert response.status_code == 200, response.text
         assert held(table, coconut_milk) == 40
+
+    async def test_the_semi_skimmed_milk_in_the_fridge_is_what_the_whole_milk_of_the_recipe_takes(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        """Vérification finale (T4-33) : les courses ont compté le lait demi-écrémé du frigo pour le lait
+        entier de la recette ; la carte du placard le nomme, et ranger le retire."""
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Gratin de pâtes", household=table.household, servings=4)
+        whole_milk, semi_skimmed_milk = (ciqual(table, code) for code in ("19023", "19041"))
+        table.kitchen.ingredient(
+            recipe, 1, "50 cl de lait", food=whole_milk, quantity=50, unit="cl", grams=515
+        )
+        session = table.to_store(recipe)
+        shelf(table, semi_skimmed_milk, "1.5", "l")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert pantry["items"] == [
+            {
+                "food_id": str(semi_skimmed_milk),
+                "label": "Au placard",
+                "measure": "mass",
+                "before": 1500,
+                "after": 1000,
+                "volume": True,
+            }
+        ]
+        assert response.status_code == 200, response.text
+        assert held(table, semi_skimmed_milk) == 1
+
+    async def test_the_carton_of_the_milk_the_recipe_names_is_the_one_taken(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Gratin de pâtes", household=table.household, servings=4)
+        whole_milk, semi_skimmed_milk = (ciqual(table, code) for code in ("19023", "19041"))
+        table.kitchen.ingredient(
+            recipe, 1, "50 cl de lait", food=whole_milk, quantity=50, unit="cl", grams=515
+        )
+        session = table.to_store(recipe)
+        shelf(table, semi_skimmed_milk, "1.5", "l")
+        shelf(table, whole_milk, "1", "l")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert [(item["food_id"], item["after"]) for item in pantry["items"]] == [(str(whole_milk), 500)]
+        assert pantry["uncountable"] == 0
 
     @pytest.mark.parametrize("days", [-4, 1])
     async def test_the_cooking_day_is_one_of_the_last_four(

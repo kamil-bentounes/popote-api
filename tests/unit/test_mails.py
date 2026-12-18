@@ -57,9 +57,15 @@ def test_texte_de_l_invitation_est_exact() -> None:
 
 
 def test_la_date_de_l_invitation_est_celle_de_paris() -> None:
-    minuit_passe = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)  # 00 h 30 le 21 à Paris
+    minuit_passe = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)  # 0 h 30 le 21 à Paris
     message = MessageInvitation(ADRESSE, "Claire", "Marc", LIEN, minuit_passe)
-    assert "jusqu’au 21/11/2026 à 00\u00a0h\u00a030" in textes.texte_de_l_invitation(message)
+    assert "jusqu’au 21/11/2026 à 0\u00a0h\u00a030" in textes.texte_de_l_invitation(message)
+
+
+def test_l_heure_du_mail_s_ecrit_sans_zero_devant_comme_dans_l_appli() -> None:
+    matin = datetime(2026, 12, 25, 7, 12, tzinfo=UTC)  # 8 h 12 à Paris
+    message = MessageInvitation(ADRESSE, "Claire", "Marc", LIEN, matin)
+    assert "jusqu’au 25/12/2026 à 8\u00a0h\u00a012." in textes.texte_de_l_invitation(message)
 
 
 @pytest.mark.parametrize(

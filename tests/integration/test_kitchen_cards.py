@@ -44,12 +44,13 @@ def step(
     text: str | None = None,
     label_code: str | None = None,
     appliance: str | None = None,
+    duration_min: int = 10,
 ) -> None:
     fabrique.admin.execute(
         "insert into public.cook_step_state (session_id, step_id, recipe_ids, origin_step_ids, rank,"
         " label_code, text, nature, duration_min, appliance, temperature, depends_on, cook_index, state,"
         " done_at)"
-        " values (%s, %s, %s, %s, %s, %s, %s, %s, 10, %s, null, %s, %s, %s, %s)",
+        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, null, %s, %s, %s, %s)",
         (
             session,
             step_id,
@@ -59,6 +60,7 @@ def step(
             label_code,
             text if text or label_code else f"Étape {step_id}",
             nature,
+            duration_min,
             appliance,
             list(depends_on),
             cook,
@@ -285,8 +287,8 @@ class TestTheCardsAhead:
 
         assert kitchen_state["current"] == card("mix") | {"given_at": iso(STARTED_AT)}
         assert kitchen_state["ahead"] == [
-            card("take_out", passable=False) | {"not_before": iso(ends_at)},
-            card("slice") | {"not_before": None},
+            card("take_out", passable=False) | {"not_before": iso(ends_at), "after_done_min": None},
+            card("slice") | {"not_before": None, "after_done_min": None},
         ]
 
     def test_a_card_ahead_behind_a_step_not_yet_started_on_its_own_waits_for_its_whole_duration(
@@ -311,6 +313,43 @@ class TestTheCardsAhead:
             ("take_out", iso(preheated_at + timedelta(minutes=10))),
             ("serve", None),
         ], "au plus tôt : la fin du préchauffage plus la cuisson ; sans heure derrière une carte du cuisinier"
+
+    def test_a_card_ahead_behind_a_step_the_current_card_starts_says_how_long_after_its_done(
+        self, fabrique: Fabrique
+    ) -> None:
+        # Sans réseau, « Couper le feu » venait dès le « Fait » de « Faire revenir », sans « Pas avant » : le
+        # chili mijote seul 20 minutes à partir de ce « Fait », qu'aucune lecture ne peut dater d'avance.
+        session = launched(fabrique)
+        step(fabrique, session, "fry_onions", 1, 1)
+        step(
+            fabrique, session, "simmer", 2, None, nature="alone", depends_on=("fry_onions",), duration_min=20
+        )
+        step(fabrique, session, "rest", 3, None, nature="alone", duration_min=5, depends_on=("simmer",))
+        step(fabrique, session, "bake", 4, None, nature="alone")
+        step(fabrique, session, "turn_off", 5, 1, depends_on=("simmer",))
+        step(fabrique, session, "serve", 6, 1, depends_on=("rest",))
+        step(fabrique, session, "plate", 7, 1, depends_on=("bake", "simmer"))
+        step(fabrique, session, "grate", 8, 1)
+        step(fabrique, session, "garnish", 9, None, nature="alone", depends_on=("grate",))
+        step(fabrique, session, "taste", 10, 1, depends_on=("garnish",))
+        step(fabrique, session, "stir", 11, 1, depends_on=("fry_onions",))
+        baked_at = NOW + timedelta(minutes=30)
+        timer(fabrique, session, "bake", baked_at)
+
+        kitchen_state = read(fabrique, session, 1)
+
+        assert kitchen_state["current"]["step_id"] == "fry_onions"
+        when = [
+            (card["step_id"], card["not_before"], card["after_done_min"]) for card in kitchen_state["ahead"]
+        ]
+        assert when == [
+            ("turn_off", None, 20),
+            ("serve", None, 25),
+            ("plate", iso(baked_at), 20),
+            ("grate", None, None),
+            ("taste", None, None),
+            ("stir", None, None),
+        ], "les minutes après le « Fait » de la carte en cours ; rien derrière une autre carte du cuisinier"
 
     def test_a_card_ahead_waiting_for_another_cook_s_step_is_not_given(self, fabrique: Fabrique) -> None:
         # Sans réseau, l'écran prend la première carte d'avance : celle qui attend l'étape de Léa, pas faite,
