@@ -656,8 +656,8 @@
  },
  {
   "ecrit": "amandes en poudre",
-  "code": "15000",
-  "confiance": 0.9
+  "code": "15041",
+  "confiance": 1
  },
  {
   "ecrit": "noisettes",
@@ -666,8 +666,8 @@
  },
  {
   "ecrit": "noix",
-  "code": "15023",
-  "confiance": 1
+  "code": "15005",
+  "confiance": 0.837
  },
  {
   "ecrit": "pignons de pin",
@@ -722,7 +722,7 @@
  {
   "ecrit": "quelques feuilles de menthe",
   "code": "11027",
-  "confiance": 0.667
+  "confiance": 0.8
  },
  {
   "ecrit": "zblorg",
@@ -1305,6 +1305,191 @@
   "confiance": 1
  },
  {
+  "ecrit": "moutarde de dijon",
+  "code": "11013",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fromage parmesan",
+  "code": "12120",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre rose",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "grain de poivre rose",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "garam masala",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "ras el hanout",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "champignon",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ecrit": "champignon blanc",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ecrit": "palette de boeuf",
+  "code": "6270",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "roti de palette de boeuf",
+  "code": "6270",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "creme 35",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "creme 35 a fouetter",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "creme a fouetter",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "extrait de vanille",
+  "code": "11098",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "poudre d amande",
+  "code": "15041",
+  "confiance": 1
+ },
+ {
+  "ecrit": "amande en poudre",
+  "code": "15041",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poudre a pate",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce soya",
+  "code": "11104",
+  "confiance": 1
+ },
+ {
+  "ecrit": "boeuf hache mi maigre",
+  "code": "6256",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "boeuf hache maigre",
+  "code": "6254",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "piment doux",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chocolat noir amer",
+  "code": "31074",
+  "confiance": 1
+ },
+ {
+  "ecrit": "orge perle",
+  "code": "9321",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pleurote",
+  "code": "20114",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "bouillon de champignon",
+  "code": "25948",
+  "confiance": 1
+ },
+ {
+  "ecrit": "piment de la jamaique",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "nutella",
+  "code": "31032",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chamallow",
+  "code": "31050",
+  "confiance": 1
+ },
+ {
+  "ecrit": "marshmallow",
+  "code": "31050",
+  "confiance": 1
+ },
+ {
+  "ecrit": "prosecco",
+  "code": "5201",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vin mousseux",
+  "code": "5201",
+  "confiance": 1
+ },
+ {
+  "ecrit": "limoncello",
+  "code": "1003",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre du moulin",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vanille de madagascar",
+  "code": "11057",
+  "confiance": 1
+ },
+ {
+  "ecrit": "filet anchois",
+  "code": "26000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "epice cinq parfums",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "cinq parfums",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1725,6 +1910,86 @@
   "confiance": 1
  },
  {
+  "ecrit": "champignon de paris ou champignon de couche",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ecrit": "boeuf paleron cru",
+  "code": "6270",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "creme de lait 30 mg semi epaisse uht",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ecrit": "vanille extrait aqueux",
+  "code": "11098",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "noix sechee cerneaux",
+  "code": "15005",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "amande mondee",
+  "code": "15041",
+  "confiance": 1
+ },
+ {
+  "ecrit": "levure chimique ou poudre a lever",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ecrit": "boeuf hache 20",
+  "code": "6256",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "chocolat noir a 70 cacao minimum extra degustation tablette",
+  "code": "31074",
+  "confiance": 1
+ },
+ {
+  "ecrit": "orge perlee crue",
+  "code": "9321",
+  "confiance": 1
+ },
+ {
+  "ecrit": "champignon pleurote crue",
+  "code": "20114",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "pate a tartiner chocolat et noisette",
+  "code": "31032",
+  "confiance": 1
+ },
+ {
+  "ecrit": "guimauve ou marshmallow",
+  "code": "31050",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vin blanc mousseux",
+  "code": "5201",
+  "confiance": 1
+ },
+ {
+  "ecrit": "liqueur",
+  "code": "1003",
+  "confiance": 1
+ },
+ {
+  "ecrit": "anchois",
+  "code": "26000",
+  "confiance": 1
+ },
+ {
   "ligne": "100 g Pois chiches (cuits)",
   "code": "20507",
   "confiance": 1
@@ -2062,7 +2327,7 @@
  {
   "ligne": "1 belle aubergine",
   "code": "20053",
-  "confiance": 0.8
+  "confiance": 1
  },
  {
   "ligne": "1/2 bouquet persil plat",
@@ -2111,8 +2376,8 @@
  },
  {
   "ligne": "1 sachet(s) Noix concassées",
-  "code": "15023",
-  "confiance": 0.799
+  "code": "15005",
+  "confiance": 0.837
  },
  {
   "ligne": "10 cl Crème allégée",
@@ -2132,7 +2397,7 @@
  {
   "ligne": "Une poignée d'amandes effilées",
   "code": "15000",
-  "confiance": 0.799
+  "confiance": 1
  },
  {
   "ligne": "300 g Filet(s) de sole",
@@ -2298,5 +2563,205 @@
   "ligne": "15 g Noix de coco (râpée)",
   "code": "15007",
   "confiance": 1
+ },
+ {
+  "ligne": "45 ml (3 c. à soupe) de moutarde de Dijon",
+  "code": "11013",
+  "confiance": 1
+ },
+ {
+  "ligne": "60 g (1/2 tasse) de fromage feta émietté",
+  "code": "12060",
+  "confiance": 1
+ },
+ {
+  "ligne": "250 g Petits oignons botte",
+  "code": "20034",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "20 g (1/4 tasse) de fromage parmesan frais râpé finement",
+  "code": "12120",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 pâte feuilletée toute faite ou fait maison",
+  "code": "23420",
+  "confiance": 1
+ },
+ {
+  "ligne": "12 carottes nantaises, coupées en deux sur la longueur",
+  "code": "20009",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "5 belles échalotes",
+  "code": "20097",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 pommes de terre à chair jaune moyennes non pelées, tranchées",
+  "code": "4008",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "30 ml (2 c. à soupe) de pâte de tomates",
+  "code": "20068",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "2,5 ml (1/2 c. à thé) de grains de poivre rose",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ligne": "225 g (1/2 lb) de champignons blancs, coupés",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ligne": "1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé",
+  "code": "6270",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "625 ml (2 1/2 tasses) de crème 35 % à fouetter",
+  "code": "19415",
+  "confiance": 0.96
+ },
+ {
+  "ligne": "5 ml (1 c. à thé) d’extrait de vanille",
+  "code": "11098",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "15 ml (1 c. à soupe) de feuilles de sauge ciselées",
+  "code": "11069",
+  "confiance": 0.8
+ },
+ {
+  "ligne": "40 g de poudre d'amandes",
+  "code": "15041",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 sachet(s) Noix concassées",
+  "code": "15005",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "10 ml (2 c. à thé) de garam masala",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ligne": "2 c-a-soupe miel",
+  "code": "31008",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 boîte de 680 g ou 540 ml de tomates en dés",
+  "code": "20169",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 sachet de 12 g de levure chimique",
+  "code": "11046",
+  "confiance": 0.9
+ },
+ {
+  "ligne": "1 ml (1/4 c. à thé) de poudre à pâte",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ligne": "5 ml (1 c. à thé) de sauce soya",
+  "code": "11104",
+  "confiance": 1
+ },
+ {
+  "ligne": "450 g (1 lb) de boeuf haché mi-maigre",
+  "code": "6256",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "1 cuil. à café Piment doux",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ligne": "160 g chocolat noir amer",
+  "code": "31074",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g d'orge perlé",
+  "code": "9321",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g (7 oz) de pleurotes, déchirés",
+  "code": "20114",
+  "confiance": 0.837
+ },
+ {
+  "ligne": "1,5 litre (6 tasses) de bouillon de champignons",
+  "code": "25948",
+  "confiance": 1
+ },
+ {
+  "ligne": "2,5 ml (1/2 c. à thé) de piment de la Jamaïque moulu",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ligne": "5 cuil. à soupe NUTELLA®",
+  "code": "31032",
+  "confiance": 1
+ },
+ {
+  "ligne": "8 Chamallow (Marshmallow, j'ai utilise 16 petits)",
+  "code": "31050",
+  "confiance": 1
+ },
+ {
+  "ligne": "375 ml (1 1/2 tasse) de prosecco ou autre vin mousseux sec, froid",
+  "code": "5201",
+  "confiance": 1
+ },
+ {
+  "ligne": "30 ml (2 c. à soupe) de limoncello (voir note)",
+  "code": "1003",
+  "confiance": 1
+ },
+ {
+  "ligne": "poivre du moulin, au goût",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ligne": "selon le goût Poivre et sel",
+  "code": "11015",
+  "confiance": 1
+ },
+ {
+  "ligne": "Sel au goût",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 gousse de vanille de Madagascar",
+  "code": "11057",
+  "confiance": 1
+ },
+ {
+  "ligne": "8 g Filet(s) d'anchois",
+  "code": "26000",
+  "confiance": 1
+ },
+ {
+  "ligne": "1 cuillère à café d'épice cinq parfums",
+  "code": "11081",
+  "confiance": 0.904
  }
 ]
