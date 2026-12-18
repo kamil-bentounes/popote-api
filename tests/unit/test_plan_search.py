@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
-from _plan_recipes import ALONE, HANDS, curry, gratin, lasagna, menus, step
+from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, menus, step
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -115,12 +115,11 @@ def test_one_cook_alone_wins_when_sharing_the_work_ends_later(monkeypatch: pytes
         "watched",
         2,
         (
-            step(1, HANDS, 7),
-            step(2, ALONE, 4, appliance="plaques", chained=True, depends_on=(1,)),
-            step(3, ALONE, 8, appliance="four", temperature=220, chained=True, depends_on=(2,)),
+            step(1, WATCH, 9),
+            step(2, ALONE, 6, appliance="four", temperature=220, chained=True, depends_on=(1,)),
         ),
     )
-    baked = Recipe("baked", 2, (step(1, ALONE, 3, appliance="four", temperature=220),))
+    baked = Recipe("baked", 2, (step(1, ALONE, 4, appliance="four", temperature=220),))
     instance = retain([(watched, 2), (baked, 2)], cooks=(0, 1), appliances={"four": 1, "plaques": 1})
     shared = generate(instance, [s.id for s in instance.steps])
     assert shared is not None
@@ -255,15 +254,15 @@ def test_at_equal_end_the_plan_keeps_the_cards_of_the_previous_one() -> None:
 
 
 def test_a_step_lengthened_at_the_end_moves_no_other_card() -> None:
-    previous = search(example(), seed=18).plan
+    previous = search(example(), seed=5).plan
     assert previous is not None
     longer = lasagna()
     longer = Recipe(longer.id, longer.servings, (*longer.steps[:-1], step(6, ALONE, 15)))
     instance = retain([(longer, 4), (curry(), 4), (gratin(), 2)], cooks=(0, 1), appliances=KITCHEN)
-    fresh = search(instance, seed=18).plan
+    fresh = search(instance, seed=5).plan
     assert fresh is not None and len(set(fresh.placements) - set(previous.placements)) > 1
 
-    plan = search(instance, seed=18, previous=previous).plan
+    plan = search(instance, seed=5, previous=previous).plan
 
     assert plan is not None
     assert {placement.step for placement in set(plan.placements) - set(previous.placements)} == {"lasagna:6"}

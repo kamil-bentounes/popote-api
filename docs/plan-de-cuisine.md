@@ -16,9 +16,7 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
    « coupez les courgettes et enfournez 40 min ») sont une étape des mains à part, `<recette>:<rang>:hands`,
    mise à l'échelle comme un geste : ce qui précédait l'étape mène à eux, et ils lancent l'attente sans écart.
    Ils ne fusionnent pas (le verbe de l'étape dit son attente) ; d'un « Préchauffez » de la recette, il ne
-   reste qu'eux. La cuisine en lit le texte et les lignes à son rang, comme pour l'étape. Une étape sans toi
-   que rien ne précède (sinon un « Préchauffez ») reçoit cette étape des mains même sans `hands_minutes`,
-   d'une minute : quelqu'un met le plat en route, et ce geste lance le minuteur, pas « C'est parti ».
+   reste qu'eux. La cuisine en lit le texte et les lignes à son rang, comme pour l'étape.
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt. Un préchauffage
    règle le four pour le premier plat qui commence après lui, à 10 °C près (`validate` le juge) : le
    générateur le pose avec le premier plat qui l'attend, au plus tard avant lui, pour qu'un plat d'une
