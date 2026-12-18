@@ -122,7 +122,7 @@ class Stock:
     quantity: Decimal | None
     unit: str | None
     variant_id: UUID | None = None
-    """L'aliment rangé, quand il est une variante de `food_id` (`cuisiner_aliment_tenu`, 1165) : le lait
+    """L'aliment rangé, quand il est une variante de `food_id` (`cuisiner_aliment_tenu`, 1251) : le lait
     demi-écrémé du frigo pour le lait entier de la recette."""
 
 

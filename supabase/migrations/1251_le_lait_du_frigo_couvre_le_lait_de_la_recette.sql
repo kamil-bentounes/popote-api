@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 1165 · LE LAIT DU FRIGO COUVRE LE LAIT DE LA RECETTE (vérification finale, verif-banc T4-33 : spec Cuisiner
+-- 1251 · LE LAIT DU FRIGO COUVRE LE LAIT DE LA RECETTE (vérification finale, verif-banc T4-33 : spec Cuisiner
 --        K-C11, ce que le frigo couvre n'est pas à acheter)
 --
 -- « 50 cl de lait » se lit « Lait entier, UHT » ; le frigo tient « Lait demi-écrémé, UHT ». Le placard ne couvrait
@@ -13,8 +13,9 @@
 -- La liste, l'estimation du menu et « Je n'en ai plus » s'en servent ; la carte du placard aussi, côté API, qui
 -- nomme l'aliment rangé pour que le débit (inchangé) le retire.
 --
--- NUMÉRO : tranche 1160-1169. Les passages réécrits de `private.cuisiner_liste` ne sont touchés ni par 1171 ni
---   par 1220 ou 1221 : les deux ordres donnent le même corps.
+-- NUMÉRO : tranche 1250-1259, au-dessus de 1221, qui a retouché `private.cuisiner_liste` en dernier (règle du
+--   superviseur : une migration qui remplace une fonction retouchée par un numéro plus haut prend un numéro
+--   au-dessus du plus haut).
 -- DROITS : `private.cuisiner_aliment_tenu` est exécutable par `authenticated` seul (la carte du placard la lit
 --   sous la personne) ; le reste est inchangé (`create or replace` et la réécriture les gardent).
 -- VERROUS : aucun sur les tables ; « Je n'en ai plus » verrouille les articles qu'il retire, comme avant.

@@ -71,7 +71,7 @@ select user_profile_id, count(*)::int as meals
 """
 # Dans l'ordre où la base les retire : les plus anciennes d'abord. Une ligne de recette dont l'aliment est à
 # confirmer ne tient que ce que sa ligne de la liste a fait entrer (`private.cuisiner_cle_a_confirmer`, 0700).
-# Un aliment tient ce qui est rangé sous son nom ou sous une variante (`private.cuisiner_aliment_tenu`, 1165).
+# Un aliment tient ce qui est rangé sous son nom ou sous une variante (`private.cuisiner_aliment_tenu`, 1251).
 STOCK: Final[LiteralString] = """
 select key.id as food_id, nullif(s.food_id, key.id) as variant_id, s.label, s.quantity, s.unit
   from public.stock_item s
