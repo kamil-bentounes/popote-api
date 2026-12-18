@@ -21,27 +21,31 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
--- Remplace dans le corps de la fonction un passage qui doit s'y trouver `p_count` fois.
-create function pg_temp.reecrit(p_function regprocedure, p_from text, p_to text, p_count int default 1) returns void
+-- Remplace dans le corps de la fonction chaque passage donné, qui doit s'y trouver une seule fois (comme 1160).
+create or replace function pg_temp.reecrit(p_function regprocedure, p_replacements text[][]) returns void
 language plpgsql as $$
 declare
   v_body text := pg_get_functiondef(p_function);
+  v_pair text[];
 begin
-  if (length(v_body) - length(replace(v_body, p_from, ''))) / length(p_from) <> p_count then
-    raise exception '% : le passage « % » n''a pas été reconnu % fois', p_function, p_from, p_count;
-  end if;
-  execute replace(v_body, p_from, p_to);
+  foreach v_pair slice 1 in array p_replacements loop
+    if (length(v_body) - length(replace(v_body, v_pair[1], ''))) / length(v_pair[1]) <> 1 then
+      raise exception '% : le passage « % » n''a pas été reconnu', p_function, v_pair[1];
+    end if;
+    v_body := replace(v_body, v_pair[1], v_pair[2]);
+  end loop;
+  execute v_body;
 end $$;
 
 -- ── 1. Cochée, une ligne à confirmer entre au frigo ──────────────────────────
-select pg_temp.reecrit('public.cuisiner_coche(text, jsonb, integer)',
-  $p$when v_line.aisle in ('produce', 'butcher_fish', 'chilled') then 'frigo'$p$,
-  $p$when v_line.aisle in ('produce', 'butcher_fish', 'chilled') or p_line like 'label:a-confirmer--%' then 'frigo'$p$);
+select pg_temp.reecrit('public.cuisiner_coche(text, jsonb, integer)', array[
+  [$p$when v_line.aisle in ('produce', 'butcher_fish', 'chilled') then 'frigo'$p$,
+   $p$when v_line.aisle in ('produce', 'butcher_fish', 'chilled') or p_line like 'label:a-confirmer--%' then 'frigo'$p$]]);
 
 -- ── 2. Le dressage gèle l'id de chaque ligne ─────────────────────────────────
-select pg_temp.reecrit('private.cuisiner_prepare_le_dressage(uuid)',
-  $p$'food_id', i.food_id, 'ciqual_subgroup'$p$,
-  $p$'ingredient_id', i.id, 'food_id', i.food_id, 'ciqual_subgroup'$p$);
+select pg_temp.reecrit('private.cuisiner_prepare_le_dressage(uuid)', array[
+  [$p$'food_id', i.food_id, 'ciqual_subgroup'$p$,
+   $p$'ingredient_id', i.id, 'food_id', i.food_id, 'ciqual_subgroup'$p$]]);
 
 -- ── 3. Le débit d'une ligne à confirmer ──────────────────────────────────────
 create or replace function private.cuisiner_debite_le_placard(p_household uuid, p_session uuid, p_debits jsonb)
