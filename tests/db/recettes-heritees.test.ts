@@ -1,5 +1,5 @@
 /**
- * Ce que les migrations 0660, 0722 et 0783 doivent tenir : les recettes reprises telles quelles de l'ancienne appli
+ * Ce que les migrations 0660, 0722, 0783 et 0909 doivent tenir : les recettes reprises telles quelles de l'ancienne appli
  * se lisent comme celles qu'écrit la nouvelle. Une recette sans étape n'a ni temps actif ni plan, et les textes n'ont
  * plus d'apostrophe encodée ni de `<br>` laissés par les sites, ni les abréviations, les mots doublés et les titres
  * en capitales des sites ; « se congèle » se déduit comme à l'ingestion.
@@ -8,6 +8,7 @@
  * qui ne voit que ses recettes et ne laisse rien derrière elle.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import type pg from 'pg'
 import { connexion } from './helpers/pg'
 import { seCongele } from '../../worker/src/ingere'
@@ -196,6 +197,7 @@ describe('les recettes héritées de l’ancienne appli', () => {
       ['Poulet, sauce froide', ['20 cl de crème fraîche']],
       ['Tarte aux pommes', ['4 pommes']],
       ['Yaourts maison', ['1 l de lait']],
+      ['Spritz à la clémentine', ['3 c. à soupe de sucre', '2 cuillères à soupe de sirop']],
     ]
     await inRolledBackTransaction(async () => {
       const ids = []
@@ -204,7 +206,7 @@ describe('les recettes héritées de l’ancienne appli', () => {
       const { rows } = await owner.query(
         'select freezable from public.recipe where id = any($1) order by array_position($1, id)', [ids])
       const freezable = rows.map((r) => r.freezable)
-      expect(freezable).toEqual([true, true, true, false, false, false, null, null])
+      expect(freezable).toEqual([true, true, true, false, false, false, null, null, null])
       expect(freezable).toEqual(recipes.map(([title, lines]) =>
         seCongele(title, lines.map((raw_text) => ({ raw_text }) as IngredientPret))))
     })
@@ -223,6 +225,41 @@ describe('les recettes héritées de l’ancienne appli', () => {
         'select freezable from public.recipe where id = any($1) order by array_position($1, id)',
         [[said, own.rows[0].id]])
       expect(rows.map((r) => r.freezable)).toEqual([false, null])
+    })
+  })
+
+  // La règle de 0783 lisait « soupe » dans « c. à soupe » : 13 recettes du catalogue se disaient « se congèle ».
+  it('0909 efface les « se congèle » que seule la cuillère à soupe disait, et eux seuls', async () => {
+    const rule0783 = readFileSync('supabase/migrations/0783_le_catalogue_herite_dit_s_il_se_congele.sql', 'utf8')
+      .match(/create function private\.deduit_se_congele[\s\S]*?\$\$;/)![0]
+      .replace('create function', 'create or replace function')
+    const migration0909 = readFileSync('supabase/migrations/0909_la_cuillere_a_soupe_ne_fait_pas_une_soupe.sql', 'utf8')
+    await inRolledBackTransaction(async () => {
+      await owner.query(rule0783)
+      const spoonOnly = await legacyRecipe([], ['3 c. à soupe de sucre'], 'Spritz à la clémentine')
+      const realSoup = await legacyRecipe([], ['1 c. à soupe d’huile'], 'Soupe de potiron')
+      const saidOtherwise = await legacyRecipe([], ['1 c. à soupe de sucre'], 'Tarte fine')
+      const saidWithoutRule = await legacyRecipe([], [], 'Cake marbré')
+      await repair()
+      await owner.query('update public.recipe set freezable = false where id = $1', [saidOtherwise])
+      await owner.query('update public.recipe set freezable = true where id = $1', [saidWithoutRule])
+      const household = await owner.query(`insert into public.household (name) values ('Banc 0909') returning id`)
+      const copy = (await owner.query(
+        `insert into public.recipe (title, origin, yield_servings, owner_household_id, freezable)
+         values ('Spritz de mamie', 'manuelle', 2, $1, true) returning id`, [household.rows[0].id])).rows[0].id
+      await owner.query(
+        `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, confidence)
+         values ($1, 1, '2 c. à soupe de sirop', 0.9)`, [copy])
+      const ids = [spoonOnly, realSoup, saidOtherwise, saidWithoutRule, copy]
+      const freezable = async () => (await owner.query(
+        'select freezable from public.recipe where id = any($1) order by array_position($1, id)', [ids]))
+        .rows.map((r) => r.freezable)
+      expect(await freezable()).toEqual([true, true, false, true, true])
+
+      await owner.query(migration0909)
+
+      expect(await freezable()).toEqual([null, true, false, true, null])
+      expect(await repair()).toBe(0)
     })
   })
 

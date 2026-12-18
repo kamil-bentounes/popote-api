@@ -1301,7 +1301,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0770 : les ingrédients cherchables de la liste, que le déclencheur de la recette recalcule.
     "private.ingredients_comparables(uuid)": set(),
     "private.tg_recette_ingredients_comparables()": set(),
-    # 0783 : « se congèle » déduit comme à l'ingestion, lu par la réparation des recettes héritées.
+    # 0783, 0909 : « se congèle » déduit comme à l'ingestion, lu par la réparation des recettes héritées.
     "private.deduit_se_congele(text, text[])": set(),
     # 0943 : la chaîne d'arcs d'une recette gardée, écrite par les deux fonctions qui la gardent.
     "private.enchaine_les_etapes(uuid)": set(),

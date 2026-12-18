@@ -10,8 +10,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { indexer } from '../src/aliment.ts'
 import { pliure } from '../src/etape.ts'
-import { estPlanifiable, preparer, preparerIngredients } from '../src/ingere.ts'
-import type { Contexte, EtapePrete } from '../src/ingere.ts'
+import { estPlanifiable, preparer, preparerIngredients, seCongele } from '../src/ingere.ts'
+import type { Contexte, EtapePrete, IngredientPret } from '../src/ingere.ts'
 import type { RecetteBrute } from '../src/jsonld.ts'
 
 const seed = JSON.parse(
@@ -275,8 +275,7 @@ describe('la photo, le titre et les gestes (0092)', () => {
 
   it('juge la congélation sur le titre nettoyé, pas sur le titre brut', () => {
     // « salade » n'est que dans le bruit du titre brut : le titre propre est
-    // « Poulet rôti », que rien ne tranche. Les ingrédients par défaut sont
-    // écartés : leur « c. à soupe » ferait lire « soupe », donc « se congèle ».
+    // « Poulet rôti », que rien ne tranche.
     const r = preparer(brute({
       titre: 'Poulet rôti - Recette salade de saison',
       ingredients: ['500 g de poulet', '2 poivrons'],
@@ -291,6 +290,27 @@ describe('la photo, le titre et les gestes (0092)', () => {
       'Versez la pâte dans le moule et enfournez 35 min.',
     ] }), CTX)
     expect(r.etapes.map(e => e.gesture_min)).toEqual([7, 1])
+  })
+})
+
+describe('« se congèle » (D27)', () => {
+  const lignes = (...textes: string[]) => textes.map((raw_text) => ({ raw_text }) as IngredientPret)
+
+  it.each([
+    ['3 c. à soupe de sucre'],
+    ['1 c à soupe de miel'],
+    ['2 cuillères à soupe de crème de cassis'],
+    ['1 cuillerée à soupe de moutarde'],
+    ['1 cuil. à soupe d’huile'],
+    ['1c. à soupe de sirop'],
+    ['2 cuiller a soupe de rhum'],
+  ])('« %s » ne dit pas « soupe »', (ligne) => {
+    expect(seCongele('Spritz à la clémentine', lignes(ligne))).toBeNull()
+  })
+
+  it('une soupe qui se mesure à la cuillère à soupe reste une soupe', () => {
+    expect(seCongele('Soupe de potiron', lignes('1 c. à soupe d’huile'))).toBe(true)
+    expect(seCongele('Poulet', lignes('1 l de soupe de poissons', '1 c. à soupe d’huile'))).toBe(true)
   })
 })
 
