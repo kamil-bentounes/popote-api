@@ -74,6 +74,13 @@ const LIGNES = [
   // Vérification finale du 17/12/2026 : l'adverbe après la préparation, l'échalote française du Québec.
   '1 oignon, haché finement', '1 œuf, battu légèrement', '4 gousses d’ail, râpées finement',
   '3 échalotes françaises, hachées', '1/2 Potimarron',
+  // Vérification du 17/12, tour 7 : le premier choix est l'aliment que la ligne écrit.
+  '200 g de couenne de porc', '5 tranches fines de jambon blanc', '4 Œuf(s) plein air U Bleu-Blanc-Cœur',
+  '400 g Filet(s) de Poulet jaune NA U Bleu-Blanc-Cœur', '200 g de crème liquide entière ( 30% de MG ) pour la mousse',
+  '225 g (1 tasse) de beurre non salé, froid et coupé en dés', '300 g (2 tasses) de farine tout usage non blanchie',
+  '750 ml (3 tasses) de bouillon de poulet', '100 g de sucre de canne blond',
+  '35 g (1/4 tasse) de sucre à glacer, et plus pour le service', '1 gros formage de chèvre frais ou plusieurs petits',
+  '2 pêches', '100 g de pêches sèches', '2 citrons, le zeste râpé finement', '15 g Noix de coco (râpée)',
 ]
 
 const attendus = [

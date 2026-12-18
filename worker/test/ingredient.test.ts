@@ -203,4 +203,31 @@ describe('analyse des lignes d\'ingrédients', () => {
   it('lit une briquette comme une unité', () => {
     expect(a('1 briquette de crème liquide')).toMatchObject({ qte: 1, unite: 'briquette', aliment: 'crème liquide' })
   })
+
+  // Vérification du 17/12, tour 7 : la mesure entre parenthèses devant « de », l'adjectif de l'unité, ce qui suit
+  // la première virgule, la destination et la marque du distributeur ne nomment pas l'aliment.
+  it.each([
+    ['225 g (1 tasse) de beurre non salé, froid et coupé en dés', 225, 'g', 'beurre non salé'],
+    ['250 ml (1 tasse) d’eau, bouillante', 250, 'ml', 'eau'],
+    ['5 tranches fines de jambon blanc', 5, 'tranche', 'jambon blanc'],
+    ['1 c. à café rase de sel', 1, 'c. à café', 'sel'],
+    ['200 g de crème liquide entière ( 30% de MG ) pour la mousse', 200, 'g', 'crème liquide entière'],
+    ['4 Œuf(s) plein air U Bleu-Blanc-Cœur', 4, null, 'Œuf'],
+    ['1 l Bouillon de légumes U', 1, 'l', 'Bouillon de légumes'],
+    ['1 pièce(s) Demi-baguette', 0.5, null, 'baguette'],
+    ["1 demi cuillère à café d'extrait de vanille", 0.5, 'c. à café', 'extrait de vanille'],
+  ])('ne garde que l’aliment : %s', (ligne, qte, unite, aliment) => {
+    expect(a(ligne)).toMatchObject({ qte, unite, aliment })
+  })
+
+  it.each([
+    ['12 fines de claire', 'fines de claire'],
+    ['250 g de beurre demi-sel', 'beurre demi-sel'],
+    ['1 citron en U', 'citron en U'],
+    ['Sel, poivre', 'Sel'],
+    ['2 citrons, le zeste râpé', 'citrons, le zeste'],
+    ['200 g de pâtes pour lardons', 'pâtes pour lardons'],
+  ])('garde ce qui nomme l’aliment : %s', (ligne, aliment) => {
+    expect(a(ligne).aliment).toBe(aliment)
+  })
 })

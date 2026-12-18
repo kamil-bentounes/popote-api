@@ -11,6 +11,8 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
+from popote_api.domain.recipes.titles import RETAILER_BRAND
+
 
 class LineShape(StrEnum):
     MASS = "mass"
@@ -97,6 +99,8 @@ _NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau », « 1 unité Oignon » se comptent comme « 3 poireaux » : le mot ne pèse rien,
 # l'aliment dit son poids.
 _PIECES: Final = re.compile(r"^(?:pi[èe]ces?|unit[ée]s?)\s+", re.IGNORECASE)
+# « 1 pièce(s) Demi-baguette » est une moitié de baguette, « 1 demi cuillère à café » une demi-cuillère.
+_HALF: Final = re.compile(r"^demi[-\s]+(?=\w)", re.IGNORECASE)
 # cuisineaz écrit « 2 gousse(s) Ail », « 1 pièce(s) Oignon(s) » : la marque du pluriel n'est pas une
 # parenthèse à ôter avec ce qu'elle contient, le mot qui la porte reste.
 _PLURAL_MARK: Final = re.compile(r"(?<=\w)\((?:e?s|x)\)", re.IGNORECASE)
@@ -130,7 +134,12 @@ _SECTION_OPENING: Final = re.compile(r"pour\s+(?:la|le|les|l['\u2019])\s*\S", re
 _SECTION_TITLE: Final = re.compile(r"[^:]{3,40}\s*:\s*")
 _DIGIT: Final = re.compile("[0-9]")
 
-_PREPOSITION: Final = re.compile(r"^\s*(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re.IGNORECASE)
+# La mesure de ricardo s'écrit entre l'unité et « de » : « 225 g (1 tasse) de beurre ».
+_PREPOSITION: Final = re.compile(r"^\s*(?:\([^)]*\)\s*)?(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re.IGNORECASE)
+# L'adjectif de l'unité, pas de l'aliment : « 5 tranches fines de jambon », « 1 c. à café rase de sel ».
+_UNIT_ADJECTIVE: Final = re.compile(
+    r"^(?:fines?|[ée]paisses?|rases?|bomb[ée]es?)\s+(?=(?:de|du|des)\s|d['\u2019])", re.IGNORECASE
+)
 # L'adverbe se met avant ou après : « finement hachées », « haché finement » (Ricardo).
 _MANNER: Final = r"(?:finement|grossi[èe]rement|l[ée]g[èe]rement)"
 _PREPARATION: Final = re.compile(
@@ -177,6 +186,11 @@ _FORMS: Final = tuple(
     )
 )
 _TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
+# Après une virgule, la ligne dit comment préparer l'aliment (« beurre non salé, froid et coupé en dés ») ; un
+# article y nomme la partie qu'on en garde (« 2 citrons, le zeste râpé »), qui reste.
+_CLAUSE: Final = re.compile(r",(?!\s*(?:le|la|les)\s|\s*l['\u2019])", re.IGNORECASE)
+# La partie de la recette qui reçoit l'aliment : « crème liquide entière pour la mousse ».
+_DESTINATION: Final = re.compile(r"\s+pour\s+(?:(?:la|le|les)\s|l['\u2019]).*$", re.IGNORECASE)
 _SPACES: Final = re.compile(r"\s+")
 
 
@@ -200,6 +214,9 @@ def read_line(raw: str) -> ParsedLine:
             unit = None
         elif unit is None:
             rest = _PIECES.sub("", rest)
+            if half := _HALF.match(rest):
+                quantity = quantity / 2
+                rest, unit = _leading_unit(rest[half.end() :])
         else:
             quantity, rest = _with_fraction_after_unit(quantity, rest)
             rest = _without_repeated_unit(rest, unit)
@@ -216,6 +233,8 @@ def read_line(raw: str) -> ParsedLine:
     # Pour un contenant seulement : « 2 boîtes (400 g) » dit-il le poids d'une boîte ou des deux ?
     if quantity == 1 and unit in _CONTAINERS and (content := _container_content(rest)):
         quantity, unit = content
+    if unit is not None:
+        rest = _UNIT_ADJECTIVE.sub("", rest, count=1)
     rest = _PREPOSITION.sub("", rest, count=1)
 
     preparations: list[str] = []
@@ -229,6 +248,7 @@ def read_line(raw: str) -> ParsedLine:
 
     name = _PREPARATION.sub(set_aside, rest)
     name = _OTHER_WAY.split(_ALTERNATIVE.sub("", name), maxsplit=1)[0]
+    name = _DESTINATION.sub("", RETAILER_BRAND.sub("", _CLAUSE.split(name, maxsplit=1)[0]))
     name = _SPACES.sub(" ", _TRAILING_SEPARATOR.sub("", name)).strip()
 
     return ParsedLine(

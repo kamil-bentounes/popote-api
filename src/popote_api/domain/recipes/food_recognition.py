@@ -45,6 +45,10 @@ _STOP_WORDS: Final = frozenset(
 )  # fmt: skip
 # « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
 _MEAT_OF: Final = re.compile(r"^viandes? d(?:e|u)? (?=\S)")
+# Le mot nié ne nomme pas l'aliment : chercher « salé » dans « beurre non salé » choisissait le beurre salé.
+_NEGATED_WORD: Final = re.compile(r"\bnon \S+")
+# Les coquilles que les sites publient : « 1 gros formage de chèvre frais » rendait du lait de chèvre.
+_TYPOS: Final[Mapping[str, str]] = {"formage": "fromage"}
 _ARTICLES: Final = frozenset({"de", "du", "des", "la", "le", "les", "un", "une", "au", "aux", "en", "et"})
 
 # Les préparations industrielles, pénalisées quand la recette ne les demande pas : « poulet » tombait sur
@@ -313,6 +317,18 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "puree de fraise": "fraise crue",
     "baie rose": "epice aliment moyen",
     "poivre vert": "poivre noir poudre",
+    # Vérification du 17/12, tour 7. CIQUAL n'a ni couenne ni sucre de canne : la poitrine, qui porte la
+    # couenne, et le sucre roux, qui est de canne. La farine tout usage de ricardo est la farine courante.
+    "couenne": "porc poitrine crue",
+    "couenne de porc": "porc poitrine crue",
+    "bouillon de poulet": "bouillon de volaille deshydrate reconstitue",
+    "farine tout usage": "farine de ble tendre froment t55",
+    "sucre de canne": "sucre roux",
+    "sucre de canne blond": "sucre roux",
+    "sucre a glacer": "sucre blanc",
+    "baguette": "pain baguette courante",
+    # Une recette pèse la noix de coco râpée, sèche ; à score égal, le frais passerait devant.
+    "noix de coco": "noix de coco amande seche",
 }
 
 # Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
@@ -399,8 +415,10 @@ class FoodIndex:
     def __init__(self, foods: Iterable[IndexedFood]) -> None:
         by_word: dict[str, list[_Entry]] = {}
         phrases = {_tokens(written) for written in (*SYNONYMS, *_WHOLE_NAMES)}
+        names: set[str] = set()
         for food in foods:
             entry = _entry(food)
+            names.add(_fold(food.name))
             for word in entry.head_set:
                 by_word.setdefault(word, []).append(entry)
             head = re.split("[,(]", food.name, maxsplit=1)[0]
@@ -408,8 +426,12 @@ class FoodIndex:
         self._by_word: Mapping[str, tuple[_Entry, ...]] = {
             word: tuple(found) for word, found in by_word.items()
         }
+        self._names = frozenset(names)
         self._phrases = frozenset(phrases - {()})
         self._longest_phrase = max(map(len, self._phrases), default=0)
+
+    def names(self, folded: str) -> bool:
+        return folded in self._names
 
     def sharing_a_word(self, words: Iterable[str]) -> set[_Entry]:
         return {entry for word in words for entry in self._by_word.get(word, ())}
@@ -428,11 +450,19 @@ def _fold(text: str) -> str:
     return _SPACES.sub(" ", _NOT_FOLDED.sub(" ", bare)).strip()
 
 
+def _without_negations_nor_typos(folded: str) -> str:
+    affirmed = _SPACES.sub(" ", _NEGATED_WORD.sub("", folded)).strip()
+    return " ".join(_TYPOS.get(word, word) for word in affirmed.split(" "))
+
+
 def recognize(
     written: str, index: FoodIndex, forms: frozenset[WrittenForm] = frozenset()
 ) -> Recognition | None:
     """`forms` : l'état que la ligne écrit ; un aliment qui le contredit n'est pas sûr."""
-    name = _MEAT_OF.sub("", _fold(written))
+    folded = _MEAT_OF.sub("", _fold(written))
+    # Le nom du référentiel écrit en entier (le remplaçant que propose l'IA) se lit tel quel : « non salées »
+    # y départage les pâtes cuites des crues.
+    name = folded if index.names(folded) else _without_negations_nor_typos(folded)
     # Le synonyme se cherche aussi sur la forme nettoyée : « de la farine » est « farine ».
     canonical = SYNONYMS.get(name) or _synonyms_by_words().get(" ".join(_words(name))) or name
     searched = _words(canonical)
@@ -455,13 +485,16 @@ def recognize(
         if (score := _score(query, entry)) >= float(THRESHOLD)
     ]
     # À score égal, une cible de synonyme qui écrit le nom entier d'un aliment le désigne : « coriandre
-    # fraiche » perd « fraiche », mot vide, et la graine, plus courte, passait devant.
+    # fraiche » perd « fraiche », mot vide, et la graine, plus courte, passait devant. Puis le frais passe
+    # devant le séché que la ligne ne demande pas : « 2 pêches » rendait « Pêche, sèche », plus courte.
     named = _fold(canonical) if query.by_synonym else None
+    dried_unasked = WrittenForm.DRIED not in forms
     scored.sort(
         key=lambda found: (
             not found[1],
             -round(found[0], _TIE_DIGITS),
             _fold(found[2].food.name) != named,
+            dried_unasked and found[2].dried,
             len(found[2].food.name),
             found[2].food.name,
             found[2].food.id,
