@@ -70,7 +70,8 @@ select user_profile_id, count(*)::int as meals
  group by user_profile_id
 """
 # Dans l'ordre où la base les retire : les plus anciennes d'abord. Une ligne de recette dont l'aliment est à
-# confirmer ne tient que ce que sa ligne de la liste a fait entrer (`private.cuisiner_cle_a_confirmer`, 0700).
+# confirmer tient ce que sa ligne de la liste a fait entrer (`private.cuisiner_cle_a_confirmer`, 0700) et les
+# articles sans aliment de son nom (`private.cuisiner_nom_a_confirmer`, 1320).
 # Un aliment tient ce qui est rangé sous son nom ou sous une variante (`private.cuisiner_aliment_tenu`, 1251).
 STOCK: Final[LiteralString] = """
 select key.id as food_id, nullif(s.food_id, key.id) as variant_id, s.label, s.quantity, s.unit
@@ -78,7 +79,9 @@ select key.id as food_id, nullif(s.food_id, key.id) as variant_id, s.label, s.qu
  cross join lateral (select private.cuisiner_aliment_tenu(s.food_id, %s::uuid[]) as food_id) held
   join unnest(%s::uuid[], %s::boolean[]) as key(id, to_confirm)
     on case when key.to_confirm
-            then s.food_id is null and s.shopping_line_id = 'label:a-confirmer--' || key.id
+            then s.food_id is null
+                 and (s.shopping_line_id = 'label:a-confirmer--' || key.id
+                      or public.nom_comparable(s.label) = private.cuisiner_nom_a_confirmer(key.id))
             else held.food_id = key.id end
  order by s.created_at, s.id
 """
@@ -468,7 +471,8 @@ async def pantry_card(
     """Ce que les recettes de `rows` (`recipe_id`, `servings`, `recipe_servings`) prennent au placard, d'après
     leurs lignes, sous la forme de `recipes.INGREDIENTS` et chacune avec son `ingredient_id`. Un aliment pas
     sûr n'est pas celui du placard : la liste l'achète sous sa ligne de recette (0700), et le placard n'en
-    compte que ce qu'elle a fait entrer. Un dressage gelé avant que ses lignes portent leur id les laisse."""
+    compte que ce qu'elle a fait entrer et les articles sans aliment de son nom (1320). Un dressage gelé avant
+    que ses lignes portent leur id les laisse."""
     needs = []
     for row in rows:
         recipe_lines = lines[row["recipe_id"]]
