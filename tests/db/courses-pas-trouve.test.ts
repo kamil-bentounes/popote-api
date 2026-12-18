@@ -157,15 +157,16 @@ describe('la table des voisins', () => {
       }
     })
 
-  it('à poids égal, chaque voisin a son nom sur la liste : la ligne remplacée change de nom (§ 9.4)', async () => {
-    const { rows } = await owner.query(
-      `select v.family, v.weight::float as weight, private.cuisiner_nom_d_un_aliment(f.name) as name
-         from private.cuisiner_voisins() v
-         join public.food f on f.source = 'ciqual' and f.source_code = v.source_code`)
-    for (const [family, members] of Map.groupBy(rows, row => row.family as string))
-      for (const sameWeight of Map.groupBy(members, row => row.weight as number).values())
-        expect(new Set(sameWeight.map(row => row.name)).size, family).toBe(sameWeight.length)
-  })
+  // Vérification du 18/12 : « Pas de lentille verte ? Lentille verte, 800 g » proposait les lentilles cuites.
+  it('chaque voisin a son nom sur la liste, du sec au cuit aussi : la ligne remplacée change de nom (§ 9.4)',
+    async () => {
+      const { rows } = await owner.query(
+        `select v.family, private.cuisiner_nom_d_un_aliment(f.name) as name
+           from private.cuisiner_voisins() v
+           join public.food f on f.source = 'ciqual' and f.source_code = v.source_code`)
+      for (const [family, members] of Map.groupBy(rows, row => row.family as string))
+        expect(new Set(members.map(row => row.name)).size, family).toBe(members.length)
+    })
 
   it('un poids qui change vient du rendement de cuisson du référentiel (Bognár)', async () => {
     const { rows } = await owner.query(
@@ -361,12 +362,13 @@ describe('du cru au cuit, au rendement de cuisson', () => {
     const { recipe, session } = await cooking([{ food: raw, qty: 200, unit: 'g' }], 'Riz cantonais')
 
     expect((await notFound(keyOf(raw), 'replace')).proposal)
-      .toMatchObject({ food_id: cooked, quantities: [{ amount: 500, unit: 'g' }] })
+      .toMatchObject({ food_id: cooked, name: 'Riz blanc cuit', quantities: [{ amount: 500, unit: 'g' }] })
     expect(await replace(keyOf(raw), cooked)).toEqual({ status: 'ok', line_key: keyOf(cooked), ready: [] })
 
     expect(await substitutions(session)).toEqual([
       { recipe_id: recipe, from_food_id: raw, to_food_id: cooked, to_amount: 500, to_unit: 'g' }])
-    expect(await lineOf(keyOf(cooked))).toMatchObject({ state: 'to_buy', to_buy: { g: 500 } })
+    expect(await lineOf(keyOf(cooked)))
+      .toMatchObject({ label: 'Riz blanc cuit', state: 'to_buy', to_buy: { g: 500 } })
   }))
 
   it('des lentilles cuites introuvables : des lentilles sèches, 2,3 fois moins, au gramme dans la recette ; la proposition dit ce que la liste achètera',
