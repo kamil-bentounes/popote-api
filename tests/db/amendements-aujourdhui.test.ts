@@ -181,6 +181,28 @@ describe('P1 : « pas là » et « Resto » comptent comme prévus (A-5, A-6)', 
       ])
     }))
 
+  // Vérification du monde Semaine (tour 8) : Sam seul « pas là » demain midi, Léa rien de prévu ; sa tuile disait
+  // « Demain : poulet basquaise, puis pas là ». Un plat est celui du foyer ; « pas là » et « Resto » sont à une personne.
+  it('« pas là » et « Resto » d’un autre membre ne font pas un repas de ma tuile ; un plat, si', () => dans(async () => {
+    const poulet = await unePart({ due_on: '2026-11-19', label: 'Poulet basquaise' })
+    await uneCase(DEMAIN, 'dejeuner', { away: true })
+    await uneCase(DEMAIN, 'diner', { personne: lea, portion: poulet.id })
+    await resto('2026-11-17', 'dejeuner')
+    await uneCase('2026-11-17', 'diner', { away: true })
+    await uneCase('2026-11-17', 'diner', { personne: noe, away: true })
+    await resto('2026-11-18', 'dejeuner', lea)
+    const diner = { day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: 'Poulet basquaise' }
+    expect((await aujourdhui({ qui: lea })).worlds.week.next).toEqual([
+      diner, { day: '2026-11-18', meal: 'lunch', kind: 'other', short_name: 'Resto' },
+    ])
+    expect((await aujourdhui({ qui: noe })).worlds.week.next).toEqual([
+      diner, { day: '2026-11-17', meal: 'dinner', kind: 'away', short_name: null },
+    ])
+    expect((await aujourdhui()).worlds.week.next).toEqual([
+      { day: DEMAIN, meal: 'lunch', kind: 'away', short_name: null }, diner,
+    ])
+  }))
+
   it('la tuile lit jusqu’à la dernière case du foyer, quatre semaines au plus', () => dans(async () => {
     await resto('2026-12-13', 'dejeuner')
     expect((await aujourdhui()).worlds.week).toEqual({ state: 'nothing_planned' })
