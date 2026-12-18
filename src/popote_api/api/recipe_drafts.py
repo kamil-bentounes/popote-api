@@ -201,6 +201,16 @@ BEING_COOKED: Final = Probleme(
     "recette_en_cuisine",
     "Cette recette est en train de cuire : garde la correction une fois la session finie ou arrêtée.",
 )
+DELETED_RECIPE: Final = Probleme(
+    409,
+    "recette_supprimee",
+    "Cette recette a été supprimée pendant ta correction : garde la correction comme nouvelle recette.",
+)
+RECIPE_STILL_THERE: Final = Probleme(
+    409,
+    "recette_presente",
+    "Cette recette existe toujours : garde la correction en place, sans `as_new`.",
+)
 # Une cuillère mesure un gras, une sauce ou du sucre (« L'huile : quelle quantité ? ») ; un vrai ingrédient se
 # pèse : des cuillères de lentilles ne disent rien.
 _SPOONED_SUBGROUPS: Final = frozenset(
@@ -217,6 +227,7 @@ _SPOONED_SUBGROUPS: Final = frozenset(
 )
 _SPOON_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
 _GRAM_CHOICES: Final = (QuantityChoice(quantity=100, unit="g"), QuantityChoice(quantity=200, unit="g"))
+_PIECE_CHOICES: Final = (QuantityChoice(quantity=1, unit=None), QuantityChoice(quantity=2, unit=None))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -351,7 +362,7 @@ def _question(
             return QuantityQuestion(
                 id=question.id,
                 ingredient_id=subject,
-                choices=quantity_choices(None if recognized is None else recognized.subgroup),
+                choices=quantity_choices(recognized),
             )
         case QuestionKind.MEASURE_WEIGHT:
             return MeasureWeightQuestion(id=question.id, ingredient_id=subject)
@@ -370,8 +381,14 @@ def _question(
     )
 
 
-def quantity_choices(subgroup: str | None) -> list[QuantityChoice]:
-    return list(_SPOON_CHOICES if subgroup in _SPOONED_SUBGROUPS else _GRAM_CHOICES)
+def quantity_choices(food: Food | None) -> list[QuantityChoice]:
+    """Des cuillères pour un gras, une sauce ou du sucre ; des pièces pour ce qui en a une au référentiel (un
+    jaune d'œuf : 100 g en feraient six) ; des grammes pour le reste."""
+    if food is not None and food.subgroup in _SPOONED_SUBGROUPS:
+        return list(_SPOON_CHOICES)
+    if food is not None and food.reference_piece_grams is not None:
+        return list(_PIECE_CHOICES)
+    return list(_GRAM_CHOICES)
 
 
 def _values(
@@ -1041,7 +1058,9 @@ async def answer_recipe_draft(
         "recette a été supprimée. Une correction (`source` `correction`) met à jour en place la recette du "
         "foyer (`200`), ou crée la copie du foyer d'une recette du catalogue, qui la remplace pour lui seul "
         "(`201`) ; refus : `409 recette_modifiee` (la recette a changé depuis l'ouverture), `409 "
-        "recette_en_cuisine` (une session la cuisine), `409 recette_deja_remplacee` (`recipe_id` : la copie)."
+        "recette_en_cuisine` (une session la cuisine), `409 recette_deja_remplacee` (`recipe_id` : la copie),"
+        " `409 recette_supprimee` (supprimée depuis l'ouverture : `as_new` la garde comme une recette neuve,"
+        " `201`), `409 recette_presente` (`as_new` sur une correction dont la recette existe toujours)."
     ),
     response_model=KeptRecipe,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -1076,7 +1095,7 @@ async def keep_recipe_draft(
         invented=row["source_kind"] == "invented",
         force=body.force,
     )
-    correction = row["source_kind"] == "correction"
+    correction = row["source_kind"] == "correction" and not body.as_new
     result = await _result(
         cursor, KEEP_CORRECTION if correction else KEEP, (draft_id, expected, Jsonb(recipe))
     )
@@ -1091,6 +1110,10 @@ async def keep_recipe_draft(
             raise CHANGED_RECIPE
         case "recette_en_cuisine":
             raise BEING_COOKED
+        case "recette_supprimee":
+            raise DELETED_RECIPE
+        case "recette_presente":
+            raise RECIPE_STILL_THERE
         case "deja_remplacee":
             raise already_replaced(result["recipe_id"])
         case "version_perimee":

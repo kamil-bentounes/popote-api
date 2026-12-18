@@ -69,11 +69,17 @@ select user_profile_id, count(*)::int as meals
  where state = 'prevu' and portion_id is null and meal in ('dejeuner', 'diner') and day between %s and %s
  group by user_profile_id
 """
-# Dans l'ordre où la base les retire : les plus anciennes d'abord.
-STOCK: Final[LiteralString] = (
-    "select food_id, label, quantity, unit from public.stock_item"
-    " where food_id = any(%s) order by created_at, id"
-)
+# Dans l'ordre où la base les retire : les plus anciennes d'abord. Une ligne de recette dont l'aliment est à
+# confirmer ne tient que ce que sa ligne de la liste a fait entrer (`private.cuisiner_cle_a_confirmer`, 0700).
+STOCK: Final[LiteralString] = """
+select key.id as food_id, s.label, s.quantity, s.unit
+  from public.stock_item s
+  join unnest(%s::uuid[], %s::boolean[]) as key(id, to_confirm)
+    on case when key.to_confirm
+            then s.food_id is null and s.shopping_line_id = 'label:a-confirmer--' || key.id
+            else s.food_id = key.id end
+ order by s.created_at, s.id
+"""
 STORE: Final[LiteralString] = "select public.cuisiner_range_la_session(%s, %s, %s, %s, %s, %s, %s) as result"
 PLACE: Final[LiteralString] = "select public.cuisiner_place_les_barquettes(%s, %s, %s) as result"
 # Personne n'est nommé quand c'est soi : « Léa vient de changer le dressage » parle de l'autre.
@@ -458,25 +464,29 @@ async def pantry_card(
     cursor: Curseur, rows: Iterable[Mapping[str, Any]], lines: Mapping[UUID, Sequence[Mapping[str, Any]]]
 ) -> rangement.PantryCard:
     """Ce que les recettes de `rows` (`recipe_id`, `servings`, `recipe_servings`) prennent au placard, d'après
-    leurs lignes, sous la forme de `recipes.INGREDIENTS`. Un aliment pas sûr n'est pas celui du placard : la
-    liste ne l'y prend pas non plus (0700)."""
+    leurs lignes, sous la forme de `recipes.INGREDIENTS` et chacune avec son `ingredient_id`. Un aliment pas
+    sûr n'est pas celui du placard : la liste l'achète sous sa ligne de recette (0700), et le placard n'en
+    compte que ce qu'elle a fait entrer. Un dressage gelé avant que ses lignes portent leur id les laisse."""
     needs = []
     for row in rows:
         recipe_lines = lines[row["recipe_id"]]
         factor = recipe_factor(row)
         for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
-            if line["food_id"] is None or weight.state in UNSURE_FOOD:
+            to_confirm = weight.state in UNSURE_FOOD
+            key = line.get("ingredient_id") if to_confirm else line["food_id"]
+            if line["food_id"] is None or key is None:
                 continue
             unit = rangement.comparable_unit(line["unit"])
             quantity = None if line["qty"] is None else line["qty"] * factor.numerator / factor.denominator
             count = quantity if unit not in rangement.GRAMS_PER_UNIT else None
-            millilitres = (
-                quantity * rangement.GRAMS_PER_UNIT[unit]
-                if quantity is not None and unit in rangement.VOLUME_UNITS
-                else None
-            )
-            needs.append(rangement.Need(line["food_id"], weight.grams, count, unit, millilitres))
-    await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
+            per_unit = rangement.GRAMS_PER_UNIT.get(unit or "")
+            written = quantity * per_unit if quantity is not None and per_unit is not None else None
+            millilitres = written if unit in rangement.VOLUME_UNITS else None
+            # Un aliment à confirmer n'a pas de poids : le placard en compte la masse qu'écrit la recette.
+            grams = written if to_confirm else weight.grams
+            needs.append(rangement.Need(key, grams, count, unit, millilitres, to_confirm))
+    keys = {need.food_id: need.to_confirm for need in needs}
+    await cursor.execute(STOCK, (list(keys), list(keys.values())))
     stock = [
         rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
         for row in await cursor.fetchall()

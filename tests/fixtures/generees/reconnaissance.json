@@ -1490,6 +1490,11 @@
   "confiance": 0.904
  },
  {
+  "ecrit": "puree",
+  "code": "4047",
+  "confiance": 1
+ },
+ {
   "ecrit": "amidon de mais",
   "code": "9510",
   "confiance": 1
@@ -1987,6 +1992,11 @@
  {
   "ecrit": "anchois",
   "code": "26000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pomme de terre puree aliment moyen",
+  "code": "4047",
   "confiance": 1
  },
  {
@@ -2507,7 +2517,7 @@
  {
   "ligne": "400 g Filet(s) de Poulet jaune NA U Bleu-Blanc-Cœur",
   "code": "36017",
-  "confiance": 0.448
+  "confiance": 0.56
  },
  {
   "ligne": "200 g de crème liquide entière ( 30% de MG ) pour la mousse",

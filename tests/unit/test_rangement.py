@@ -41,6 +41,7 @@ SAM, LEA = _id("sam"), _id("lea")
 CHILI, CURRY, GRATIN = _id("chili"), _id("curry"), _id("gratin")
 ONION, RICE, SALT, GARLIC = _id("oignon"), _id("riz"), _id("sel"), _id("ail")
 COCONUT_MILK = _id("lait-de-coco")
+SALMON_LINE = _id("4 pavés de saumon")
 SUNDAY = date(2026, 12, 13)
 
 
@@ -332,6 +333,21 @@ class TestThePantryCard:
     ) -> None:
         assert pantry_card(needs, stock) == PantryCard((), uncountable=1)
 
+    def test_a_line_to_confirm_is_counted_and_debited_as_such(self) -> None:
+        """« 4 pavés de saumon », à confirmer : la liste a fait entrer 6 pavés sous sa ligne de recette."""
+        card = pantry_card(
+            [Need(SALMON_LINE, None, Decimal(4), None, to_confirm=True)],
+            [Stock(SALMON_LINE, "Pavés de saumon", Decimal(6), "u")],
+        )
+
+        assert card.lines == (
+            PantryLine(SALMON_LINE, "Pavés de saumon", "count", Decimal(6), Decimal(2), to_confirm=True),
+        )
+        assert debits(card, {}) == [Consume(SALMON_LINE, "count", Decimal(4), to_confirm=True)]
+        assert debits(card, {SALMON_LINE: Decimal(1)}) == [
+            SetTo(SALMON_LINE, "count", Decimal(1), to_confirm=True)
+        ]
+
     def test_a_food_the_pantry_does_not_hold_is_not_on_the_card(self) -> None:
         assert pantry_card([Need(RICE, Decimal(300), None, None)], []) == PantryCard((), uncountable=0)
 
@@ -475,3 +491,12 @@ class TestTheDebits:
             "remaining": "12.5",
         }
         assert Consume(GARLIC, "count", Decimal(2), "gousse").as_json()["unit"] == "gousse"
+
+    def test_the_debit_of_a_line_to_confirm_names_the_line_not_a_food(self) -> None:
+        assert SetTo(SALMON_LINE, "count", Decimal(1), to_confirm=True).as_json() == {
+            "kind": "set_to",
+            "ingredient_id": str(SALMON_LINE),
+            "measure": "count",
+            "unit": None,
+            "remaining": "1",
+        }

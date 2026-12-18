@@ -32,6 +32,7 @@ from test_forced_finish import dish_step, two_dishes
 from test_kitchen_cards import STARTED_AT, timer
 from test_plan_current_http import household_of
 from test_plan_jobs_http import WRITE
+from test_rangement_route import bought_to_confirm, left_of
 from test_step_done import call
 
 from popote_api.domain.rangement import Consume, SetTo
@@ -500,6 +501,31 @@ class TestTheRoutes:
         assert response.status_code == 200, response.text
         assert response.json() == {"state": "stopped", "finished": None}
         assert held(table.fabrique, cooking) == (400, 4)
+
+    async def test_a_food_to_confirm_brought_home_is_taken_by_the_recipe_begun(
+        self, application: httpx.AsyncClient, table: Table, cooking: Stove
+    ) -> None:
+        """Vérification monde Cuisiner : le gratin commencé, pas cuit, a pris deux des trois pavés de saumon à
+        confirmer que la liste a fait entrer sans aliment."""
+        salmon = table.kitchen.food("saumon")
+        table.kitchen.ingredient(
+            cooking.gratin, 3, "2 pavés de saumon", food=salmon, quantity=2, confidence=0.5
+        )
+        line = bought_to_confirm(table, cooking.household, cooking.gratin, 3, "Pavés de saumon", "3", "u")
+
+        read = (await preview(application, table, cooking, cooking.gratin)).json()
+        response = await post_stop(application, table, cooking, {cooking.gratin: False})
+
+        assert {
+            "food_id": str(line),
+            "label": "Pavés de saumon",
+            "measure": "count",
+            "before": 3,
+            "after": 1,
+            "volume": False,
+        } in read["pantry"]["items"]
+        assert response.status_code == 200, response.text
+        assert left_of(table, cooking.household, line) == [1]
 
     async def test_a_gratin_not_cooked_nor_begun_goes_nowhere_and_takes_nothing(
         self, application: httpx.AsyncClient, table: Table, cooking: Stove

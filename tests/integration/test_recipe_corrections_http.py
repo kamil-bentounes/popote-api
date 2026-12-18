@@ -138,6 +138,10 @@ class Recipes:
             (household, step, minutes),
         )
 
+    def adopt(self, recipe: UUID) -> None:
+        """Une recette que l'API a créée : retirée à la fin comme les autres."""
+        self._recipes.append(recipe)
+
     def version(self, recipe: UUID) -> int:
         row = self._admin.execute("select version from public.recipe where id = %s", (recipe,)).fetchone()
         assert row is not None
@@ -199,11 +203,12 @@ async def _edit(
     return response.json()["version"]  # type: ignore[no-any-return]
 
 
-async def _keep(application: httpx.AsyncClient, member: Member, draft: UUID, version: int) -> httpx.Response:
+async def _keep(
+    application: httpx.AsyncClient, member: Member, draft: UUID, version: int, *, as_new: bool = False
+) -> httpx.Response:
     headers = member.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"', "If-Match": f'"v{version}"'}
-    return await application.post(
-        f"/api/v1/recipe-drafts/{draft}/keeps", json={"force": True}, headers=headers
-    )
+    body = {"force": True} | ({"as_new": True} if as_new else {})
+    return await application.post(f"/api/v1/recipe-drafts/{draft}/keeps", json=body, headers=headers)
 
 
 async def _sheet(application: httpx.AsyncClient, member: Member, recipe: UUID) -> dict[str, Any]:
@@ -468,6 +473,64 @@ async def test_two_members_correcting_at_once_keep_the_first_correction(
     assert first.status_code == 200, first.text
     assert (second.status_code, second.json()["code"]) == (409, "recette_modifiee")
     assert (await _draft(application, lea, by_lea))["state"] == "ready"
+
+
+async def test_a_correction_outlives_its_deleted_recipe_and_is_kept_as_a_new_one(
+    application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
+) -> None:
+    """Vérification du 18/12, tour 9 : Sam supprime la recette que Léa corrige ; la correction partait avec
+    elle, et Léa lisait « ce brouillon n'existe plus »."""
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    recipe = recipes.recipe(sam.household)
+    recipes.step(recipe, 1, "Cuire.", minutes=10)
+    version, draft = recipes.version(recipe), uuid4()
+    await _correct(application, lea, recipe, draft, version)
+    edited = await _edit(application, lea, draft, {
+        "title": "Gratin corrigé", "servings": 4, "ingredients": [],
+        "steps": [{"id": str(uuid4()), "text": "Cuire longtemps.", "nature": "hands", "minutes": 20}],
+    }, version=1)  # fmt: skip
+
+    removed = await application.delete(
+        f"/api/v1/recipes/{recipe}", headers=sam.headers | WRITE | {"If-Match": f'"v{version}"'}
+    )
+    read = await _draft(application, lea, draft)
+    in_place = await _keep(application, lea, draft, edited)
+    as_new = await _keep(application, lea, draft, edited, as_new=True)
+    pressed_again = await _keep(application, lea, draft, edited, as_new=True)
+    kept = UUID(as_new.json()["recipe_id"])
+    recipes.adopt(kept)
+    sheet = await _sheet(application, lea, kept)
+
+    assert removed.status_code == 204, removed.text
+    assert (read["state"], read["source"], read["title"]) == ("ready", "correction", "Gratin corrigé")
+    assert (in_place.status_code, in_place.json()["code"]) == (409, "recette_supprimee")
+    assert (as_new.status_code, as_new.headers["Location"]) == (201, f"/api/v1/recipes/{kept}")
+    assert kept != recipe
+    assert (pressed_again.status_code, pressed_again.json()) == (200, {"recipe_id": str(kept)})
+    assert (sheet["title"], [step["text"] for step in sheet["steps"]]) == (
+        "Gratin corrigé",
+        ["Cuire longtemps."],
+    )
+
+
+async def test_a_correction_whose_recipe_is_still_there_is_not_kept_as_a_new_one(
+    application: httpx.AsyncClient, fabrique: Fabrique, recipes: Recipes
+) -> None:
+    sam = _member(fabrique)
+    recipe = recipes.recipe(sam.household)
+    recipes.step(recipe, 1, "Cuire.", minutes=10)
+    draft = uuid4()
+    await _correct(application, sam, recipe, draft, recipes.version(recipe))
+
+    refused = await _keep(application, sam, draft, 1, as_new=True)
+    household_recipes = recipes.row(
+        "select count(*) from public.recipe where owner_household_id = %s", sam.household
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "recette_presente")
+    assert (await _draft(application, sam, draft))["state"] == "ready"
+    assert household_recipes == (1,)
 
 
 async def test_a_stale_missing_or_unknown_recipe_opens_nothing(
