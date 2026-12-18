@@ -23288,12 +23288,13 @@
             "type": "string"
           },
           "freezable": {
-            "description": "« Congèle-les » n'est offert que pour `yes` et `check` (à vérifier sur la recette) ; `no` : la recette ne se congèle pas, ou la part est sortie du congélateur ; `too_late` : cuite il y a plus de deux jours, trop tard pour la congeler.",
+            "description": "« Congèle-les » n'est offert que pour `yes` et `check` (à vérifier sur la recette) ; `no` : la recette ne se congèle pas ; `too_late` : cuite il y a plus de deux jours, trop tard pour la congeler ; `taken_out` : sortie du congélateur, elle ne se recongèle pas.",
             "enum": [
               "yes",
               "check",
               "no",
-              "too_late"
+              "too_late",
+              "taken_out"
             ],
             "title": "Freezable",
             "type": "string"

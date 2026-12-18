@@ -25,7 +25,8 @@ from uuid import UUID
 from popote_api.domain.moment import Repas
 
 PortionState = Literal["taken_out", "fridge", "freezer"]
-Freezability = Literal["yes", "check", "no", "too_late"]
+# `taken_out` : sortie du congélateur, elle ne s'y remet pas, quelle que soit la recette.
+Freezability = Literal["yes", "check", "no", "too_late", "taken_out"]
 # « Pour lui », « pour personne », « la part de l'autre » : la carte dit le dernier cas.
 Kind = Literal["own", "none", "other"]
 
@@ -153,9 +154,9 @@ class _Placer:
     def result(self, horizon_end: date) -> Placement:
         left = Counter((p.dish_id, p.state) for p in self._free)
         wont_last = Counter(
-            (p.dish_id, p.due_on, p.freezable if p.state == "fridge" else "no")
+            (p.dish_id, p.due_on, "taken_out" if p.state == "taken_out" else p.freezable)
             for p in self._free
-            # Une part sortie ne se recongèle jamais ; une part congelée a encore des semaines.
+            # Une part congelée a encore des semaines.
             if p.state != "freezer" and p.last_day <= horizon_end
         )
         return Placement(
