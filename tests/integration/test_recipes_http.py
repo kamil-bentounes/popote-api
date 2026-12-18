@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from _catalogue import CatalogueLock
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
@@ -68,6 +69,7 @@ class Kitchen:
         self._foods: list[UUID] = []
         self._portions: list[UUID] = []
         self._sessions: list[UUID] = []
+        self._catalogue = CatalogueLock(self._admin, shared=False)
 
     def recipe(
         self,
@@ -82,6 +84,8 @@ class Kitchen:
     ) -> UUID:
         recipe = uuid4()
         catalogue = household is None
+        if catalogue:
+            self._catalogue.hold()
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings,"
             " for_you_min, freezable, visibility, source_url, plannable)"
@@ -265,6 +269,7 @@ class Kitchen:
         self._admin.execute("delete from public.cook_session where id = any(%s)", (self._sessions,))
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
+        self._catalogue.release()
 
 
 @pytest.fixture

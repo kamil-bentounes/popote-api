@@ -106,7 +106,10 @@ lignes des autres processus : elle se corrige plutôt que de se marquer. De mêm
 ce que son test a posé : un `delete` sur une portée entière (créneaux d'invitation, défis de connexion
 anonymes) efface ceux d'un test voisin, qui voit alors sa limite ou son défi disparaître. Les réglages de
 l'instance et le miroir des chaînes de l'assistant ne se marquent pas : leurs fixtures (`tests/integration/_ia.py`)
-prennent un même verrou consultatif, et les tests qui les posent passent un à un. Le coupe-circuit global des mails
+prennent un même verrou consultatif, et les tests qui les posent passent un à un. Le catalogue des recettes non plus :
+un foyer de test qui l'écarte de ses menus (« Plus jamais » à tout le catalogue) et un test qui y pose une recette
+planifiable prennent un même verrou consultatif, partagé pour le premier, exclusif pour le second
+(`tests/integration/_catalogue.py`) : sans lui, la recette posée entre dans les menus voisins. Le coupe-circuit global des mails
 (60 par heure) est remis à zéro par les tests qui l'éprouvent ; relevé pendant une phase parallèle, il n'a pas
 dépassé 9. Le pool des tests attend une connexion 10 s au lieu des 2 s de la production : sous la charge, la
 première connexion dépassait parfois ce délai, et le test prenait un 503 `base_indisponible` qui n'était pas

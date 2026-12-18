@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from _catalogue import CatalogueLock
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 
@@ -56,10 +57,13 @@ class Recipes:
         self._admin = fabrique.admin
         self._recipes: list[UUID] = []
         self._foods: list[UUID] = []
+        self._catalogue = CatalogueLock(self._admin, shared=False)
 
     def recipe(self, household: UUID | None, title: str = "Gratin") -> UUID:
         recipe = uuid4()
         catalogue = household is None
+        if catalogue:
+            self._catalogue.hold()
         self._admin.execute(
             "insert into public.recipe (id, title, origin, owner_household_id, yield_servings, visibility,"
             " source_url, source_name, license_note, plannable)"
@@ -154,6 +158,7 @@ class Recipes:
             (self._recipes, self._recipes),
         )
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
+        self._catalogue.release()
 
 
 @pytest.fixture

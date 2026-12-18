@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from _catalogue import CatalogueLock
 from _client import application_de_test, client_de
 from _dressage import Eater, Table
 from _fabrique import Fabrique, Personne
@@ -563,6 +564,8 @@ def market(application: httpx.AsyncClient, table: Table) -> Iterator[Market]:
     """Deux soupes, un gratin de riz et une salade verte, de 4 parts chacun ; 300 g de riz au placard, à
     2,40 € le kilo. Le foyer a dit « Plus jamais » au catalogue : seules ses recettes peuvent sortir."""
     fabrique, kitchen = table.fabrique, table.kitchen
+    catalogue = CatalogueLock(fabrique.admin, shared=True)
+    catalogue.hold()
     # Une recette du catalogue qu'un test voisin supprime pendant l'insertion est sautée, au lieu de
     # rompre la clé étrangère.
     fabrique.admin.execute(
@@ -601,6 +604,7 @@ def market(application: httpx.AsyncClient, table: Table) -> Iterator[Market]:
     )
     # Avant les aliments du banc, que `table` retire.
     fabrique.admin.execute("delete from public.recipe_ingredient where recipe_id = any(%s)", (recipes,))
+    catalogue.release()
 
 
 async def proposed(phone: Phone, demand: dict[str, Any]) -> dict[str, Any]:
