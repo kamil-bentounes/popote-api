@@ -31948,7 +31948,7 @@
             "type": "string"
           },
           "needed": {
-            "description": "Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi.",
+            "description": "Ce qu'en demandent les menus, en g, cl puis pièces, arrondi au-dessus ; une session qui fait sans n'y compte pas. « Il t'en faut 60 g » d'un article déjà chez soi ; en pièces quand le placard n'en a qu'en pièces et que la pièce a un poids (« il t'en faut 1, tu en as 4 »).",
             "items": {
               "$ref": "#/components/schemas/Quantity-Output"
             },
