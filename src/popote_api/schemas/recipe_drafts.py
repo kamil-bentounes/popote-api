@@ -284,6 +284,13 @@ class DraftKeep(Entree):
         default=False,
         description="« Garder quand même » : les questions restantes restent marquées sur la fiche.",
     )
+    as_new: bool = Field(
+        default=False,
+        description=(
+            "Une correction dont la recette a été supprimée depuis (`409 recette_supprimee`) : la garder"
+            " comme une recette neuve du foyer. Sans effet sur un autre brouillon."
+        ),
+    )
 
 
 class KeptRecipe(Sortie):
@@ -425,7 +432,7 @@ class MeasureWeightQuestion(Sortie):
 
 class QuantityChoice(Sortie):
     quantity: float
-    unit: str
+    unit: str | None = Field(description="Sans unité, des pièces (« 2 » jaunes d'œufs).")
 
 
 class QuantityQuestion(Sortie):
