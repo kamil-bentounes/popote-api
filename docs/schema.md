@@ -34,7 +34,9 @@ ligne change ; `extras_seq` monte quand un de ses extras est posé, changé, ret
 ou déplacé (un extra déplacé fait monter ses deux cases). `away` (« pas là ») est
 une prévision, jamais une note, et `catchup_skipped` éteint la carte de
 rattrapage : l'une et l'autre retombent à faux dès que la part ou l'état
-changent. `set_by` dit qui a posé la case. Six tables neuves, lues par leur
+changent. `set_by` dit qui a posé la case ou, depuis 1270, qui l'a notée (une
+saisie, « Rien » du rattrapage ; « Je ne sais plus » ne la remplit pas). Six
+tables neuves, lues par leur
 propriétaire et écrites seulement par fonction (RLS forcée, `select` seul pour
 `authenticated`) : `meal_fill_setting` (les repas qu'une personne remplit),
 `placement_state` (la bascule des parts « neuves », par foyer), `week_operation`
