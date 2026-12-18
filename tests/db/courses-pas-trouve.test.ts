@@ -371,6 +371,18 @@ describe('du cru au cuit, au rendement de cuisson', () => {
       .toMatchObject({ label: 'Riz blanc cuit', state: 'to_buy', to_buy: { g: 500 } })
   }))
 
+  // Vérification finale du 18/12 : « Pâtes sèches cuites, 700 g », rangées à l'épicerie à côté des pâtes introuvables.
+  it('des pâtes sèches introuvables : des pâtes cuites, sous ce nom et au rayon frais', rolledBack(async () => {
+    const [dry, cooked] = [await ciqual('9810'), await ciqual('9811')]
+    await cooking([{ food: dry, qty: 300, unit: 'g' }], 'Pâtes brie et courgette')
+
+    expect((await notFound(keyOf(dry), 'replace')).proposal).toMatchObject(
+      { food_id: cooked, name: 'Pâtes cuites', aisle: 'chilled', quantities: [{ amount: 700, unit: 'g' }] })
+    await replace(keyOf(dry), cooked)
+
+    expect(await lineOf(keyOf(cooked))).toMatchObject({ label: 'Pâtes cuites', aisle: 'chilled', to_buy: { g: 700 } })
+  }))
+
   it('des lentilles cuites introuvables : des lentilles sèches, 2,3 fois moins, au gramme dans la recette ; la proposition dit ce que la liste achètera',
     rolledBack(async () => {
       const [cooked, dry] = [await ciqual('20505'), await ciqual('20504')]
