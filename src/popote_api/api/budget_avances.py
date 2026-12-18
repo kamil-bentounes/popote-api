@@ -238,7 +238,8 @@ async def confirme_une_avance(
     description=(
         "La personne qui a payé, ou celle qui l'a dite (`403 reserve_au_payeur` pour toute autre), tant que "
         "le point de son mois n'est pas validé (`409 mois_valide`). Ce qu'elle retirait du virement est "
-        "rendu. Rejouée : `200`, `outcome: already_done`."
+        "rendu ; l'opération perso qui l'avait notée redevient à ranger. Rejouée : `200`, "
+        "`outcome: already_done`."
     ),
     status_code=201,
     response_model=GesteSurLAvance,

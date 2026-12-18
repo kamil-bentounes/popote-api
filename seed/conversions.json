@@ -397,6 +397,156 @@
       "grams_per_ml": 1.05,
       "_nom": "Jus d'orange, maison",
       "_source": "USDA FDC 169098 (Orange juice, raw) : 248 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "20068",
+      "grams_per_ml": 1.11,
+      "_nom": "Tomate, concentré, appertisé",
+      "_source": "USDA FDC 170459 (Tomato products, canned, paste, without salt added) : 262 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "20268",
+      "grams_per_ml": 1.11,
+      "_nom": "Tomate, double concentré, appertisé",
+      "_source": "USDA FDC 170459 (Tomato products, canned, paste, without salt added) : 262 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "16400",
+      "grams_per_ml": 0.96,
+      "_nom": "Beurre à 82% MG, doux",
+      "_source": "USDA FDC 173430 (Butter, without salt) : 227 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "16402",
+      "grams_per_ml": 0.96,
+      "_nom": "Beurre à 80% MG, demi-sel",
+      "_source": "USDA FDC 173430 (Butter, without salt) : 227 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "16403",
+      "grams_per_ml": 0.96,
+      "_nom": "Beurre à 80% MG, salé",
+      "_source": "USDA FDC 173430 (Butter, without salt) : 227 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "16404",
+      "grams_per_ml": 0.96,
+      "_nom": "Beurre à 82% MG, doux, tendre",
+      "_source": "USDA FDC 173430 (Butter, without salt) : 227 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "17001",
+      "grams_per_ml": 0.92,
+      "_nom": "Huile végétale (aliment moyen)",
+      "_source": "USDA FDC 172370 (Oil, vegetable, soybean, refined) : 218 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11013",
+      "grams_per_ml": 1.05,
+      "_nom": "Moutarde",
+      "_source": "USDA FDC 172234 (Mustard, prepared, yellow) : 249 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11021",
+      "grams_per_ml": 1.05,
+      "_nom": "Moutarde à l'ancienne",
+      "_source": "USDA FDC 172234 (Mustard, prepared, yellow) : 249 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "20916",
+      "grams_per_ml": 1.16,
+      "_nom": "Miso",
+      "_source": "USDA FDC 172442 (Miso) : 275 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "18100",
+      "grams_per_ml": 0.36,
+      "_nom": "Cacao, non sucré, poudre soluble",
+      "_source": "USDA FDC 169593 (Cocoa, dry powder, unsweetened) : 86 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "9510",
+      "grams_per_ml": 0.54,
+      "_nom": "Amidon de maïs ou fécule de maïs",
+      "_source": "USDA FDC 169698 (Cornstarch) : 128 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "7500",
+      "grams_per_ml": 0.46,
+      "_nom": "Chapelure",
+      "_source": "USDA FDC 174928 (Bread, crumbs, dry, grated, plain) : 108 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "31006",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture ou Marmelade, tout type de fruits (aliment moyen)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31024",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture de fraise (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31037",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture d'abricot (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31038",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture de cerise (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31053",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture de prune (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31062",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture de framboise (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31068",
+      "grams_per_ml": 1.35,
+      "_nom": "Confiture de myrtilles (extra ou classique)",
+      "_source": "USDA FDC 169641 (Jams and preserves) : 20 g la cuillère à soupe de 14,79 ml"
+    },
+    {
+      "ciqual_code": "31067",
+      "grams_per_ml": 1.42,
+      "_nom": "Mélasse de canne",
+      "_source": "USDA FDC 168820 (Molasses) : 337 g la tasse de 236,6 ml"
+    },
+    {
+      "ciqual_code": "11507",
+      "grams_per_ml": 0.93,
+      "_nom": "Bicarbonate de soude",
+      "_source": "USDA FDC 175040 (Leavening agents, baking soda) : 4,6 g la cuillère à thé de 4,93 ml"
+    },
+    {
+      "ciqual_code": "11046",
+      "grams_per_ml": 0.93,
+      "_nom": "Levure chimique ou Poudre à lever",
+      "_source": "USDA FDC 172803 (Leavening agents, baking powder, double-acting) : 4,6 g la cuillère à thé de 4,93 ml"
+    },
+    {
+      "ciqual_code": "1003",
+      "grams_per_ml": 1.18,
+      "_nom": "Liqueur",
+      "_source": "USDA FDC 175097 (Alcoholic beverage, liqueur, coffee, 53 proof) : 34,8 g le fl oz de 29,57 ml"
+    },
+    {
+      "ciqual_code": "1004",
+      "grams_per_ml": 0.94,
+      "_nom": "Rhum",
+      "_source": "USDA FDC 174817 (Alcoholic beverage, distilled, rum, 80 proof) : 27,8 g le fl oz de 29,57 ml"
     }
   ],
   "typical_quantity": [
@@ -1265,7 +1415,7 @@
     ]
   },
   "verbe_alias": {
-    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026, 13 à leur relecture suivante, 1 à la troisième, 1 à la quatrième — chacun est un synonyme strict, jamais une approximation de commodité.",
+    "_note": "Verbes de recette qui se ramènent à un verbe de default_duration. 18 trouvés dans l'étalon R1c, 13 ajoutés après mesure sur le corpus d'étapes du lot 0b, 14 après les fiches du catalogue relues en décembre 2026, 13 à leur relecture suivante, 1 à la troisième, 1 à la quatrième, 2 à la cinquième — chacun est un synonyme strict, jamais une approximation de commodité.",
     "alias": {
       "sabler": "mélanger",
       "foncer": "étaler",
@@ -1318,7 +1468,9 @@
       "remettre au four": "enfourner",
       "réduire en purée": "mixer",
       "enduire": "badigeonner",
-      "entourer": "disposer"
+      "entourer": "disposer",
+      "augmenter la température du four": "préchauffer",
+      "retirer du four": "sortir"
     }
   },
   "suggested_item": {
@@ -1833,6 +1985,55 @@
       "grams": 250,
       "confidence": 0.5,
       "_source": "USDA FDC 174673 (Grapefruit, raw, pink and red and white) : 123 g « 1/2 fruit (3-3/4 inch diameter) »"
+    },
+    {
+      "ciqual_code": "13043",
+      "label": "pêche",
+      "grams": 150,
+      "confidence": 0.6,
+      "_source": "USDA FDC 169928 (Peaches, yellow, raw) : 150 g « 1 medium (2-2/3\" dia) »"
+    },
+    {
+      "ciqual_code": "13024",
+      "label": "clémentine",
+      "grams": 74,
+      "confidence": 0.6,
+      "_source": "USDA FDC 168195 (Clementines, raw) : 74 g « 1 fruit »"
+    },
+    {
+      "ciqual_code": "10011",
+      "label": "huître",
+      "grams": 14,
+      "confidence": 0.4,
+      "_source": "USDA FDC 171978 (Mollusks, oyster, eastern, wild, raw) : 84 g « 6 medium », chair sans coquille"
+    },
+    {
+      "ciqual_code": "13008",
+      "label": "cerise",
+      "grams": 8,
+      "confidence": 0.6,
+      "_source": "USDA FDC 171719 (Cherries, sweet, raw) : 8,2 g « 1 cherry »"
+    },
+    {
+      "ciqual_code": "20210",
+      "label": "concombre",
+      "grams": 300,
+      "confidence": 0.5,
+      "_source": "comme le concombre cru avec peau (20019)"
+    },
+    {
+      "ciqual_code": "11052",
+      "label": "clou de girofle",
+      "grams": 0.1,
+      "confidence": 0.5,
+      "_source": "un clou entier pèse environ 0,1 g"
+    },
+    {
+      "ciqual_code": "13125",
+      "label": "zeste de citron",
+      "grams": 6,
+      "confidence": 0.4,
+      "_source": "USDA FDC 167749 (Lemon peel, raw) : 6 g « 1 tbsp », à peu près le zeste râpé d'un citron"
     }
   ],
   "cooking_yield": {

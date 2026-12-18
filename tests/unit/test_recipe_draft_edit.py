@@ -220,8 +220,33 @@ def test_what_the_person_says_of_a_rewritten_step_wins_over_its_text() -> None:
     assert (step.minutes, step.time_origin, step.nature) == (25, TimeOrigin.SAID, StepNature.HANDS)
 
 
+def test_what_the_person_chose_for_a_step_stays_when_only_its_text_is_rewritten_later() -> None:
+    """« À surveiller » au four choisi à l'écriture, le texte seul réécrit à l'enregistrement suivant : la
+    nature et l'appareil restent les siens, pas « sans toi » aux plaques que le texte lit (verif-parcours)."""
+    chosen = _step(id=uuid4(), text="Cuire les pommes 8 minutes.", nature="watch", minutes=8,
+                   appliance_type="four", temperature_c=None)  # fmt: skip
+
+    def saved(read: DraftContent, step: StepEdit) -> DraftContent:
+        return with_written_steps_read(read, apply_edit(read, _edit(step=step)), READER)
+
+    rewritten = chosen.model_copy(update={"text": "Cuire les pommes à feu doux 8 minutes."})
+    step = saved(saved(DraftContent(), chosen), rewritten).steps[0]
+
+    assert (step.nature, step.appliance_type, step.minutes) == (StepNature.WATCH, "four", 8)
+
+
 def test_a_rewritten_step_given_back_as_it_was_read_follows_its_new_text() -> None:
-    step = _written(_step(text="Laisser reposer 10 minutes."))
+    as_read = {
+        "text": "Couper les pommes.",
+        "nature": StepNature.HANDS,
+        "appliance_type": None,
+        "temperature_c": None,
+    }
+    read = READ.model_copy(update={"steps": [READ_STEP.model_copy(update=as_read)]})
+    edit = _edit(step=_step(text="Laisser reposer 10 minutes.", nature="hands", appliance_type=None,
+                            temperature_c=None))  # fmt: skip
+
+    step = with_written_steps_read(read, apply_edit(read, edit), READER).steps[0]
 
     assert (step.minutes, step.time_origin, step.nature, step.scale_rule, step.cooks, step.verified) == (
         10,

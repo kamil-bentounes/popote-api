@@ -204,6 +204,11 @@ async def payee_deux_fois(monde: Monde) -> tuple[UUID, UUID]:
     """Sam a avancé l'électricité aujourd'hui ; son prélèvement arrive ensuite sur le joint."""
     await budget_pose_et_accepte(monde)
     avance = await une_avance(monde, monde.sam, await monde.sam.ma_place())
+    return avance, prelevement_d_electricite_sur_le_joint(monde)
+
+
+def prelevement_d_electricite_sur_le_joint(monde: Monde) -> UUID:
+    """Le prélèvement de l'électricité du jour, lu sur le joint et classé."""
     admin = monde.fabrique.admin
     ligne = admin.execute(
         "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key, state)"
@@ -214,7 +219,7 @@ async def payee_deux_fois(monde: Monde) -> tuple[UUID, UUID]:
     ).fetchone()
     assert ligne is not None
     admin.execute("select private.budget_apres_une_lecture(%s, null, %s::uuid[])", (ligne[1], [ligne[0]]))
-    return avance, UUID(str(ligne[0]))
+    return UUID(str(ligne[0]))
 
 
 async def tranche(acteur: Acteur, operation: UUID, corps: Any, version: int = 1) -> httpx.Response:
@@ -523,24 +528,51 @@ async def test_le_point_valide_garde_l_operation_pour_le_foyer_et_son_avance(mon
     assert (version_de_l_operation(monde, operation), etat_de(monde, avance)) == (2, "confirmed")
 
 
-async def test_une_operation_dont_l_avance_est_deja_annulee_se_range_sans_rien_annuler_d_autre(
+async def operation_perso(qui: Acteur, operation: UUID) -> dict[str, Any]:
+    lues: list[dict[str, Any]] = (await qui.lit(f"{OPERATIONS}?scope=personal")).json()["items"]
+    [lue] = [o for o in lues if o["id"] == str(operation)]
+    return lue
+
+
+async def test_annuler_l_avance_rend_l_operation_perso_a_ranger_sans_rien_annuler_d_autre(
     monde: Monde,
 ) -> None:
     await budget_pose_et_accepte(monde)
     operation = depense_perso(monde, monde.sam)
     noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde, 3000))
     avance = UUID(noter.json()["advance"]["id"])
-    assert (await geste(monde.sam, avance, "cancellations")).status_code == 201
     autre = await une_avance(monde, monde.sam, await monde.sam.ma_place(), libelle="Loyer")
 
-    assert (await range_pour_soi(monde.sam, operation, 2)).status_code == 200
+    assert (await geste(monde.sam, avance, "cancellations")).status_code == 201
+
+    # Le foyer ne la rembourse plus : la dépense redevient à ranger, sinon elle ne compterait plus nulle part.
+    lue = await operation_perso(monde.sam, operation)
+    assert (lue["version"], lue["status"], lue["label"], lue["question"]) == (3, "to_sort", None, None)
     assert (etat_de(monde, avance), etat_de(monde, autre)) == ("cancelled", "confirmed")
+    assert (await range_pour_soi(monde.sam, operation, 3)).status_code == 200
+    assert etat_de(monde, autre) == "confirmed"
     # Redevenue perso, l'opération peut noter une nouvelle avance, que la rangée suivante annule seule.
     noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde, 1000))
     assert noter.status_code == 201
     nouvelle = UUID(noter.json()["advance"]["id"])
-    assert (await range_pour_soi(monde.sam, operation, 4)).status_code == 200
+    assert (await range_pour_soi(monde.sam, operation, 5)).status_code == 200
     assert (etat_de(monde, nouvelle), etat_de(monde, autre)) == ("cancelled", "confirmed")
+
+
+async def test_je_m_etais_trompe_rend_a_ranger_l_operation_perso_qui_avait_note_l_avance(
+    monde: Monde,
+) -> None:
+    await budget_pose_et_accepte(monde)
+    operation = depense_perso(monde, monde.sam)
+    noter = await monde.sam.ecrit("POST", pour_le_foyer(operation), bloc(monde))
+    avance = UUID(noter.json()["advance"]["id"])
+    joint = prelevement_d_electricite_sur_le_joint(monde)
+
+    assert (await tranche(monde.sam, joint, {"double_payment": "mistaken"})).status_code == 200
+
+    lue = await operation_perso(monde.sam, operation)
+    assert (lue["version"], lue["status"], lue["label"], lue["question"]) == (3, "to_sort", None, None)
+    assert etat_de(monde, avance) == "cancelled"
 
 
 # ── Les avances et dépenses à la main du mois (« Les dernières opérations », G8) ──────────────────────

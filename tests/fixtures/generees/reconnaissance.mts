@@ -81,6 +81,25 @@ const LIGNES = [
   '750 ml (3 tasses) de bouillon de poulet', '100 g de sucre de canne blond',
   '35 g (1/4 tasse) de sucre à glacer, et plus pour le service', '1 gros formage de chèvre frais ou plusieurs petits',
   '2 pêches', '100 g de pêches sèches', '2 citrons, le zeste râpé finement', '15 g Noix de coco (râpée)',
+  // Vérification du 18/12, tour 8 : les lignes courantes du catalogue.
+  '45 ml (3 c. à soupe) de moutarde de Dijon', '60 g (1/2 tasse) de fromage feta émietté', '250 g Petits oignons botte',
+  '20 g (1/4 tasse) de fromage parmesan frais râpé finement', '1 pâte feuilletée toute faite ou fait maison',
+  '12 carottes nantaises, coupées en deux sur la longueur', '5 belles échalotes',
+  '2 pommes de terre à chair jaune moyennes non pelées, tranchées', '30 ml (2 c. à soupe) de pâte de tomates',
+  '2,5 ml (1/2 c. à thé) de grains de poivre rose', '225 g (1/2 lb) de champignons blancs, coupés',
+  '1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé', '625 ml (2 1/2 tasses) de crème 35 % à fouetter',
+  '5 ml (1 c. à thé) d’extrait de vanille', '15 ml (1 c. à soupe) de feuilles de sauge ciselées',
+  "40 g de poudre d'amandes", '1 sachet(s) Noix concassées', '10 ml (2 c. à thé) de garam masala',
+  '2 c-a-soupe miel', '1 boîte de 680 g ou 540 ml de tomates en dés', '1 sachet de 12 g de levure chimique',
+  '1 ml (1/4 c. à thé) de poudre à pâte', '5 ml (1 c. à thé) de sauce soya', '450 g (1 lb) de boeuf haché mi-maigre',
+  '1 cuil. à café Piment doux', '160 g chocolat noir amer', "200 g d'orge perlé",
+  '200 g (7 oz) de pleurotes, déchirés', '1,5 litre (6 tasses) de bouillon de champignons',
+  '2,5 ml (1/2 c. à thé) de piment de la Jamaïque moulu', '5 cuil. à soupe NUTELLA®',
+  "8 Chamallow (Marshmallow, j'ai utilise 16 petits)",
+  '375 ml (1 1/2 tasse) de prosecco ou autre vin mousseux sec, froid',
+  '30 ml (2 c. à soupe) de limoncello (voir note)',
+  'poivre du moulin, au goût', 'selon le goût Poivre et sel', 'Sel au goût',
+  '1 gousse de vanille de Madagascar', "8 g Filet(s) d'anchois", "1 cuillère à café d'épice cinq parfums",
 ]
 
 const attendus = [

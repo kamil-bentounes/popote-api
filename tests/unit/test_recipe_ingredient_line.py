@@ -510,6 +510,64 @@ def test_le_nom_ne_garde_que_l_aliment(raw: str, quantity: Decimal, unit: str | 
 
 
 @pytest.mark.parametrize(
+    ("raw", "quantity", "unit", "name"),
+    [
+        ("2 c-a-soupe miel", Decimal(2), "c. à soupe", "miel"),
+        ("1 c-a-café cumin (moulu)", Decimal(1), "c. à café", "cumin"),
+        ("60 g (1/2 tasse) de fromage feta émietté", Decimal(60), "g", "fromage feta"),
+        ("15 ml (1 c. à soupe) de feuilles de sauge ciselées", Decimal(15), "ml", "feuilles de sauge"),
+        ("1 cuillère à soupe de noisettes concassées", Decimal(1), "c. à soupe", "noisettes"),
+        ("105 g (3/4 tasse) de noisettes mondées (pelées), grillées", Decimal(105), "g", "noisettes"),
+        ("35 g (1/4 tasse) de pistaches écalées, grillées", Decimal(35), "g", "pistaches"),
+        ("Une poignée d'amandes effilées", Decimal(1), "poignée", "amandes"),
+        (
+            "1,4 kg (3 lb) de rôti de palette de boeuf désossé, coupé",
+            Decimal("1.4"),
+            "kg",
+            "rôti de palette de boeuf",
+        ),
+        ("50 ml de jus de citron filtré", Decimal(50), "ml", "jus de citron"),
+        ("2,5 ml (1/2 c. à thé) de poivre noir fraîchement moulu", Decimal("2.5"), "ml", "poivre noir"),
+        (
+            "2 pommes de terre à chair jaune moyennes non pelées, tranchées",
+            Decimal(2),
+            None,
+            "pommes de terre à chair jaune",
+        ),
+        ("1 pâte feuilletée toute faite ou fait maison", Decimal(1), None, "pâte feuilletée"),
+        ("1 rouleau de pâte brisée du commerce", Decimal(1), None, "rouleau de pâte brisée"),
+        ("5 belles échalotes", Decimal(5), None, "échalotes"),
+        ("1 paquet de 12 g de morilles séchées", Decimal(12), "g", "morilles séchées"),
+        ("1 pot de 680 g ou 540 ml de griottes", Decimal(680), "g", "griottes"),
+        ("selon le goût Poivre et sel", None, None, "Poivre et sel"),
+        ("Sel au goût", None, None, "Sel"),
+        ("Glaçons à volonté", None, None, "Glaçons"),
+    ],
+)
+def test_le_nom_perd_la_preparation_et_le_calibre_ecrits_autrement(
+    raw: str, quantity: Decimal | None, unit: str | None, name: str
+) -> None:
+    """Vérification du 18/12, tour 8 : marmiton abrège « c-a-soupe » ; ricardo écrit « émietté », « mondées »,
+    « fraîchement moulu », « non pelées », « du commerce », « au goût » et le poids du paquet après « de » ;
+    Jow écrit « selon le goût » en tête. Le nom gardait ces mots, et l'aliment restait à confirmer."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.unit, line.name) == (quantity, unit, name)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"),
+    [
+        ("1 kg de pommes de terre belle de Fontenay", "pommes de terre belle de Fontenay"),
+        ("1 poire belle Hélène", "poire belle Hélène"),
+        ("100 g d'amandes mondées", "amandes mondées"),
+    ],
+)
+def test_le_calibre_et_la_preparation_restent_quand_ils_nomment_l_aliment(raw: str, name: str) -> None:
+    assert read_line(raw).name == name
+
+
+@pytest.mark.parametrize(
     ("raw", "name"),
     [
         ("12 fines de claire", "fines de claire"),  # sans unité, « fines » est l'huître

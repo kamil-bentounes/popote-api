@@ -160,6 +160,13 @@ async def test_un_aliment_rend_son_identifiant_et_son_nom(
         ("crème", "Crème de lait"),
         ("farine", "Farine de blé"),
         ("oeufs", "Oeuf, cru"),
+        # Vérification finale du 18/12 : la tomate crue passait devant le concentré, sûre.
+        ("concentré de tomate", "Tomate, concentré"),
+        ("pâte de tomates", "Tomate, concentré"),
+        # La forme tapée choisit l'aliment comme dans une ligne de recette.
+        ("tomate concentrée", "Tomate, concentré"),
+        ("pois chiches cuits", "Pois chiche, bouilli"),
+        ("thon en boîte", "Thon, au naturel"),
     ],
 )
 async def test_un_mot_de_tous_les_jours_trouve_d_abord_l_aliment_que_la_ligne_reconnaitrait(
