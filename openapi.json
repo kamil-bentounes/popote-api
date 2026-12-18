@@ -3072,6 +3072,11 @@
             ],
             "description": "L'aliment reconnu sûrement ; nul sinon."
           },
+          "name": {
+            "description": "Le nom que la ligne écrit, sans quantité, mesure, parenthèses ni apprêt (« Piment doux » pour « 1 cuil. à café Piment doux ») : la cuisine reconnaît ainsi, dans une étape, une ligne sans aliment.",
+            "title": "Name",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -3109,6 +3114,7 @@
         "required": [
           "recipe_id",
           "text",
+          "name",
           "quantity",
           "unit",
           "food"
@@ -31773,6 +31779,11 @@
             ],
             "description": "L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
           },
+          "name": {
+            "description": "Le nom que la ligne écrit, sans quantité, mesure, parenthèses ni apprêt (« Piment doux » pour « 1 cuil. à café Piment doux ») : la cuisine reconnaît ainsi, dans une étape, une ligne sans aliment.",
+            "title": "Name",
+            "type": "string"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -31813,6 +31824,7 @@
         "required": [
           "rank",
           "text",
+          "name",
           "quantity",
           "unit",
           "state",
