@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from _catalogue import CatalogueLock
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from test_plan_jobs_http import StartedJobs
@@ -94,9 +95,11 @@ class Kitchen:
         self._admin = fabrique.admin
         self._recipes: list[UUID] = []
         self._foods: list[UUID] = []
+        self._catalogue = CatalogueLock(self._admin, shared=True)
 
     def member(self) -> Member:
         household = self._fabrique.foyer()
+        self._catalogue.hold()
         # Une recette du catalogue qu'un test voisin supprime pendant l'insertion est sautée, au lieu de
         # rompre la clé étrangère.
         self._admin.execute(
@@ -193,6 +196,7 @@ class Kitchen:
     def clean(self) -> None:
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
+        self._catalogue.release()
 
 
 @pytest.fixture

@@ -356,6 +356,26 @@ describe('les lignes courantes du catalogue', () => {
     ['1 gousse de vanille de Madagascar', 'Vanille, gousse'],
     ["8 g Filet(s) d'anchois", "Anchois, filets à l'huile, semi-conserve, égoutté"],
     ["1 cuillère à café d'épice cinq parfums", 'Epice (aliment moyen)'],
+    // Banc du 18/12, tour 4 : 95 fiches sur 122 sans valeurs.
+    ["2 gousses d'ail écrasées", 'Ail, cru'],
+    ['100 g de sucre fin', 'Sucre blanc'],
+    ['100 g de beurre + une noix pour le moule', 'Beurre à 82% MG, doux'],
+    ['200 g de chocolat pâtissier', 'Chocolat noir à 40% de cacao minimum, à pâtisser, tablette'],
+    ['1 càs Yaourt Grec', 'Yaourt à la grecque, nature'],
+    ['origan', 'Origan, séché'],
+    ['1 pincée de herbes de Provence', 'Herbes de Provence, séchées'],
+    ['1 bonne pincée de sel', 'Sel blanc alimentaire, iodé, non fluoré (marin, ignigène ou gemme)'],
+    ['sel de Guérande', 'Sel marin gris, non iodé, non fluoré'],
+    ['1 belle branche de thym', 'Thym, frais'],
+    ['persil pour décorer', 'Persil, frais'],
+    ['1 cuillère à soupe d’Armagnac', 'Eau de vie de vin, type armagnac, cognac'],
+    ['30 ml (2 c. à soupe) de kirsch', 'Eau de vie'],
+    ['1 sachet(s) Paprika fumé en poudre', 'Paprika'],
+    ['1 sachet(s) Épices mexicaines', 'Epice (aliment moyen)'],
+    ['4 cuillères à soupe de nuoc mam', 'Sauce Nuoc Mâm ou Sauce au poisson, préemballée'],
+    ['1 cuillère à café de chili en poudre', 'Poivre de Cayenne ou piment de Cayenne'],
+    ['1 bouillon de poule', 'Bouillon de volaille, déshydraté reconstitué'],
+    ['Morille', 'Champignon, morille, crue'],
   ])('%s', (ligne, attendu) => {
     const trouve = lu(ligne)
     expect(trouve?.nom).toBe(attendu)

@@ -78,18 +78,38 @@ class Foyer:
     def etat(self, part: UUID) -> str:
         return str(self._une("select state from public.portion where id = %s", part))
 
-    def case(self, personne: UUID, jour: date, part: UUID | None = None, *, repas: str = "diner") -> int:
-        """Une case prévue, et sa version."""
+    def case(
+        self,
+        personne: UUID,
+        jour: date,
+        part: UUID | None = None,
+        *,
+        repas: str = "diner",
+        par: UUID | None = None,
+    ) -> int:
+        """Une case prévue, par le membre `par` s'il est dit, et sa version."""
         version: int = self._une(
-            "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
-            " values (%s, %s, %s, %s, 'prevu', %s) returning version",
+            "insert into public.meal_slot"
+            " (household_id, user_profile_id, day, meal, state, portion_id, set_by)"
+            " values (%s, %s, %s, %s, 'prevu', %s, %s) returning version",
             self.foyer,
             personne,
             jour,
             repas,
             part,
+            par,
         )
         return version
+
+    def rempli_par(self, personne: UUID, jour: date, repas: str = "diner") -> UUID | None:
+        """Le membre qui a rempli la case en dernier (`set_by`)."""
+        auteur: UUID | None = self._une(
+            "select set_by from public.meal_slot where user_profile_id = %s and day = %s and meal = %s",
+            personne,
+            jour,
+            repas,
+        )
+        return auteur
 
     def etat_de_la_case(self, personne: UUID, jour: date, repas: str = "diner") -> tuple[Any, ...] | None:
         return self.fabrique.admin.execute(
@@ -239,6 +259,28 @@ async def test_oui_mange_note_la_part_d_origine_meme_a_jeter_et_le_rejeu_ne_fait
     assert foyer.etat(lasagnes) == "mangee"
     assert foyer.etat_de_la_case(foyer.sam, hier) == ("mange", lasagnes, False)
     assert foyer.saisies(foyer.sam) == [(hier, "diner", "meal", foyer.sam)]
+
+
+async def test_la_reponse_dit_qui_a_rempli_la_case_et_je_ne_sais_plus_n_y_touche_pas(foyer: Foyer) -> None:
+    hier, avant_hier = foyer.il_y_a(1), foyer.il_y_a(2)
+    gratin = foyer.case(foyer.sam, avant_hier, foyer.part("Gratin dauphinois", dans=2), par=foyer.lea)
+    soir = foyer.case(foyer.sam, hier, par=foyer.lea)
+    midi = foyer.case(foyer.sam, hier, repas="dejeuner", par=foyer.lea)
+
+    reponses = [
+        await foyer.repond(foyer.sam, reponse_a(foyer, avant_hier, gratin, "eaten_planned")),
+        await foyer.repond(foyer.sam, reponse_a(foyer, hier, soir, "nothing")),
+        await foyer.repond(foyer.sam, reponse_a(foyer, hier, midi, "skip", meal="lunch")),
+        await foyer.repond(foyer.lea, reponse_a(foyer, avant_hier, 0, "nothing", meal="lunch")),
+    ]
+
+    assert [reponse.status_code for reponse in reponses] == [201] * 4, [reponse.text for reponse in reponses]
+    assert [
+        foyer.rempli_par(foyer.sam, avant_hier),
+        foyer.rempli_par(foyer.sam, hier),
+        foyer.rempli_par(foyer.sam, hier, "dejeuner"),
+        foyer.rempli_par(foyer.sam, avant_hier, "dejeuner"),
+    ] == [foyer.sam, foyer.sam, foyer.lea, foyer.lea]
 
 
 async def test_le_meme_id_pour_une_autre_reponse_est_un_409_identifiant_deja_utilise(foyer: Foyer) -> None:

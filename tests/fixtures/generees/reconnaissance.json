@@ -141,8 +141,8 @@
  },
  {
   "ecrit": "yaourt grec",
-  "code": "19593",
-  "confiance": 0.54
+  "code": "19860",
+  "confiance": 1
  },
  {
   "ecrit": "parmesan",
@@ -915,6 +915,21 @@
   "confiance": 1
  },
  {
+  "ecrit": "coquillettes",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pates coquillettes",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "penne rigate",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
   "ecrit": "pates cuites",
   "code": "9811",
   "confiance": 0.918
@@ -1116,6 +1131,11 @@
  },
  {
   "ecrit": "tahini",
+  "code": "15203",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tahin",
   "code": "15203",
   "confiance": 1
  },
@@ -1492,6 +1512,96 @@
  {
   "ecrit": "puree",
   "code": "4047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sucre fin",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chocolat patissier",
+  "code": "31085",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chocolat a patisser",
+  "code": "31085",
+  "confiance": 1
+ },
+ {
+  "ecrit": "origan",
+  "code": "11035",
+  "confiance": 1
+ },
+ {
+  "ecrit": "herbes de provence",
+  "code": "11060",
+  "confiance": 1
+ },
+ {
+  "ecrit": "kirsch",
+  "code": "1001",
+  "confiance": 1
+ },
+ {
+  "ecrit": "armagnac",
+  "code": "1023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cognac",
+  "code": "1023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel de guerande",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel gris",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel gris fin",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "nuoc mam",
+  "code": "11194",
+  "confiance": 1
+ },
+ {
+  "ecrit": "morille",
+  "code": "20105",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "paprika fume",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ecrit": "paprika fume en poudre",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ecrit": "epices mexicaines",
+  "code": "11081",
+  "confiance": 0.904
+ },
+ {
+  "ecrit": "chili en poudre",
+  "code": "11088",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon de poule",
+  "code": "25947",
   "confiance": 1
  },
  {
@@ -1998,6 +2108,46 @@
   "ecrit": "pomme de terre puree aliment moyen",
   "code": "4047",
   "confiance": 1
+ },
+ {
+  "ecrit": "chocolat noir 40 cacao minimum patisser tablette",
+  "code": "31085",
+  "confiance": 1
+ },
+ {
+  "ecrit": "yaourt a la grecque nature",
+  "code": "19860",
+  "confiance": 1
+ },
+ {
+  "ecrit": "origan seche",
+  "code": "11035",
+  "confiance": 1
+ },
+ {
+  "ecrit": "herbes de provence sechees",
+  "code": "11060",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau de vie",
+  "code": "1001",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau de vie de vin type armagnac cognac",
+  "code": "1023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce nuoc mam ou sauce au poisson preemballee",
+  "code": "11194",
+  "confiance": 1
+ },
+ {
+  "ecrit": "champignon morille crue",
+  "code": "20105",
+  "confiance": 0.837
  },
  {
   "ligne": "100 g Pois chiches (cuits)",
