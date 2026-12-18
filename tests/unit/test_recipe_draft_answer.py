@@ -18,7 +18,7 @@ from popote_api.errors import Probleme
 from popote_api.schemas.recipe_drafts import Answer, DraftContent, StoredIngredient, StoredStep
 
 CREAM, YOGHURT, FLOUR = uuid4(), uuid4(), uuid4()
-OIL, LENTILS, YOLK = uuid4(), uuid4(), uuid4()
+OIL, LENTILS, YOLK, WINE, COCOA = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
 LINE = StoredIngredient(
     id=uuid4(), text="1 pot de crème", quantity=1, unit="pot", name="crème", food_id=CREAM, confidence=0.6,
     candidates=[CREAM, YOGHURT],
@@ -105,13 +105,37 @@ def test_a_quantity_said_is_written_on_its_line() -> None:
         (Food(id=OIL, subgroup="sucres, miels et assimilés"), [(1, "c. à soupe"), (2, "c. à soupe")]),
         (Food(id=LENTILS, subgroup="légumineuses"), [(100, "g"), (200, "g")]),
         (Food(id=YOLK, subgroup="œufs", reference_piece_grams=Decimal(17)), [(1, None), (2, None)]),
+        (
+            Food(id=WINE, subgroup="boisson alcoolisées", grams_per_ml=Decimal("0.99")),
+            [(5, "cl"), (10, "cl")],
+        ),
+        (Food(id=WINE, subgroup="laits", grams_per_ml=Decimal("1.03")), [(5, "cl"), (10, "cl")]),
+        (Food(id=WINE, subgroup="boisson alcoolisées"), [(100, "g"), (200, "g")]),
+        (
+            Food(id=COCOA, subgroup="boissons sans alcool", grams_per_ml=Decimal("0.36")),
+            [(100, "g"), (200, "g")],
+        ),
         (None, [(100, "g"), (200, "g")]),
     ],
-    ids=["huile", "beurre", "sauce", "sucre", "lentilles", "jaune-d-oeuf", "inconnu"],
+    ids=[
+        "huile",
+        "beurre",
+        "sauce",
+        "sucre",
+        "lentilles",
+        "jaune-d-oeuf",
+        "vin-blanc",
+        "lait",
+        "vin-sans-densite",
+        "cacao-en-poudre",
+        "inconnu",
+    ],
 )
 def test_the_quantity_choices_fit_the_food(food: Food | None, choices: list[tuple[int, str | None]]) -> None:
     """Une cuillère mesure un gras, une sauce ou du sucre ; des lentilles se pèsent ; un jaune d'œuf se compte
-    (verif-banc, tours 3 et 4)."""
+    (verif-banc, tours 3 et 4) ; un liquide se verse, en centilitres que sa densité pèse
+    (verif-monde-recettes, tour 10 : « un peu de vin blanc » proposait 100 g). Sans densité, des centilitres
+    ne se pèseraient pas ; le cacao en poudre, rangé parmi les boissons, se pèse."""
     assert [(choice.quantity, choice.unit) for choice in quantity_choices(food)] == choices
 
 

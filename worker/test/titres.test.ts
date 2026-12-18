@@ -68,6 +68,13 @@ describe('les titres réels', () => {
     expect(titrePropre('Salade 4 portions de légumes')).toBe('Salade 4 portions de légumes')
   })
 
+  it('ôte le nombre de portions collé au plat sans séparateur (verif-monde-recettes, tour 10)', () => {
+    expect(titrePropre('Chocolat chaud maison & sablés aux amandes 4 portions'))
+      .toBe('Chocolat chaud maison & sablés aux amandes')
+    expect(titrePropre('Tarte aux pommes pour 6 personnes')).toBe('Tarte aux pommes')
+    expect(titrePropre('Pizza 4 fromages')).toBe('Pizza 4 fromages')
+  })
+
   it('ôte le pseudonyme collé après une précision entre parenthèses', () => {
     expect(titrePropre('Pâte à pizza en MAP (machine à pain) de fanny')).toBe('Pâte à pizza en MAP (machine à pain)')
     expect(titrePropre('Gâteau (sans gluten) de Savoie')).toBe('Gâteau (sans gluten) de Savoie')

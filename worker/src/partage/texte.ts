@@ -68,8 +68,9 @@ const MARQUE = String.raw`(?:cookeo|cook ?expert|thermomix|companion|monsieur cu
     Bleu-Blanc-Cœur pochés ») : « U » seul en capitale, sauf une forme (« en U »), et le label de l'élevage. */
 export const MARQUE_DISTRIBUTEUR = /(?<!\b[Ee]n)\s(?:U|Bleu-Blanc-C(?:œ|oe)ur)(?=[\s,;.]|$)/g
 
-/** Le nombre de portions après un séparateur (« | 4 portions ») : la fiche dit déjà les parts. */
-const FIN_PORTIONS = new RegExp(`${SEPARATEUR}\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')
+/** Le nombre de portions en fin de titre (« | 4 portions », « 4 portions », « pour 6 personnes ») : la fiche
+    dit déjà les parts. */
+const FIN_PORTIONS = new RegExp(`(?:${SEPARATEUR}|\\s+)(?:pour\\s+)?\\d+\\s*(?:portions?|personnes?|parts?)\\s*$`, 'i')
 /** « Recette inspirée de… » collé au plat sans séparateur (HelloFresh). Avant `FIN_RECETTE` : sinon, ce
     « recette » ferait couper le titre dès sa première virgule. */
 const FIN_INSPIREE = new RegExp(`\\s+recettes?\\s+inspir${CORPS}$`, 'i')

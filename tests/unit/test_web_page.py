@@ -138,6 +138,31 @@ def test_une_recette_sans_ingredient_n_est_pas_rendue() -> None:
     assert read(html({**RECIPE, "recipeIngredient": []})).recipe is None
 
 
+def test_une_page_produit_dont_les_etapes_sont_l_etiquette_n_est_pas_une_recette() -> None:
+    """Vérification du 18/12, tour 10 : HelloFresh publie ses produits « en extra » comme des recettes."""
+    label = (
+        "Ingrédients : pois chiches cuits 69 % (pois chiches, eau), sel.",
+        "Conservation et préparation : Conservation entre 0 et 4 °C.",
+        "Service consommateur / exploitant : Premium Foods Solutions, 47310.",
+        "Pour votre santé, mangez au moins cinq fruits et légumes par jour.",
+    )
+    product = {
+        **RECIPE,
+        "name": "Houmous aux poivrons en extra  175 g",
+        "recipeIngredient": ["1 pièce(s) Houmous de poivrons"],
+        "recipeInstructions": [{"@type": "HowToStep", "text": text} for text in label],
+    }
+
+    assert read(html(product)).recipe is None
+
+
+def test_une_recette_qui_dit_comment_la_conserver_reste_une_recette() -> None:
+    keeping = "Conservation : trois jours au réfrigérateur, dans une boîte fermée."
+    instructions = [*RECIPE["recipeInstructions"], {"@type": "HowToStep", "text": keeping}]
+
+    assert recipe(recipeInstructions=instructions).steps[-1] == keeping
+
+
 def test_la_premiere_recette_dans_l_ordre_du_document() -> None:
     page = {"@type": "WebPage", "mainEntity": RECIPE, "hasPart": {**RECIPE, "name": "La tarte de Sam"}}
     found = read(html(page)).recipe

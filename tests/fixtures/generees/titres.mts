@@ -35,6 +35,7 @@ const TITRES = [
   'Hachis parmentier (recette facile)', 'Saint-Jacques poêlées', 'Poulet a la crème', 'Tarte a l’oignon.',
   'Camembert coulant, granola & chutney incandescent Recette inspirée de Méga-Camérupt | 4 portions',
   'Tarte aux pommes | 6 personnes', 'Pizza | 4 fromages', 'Salade 4 portions de légumes',
+  'Chocolat chaud maison & sablés aux amandes 4 portions', 'Tarte aux pommes pour 6 personnes', 'Pizza 4 fromages',
   'Recette', 'ab : la recette', '  Pot-au-feu   traditionnel  ',
 ]
 
