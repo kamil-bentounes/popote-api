@@ -86,6 +86,20 @@ def baked(fabrique: Fabrique, session: UUID) -> UUID:
     return recipe
 
 
+def cooked_in_the_robot(fabrique: Fabrique, session: UUID, minutes: int, position: int) -> UUID:
+    """Un plat qui cuit seul `minutes` dans le robot cuiseur, une fois mis en route (`<recette>:1:hands`)."""
+    recipe = fabrique.recette(household_of(fabrique, session))
+    fabrique.admin.execute("update public.recipe set yield_servings = 2 where id = %s", (recipe,))
+    add_step(fabrique, recipe, 1, load_type="passif", duration_min=minutes, appliance_type="robot_cuiseur")
+    add_to_menu(fabrique, session, recipe, servings=2, position=position)
+    return recipe
+
+
+def put_on(fabrique: Fabrique, session: UUID, *recipes: UUID) -> None:
+    for recipe in recipes:
+        done(fabrique, session, f"{recipe}:1:hands", AT)
+
+
 def start_timers(fabrique: Fabrique, session: UUID, at: datetime, by: UUID | None = None) -> None:
     fabrique.admin.execute("select private.cuisiner_demarre_les_minuteurs(%s, %s, %s)", (session, at, by))
 
@@ -331,3 +345,102 @@ class TestOnAnApplianceOutOfOrder:
         start_timers(fabrique, session, AT)
 
         assert list(timers(fabrique, session)) == ["oven:180:heat"]
+
+
+# Vérification du monde Cuisiner (18/12, tour 7) : le risotto et le velouté cuisaient ensemble dans un robot
+# cuiseur à une place, alors que le plan faisait attendre le velouté que le risotto sorte.
+class TestOnAnApplianceAlreadyFull:
+    def robot(self, fabrique: Fabrique, session: UUID, places: int) -> None:
+        fabrique.admin.execute(
+            "insert into public.cook_session_appliance (session_id, appliance_code, places, available)"
+            " values (%s, 'robot_cuiseur', %s, true)",
+            (session, places),
+        )
+
+    async def test_a_step_waits_for_the_place_and_starts_when_the_dish_before_is_out(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        risotto = cooked_in_the_robot(fabrique, session, 18, 0)
+        soup = cooked_in_the_robot(fabrique, session, 25, 1)
+        self.robot(fabrique, session, 1)
+        await cooking(application, fabrique, session)
+        first, second = (
+            str(row[0])
+            for row in fabrique.admin.execute(
+                "select step_id from public.cook_step_state where session_id = %s and step_id = any (%s)"
+                " order by rank",
+                (session, [f"{risotto}:1", f"{soup}:1"]),
+            )
+        )
+        put_on(fabrique, session, risotto, soup)
+
+        start_timers(fabrique, session, AT)
+        assert list(timers(fabrique, session)) == [first], "le robot n'a qu'une place"
+
+        start_timers(fabrique, session, AT + timedelta(minutes=1))
+        assert list(timers(fabrique, session)) == [first], "un appel de plus ne le remplit pas"
+
+        out_at = AT + timedelta(minutes=19)
+        out(fabrique, session, first, out_at)
+        start_timers(fabrique, session, out_at)
+        assert timers(fabrique, session)[second]["started_at"] == out_at
+
+    async def test_a_ringing_dish_still_holds_its_place(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        dishes = cooked_in_the_robot(fabrique, session, 18, 0), cooked_in_the_robot(fabrique, session, 25, 1)
+        self.robot(fabrique, session, 1)
+        await cooking(application, fabrique, session)
+        put_on(fabrique, session, *dishes)
+        start_timers(fabrique, session, AT)
+
+        start_timers(fabrique, session, AT + timedelta(minutes=30))
+
+        assert len(timers(fabrique, session)) == 1, "pas sorti, le plat est encore dans le robot"
+
+    async def test_a_dish_bigger_than_the_appliance_still_starts_when_it_is_empty(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        risotto = cooked_in_the_robot(fabrique, session, 18, 0)
+        self.robot(fabrique, session, 1)
+        await cooking(application, fabrique, session)
+        fabrique.admin.execute(
+            "update public.cook_step_state set places = 2 where session_id = %s and step_id = %s",
+            (session, f"{risotto}:1"),
+        )
+        put_on(fabrique, session, risotto)
+
+        start_timers(fabrique, session, AT)
+
+        assert list(timers(fabrique, session)) == [f"{risotto}:1"]
+
+    async def test_an_appliance_with_room_for_both_starts_both(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        risotto = cooked_in_the_robot(fabrique, session, 18, 0)
+        soup = cooked_in_the_robot(fabrique, session, 25, 1)
+        self.robot(fabrique, session, 2)
+        await cooking(application, fabrique, session)
+        put_on(fabrique, session, risotto, soup)
+
+        start_timers(fabrique, session, AT)
+
+        assert set(timers(fabrique, session)) == {f"{risotto}:1", f"{soup}:1"}
+
+    async def test_a_session_without_its_appliances_starts_both_as_before(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique, recipes=0, cooks=1)
+        dishes = cooked_in_the_robot(fabrique, session, 18, 0), cooked_in_the_robot(fabrique, session, 25, 1)
+        self.robot(fabrique, session, 1)
+        await cooking(application, fabrique, session)
+        fabrique.admin.execute("delete from public.cook_session_appliance where session_id = %s", (session,))
+        put_on(fabrique, session, *dishes)
+
+        start_timers(fabrique, session, AT)
+
+        assert len(timers(fabrique, session)) == 2
