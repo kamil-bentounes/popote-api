@@ -168,7 +168,7 @@ describe('la table ne prend que ses valeurs', () => {
     await expect(insert(fields)).rejects.toMatchObject({ code: '23514' })
   })
 
-  it("une recette gardée qui disparaît laisse le brouillon ; la recette qu'il corrige l'emporte", async () => {
+  it('une recette gardée ou corrigée qui disparaît laisse le brouillon (1241 : la correction survit)', async () => {
     const [kept, corrected] = [await householdRecipe(sam), await householdRecipe(sam)]
     const [keptDraft, correctionDraft] = [crypto.randomUUID(), crypto.randomUUID()]
     await insert({ id: `'${keptDraft}'`, state: `'kept'`, kept_recipe_id: `'${kept.id}'` })
@@ -177,7 +177,7 @@ describe('la table ne prend que ses valeurs', () => {
     })
     expect((await sam.client.from('recipe').delete().in('id', [kept.id, corrected.id])).error).toBeNull()
     expect((await draftRow(keptDraft)).kept_recipe_id).toBeNull()
-    expect(await draftRow(correctionDraft)).toBeNull()
+    expect(await draftRow(correctionDraft)).toMatchObject({ source_kind: 'correction', replaces_recipe_id: null })
   })
 })
 
