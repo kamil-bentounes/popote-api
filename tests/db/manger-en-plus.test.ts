@@ -381,9 +381,9 @@ describe('manger en plus : annuler', () => {
     const r = await annule(entry)
 
     expect(r).toMatchObject({ status: 'ok', lost_meals: [
-      { day: '2026-11-22', meal: 'dinner', person_id: sam.userId },
-      { day: '2026-11-23', meal: 'lunch', person_id: lea },
-      { day: '2026-11-24', meal: 'dinner', person_id: sam.userId },
+      { day: '2026-11-22', meal: 'dinner', person_id: sam.userId, reason: 'taken' },
+      { day: '2026-11-23', meal: 'lunch', person_id: lea, reason: 'taken' },
+      { day: '2026-11-24', meal: 'dinner', person_id: sam.userId, reason: 'expires_before' },
     ] })
     expect(await laCase(sam.userId, '2026-11-22', 'diner')).toEqual({ state: 'prevu', portion_id: autre.id })
     expect(await laCase(lea, '2026-11-23', 'dejeuner')).toEqual({ state: 'prevu', portion_id: null })
