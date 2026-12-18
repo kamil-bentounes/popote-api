@@ -31886,7 +31886,7 @@
             "type": "boolean"
           },
           "state": {
-            "description": "`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence.",
+            "description": "`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence. `to_resume` : gardée pour plus tard (« Je repasserai »), même prise en partie.",
             "enum": [
               "to_buy",
               "to_resume",
