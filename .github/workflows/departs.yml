@@ -14,6 +14,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   departs:
+    # En dépôt privé, `quotidien-prive.yml` fait cette passe dans son job unique (docs/ci.md, « Le dépôt en privé »).
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:

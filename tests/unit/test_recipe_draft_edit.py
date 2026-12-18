@@ -155,7 +155,11 @@ READER = StepReader(
         DurationRow("couper", None, Decimal(3), StepNature.HANDS, scales_with_weight=False),
     ],
     aliases={},
-    non_actions=["^c.est pr[êe]t\\b"],
+    non_actions=[
+        "^c.est pr[êe]t\\b",
+        "bon app[ée]tit",
+        "^(?:pendant [^,]*,\\s*)?laisse[rz]? [àa] d[ée]couvert\\W*$",
+    ],
 )
 
 
@@ -316,16 +320,87 @@ def test_a_step_rewritten_without_a_gesture_loses_its_verb() -> None:
     assert (step.text, step.verb) == ("Pour la sauce :", None)
 
 
-def test_a_step_written_by_hand_that_says_no_gesture_leaves_the_draft_as_from_a_read_text() -> None:
-    """« C'est prêt » n'est pas une étape : gardée, elle demandait sa durée et ôtait son temps à la fiche."""
-    bare = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+COOKED = READ_STEP.model_copy(
+    update={"text": "Cuire 3 heures.", "nature": StepNature.ALONE, "minutes": 180,
+            "time_origin": TimeOrigin.WRITTEN, "appliance_type": "plaques", "temperature_c": None}
+)  # fmt: skip
+BARE = {"minutes": None, "nature": None, "appliance_type": None, "temperature_c": None}
+
+
+def _cooked_then(text: str) -> list[StoredStep]:
+    """Une cuisson lue, puis une étape écrite à la main."""
     edit = DraftEdit(
         title="Gratin",
         servings=4,
         ingredients=[_line()],
-        steps=[_step(), _step(id=uuid4(), text="C'est prêt !", **bare)],
+        steps=[
+            _step(
+                text=COOKED.text, nature="alone", minutes=180, appliance_type="plaques", temperature_c=None
+            ),
+            _step(id=uuid4(), text=text, **BARE),
+        ],
+    )
+    read = READ.model_copy(update={"steps": [COOKED]})
+    return with_written_steps_read(read, apply_edit(read, edit), READER).steps
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Laissez à découvert.", "Pendant les deux dernières heures, laissez à découvert.", "C'est prêt !"],
+)
+def test_a_sentence_without_gesture_written_by_hand_joins_the_step_before(text: str) -> None:
+    """« Laissez à découvert » dit comment cuire l'étape d'avant : seule, elle demanderait sa durée et ôterait
+    son temps à la fiche ; ôtée, la consigne de la personne disparaissait sans un mot."""
+    (step,) = _cooked_then(text)
+
+    assert (step.id, step.text) == (COOKED.id, f"Cuire 3 heures. {text}")
+    assert (step.nature, step.minutes, step.appliance_type) == (StepNature.ALONE, 180, "plaques")
+
+
+def test_a_sentence_without_gesture_joins_a_step_written_without_a_full_stop() -> None:
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[
+            _step(id=uuid4(), text="Cuire 3 heures", **BARE),
+            _step(id=uuid4(), text="Laissez à découvert", **BARE),
+        ],
+    )
+
+    (step,) = with_written_steps_read(READ, apply_edit(READ, edit), READER).steps
+
+    assert (step.text, step.minutes) == ("Cuire 3 heures. Laissez à découvert", 180)
+
+
+def test_a_sentence_without_gesture_leaves_the_draft_when_no_step_can_take_it() -> None:
+    """« Bon appétit ! » ferait de l'étape d'avant une phrase sans geste ; avant la première, rien ne la
+    prend : elle quitte le brouillon, comme d'un texte lu."""
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[
+            _step(id=uuid4(), text="C'est prêt !", **BARE),
+            _step(),
+            _step(id=uuid4(), text="Bon appétit !", **BARE),
+        ],
     )
 
     steps = with_written_steps_read(READ, apply_edit(READ, edit), READER).steps
 
-    assert [step.id for step in steps] == [READ_STEP.id]
+    assert [(step.id, step.text) for step in steps] == [(READ_STEP.id, "Cuire.")]
+
+
+def test_a_sentence_without_gesture_leaves_the_draft_when_joined_it_would_be_too_long() -> None:
+    long = "Cuire 3 heures en remuant de temps en temps" + " et en goûtant" * 39 + "."
+    edit = DraftEdit(
+        title="Gratin",
+        servings=4,
+        ingredients=[_line()],
+        steps=[_step(id=uuid4(), text=long, **BARE), _step(id=uuid4(), text="Laissez à découvert.", **BARE)],
+    )
+
+    steps = with_written_steps_read(READ, apply_edit(READ, edit), READER).steps
+
+    assert [step.text for step in steps] == [long]

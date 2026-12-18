@@ -17,7 +17,7 @@ from popote_api.domain.recipes.ingredient_line import read_line
 MILK = IndexedFood(uuid4(), "Lait demi-écrémé", None)
 RICE = IndexedFood(uuid4(), "Riz basmati", "cru")
 INDEX = FoodIndex([MILK, RICE])
-ON_THE_LIST = frozenset({f"food:{MILK.id}"})
+ON_THE_LIST = {f"food:{MILK.id}": "Lait demi-écrémé"}
 
 
 def line(
@@ -99,7 +99,7 @@ def test_le_poids_le_nombre_et_les_mentions_imprimes_n_empechent_pas_de_reconnai
         "LAIT 1/2 ECREME 6X1L",
     ]
     expected = [eggplant, egg, oil, butter, half_skimmed]
-    on_the_list = frozenset(f"food:{food.id}" for food in expected)
+    on_the_list = {f"food:{food.id}": food.name for food in expected}
 
     draft = draft_of(receipt(*(line(label, 100) for label in printed), total_cents=500), index, on_the_list)
 
@@ -139,7 +139,7 @@ def test_parmi_les_aliments_surs_la_ligne_prend_celui_que_la_liste_attend() -> N
         draft = draft_of(
             receipt(line("HARICOTS VERTS", 300), total_cents=300),
             index,
-            frozenset({f"food:{on_the_list.id}"}),
+            {f"food:{on_the_list.id}": "Haricots verts"},
         )
         assert (draft.lines[0].food_id, draft.lines[0].line_key) == (on_the_list.id, f"food:{on_the_list.id}")
 
@@ -147,10 +147,54 @@ def test_parmi_les_aliments_surs_la_ligne_prend_celui_que_la_liste_attend() -> N
 def test_un_aliment_de_la_liste_dont_la_lecture_doute_ne_passe_pas_devant() -> None:
     pate = IndexedFood(uuid4(), "Pâté de campagne", None)
     draft = draft_of(
-        receipt(line("PATE PIZZA", 300), total_cents=300), FoodIndex([pate]), frozenset({f"food:{pate.id}"})
+        receipt(line("PATE PIZZA", 300), total_cents=300), FoodIndex([pate]), {f"food:{pate.id}": "Pâté"}
     )
 
     assert (draft.lines[0].food_id, draft.lines[0].line_key, draft.lines[0].needs_check) == (None, None, True)
+
+
+# Vérification finale (verif-banc, tour 4) : la liste portait « Steak haché », « Farine » et « Crème fraîche
+# fluide 25 cl », écrits à la main (clés `label:`) ; aucune ligne du ticket ne s'y rapprochait, même renommée.
+def test_une_ligne_ecrite_a_la_main_sur_la_liste_se_rapproche_par_son_nom() -> None:
+    on_the_list = {
+        "label:steak haché": "Steak haché",
+        "label:farine": "Farine",
+        "label:crème fraîche fluide 25 cl": "Crème fraîche fluide 25 cl",
+        "label:lait": "Lait",
+    }
+    draft = draft_of(
+        receipt(
+            line("STEAK HACHE 5% X2", 589),
+            line("FARINE T55 1KG", 95),
+            line("CREME FRAICHE FLUIDE 25CL", 139),
+            line("Crème fraîche fluide", 139),
+            line("LAIT DE COCO", 189),
+            total_cents=1151,
+        ),
+        INDEX,
+        on_the_list,
+    )
+
+    assert [(item.line_key, item.needs_check) for item in draft.lines] == [
+        ("label:steak haché", False),
+        ("label:farine", False),
+        ("label:crème fraîche fluide 25 cl", False),
+        ("label:crème fraîche fluide 25 cl", False),
+        (None, True),
+    ]
+
+
+def test_la_ligne_de_l_aliment_passe_avant_celle_du_meme_nom() -> None:
+    draft = draft_of(
+        receipt(line("Lait demi-écrémé", 115), line("Riz basmati", 240, 1, "kg"), total_cents=355),
+        INDEX,
+        {"label:lait demi-écrémé": "Lait demi-écrémé", f"food:{MILK.id}": "Lait", "label:riz": "Riz basmati"},
+    )
+
+    assert [(item.food_id, item.line_key) for item in draft.lines] == [
+        (MILK.id, f"food:{MILK.id}"),
+        (RICE.id, "label:riz"),
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -195,7 +239,7 @@ def test_le_ticket_reconnait_sur_la_liste_l_aliment_qu_elle_attend(
     expected = recognized.candidates[0]
 
     draft = draft_of(
-        receipt(line(printed, 300), total_cents=300), ciqual, frozenset({f"food:{expected.food_id}"})
+        receipt(line(printed, 300), total_cents=300), ciqual, {f"food:{expected.food_id}": written.name}
     )
 
     assert (draft.lines[0].food_id, draft.lines[0].line_key, draft.lines[0].needs_check) == (

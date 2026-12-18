@@ -240,6 +240,42 @@ arrêtés après « Choisir ».
 Avant, un brouillon coûtait 10,1 minutes-jobs (`python` et `secrets`). Un train, `main` et la nuit jouent toujours
 la suite complète : 56,5 minutes-jobs, comme avant.
 
+## Le dépôt en privé
+
+Tant que le dépôt est public, rien de ce qui suit ne joue. En privé, le compte gratuit n'a plus que 2 000 minutes
+par mois pour les deux dépôts ensemble, chaque job arrondi à la minute ; les crons en coûtaient à eux seuls près de
+4 250 (relevé du 14/12). Chaque workflow se décide donc à l'exécution par `github.event.repository.private`,
+présent dans la charge de chaque événement, `schedule` et `workflow_dispatch` compris
+(`tests/unit/test_private_mode.py` le vérifie pour chaque événement, dans les deux visibilités).
+
+| En privé | Ce qui joue | Coût estimé |
+|---|---|---|
+| Brouillon | `secrets` ; `python` est sauté sous le nom `python (au passage en prêt)` | 1 minute-job |
+| Demande prête | `python`, `contrat`, `image`, `secrets`, `semgrep`, `workflows` : `base` et `dependances` sautés | 15 minutes-jobs |
+| `main` | tout, puis `migre-essai` et `deploie-essai`, comme en public | 65 minutes-jobs |
+| La nuit, CodeQL | rien | 0 |
+| Crons | `sauvegarde.yml` (une par jour, inchangée), `restauration.yml` (mensuelle), `quotidien-prive.yml` | 300 minutes par mois |
+
+- **`quotidien-prive.yml`** remplace `departs.yml`, `push-veille.yml`, `budget-lectures.yml`, `reveil-essai.yml`
+  et `reveil-prod.yml`, sautés en privé : un seul job le matin (réveil, départs, veille, lectures), un le soir
+  (lectures, leur second créneau). Les passes sont celles des workflows publics (`ops/reveille.sh`,
+  `ops/passe_interne.sh`, `ops/traite_les_departs.py`) ; la prod n'y joue que si `PROD_ACTIVE` vaut `oui`.
+- **`base` ne joue plus que sur `main`** : une demande prête n'a plus ses tests d'intégration, `main` les rejoue
+  tous et un rouge s'y corrige en avant. **CodeQL et `dependances`** exigent Code Security, payant, en privé ;
+  `semgrep` et `pip-audit` restent.
+- **Les environnements n'ont plus ni secrets ni variables** (offre gratuite) : ils restent nommés dans les
+  workflows, mais chaque valeur vient d'un secret ou d'une variable du dépôt. Les noms déjà propres à une cible
+  (`ESSAI_*`, `PROD_PG*`, `SCW_*`, `AGE_ESSAI_KEY`…) se recopient tels quels ; ceux que les deux environnements
+  partagent prennent un préfixe : `ESSAI_` ou `PROD_` devant `POPOTE_INTERNAL_SECRET`, `S3_BUCKET`,
+  `S3_ACCESS_KEY`, `S3_SECRET_KEY` et `SONDE_SAUVEGARDE_URL`. Ne jamais créer au niveau du dépôt ces cinq noms
+  sans préfixe, ni `POPOTE_API_URL` : ils rempliraient en silence un environnement qui ne les a pas (une
+  sauvegarde de prod dans le seau de l'essai ;
+  `departs.yml` échoue déjà chaque jour sur l'essai faute de `POPOTE_API_URL`, et il est remplacé en privé).
+- **Risque accepté en privé** : les secrets de prod, isolés aujourd'hui dans des environnements limités aux branches
+  protégées, deviennent lisibles par tout workflow de toute branche du dépôt ; et la protection de `main` disparaît
+  (`fusionne-prive.py`, hors dépôt, porte la liste des contrôles requis). Seuls ceux qui ont le droit d'écrire dans
+  le dépôt peuvent en profiter.
+
 ## Ce qui n'a pas été fait, et pourquoi
 
 - **Filtres de chemins** sur le workflow (docs seules → pas de tests) : des tests lisent `docs/` (`aide.test.ts`,

@@ -362,6 +362,26 @@ class TestStepReading:
             None,
         )
 
+    def test_a_written_temperature_today_s_reading_gives_to_another_appliance_leaves(
+        self, references: script.References
+    ) -> None:
+        """Une relecture d'avant avait laissé l'étape sur les plaques avec les 200 °C du four : l'appareil ne
+        change plus, la température lue dans le texte n'est pas la sienne (Saumon crousti, verif-banc,
+        tour 4)."""
+        step = legacy_step(
+            "Préchauffez le four à 200°C. Dans une casserole d'eau bouillante salée, faites cuire le riz.",
+            verb="cuire",
+            appliance_type="plaques",
+            duration_min=Decimal(12),
+            temperature_c=200,
+            temperature_source="declaree",
+        )
+
+        reading = _reread(references, step, None)
+
+        assert reading is not None
+        assert (reading.temperature_c, reading.temperature_source) == (None, None)
+
     def test_a_temperature_the_step_read_again_does_not_contradict_stays(
         self, references: script.References
     ) -> None:

@@ -5,12 +5,12 @@ portage."""
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
-from popote_api.domain.recipes.step_reading import DurationRow, StepReader
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader, opens_meanwhile
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 _NATURES = {"actif": StepNature.HANDS, "bloquant": StepNature.WATCH, "passif": StepNature.ALONE}
@@ -50,6 +50,15 @@ def _number(value: float | None) -> Decimal | None:
 # Les étapes du jeu où le portage s'écarte, voulu, de l'original (en tête de `step_reading.py`) : ce qu'il
 # rend.
 _DEVIATIONS: dict[str, tuple[object, ...]] = {
+    "Patientez que la pâte ait durci au froid.": (
+        True,
+        "laisser reposer",
+        None,
+        Decimal(30),
+        TimeOrigin.ESTIMATED,
+        None,
+        StepNature.ALONE,
+    ),
     "Laissez tremper les pois chiches une nuit.": (
         True,
         "laisser tremper",
@@ -1061,6 +1070,49 @@ def test_des_heures_avant_de_servir_sont_une_attente(reader: StepReader) -> None
     assert (cooked.minutes, cooked.nature) == (Decimal(10), StepNature.WATCH)
 
 
+CRESSON: Final = (
+    "Dans une grande casserole, mettre le beurre à chauffer. Lorsqu'il commence à grésiller (sans brûler), "
+    "ajouter le cresson, les pommes de terre, l'échalote hachée grossièrement et le thym.",
+    "Laisser le cresson ramollir et ajouter l'eau et le bouillon cube.",
+    "Il faut que l'eau recouvre les légumes d'au moins 2 doigts.",
+    "Arrêter la cuisson, lorsque les pommes de terre sont très tendres et s'écrasent avec une cuillère "
+    "en bois.",
+)
+
+
+def test_arreter_la_cuisson_lorsque_c_est_cuit_est_la_cuisson_qu_aucune_etape_n_a_comptee(
+    reader: StepReader,
+) -> None:
+    """La soupe de cresson ne disait nulle part combien cuisent les pommes de terre : la fiche comptait 20
+    minutes en tout. L'étape qui arrête la cuisson à l'état visé est cette cuisson, sur le feu."""
+    stopped = reader.read_in_order(CRESSON)[-1]
+
+    assert (stopped.verb, stopped.appliance, stopped.nature, stopped.time_origin) == (
+        "cuire",
+        "plaques",
+        StepNature.ALONE,
+        TimeOrigin.ESTIMATED,
+    )
+    assert stopped.minutes is not None and stopped.minutes >= 10
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        ("Faites cuire les pommes de terre 20 minutes à feu doux.",),
+        ("Enfournez le gratin.",),
+        ("Coupez les pommes de terre en cubes.",),
+        CRESSON,
+    ],
+)
+def test_arreter_la_cuisson_ne_recompte_pas_une_cuisson_ecrite_ou_deja_comptee_ni_celle_du_four(
+    reader: StepReader, before: tuple[str, ...]
+) -> None:
+    stopped = reader.read_in_order((*before, "Arrêtez la cuisson lorsque les pommes de terre cèdent."))[-1]
+
+    assert stopped.verb is None
+
+
 def test_au_bout_de_ces_heures_ne_les_compte_pas_deux_fois(reader: StepReader) -> None:
     """« Au bout de ces 3 heures » parle de la cuisson de l'étape d'avant (Chapon)."""
     steps = reader.read_in_order(
@@ -1146,6 +1198,11 @@ def test_ce_qui_vient_avant_de_servir_n_est_pas_le_geste(reader: StepReader, tex
         ("Retournez la bûche sur une assiette de service.", "retourner"),
         ("Préparer une béchamel avec le beurre et la farine. Ajouter le fromage.", "faire une béchamel"),
         ("Faites une béchamel bien épaisse.", "faire une béchamel"),
+        ("Démarrez le robot.", "démarrer"),
+        ("Démarrez.", "démarrer"),
+        ("Retirez le couvercle.", "découvrir"),
+        ("Enlevez le couvercle.", "découvrir"),
+        ("Laissez à température ambiante.", "laisser reposer"),
     ],
 )
 def test_un_geste_courant_du_catalogue_relu_a_sa_duree(reader: StepReader, text: str, verb: str) -> None:
@@ -1904,3 +1961,16 @@ def test_chaque_geste_de_l_etape_compte_pour_toi(reader: StepReader, text: str, 
     step = reader.read(text)
 
     assert (step.nature, step.time_origin, step.minutes) == (StepNature.HANDS, TimeOrigin.ESTIMATED, minutes)
+
+
+@pytest.mark.parametrize(
+    ("text", "opens"),
+    [
+        ("Pendant ce temps, lavez puis coupez les tomates cerises en deux.", True),
+        ("En attendant, préparez la sauce.", True),
+        ("Faites cuire le riz. Pendant ce temps, coupez le concombre.", False),
+        ("Pendant 10 minutes, remuez.", False),
+    ],
+)
+def test_only_a_step_opening_with_meanwhile_runs_during_the_one_before(text: str, opens: bool) -> None:
+    assert opens_meanwhile(text) is opens

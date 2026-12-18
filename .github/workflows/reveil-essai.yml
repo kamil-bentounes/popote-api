@@ -9,29 +9,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   reveil:
+    # En dépôt privé, `quotidien-prive.yml` fait cette passe dans son job unique (docs/ci.md, « Le dépôt en privé »).
+    if: ${{ !github.event.repository.private }}
     # Un échec fait échouer le run : GitHub prévient par mail.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: essai # porte la variable ESSAI_SUPABASE_URL
-    permissions: {}
-    env:
-      ESSAI_SUPABASE_URL: ${{ vars.ESSAI_SUPABASE_URL }}
-      # Clé publiable du projet d'essai : PUBLIQUE par conception (elle part dans le bundle du front,
-      # voir VITE_SUPABASE_ANON_KEY dans popote-web/.env.essai). Ce n'est pas un secret.
-      ESSAI_SUPABASE_PUBLISHABLE_KEY: sb_publishable_i_ORdPvw0SlhaclCDoQ15Q_DHMR8jcI # gitleaks:allow
+    permissions:
+      contents: read
     steps:
-      - name: Réveiller l'API par le relais
-        run: |
-          set -euo pipefail
-          curl --silent --show-error --fail-with-body --max-time 60 \
-            --retry 3 --retry-delay 10 --retry-all-errors \
-            https://essai.notre-popote.fr/api/readyz
-          echo
-      - name: Réveiller le projet Supabase
-        run: |
-          set -euo pipefail
-          curl --silent --show-error --fail-with-body --max-time 60 \
-            --retry 3 --retry-delay 10 --retry-all-errors \
-            --header "apikey: $ESSAI_SUPABASE_PUBLISHABLE_KEY" \
-            "$ESSAI_SUPABASE_URL/auth/v1/health"
-          echo
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Réveiller l'API par le relais, puis le projet Supabase
+        env:
+          ESSAI_SUPABASE_URL: ${{ vars.ESSAI_SUPABASE_URL }}
+        run: bash ops/reveille.sh essai

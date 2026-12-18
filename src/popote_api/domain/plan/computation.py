@@ -48,6 +48,7 @@ from popote_api.domain.recipes.durations import (
     default_scale_rule,
     nature_from_load_type,
 )
+from popote_api.domain.recipes.step_reading import opens_meanwhile
 
 _PHRASE_CODES: Final = {
     Merged: "merged",
@@ -206,6 +207,7 @@ def _recipe_step(
         gesture=step["gesture"],
         cut=step["cut"] or written_cut(step["text"]),
         hands=None if step["hands_minutes"] is None else Decimal(str(step["hands_minutes"])),
+        meanwhile=opens_meanwhile(step["text"]),
     )
 
 

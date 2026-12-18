@@ -25,6 +25,7 @@ def step(
     gesture: str | None = None,
     cut: str | None = None,
     hands: int | None = None,
+    meanwhile: bool = False,
 ) -> RecipeStep:
     return RecipeStep(
         rank=rank,
@@ -39,6 +40,7 @@ def step(
         gesture=gesture,
         cut=cut,
         hands=None if hands is None else Decimal(hands),
+        meanwhile=meanwhile,
     )
 
 

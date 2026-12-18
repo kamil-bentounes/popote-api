@@ -35,7 +35,9 @@ jobs:
       PGUSER: ${{ vars.PROD_PGUSER }}
       PGDATABASE: postgres
       SUPABASE_URL: ${{ vars.PROD_SUPABASE_URL }}
-      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      # En dépôt privé, les environnements n'ont plus de variables ni de secrets (offre gratuite) : la valeur
+      # vient d'une variable de dépôt préfixée (docs/ci.md, « Le dépôt en privé »).
+      S3_BUCKET: ${{ github.event.repository.private && vars.PROD_S3_BUCKET || vars.S3_BUCKET }}
     steps:
       # GitHub ne masque d'office que les secrets : l'hôte, l'utilisateur et l'URL sont des variables, que le
       # bloc `env:` des étapes imprime déjà en clair. Ce masquage ne protège que ce qui s'imprime ensuite (la
@@ -57,8 +59,12 @@ jobs:
         env:
           PGPASSWORD: ${{ secrets.PROD_PGPASSWORD }}
           SUPABASE_SECRET_KEY: ${{ secrets.PROD_SUPABASE_SECRET_KEY }}
-          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
-          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          S3_ACCESS_KEY: >-
+            ${{ github.event.repository.private && secrets.PROD_S3_ACCESS_KEY
+            || secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: >-
+            ${{ github.event.repository.private && secrets.PROD_S3_SECRET_KEY
+            || secrets.S3_SECRET_KEY }}
         run: |
           # Une valeur absente doit faire échouer ici, avec son nom, plutôt qu'au milieu de la sauvegarde.
           if [ -z "$SUPABASE_SECRET_KEY" ]; then
@@ -70,16 +76,18 @@ jobs:
             [ -n "${!nom}" ] || manque+=("$nom")
           done
           if [ ${#manque[@]} -gt 0 ]; then
-            echo "::error::sauvegarde de la prod impossible, valeurs manquantes dans l'environnement prod-sauvegarde : ${manque[*]} (secrets PROD_PGPASSWORD, PROD_SUPABASE_SECRET_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variables PROD_PGHOST, PROD_PGUSER, PROD_SUPABASE_URL, S3_BUCKET)"
+            echo "::error::sauvegarde de la prod impossible, valeurs manquantes dans l'environnement prod-sauvegarde : ${manque[*]} (secrets PROD_PGPASSWORD, PROD_SUPABASE_SECRET_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variables PROD_PGHOST, PROD_PGUSER, PROD_SUPABASE_URL, S3_BUCKET ; en dépôt privé, PROD_S3_ACCESS_KEY, PROD_S3_SECRET_KEY et PROD_S3_BUCKET au niveau du dépôt)"
             exit 1
           fi
           bash ops/sauvegarde/sauvegarde.sh
       - name: Signaler la réussite à la sonde extérieure (facultatif)
         env:
-          SONDE_URL: ${{ secrets.SONDE_SAUVEGARDE_URL }}
+          SONDE_URL: >-
+            ${{ github.event.repository.private && secrets.PROD_SONDE_SAUVEGARDE_URL
+            || secrets.SONDE_SAUVEGARDE_URL }}
         run: |
           # Un « dead man's switch » : la sonde alerte si ce signal n'arrive plus (cron coupé, dépôt inactif).
-          # Sans le secret SONDE_SAUVEGARDE_URL dans l'environnement, rien à faire.
+          # Sans le secret SONDE_SAUVEGARDE_URL dans l'environnement (en privé, préfixé dans le dépôt), rien à faire.
           if [ -z "$SONDE_URL" ]; then
             echo "pas de sonde configurée (secret SONDE_SAUVEGARDE_URL)"
             exit 0
@@ -100,7 +108,9 @@ jobs:
       PGUSER: ${{ vars.ESSAI_PGUSER }}
       PGDATABASE: postgres
       SUPABASE_URL: ${{ vars.ESSAI_SUPABASE_URL }}
-      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      # En dépôt privé, les environnements n'ont plus de variables ni de secrets (offre gratuite) : la valeur
+      # vient d'une variable de dépôt préfixée (docs/ci.md, « Le dépôt en privé »).
+      S3_BUCKET: ${{ github.event.repository.private && vars.ESSAI_S3_BUCKET || vars.S3_BUCKET }}
     steps:
       # GitHub ne masque d'office que les secrets : l'hôte, l'utilisateur et l'URL sont des variables, que le
       # bloc `env:` des étapes imprime déjà en clair. Ce masquage ne protège que ce qui s'imprime ensuite (la
@@ -122,24 +132,30 @@ jobs:
         env:
           PGPASSWORD: ${{ secrets.ESSAI_PGPASSWORD }}
           SUPABASE_SECRET_KEY: ${{ secrets.ESSAI_SUPABASE_SECRET_KEY }}
-          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
-          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          S3_ACCESS_KEY: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_ACCESS_KEY
+            || secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: >-
+            ${{ github.event.repository.private && secrets.ESSAI_S3_SECRET_KEY
+            || secrets.S3_SECRET_KEY }}
         run: |
           manque=()
           for nom in PGHOST PGUSER SUPABASE_URL S3_BUCKET PGPASSWORD SUPABASE_SECRET_KEY S3_ACCESS_KEY S3_SECRET_KEY; do
             [ -n "${!nom}" ] || manque+=("$nom")
           done
           if [ ${#manque[@]} -gt 0 ]; then
-            echo "::error::sauvegarde de l'essai impossible, valeurs manquantes dans l'environnement essai : ${manque[*]} (secrets ESSAI_PGPASSWORD, ESSAI_SUPABASE_SECRET_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variables ESSAI_PGHOST, ESSAI_PGUSER, ESSAI_SUPABASE_URL, S3_BUCKET)"
+            echo "::error::sauvegarde de l'essai impossible, valeurs manquantes dans l'environnement essai : ${manque[*]} (secrets ESSAI_PGPASSWORD, ESSAI_SUPABASE_SECRET_KEY, S3_ACCESS_KEY, S3_SECRET_KEY ; variables ESSAI_PGHOST, ESSAI_PGUSER, ESSAI_SUPABASE_URL, S3_BUCKET ; en dépôt privé, ESSAI_S3_ACCESS_KEY, ESSAI_S3_SECRET_KEY et ESSAI_S3_BUCKET au niveau du dépôt)"
             exit 1
           fi
           bash ops/sauvegarde/sauvegarde.sh
       - name: Signaler la réussite à la sonde extérieure (facultatif)
         env:
-          SONDE_URL: ${{ secrets.SONDE_SAUVEGARDE_URL }}
+          SONDE_URL: >-
+            ${{ github.event.repository.private && secrets.ESSAI_SONDE_SAUVEGARDE_URL
+            || secrets.SONDE_SAUVEGARDE_URL }}
         run: |
           # Un « dead man's switch » : la sonde alerte si ce signal n'arrive plus (cron coupé, dépôt inactif).
-          # Sans le secret SONDE_SAUVEGARDE_URL dans l'environnement, rien à faire.
+          # Sans le secret SONDE_SAUVEGARDE_URL dans l'environnement (en privé, préfixé dans le dépôt), rien à faire.
           if [ -z "$SONDE_URL" ]; then
             echo "pas de sonde configurée (secret SONDE_SAUVEGARDE_URL)"
             exit 0
