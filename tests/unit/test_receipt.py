@@ -89,8 +89,33 @@ def test_sept_chiffres_ne_sont_pas_un_numero() -> None:
     ],
 )
 def test_une_ligne_qui_nomme_une_carte_une_fidelite_ou_un_numero_disparait(libelle: str) -> None:
-    ticket = lu(ligne("Poireaux"), ligne(libelle, -50))
+    ticket = lu(ligne("Poireaux"), ligne(libelle, 50), ligne(libelle, None))
     assert libelles(ticket) == ["Poireaux"]
+
+
+@pytest.mark.parametrize(
+    "libelle",
+    [
+        "REMISE CARTE FIDELITE",
+        "AVANTAGE FIDELITE -10% LAIT",
+        "Remise carte n° 4567",
+        "Remise fidélité ****4567",
+        f"REMISE FIDELITE {CARTE}",
+        f"Bon de réduction {EAN_13}",
+    ],
+)
+def test_une_remise_qui_nomme_ou_porte_un_numero_garde_son_montant_sous_un_libelle_neutre(
+    libelle: str,
+) -> None:
+    ticket = lu(ligne("Beurre doux", 259), ligne(libelle, -200, quantite=4.567, unite="carte"), total=59)
+
+    assert [(line.label, line.quantity, line.unit, line.price_cents) for line in ticket.lines] == [
+        ("Beurre doux", 1, None, 259),
+        ("Remise", None, None, -200),
+    ]
+    assert "4567" not in chiffres_de(ticket)
+    assert not needs_check(ticket)
+    assert Receipt.model_validate(ticket.model_dump(mode="json")) == ticket
 
 
 def test_une_ligne_qui_porte_une_carte_ou_un_code_barres_disparait_entiere() -> None:
@@ -175,5 +200,5 @@ def test_a_verifier_quand_la_somme_s_ecarte_du_total_de_plus_de_2_pour_cent(
 
 
 def test_une_ligne_retiree_rend_le_ticket_a_verifier() -> None:
-    ticket = lu(ligne("Poireaux", 300), ligne("Remise carte", -100), total=200)
+    ticket = lu(ligne("Poireaux", 300), ligne("Carte cadeau", 100), total=400)
     assert needs_check(ticket)
