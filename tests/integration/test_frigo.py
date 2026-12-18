@@ -287,6 +287,7 @@ async def test_la_fiche_rend_le_plat_et_chaque_part_avec_son_repas_et_ses_gestes
                 "remove": True,
                 "ate_expired": False,
             },
+            "take_out_releases_meal": False,
         }
 
     reponse = await frigo.lit(plat(dish), frigo.lea)

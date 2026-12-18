@@ -8359,6 +8359,11 @@
             "title": "State",
             "type": "string"
           },
+          "take_out_releases_meal": {
+            "description": "« Sortir » lui retirerait son repas prévu : sortie, elle serait à jeter avant. Faux pour une part libre ou qui ne se sort pas ; les autres gestes vident tout repas prévu.",
+            "title": "Take Out Releases Meal",
+            "type": "boolean"
+          },
           "urgency": {
             "discriminator": {
               "mapping": {
@@ -8421,7 +8426,8 @@
           "urgency",
           "planned_on",
           "cooked_on",
-          "allowed"
+          "allowed",
+          "take_out_releases_meal"
         ],
         "title": "DishPortion",
         "type": "object"
@@ -73866,7 +73872,7 @@
     },
     "/api/v1/dishes/{dish_id}/selections": {
       "get": {
-        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler », « Il y en a moins » et « Sortir » prennent les libres, puis le repas le plus lointain d'abord. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées ; à date égale, « Jeter », « Congeler » et « Il y en a moins » prennent les libres, puis le repas le plus lointain d'abord ; « Sortir », les libres, puis les parts des repas qu'elles tiendront une fois sorties, le plus proche d'abord, puis celles qui perdraient le leur (`take_out_releases_meal` de la fiche). Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
         "operationId": "get_dish_selection",
         "parameters": [
           {
